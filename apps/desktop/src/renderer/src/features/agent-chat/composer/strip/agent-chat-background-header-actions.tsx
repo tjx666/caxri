@@ -34,33 +34,38 @@ function StopAllTasksButton({
     const isStopping = useAgentChatTaskStopStore(({ stopping }) =>
         taskIds.every((taskId) => stopping.has(agentChatTaskKey(terminalId, taskId))),
     );
+    // The list also holds delegated Sessions, which this never stops: the tooltip and the counted name say so.
     return (
-        <Button
-            aria-busy={isStopping || undefined}
-            aria-disabled={isStopping || undefined}
-            className={cn(
-                HOVER_ACTION_CLASS_NAME,
-                'gap-1 aria-busy:cursor-progress aria-busy:opacity-100',
-            )}
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-                if (!isStopping) stopAgentChatTasks(terminalId, taskIds);
-            }}
-        >
-            {isStopping ? (
-                <Spinner className="size-3" role="presentation" />
-            ) : (
-                <Square aria-hidden="true" className="size-2 fill-current" />
-            )}
-            {t('agentChat.tasks.stopAll')}
-        </Button>
+        <Tooltip content={t('agentChat.tasks.stopAllDetail')}>
+            <Button
+                aria-busy={isStopping || undefined}
+                aria-disabled={isStopping || undefined}
+                aria-label={t('agentChat.tasks.stopAllLabel', { count: taskIds.length })}
+                className={cn(
+                    HOVER_ACTION_CLASS_NAME,
+                    'gap-1 aria-busy:cursor-progress aria-busy:opacity-100',
+                )}
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                    if (!isStopping) stopAgentChatTasks(terminalId, taskIds);
+                }}
+            >
+                {isStopping ? (
+                    <Spinner className="size-3" role="presentation" />
+                ) : (
+                    <Square aria-hidden="true" className="size-2 fill-current" />
+                )}
+                {t('agentChat.tasks.stopAll')}
+            </Button>
+        </Tooltip>
     );
 }
 
 /**
- * `N interrupted earlier`: the header's count of delegations interrupted before this window opened, which also shows or
- * hides their rows. Always visible and last before the fold chevron, so it holds the header's right edge.
+ * `N interrupted earlier`: the header's count of delegations interrupted before this window opened (for the user,
+ * before Caxri reopened), which also shows or hides their rows. Always visible and last before the fold chevron, so it
+ * holds the header's right edge.
  */
 function EarlierInterruptionsToggle({
     count,
@@ -99,8 +104,8 @@ function EarlierInterruptionsToggle({
 
 /**
  * What the Background work header carries after its toggle, in this order so the always-visible count holds the right
- * edge: Dismiss all (dismisses every earlier interruption, as each row's own dismiss would) and Stop all (two or more
- * running tasks can be stopped), both shown on hover or focus, then the `N interrupted earlier` toggle.
+ * edge: Dismiss interrupted (dismisses every earlier interruption, as each row's own dismiss would) and Stop all (two
+ * or more running tasks can be stopped), both shown on hover or focus, then the `N interrupted earlier` toggle.
  */
 export function AgentChatBackgroundHeaderActions({
     currentCount,

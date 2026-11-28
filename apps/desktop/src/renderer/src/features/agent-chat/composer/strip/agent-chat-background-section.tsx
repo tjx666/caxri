@@ -5,6 +5,7 @@ import type { AgentDelegationSession } from '@caxri/protocol';
 import { canStopAgentChatTask, isDelegationNeedsInput } from '@caxri/protocol';
 
 import { useTranslation } from '../../../../i18n';
+import { cn } from '../../../../lib/utilities';
 import { AgentChatDelegatedSessionRow } from '../../delegation/agent-chat-delegated-session-row';
 import {
     delegatedSessionsHeaderParts,
@@ -79,10 +80,8 @@ function BackgroundList({
         runningTurnStartedAt,
         work,
     });
-    const { current, earlier, needsYouCount, runningCount } = splitAgentChatBackgroundItems(
-        items,
-        WINDOW_OPENED_AT,
-    );
+    const { current, earlier, isNeedsYouOnlyAsking, needsYouCount, runningCount } =
+        splitAgentChatBackgroundItems(items, WINDOW_OPENED_AT);
     // Adjusting state during render: once the earlier rows are all dismissed, the next ones start hidden again.
     if (isEarlierShown && earlier.length === 0) setEarlierShown(false);
     if (items.length === 0) return null;
@@ -128,7 +127,12 @@ function BackgroundList({
             status={
                 <>
                     {needsYouCount > 0 && (
-                        <span className="min-w-0 truncate text-danger">
+                        <span
+                            className={cn(
+                                'min-w-0 truncate',
+                                isNeedsYouOnlyAsking ? 'text-warning' : 'text-danger',
+                            )}
+                        >
                             {t(
                                 needsYouCount === 1
                                     ? 'agentChat.tasks.needsYouOne'

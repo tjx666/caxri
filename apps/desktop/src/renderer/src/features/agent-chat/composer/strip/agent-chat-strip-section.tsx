@@ -94,14 +94,20 @@ export function AgentChatStripSection({
              */}
             {isHeaderless ? null : (
                 <div className="sticky top-0 z-10 flex h-8 items-center bg-surface px-1 text-[12px] text-muted">
-                    <div className="group flex h-7 min-w-0 flex-1 items-center gap-1 rounded hover:bg-list-hover-background">
+                    {/* Without a body the fold toggle is disabled, so the header takes no hover tint that reads as clickable. */}
+                    <div
+                        className={cn(
+                            'group flex h-7 min-w-0 flex-1 items-center gap-1 rounded',
+                            hasBody && 'hover:bg-list-hover-background',
+                        )}
+                    >
                         <button
                             aria-controls={hasBody ? bodyId : undefined}
                             aria-expanded={hasBody ? !isCollapsed : undefined}
                             disabled={!hasBody}
                             aria-label={ariaLabel}
                             data-agent-chat-strip-fold=""
-                            className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded border-0 bg-transparent px-2 text-left text-muted group-hover:text-foreground focus-visible:outline focus-visible:outline-accent disabled:cursor-default"
+                            className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded border-0 bg-transparent px-2 text-left text-muted focus-visible:outline focus-visible:outline-accent enabled:group-hover:text-foreground disabled:cursor-default"
                             ref={toggleReference}
                             type="button"
                             onClick={toggle}

@@ -120,7 +120,7 @@ export function AgentChatTaskEntry({
                     aria-label={t('agentChat.tasks.openTask', { title })}
                     className={cn(
                         TASK_ENTRY_CLASS_NAME,
-                        'cursor-pointer hover:text-foreground focus-visible:outline focus-visible:outline-accent',
+                        'cursor-pointer hover:text-list-hover-foreground focus-visible:outline focus-visible:outline-accent',
                     )}
                     type="button"
                     onClick={() => onOpenTask(task.id)}

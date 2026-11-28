@@ -214,6 +214,20 @@ describe('splitAgentChatBackgroundItems', () => {
         expect(ids(current)).toEqual(['delegation:reviewing', 'delegation:reviewed']);
         expect({ needsYouCount, runningCount }).toEqual({ needsYouCount: 0, runningCount: 1 });
     });
+
+    it('marks the rows that need the user as only asking until one of them failed', () => {
+        const asking = entry('asking', { failure: 'permission_required', status: 'blocked' });
+        const split = (work?: { failed: AgentChatTask[]; running: AgentChatTask[] }) =>
+            splitAgentChatBackgroundItems(
+                agentChatBackgroundItems({ delegated: [asking], dismissedIds: NONE, work }),
+                OPENED_AT,
+            );
+        expect(split().isNeedsYouOnlyAsking).toBe(true);
+        expect(
+            split({ failed: [shell('broken', 'failed')], running: [] }).isNeedsYouOnlyAsking,
+        ).toBe(false);
+        expect(splitAgentChatBackgroundItems(items, OPENED_AT).isNeedsYouOnlyAsking).toBe(false);
+    });
 });
 
 describe('isAgentChatBackgroundHeaderless', () => {
