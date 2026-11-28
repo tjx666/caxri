@@ -54,18 +54,19 @@ export interface AgentChatQueueHeader {
 
 /**
  * The card's header, worded as Desktop's queue header. A queue paused by Stop sends nothing until it is resumed, so the
- * header says so beside its Resume action. The count is every waiting message: the `visibleCount` rows plus those past
- * the phone's preview (`queueLength`). `undefined` when nothing is left to show.
+ * header says so beside its Resume action. The count is every waiting message: the `visibleRows` plus those past the
+ * phone's preview (`queueLength`). When every message is a visible row that already says `Sends after this turn`, the
+ * header drops the same words. `undefined` when nothing is left to show.
  */
 export const agentChatQueueHeader = (
     snapshot: Pick<AgentChatSnapshot, 'queue' | 'queueLength' | 'queuePaused'> | undefined,
     isTurnRunning: boolean,
-    visibleCount: number,
+    visibleRows: ReadonlyArray<Pick<AgentChatQueueRow, 'waitsForTurn'>>,
     t: Translate = translate,
 ): AgentChatQueueHeader | undefined => {
     const previewLength = snapshot?.queue?.length ?? 0;
     const count =
-        visibleCount + Math.max(0, (snapshot?.queueLength ?? previewLength) - previewLength);
+        visibleRows.length + Math.max(0, (snapshot?.queueLength ?? previewLength) - previewLength);
     if (count === 0) return undefined;
     if (snapshot?.queuePaused)
         return {
@@ -77,7 +78,11 @@ export const agentChatQueueHeader = (
     return {
         title: t('chat.queue.queued'),
         count,
-        detail: isTurnRunning ? t('chat.queue.queuedDetail') : undefined,
+        detail:
+            isTurnRunning &&
+            !(count === visibleRows.length && visibleRows.every((row) => row.waitsForTurn))
+                ? t('chat.queue.queuedDetail')
+                : undefined,
         isPaused: false,
     };
 };

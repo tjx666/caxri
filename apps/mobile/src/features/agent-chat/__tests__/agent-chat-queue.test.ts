@@ -52,20 +52,35 @@ describe('agentChatQueueEntries', () => {
     });
 });
 
+const rows = (count: number, isWaiting = false) =>
+    Array.from({ length: count }, () => ({ waitsForTurn: isWaiting }));
+
 describe('agentChatQueueHeader', () => {
+    it("drops the header's timing when every row already says it sends after this turn", () => {
+        expect(agentChatQueueHeader({}, true, rows(1, true))?.detail).toBeUndefined();
+        expect(agentChatQueueHeader({}, true, [...rows(1, true), ...rows(1)])?.detail).toBe(
+            'sends after this turn',
+        );
+        // A message past the phone's preview has no row of its own to say it.
+        expect(
+            agentChatQueueHeader({ queue: queue.slice(0, 1), queueLength: 3 }, true, rows(1, true))
+                ?.detail,
+        ).toBe('sends after this turn');
+    });
+
     it('uses Desktop wording for a waiting, idle, and paused queue', () => {
-        expect(agentChatQueueHeader({}, true, 0)).toBeUndefined();
-        expect(agentChatQueueHeader({}, true, 2)).toEqual({
+        expect(agentChatQueueHeader({}, true, rows(0))).toBeUndefined();
+        expect(agentChatQueueHeader({}, true, rows(2))).toEqual({
             title: 'Queued',
             count: 2,
             detail: 'sends after this turn',
             isPaused: false,
         });
-        expect(agentChatQueueHeader({}, false, 1)).toMatchObject({
+        expect(agentChatQueueHeader({}, false, rows(1))).toMatchObject({
             title: 'Queued',
             detail: undefined,
         });
-        expect(agentChatQueueHeader({ queuePaused: true }, false, 3)).toEqual({
+        expect(agentChatQueueHeader({ queuePaused: true }, false, rows(3))).toEqual({
             title: 'Queue paused',
             count: 3,
             detail: 'sends nothing until you resume',
@@ -75,10 +90,14 @@ describe('agentChatQueueHeader', () => {
 
     it("counts every waiting message, including those past the phone's preview", () => {
         const preview = queue.slice(0, 2);
-        expect(agentChatQueueHeader({ queue: preview, queueLength: 20 }, true, 2)?.count).toBe(20);
+        expect(
+            agentChatQueueHeader({ queue: preview, queueLength: 20 }, true, rows(2))?.count,
+        ).toBe(20);
         // A row hidden while its delete is pending leaves the count; the rest past the preview stay.
-        expect(agentChatQueueHeader({ queue: preview, queueLength: 20 }, true, 1)?.count).toBe(19);
-        expect(agentChatQueueHeader({ queue: preview }, true, 2)?.count).toBe(2);
+        expect(
+            agentChatQueueHeader({ queue: preview, queueLength: 20 }, true, rows(1))?.count,
+        ).toBe(19);
+        expect(agentChatQueueHeader({ queue: preview }, true, rows(2))?.count).toBe(2);
     });
 });
 
