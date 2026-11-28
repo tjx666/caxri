@@ -123,3 +123,9 @@ jobs:
       # skipped component loses memoization with no build or lint error. Root dependencies only; about ten seconds.
       - name: Run React Compiler coverage
         run: bunx vitest run scripts/__tests__/react-compiler-coverage.test.ts
+
+      # DESIGN.md class rules that lint does not enforce. A Renderer-styling-only pull request may merge on `guards`
+      # alone, and those rules are exactly what such a diff can break; the pre-commit hook alone is skipped by
+      # `--no-verify` and by edits that never pass through it. Node builtins plus the root `typescript`; about a second.
+      - name: Run Renderer design contract
+        run: bunx vitest run apps/desktop/src/renderer/__tests__/renderer-design-contract.test.ts
