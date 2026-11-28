@@ -1,4 +1,9 @@
-import type { AgentChatModel, AgentChatPermission, AgentChatSnapshot } from '@caxri/protocol';
+import type {
+    AgentChatModel,
+    AgentChatPermission,
+    AgentChatSnapshot,
+    AgentChatUsageLimit,
+} from '@caxri/protocol';
 
 import { isRecord, stringField } from '../../chat-items';
 import type { AcpToolCall, AcpToolPresentation } from '../acp/items';
@@ -181,11 +186,44 @@ export function antigravityProposedPlan(call: AcpToolCall): string | undefined {
 }
 
 /**
- * Whether a failed prompt is Antigravity refusing the turn on a used-up quota (its `You have exhausted your quota on
- * this model.`, or the Gemini API's `RESOURCE_EXHAUSTED`), rather than an outage or a rate limit it retries itself.
+ * Go duration units as `time.Duration.String` prints them, `ms` before `m` so `500ms` is not read as minutes.
  */
-export function isAntigravityUsageLimitError(message: string): boolean {
-    return /exhausted your quota|quota exhausted|resource_exhausted/iu.test(message);
+const GO_DURATION_UNIT_MS: Readonly<Record<string, number>> = {
+    ms: 1,
+    s: 1000,
+    m: 60_000,
+    h: 3_600_000,
+};
+
+/**
+ * The milliseconds a Go duration such as `2h21m53s` or `45.5s` spans, or undefined when it is not one.
+ */
+function goDurationMs(text: string): number | undefined {
+    let total = 0;
+    let matched = '';
+    for (const [part, value, unit] of text.matchAll(/(\d+(?:\.\d+)?)(ms|[hms])/gu)) {
+        total += Number(value) * (GO_DURATION_UNIT_MS[unit] ?? 0);
+        matched += part;
+    }
+    return matched === text && total > 0 ? Math.round(total) : undefined;
+}
+
+/**
+ * The used-up limit a failed prompt reports when Antigravity refuses the turn on a used-up quota, rather than an outage
+ * or a rate limit it retries itself: its `You have exhausted your quota on this model.`, its subscription's `Individual
+ * quota reached. Please upgrade your subscription to increase your limits. Resets in 2h21m53s.`, or the Gemini API's
+ * `RESOURCE_EXHAUSTED`. The reset the message names (a Go duration from `now`) lets the Chat wait for it before `agy -p
+ * /usage` names the window; undefined for any other failure.
+ */
+export function antigravityUsageLimitError(
+    message: string,
+    now: number = Date.now(),
+): AgentChatUsageLimit | undefined {
+    if (!/exhausted your quota|quota exhausted|quota reached|resource_exhausted/iu.test(message))
+        return undefined;
+    const duration = /resets in ((?:\d+(?:\.\d+)?(?:ms|[hms]))+)/iu.exec(message)?.[1];
+    const resetsInMs = duration ? goDurationMs(duration) : undefined;
+    return { window: 'unknown', ...(resetsInMs !== undefined && { resetsAt: now + resetsInMs }) };
 }
 
 /**

@@ -1,4 +1,9 @@
-import type { AgentChatSnapshot, AgentChatTurn, AgentProvider } from '@caxri/protocol';
+import type {
+    AgentChatSnapshot,
+    AgentChatTurn,
+    AgentChatUsageLimit,
+    AgentProvider,
+} from '@caxri/protocol';
 
 import type { AcpToolCall, AcpToolPresentation } from './items';
 import type { AcpQuestionDialect } from './requests';
@@ -54,9 +59,10 @@ export interface AcpDialect {
      */
     proposedPlan?: (call: AcpToolCall) => string | undefined;
     /**
-     * Whether a failed prompt's error message is the agent refusing the turn because the plan's quota is used up.
+     * The used-up limit a failed prompt's error message reports when the agent refused the turn because the plan's
+     * quota is used up, with the reset time when the message names one; undefined for any other failure.
      */
-    isUsageLimitError?: (message: string) => boolean;
+    usageLimitError?: (message: string) => AgentChatUsageLimit | undefined;
     /**
      * Whether a still-running tool call keeps the turn open after its prompt answered, for an agent that ends a prompt
      * while a foreground command it moved to the background still runs; see `AcpRunningTools`.

@@ -173,9 +173,12 @@ answer it.
   command, which agy leaves `in_progress`, and a daemon do not hold it. Stop ends a held turn as
   interrupted. See `providers/acp/running-tools.ts`.
 - A prompt that fails with Antigravity's used-up quota (`You have exhausted your quota on this
-model.`, or `RESOURCE_EXHAUSTED`) fails the turn with a usage-limit notice naming the window and
-  reset from a fresh `/usage` reading (see [Plan limits](#plan-limits)), which Continue in another
-  Agent and auto-continue use.
+model.`, the subscription's `Individual quota reached. ... Resets in 2h21m53s.`, or
+  `RESOURCE_EXHAUSTED`) fails the turn with a usage-limit notice. Its reset comes from the
+  message's Go duration when it names one; the window, and a reset the message lacks, from a fresh
+  `/usage` reading (see [Plan limits](#plan-limits)). Continue in another Agent and auto-continue
+  use the notice; auto-continue sends a hidden prompt (`continuation/usage-limit-continue-prompt.ts`)
+  as a Claude Chat does, since `agy acp` starts no turn without input, and a replay keeps it hidden.
 - Edit from here and Fork from here copy the conversation, since `agy acp` cannot truncate or copy
   one: `copyAntigravityConversation` snapshots `conversations/<id>.db` with `VACUUM INTO`, cuts the
   copy just before the message, and gives it a new id. An edit then switches the Chat to the copy,

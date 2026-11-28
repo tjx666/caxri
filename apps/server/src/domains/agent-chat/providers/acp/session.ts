@@ -246,9 +246,7 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
             sent.answered(undefined, true);
             // A stopped process already closed the turn through `onEnd`; a provider error fails it visibly.
             if (!(error instanceof JsonRpcRequestError) || !sent.isCurrent()) return;
-            const usageLimit = this.dialect.isUsageLimitError?.(error.message)
-                ? ({ window: 'unknown' } as const)
-                : undefined;
+            const usageLimit = this.dialect.usageLimitError?.(error.message);
             this.finishTurn(turnId, 'failed', { error: error.message, usageLimit });
             if (usageLimit) void this.onUsageLimit?.(turnId);
             return;
@@ -457,23 +455,27 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
     }
 
     /**
-     * Starts a turn with `text`. The prompt request stays open for the whole turn and answers with its stop reason.
+     * Starts a turn with `text`. The prompt request stays open for the whole turn and answers with its stop reason. A
+     * hidden prompt (the continuation after a usage limit reset) shows no user message, so the turn reads as the Agent
+     * continuing.
      */
     protected prompt(
         text: string,
         isCompaction: boolean,
         options: ChatInputOptions = {},
         images: readonly AgentChatImageInput[] = [],
+        isHidden = false,
     ): void {
         const connection = this.requireConnection();
         const turnId = queuedPromptUuid(options.delivery);
         this.beginTurn(turnId, isCompaction);
-        this.options.apply([
-            {
-                op: 'upsertItem',
-                item: userMessageItem(`${turnId}:user`, turnId, text, images, options.delivery),
-            },
-        ]);
+        if (!isHidden)
+            this.options.apply([
+                {
+                    op: 'upsertItem',
+                    item: userMessageItem(`${turnId}:user`, turnId, text, images, options.delivery),
+                },
+            ]);
         void this.awaitPrompt(connection, turnId, 0, promptBlocks(text, images));
     }
 

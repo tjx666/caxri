@@ -11,6 +11,8 @@
  *   `agy` takes a message steered into a running turn).
  * - `plan`: in the `plan` session mode, a `write_file` of a plan artifact that requests the user's feedback.
  * - `quota`: a failed prompt with Antigravity's used-up quota message.
+ * - `usage exhausted`: a failed prompt with the subscription's `Individual quota reached` message, resetting in two
+ *   hours.
  * - `session mode`: a reply naming the current session mode.
  * - Image blocks: a reply counting them.
  * - Anything else: a thought and a reply quoting the message, naming the current model and thinking level.
@@ -370,6 +372,10 @@ async function prompt(text: string, images: number): Promise<Record<string, unkn
     const isSuperseded = () => state.prompts !== turn;
     update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text } });
     if (text.includes('quota')) throw new Error('You have exhausted your quota on this model.');
+    if (text.includes('usage exhausted'))
+        throw new Error(
+            'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h0m0s.',
+        );
     let reply: string;
     if (images > 0) {
         reply = `Saw ${images} image${images === 1 ? '' : 's'}`;

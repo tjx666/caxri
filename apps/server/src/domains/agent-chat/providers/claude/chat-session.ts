@@ -33,6 +33,7 @@ import type {
     ChatSideExchange,
     ChatTaskHistory,
 } from '../../chat-provider';
+import { USAGE_LIMIT_CONTINUE_PROMPT } from '../../continuation/usage-limit-continue-prompt';
 import { isClaudeGoalClearDuringTurn } from '../../goals/claude-goals';
 import { claudeHistoryOperations } from '../../history/claude-history';
 import { didClaudeInterruptTimeout, stopClaudeTurn } from '../../interrupt/claude-interrupt';
@@ -49,7 +50,6 @@ import { askClaudeSideQuestion } from '../../side-question/claude-side-question'
 import { claudeResponseUsage } from './context';
 import { ClaudeContextTracker } from './context-report';
 import {
-    CLAUDE_USAGE_LIMIT_CONTINUE_PROMPT,
     ClaudeCommandList,
     claudePromptUuid,
     claudeUsageLimitContinueUuid,
@@ -495,7 +495,7 @@ class ClaudeChatSession implements AgentChatProviderSession {
     }
 
     continueAfterUsageLimit(): Promise<void> {
-        this.submit(CLAUDE_USAGE_LIMIT_CONTINUE_PROMPT, [], {
+        this.submit(USAGE_LIMIT_CONTINUE_PROMPT, [], {
             isHidden: true,
             uuid: claudeUsageLimitContinueUuid(),
         });

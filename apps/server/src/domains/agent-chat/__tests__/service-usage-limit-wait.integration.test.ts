@@ -98,6 +98,31 @@ describe('AgentChatService automatic continuation after a usage limit', () => {
         expect(continued.items.filter((item) => item.type === 'userMessage')).toHaveLength(1);
     });
 
+    it('waits for the reset an Antigravity quota message names, then continues with a hidden prompt', async () => {
+        const { clock, usageLimitWaits } = waitsFactory();
+        const chat = await fixture({ provider: 'antigravity', usageLimitWaits });
+        const turnId = await failOnLimit(chat);
+        // `Resets in 2h0m0s.`: the reset comes from the message, since the fake's `/usage` shows no window used up.
+        expect(usageLimitNotice(chat.client(), turnId)?.autoContinue?.status).toBe('waiting');
+
+        clock.offset = 2 * HOUR_MS + 60_000;
+        await chat.usageLimitWaits!.sweep();
+        const continued = await chat.until(
+            (current) => current.turns.length === 2 && current.turns[1].status === 'completed',
+        );
+        expect(usageLimitNotice(continued, turnId)?.autoContinue?.status).toBe('continued');
+        expect(continued.items.filter((item) => item.type === 'userMessage')).toHaveLength(1);
+
+        // The continuation prompt stays hidden when `session/load` replays the conversation.
+        await chat.service.restart(chat.terminal.id);
+        const resumed = await chat.until(
+            (current) => current.status === 'ready' && current.turns.length >= 2,
+        );
+        expect(
+            resumed.items.flatMap((item) => (item.type === 'userMessage' ? [item.text] : [])),
+        ).toEqual(['usage exhausted']);
+    });
+
     it('moves a Codex wait to the later reset when the window is still used up at the reported one', async () => {
         const { clock, usageLimitWaits } = waitsFactory();
         const chat = await fixture({ provider: 'codex', usageLimitWaits });
