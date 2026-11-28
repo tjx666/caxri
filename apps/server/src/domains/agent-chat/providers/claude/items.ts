@@ -27,6 +27,7 @@ import {
     stringField,
 } from '../../chat-items';
 import { claudeChromeTitle } from './chrome';
+import { readableClaudeError } from './system-notices';
 
 /**
  * Pure translation from Claude Code's message stream (Agent SDK messages and the session JSONL transcript share the
@@ -535,7 +536,7 @@ export function finishedClaudeTurn(
                 turnId: id,
                 type: 'notice',
                 kind: 'error',
-                message: clip(error, 2_000),
+                message: clip(readableClaudeError(error), 2_000),
                 ...(usageLimit && { usageLimit }),
             },
         });

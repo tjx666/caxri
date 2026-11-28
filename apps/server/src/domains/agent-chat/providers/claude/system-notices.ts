@@ -247,6 +247,28 @@ export function applyClaudePromptSuggestion(
     host.apply([{ op: 'state', state: { promptSuggestion: { text, lastResponseAt } } }]);
 }
 /**
+ * Claude Code names a failed API request as `API Error: <status> <response body>`, the body being the API's raw JSON
+ * (`{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"},"request_id":"req_…"}`). The error
+ * notice shows that line as is, so this keeps the status and the API's own message (`API Error: 529 Overloaded`) and
+ * drops the JSON around it. Anything else, including a body that is not that JSON, passes through unchanged.
+ */
+export function readableClaudeError(text: string): string {
+    const match = /^API Error: (\d{3}) (\{.*\})\s*$/su.exec(text);
+    if (!match) return text;
+    try {
+        const [, status, json] = match;
+        const body: unknown = JSON.parse(json);
+        const message =
+            isRecord(body) && isRecord(body.error) && typeof body.error.message === 'string'
+                ? body.error.message.trim()
+                : '';
+        return message ? `API Error: ${status} ${message}` : text;
+    } catch {
+        return text;
+    }
+}
+
+/**
  * Whether an assistant message is Claude Code's own reply to a request that failed (a used-up plan limit, a dropped
  * connection): it comes from the `<synthetic>` model, never reached the API, and names the failure in `error`. Claude
  * Code fails the turn with the same text right after, so the live Chat shows it only as the turn's error notice and a
@@ -279,6 +301,6 @@ export function claudeErrorReplyNotice(
         turnId,
         type: 'notice',
         kind: 'error',
-        message: clip(text, 2_000),
+        message: clip(readableClaudeError(text), 2_000),
     };
 }
