@@ -54,6 +54,7 @@ const WINDOW_OPENED_AT = performance.timeOrigin;
 function BackgroundList({
     delegated,
     renderDelegated,
+    runningTurnStartedAt,
     terminalId,
     work,
     onOpenTask,
@@ -63,6 +64,7 @@ function BackgroundList({
         item: Extract<AgentChatBackgroundItem, { kind: 'delegated' }>,
         onDismiss: (() => void) | undefined,
     ) => ReactNode;
+    runningTurnStartedAt: number | undefined;
     terminalId: string;
     work: AgentChatBackgroundWork | undefined;
     onOpenTask: ((taskId: string) => void) | undefined;
@@ -71,7 +73,12 @@ function BackgroundList({
     const dismissedIds = useDismissedDelegations();
     const [isEarlierShown, setEarlierShown] = useState(false);
     const listId = useId();
-    const items = agentChatBackgroundItems({ delegated, dismissedIds, work });
+    const items = agentChatBackgroundItems({
+        delegated,
+        dismissedIds,
+        runningTurnStartedAt,
+        work,
+    });
     const { current, earlier, needsYouCount, runningCount } = splitAgentChatBackgroundItems(
         items,
         WINDOW_OPENED_AT,
@@ -176,10 +183,12 @@ function BackgroundList({
  * only for a Chat on screen in a window that shows delegations (the hidden-Chat render budget).
  */
 function DelegatedBackgroundList({
+    runningTurnStartedAt,
     terminalId,
     work,
     onOpenTask,
 }: {
+    runningTurnStartedAt: number | undefined;
     terminalId: string;
     work: AgentChatBackgroundWork | undefined;
     onOpenTask: ((taskId: string) => void) | undefined;
@@ -213,6 +222,7 @@ function DelegatedBackgroundList({
                     onDismiss={onDismiss}
                 />
             )}
+            runningTurnStartedAt={runningTurnStartedAt}
             terminalId={terminalId}
             work={work}
             onOpenTask={onOpenTask}
@@ -224,14 +234,20 @@ function DelegatedBackgroundList({
  * The composer strip's Background work list: the Sessions this Chat's Agent delegated to, its workflow runs, subagents,
  * and background shells, one row each and grouped in that order. Running work shows until it ends; work that needs the
  * user (a question or approval, a failure, an interruption) shows until it is handled or dismissed. Finished work
- * leaves: the Agent reports results in the conversation, and the sidebar lists the child Sessions.
+ * leaves once the Agent can report it in the conversation: a delegated Session that completed during the running turn
+ * stays until that turn ends (`delegatedBackgroundState`).
  */
 export function AgentChatBackgroundSection({
+    runningTurnStartedAt,
     terminalId,
     withDelegated,
     work,
     onOpenTask,
 }: {
+    /**
+     * When the Chat's running turn started, or undefined while no turn runs.
+     */
+    runningTurnStartedAt: number | undefined;
     terminalId: string;
     /**
      * Includes the delegated Sessions; false for a Chat in the background or a window that shows no delegations.
@@ -245,13 +261,19 @@ export function AgentChatBackgroundSection({
 }) {
     if (withDelegated)
         return (
-            <DelegatedBackgroundList terminalId={terminalId} work={work} onOpenTask={onOpenTask} />
+            <DelegatedBackgroundList
+                runningTurnStartedAt={runningTurnStartedAt}
+                terminalId={terminalId}
+                work={work}
+                onOpenTask={onOpenTask}
+            />
         );
     if (!work) return null;
     return (
         <BackgroundList
             delegated={NO_DELEGATIONS}
             renderDelegated={() => null}
+            runningTurnStartedAt={undefined}
             terminalId={terminalId}
             work={work}
             onOpenTask={onOpenTask}

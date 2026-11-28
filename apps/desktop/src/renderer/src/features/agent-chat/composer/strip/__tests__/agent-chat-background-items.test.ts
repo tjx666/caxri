@@ -78,6 +78,22 @@ describe('delegatedBackgroundState', () => {
             delegatedBackgroundState(entry('a', { failure: 'caller_stopped', status: 'failed' })),
         ).toBeUndefined();
     });
+
+    it('keeps a task completed in the running turn until that turn ends and can report it', () => {
+        const done = entry('a', { createdAt: 200, status: 'completed' });
+        expect(delegatedBackgroundState(done, 100)).toBe('unreported');
+        expect(delegatedBackgroundState(done, 200)).toBe('unreported');
+        // Delegated by an earlier turn, which already ended and could report it.
+        expect(delegatedBackgroundState(done, 300)).toBeUndefined();
+        // No turn runs.
+        expect(delegatedBackgroundState(done, undefined)).toBeUndefined();
+        expect(
+            delegatedBackgroundState(
+                entry('a', { createdAt: 200, status: 'human_intervened' }),
+                100,
+            ),
+        ).toBeUndefined();
+    });
 });
 
 describe('agentChatBackgroundItems', () => {
@@ -180,6 +196,23 @@ describe('splitAgentChatBackgroundItems', () => {
         const shown = ids(agentChatBackgroundRows(current, earlier, true));
         expect(shown.slice(4, 6)).toEqual(['delegation:cut-earlier', 'delegation:reset-earlier']);
         expect(shown.slice(6)).toEqual(['delegation:running-child', 'build']);
+    });
+
+    it('lists an unreported completed task without counting it as running or needing the user', () => {
+        const { current, needsYouCount, runningCount } = splitAgentChatBackgroundItems(
+            agentChatBackgroundItems({
+                delegated: [
+                    entry('reviewing', { createdAt: 200 }),
+                    entry('reviewed', { createdAt: 200, status: 'completed' }),
+                ],
+                dismissedIds: NONE,
+                runningTurnStartedAt: 100,
+                work: undefined,
+            }),
+            OPENED_AT,
+        );
+        expect(ids(current)).toEqual(['delegation:reviewing', 'delegation:reviewed']);
+        expect({ needsYouCount, runningCount }).toEqual({ needsYouCount: 0, runningCount: 1 });
     });
 });
 
