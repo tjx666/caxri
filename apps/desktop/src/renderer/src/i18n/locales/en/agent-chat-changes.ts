@@ -111,17 +111,17 @@ export const agentChatChanges = {
     'agentChat.tasks.stopping': 'Stopping…',
     'agentChat.tasks.stopTask': 'Stop {{title}}',
     'agentChat.tasks.stopAll': 'Stop all',
+    'agentChat.tasks.stopAllLabel': 'Stop all {{count}} background tasks',
+    'agentChat.tasks.stopAllDetail': 'Stops the background tasks; delegated Sessions keep running',
     'agentChat.tasks.backgroundWork': 'Background work',
     'agentChat.tasks.runningCount': '{{count}} running',
     'agentChat.tasks.failedCount': '{{count}} failed',
     'agentChat.tasks.needsYouOne': '{{count}} needs you',
     'agentChat.tasks.needsYouOther': '{{count}} need you',
     'agentChat.tasks.interruptedEarlier': '{{count}} interrupted earlier',
-    'agentChat.tasks.showInterruptedEarlier':
-        'Show the Sessions interrupted before this window opened',
-    'agentChat.tasks.hideInterruptedEarlier':
-        'Hide the Sessions interrupted before this window opened',
-    'agentChat.tasks.dismissAll': 'Dismiss all',
+    'agentChat.tasks.showInterruptedEarlier': 'Show the Sessions interrupted before Caxri reopened',
+    'agentChat.tasks.hideInterruptedEarlier': 'Hide the Sessions interrupted before Caxri reopened',
+    'agentChat.tasks.dismissAll': 'Dismiss interrupted',
     'agentChat.tasks.dismissInterruptedEarlier': 'Dismiss the Sessions interrupted earlier',
     'agentChat.tasks.dismissInterruptedEarlierDetail':
         'Dismiss them all; the Sessions stay in the sidebar',

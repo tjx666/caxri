@@ -310,7 +310,7 @@ describe('background tasks left after a settled turn', () => {
 
     it('shows the background ring once the result is read', () => {
         expect(sessionStatus(sessionSource('completed'), shells, translate)).toEqual({
-            ariaDescription: 'The turn is done. Background tasks still running: 1',
+            ariaDescription: 'Turn finished; 1 background task is still running',
             ariaLabel: 'Background tasks running',
             kind: 'backgroundTasks',
         });

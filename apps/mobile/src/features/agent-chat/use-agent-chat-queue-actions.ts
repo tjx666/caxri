@@ -85,7 +85,7 @@ export const useAgentChatQueueActions = (
         () => agentChatQueueEntries(queue, isTurnRunning, livePendingIds, pending.queue),
         [isTurnRunning, livePendingIds, pending.queue, queue],
     );
-    const header = agentChatQueueHeader(snapshot, isTurnRunning, entries.length, t);
+    const header = agentChatQueueHeader(snapshot, isTurnRunning, entries, t);
 
     const hide = useCallback((id: string): void => {
         setPendingIds((current) => new Set([...current, id]));

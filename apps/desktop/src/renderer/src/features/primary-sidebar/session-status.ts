@@ -195,9 +195,12 @@ export function sessionStatus(
 
     if (terminal.backgroundTaskCount !== undefined && terminal.backgroundTaskCount > 0)
         return {
-            ariaDescription: t('primarySidebar.status.backgroundTasks.description', {
-                count: terminal.backgroundTaskCount,
-            }),
+            ariaDescription: t(
+                terminal.backgroundTaskCount === 1
+                    ? 'primarySidebar.status.backgroundTasks.descriptionOne'
+                    : 'primarySidebar.status.backgroundTasks.descriptionOther',
+                { count: terminal.backgroundTaskCount },
+            ),
             ariaLabel: t('primarySidebar.status.backgroundTasks.label'),
             kind: 'backgroundTasks',
         };

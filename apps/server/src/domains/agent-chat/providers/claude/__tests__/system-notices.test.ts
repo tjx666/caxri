@@ -2,7 +2,31 @@ import { applyAgentChatOperation, emptyAgentChatSnapshot } from '@caxri/protocol
 import { describe, expect, it } from 'vitest';
 
 import type { AgentChatSessionHost } from '../../../chat-provider';
-import { applyClaudeFeedback, onClaudeApiRetry, onClaudeStatus } from '../system-notices';
+import {
+    applyClaudeFeedback,
+    onClaudeApiRetry,
+    onClaudeStatus,
+    readableClaudeError,
+} from '../system-notices';
+
+describe('readableClaudeError', () => {
+    it("keeps an API failure's status and message instead of its raw JSON body", () => {
+        expect(
+            readableClaudeError(
+                'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"},"request_id":"req_1"}',
+            ),
+        ).toBe('API Error: 529 Overloaded');
+    });
+
+    it.each([
+        'API Error: The response stopped arriving. The response above may be incomplete.',
+        'API Error: 500 {not json}',
+        'API Error: 500 {"type":"error"}',
+        "You've hit your 5-hour limit",
+    ])('passes %s through unchanged', (text) => {
+        expect(readableClaudeError(text)).toBe(text);
+    });
+});
 
 function harness() {
     let snapshot = emptyAgentChatSnapshot('terminal-1');

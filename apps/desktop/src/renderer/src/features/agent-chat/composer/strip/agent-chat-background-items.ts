@@ -180,6 +180,11 @@ export function splitAgentChatBackgroundItems(
 ): {
     current: AgentChatBackgroundItem[];
     earlier: AgentChatBackgroundItem[];
+    /**
+     * Every row that needs the user only waits for an answer (a question or approval), nothing failed or was cut short:
+     * the header's `N need you` then takes the rows' warning tone instead of danger.
+     */
+    isNeedsYouOnlyAsking: boolean;
     needsYouCount: number;
     runningCount: number;
 } {
@@ -187,13 +192,16 @@ export function splitAgentChatBackgroundItems(
     const earlier: AgentChatBackgroundItem[] = [];
     for (const item of items)
         (isEarlierInterruption(item, openedAt) ? earlier : current).push(item);
-    const needsYouCount = current.filter((item) => item.requiresUser).length;
+    const needsYou = current.filter((item) => item.requiresUser);
     const settledCount = current.filter((item) => item.isSettled).length;
     return {
         current,
         earlier,
-        needsYouCount,
-        runningCount: current.length - needsYouCount - settledCount,
+        isNeedsYouOnlyAsking: needsYou.every(
+            (item) => item.kind === 'delegated' && isDelegationNeedsInput(item.entry),
+        ),
+        needsYouCount: needsYou.length,
+        runningCount: current.length - needsYou.length - settledCount,
     };
 }
 
