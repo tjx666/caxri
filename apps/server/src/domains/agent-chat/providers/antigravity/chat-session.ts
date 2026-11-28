@@ -19,6 +19,7 @@ import type {
     ChatResumePoint,
     ChatRewindTarget,
 } from '../../chat-provider';
+import { USAGE_LIMIT_CONTINUE_PROMPT } from '../../continuation/usage-limit-continue-prompt';
 import type { JsonRpcConnection, JsonRpcServerRequest } from '../../json-rpc-connection';
 import { JsonRpcRequestError } from '../../json-rpc-connection';
 import { antigravityChatSettings } from '../../launch-settings';
@@ -34,7 +35,7 @@ import {
     antigravitySystemPromptMeta,
     antigravityToolPresentation,
     antigravityUsage,
-    isAntigravityUsageLimitError,
+    antigravityUsageLimitError,
 } from './items';
 import { AntigravityPlanLimits, antigravityUsageLimit } from './plan-limits';
 import { antigravityQuestions, mapAntigravityQuestion } from './questions';
@@ -81,7 +82,7 @@ class AntigravityChatSession extends AcpChatSession {
                 settledReplayTurns: 'completed',
                 images: true,
                 proposedPlan: antigravityProposedPlan,
-                isUsageLimitError: isAntigravityUsageLimitError,
+                usageLimitError: (message) => antigravityUsageLimitError(message),
                 // A command `agy` started as a daemon (`IsDaemon`) runs on by design; a foreground one is the turn's work.
                 shouldHoldTurn: (call) =>
                     call.kind === 'execute' && call.rawInput.IsDaemon !== true,
@@ -327,6 +328,15 @@ class AntigravityChatSession extends AcpChatSession {
 
     readPlanLimits() {
         return this.planLimits.read();
+    }
+
+    /**
+     * Continues once a used-up quota resets, as a Claude Chat does: `agy acp` cannot start a turn without input, so it
+     * takes a hidden prompt telling it to pick up where it stopped.
+     */
+    continueAfterUsageLimit(): Promise<void> {
+        this.prompt(USAGE_LIMIT_CONTINUE_PROMPT, false, {}, [], true);
+        return Promise.resolve();
     }
 
     async configure({ model, effort }: AgentChatModelChange): Promise<void> {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { USAGE_LIMIT_CONTINUE_PROMPT } from '../../../continuation/usage-limit-continue-prompt';
 import type { AcpToolCall } from '../../acp/items';
 import { mapAcpPermission, mapAcpToolCall, mergeAcpToolCall } from '../../acp/items';
 import { AcpUpdates } from '../../acp/updates';
@@ -12,7 +13,7 @@ import {
     antigravitySystemPromptMeta,
     antigravityToolPresentation,
     antigravityUsage,
-    isAntigravityUsageLimitError,
+    antigravityUsageLimitError,
 } from '../items';
 
 /**
@@ -208,13 +209,47 @@ describe('antigravityProposedPlan', () => {
     });
 });
 
-describe('isAntigravityUsageLimitError', () => {
+describe('antigravityUsageLimitError', () => {
+    const now = 1_000_000;
+
     it('recognizes a used-up quota but not other failures', () => {
-        expect(isAntigravityUsageLimitError('You have exhausted your quota on this model.')).toBe(
-            true,
-        );
-        expect(isAntigravityUsageLimitError('429 RESOURCE_EXHAUSTED')).toBe(true);
-        expect(isAntigravityUsageLimitError('connection reset')).toBe(false);
+        expect(
+            antigravityUsageLimitError('You have exhausted your quota on this model.', now),
+        ).toEqual({
+            window: 'unknown',
+        });
+        expect(antigravityUsageLimitError('429 RESOURCE_EXHAUSTED', now)).toEqual({
+            window: 'unknown',
+        });
+        expect(antigravityUsageLimitError('connection reset', now)).toBeUndefined();
+    });
+
+    it('reads the reset from the subscription quota message', () => {
+        expect(
+            antigravityUsageLimitError(
+                'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h21m53s.',
+                now,
+            ),
+        ).toEqual({ window: 'unknown', resetsAt: now + ((2 * 60 + 21) * 60 + 53) * 1000 });
+    });
+
+    it.each([
+        ['45m0s', 45 * 60_000],
+        ['1.5s', 1500],
+        ['500ms', 500],
+    ])('reads the Go duration %s', (duration, ms) => {
+        expect(
+            antigravityUsageLimitError(`Individual quota reached. Resets in ${duration}.`, now),
+        ).toEqual({
+            window: 'unknown',
+            resetsAt: now + ms,
+        });
+    });
+
+    it('leaves the reset unknown when the duration does not parse', () => {
+        expect(antigravityUsageLimitError('Individual quota reached. Resets in 3d.', now)).toEqual({
+            window: 'unknown',
+        });
     });
 });
 
@@ -237,6 +272,37 @@ describe('AcpUpdates replay for Antigravity', () => {
                 operation.op === 'state' ? (operation.state.turns ?? []) : [],
             );
         expect(turns.map((turn) => turn.status)).toEqual(['completed', 'completed']);
+    });
+
+    it('keeps the automatic continuation after a usage limit hidden', () => {
+        const updates = new AcpUpdates({
+            apply: () => {},
+            activeTurnId: () => {},
+            presentation: antigravityToolPresentation,
+        });
+        updates.beginReplay();
+        const text = (value: string) => ({ content: { type: 'text', text: value } });
+        updates.onSessionUpdate({ sessionUpdate: 'user_message_chunk', ...text('first') });
+        updates.onSessionUpdate({ sessionUpdate: 'agent_message_chunk', ...text('One.') });
+        updates.onSessionUpdate({
+            sessionUpdate: 'user_message_chunk',
+            ...text(USAGE_LIMIT_CONTINUE_PROMPT),
+        });
+        updates.onSessionUpdate({ sessionUpdate: 'agent_message_chunk', ...text('Two.') });
+        const operations = updates.endReplay(true, 'completed');
+        const items = operations.flatMap((operation) =>
+            operation.op === 'state' ? [] : operation.op === 'upsertItem' ? [operation.item] : [],
+        );
+        const turns = operations.flatMap((operation) =>
+            operation.op === 'state' ? (operation.state.turns ?? []) : [],
+        );
+        expect(turns).toHaveLength(2);
+        expect(
+            items.filter((item) => item.type === 'userMessage').map((item) => item.text),
+        ).toEqual(['first']);
+        expect(
+            items.filter((item) => item.type === 'agentMessage').map((item) => item.turnId),
+        ).toEqual([turns[0].id, turns[1].id]);
     });
 });
 

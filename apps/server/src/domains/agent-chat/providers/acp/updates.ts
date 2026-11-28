@@ -7,6 +7,7 @@ import type {
 import { MAX_AGENT_CHAT_TEXT_LENGTH } from '@caxri/protocol';
 
 import { clip, closeDanglingItem, isRecord, MAX_TRACKED_TURNS } from '../../chat-items';
+import { USAGE_LIMIT_CONTINUE_PROMPT } from '../../continuation/usage-limit-continue-prompt';
 import type { AcpToolCall, AcpToolPresentation } from './items';
 import { acpCommands, acpToolCallId, mapAcpPlan, mapAcpToolCall, mergeAcpToolCall } from './items';
 
@@ -189,8 +190,16 @@ export class AcpUpdates {
             });
             return;
         }
+        // The prompt a Chat sent on its own after a usage limit reset opens its turn hidden, as it was live. It is checked
+        // before joining chunks: after a turn that failed on the limit, the last item is still that turn's user message.
+        const isHidden = text.trim() === USAGE_LIMIT_CONTINUE_PROMPT;
         const lastItem = replay.items.values().toArray().at(-1);
-        if (last && lastItem?.type === 'userMessage' && lastItem.id === `${last.id}:user`) {
+        if (
+            !isHidden &&
+            last &&
+            lastItem?.type === 'userMessage' &&
+            lastItem.id === `${last.id}:user`
+        ) {
             replay.items.set(lastItem.id, {
                 ...lastItem,
                 text: clip(lastItem.text + text, MAX_AGENT_CHAT_TEXT_LENGTH),
@@ -201,6 +210,7 @@ export class AcpUpdates {
         const turnId = `history:${replay.turns.length + 1}`;
         // Closed as interrupted unless the provider marks it finished, so a turn cut off by a crash does not read as done.
         replay.turns.push({ id: turnId, status: 'interrupted' });
+        if (isHidden) return;
         replay.items.set(`${turnId}:user`, {
             id: `${turnId}:user`,
             turnId,

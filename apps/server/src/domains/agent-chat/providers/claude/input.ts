@@ -147,14 +147,9 @@ export function isHumanQueuedClaudePrompt(attachment: Record<string, unknown>): 
 }
 
 /**
- * What a Claude Chat sends on its own once a used-up plan limit resets (issue #2220), instead of repeating the user's
- * last message. Hidden from the timeline live and on a history replay, where its uuid
- * ({@link claudeUsageLimitContinueUuid}) marks it, so the turn reads as the Agent continuing rather than the user
- * asking.
+ * The uuid of the prompt a Claude Chat sends once a used-up plan limit resets (`USAGE_LIMIT_CONTINUE_PROMPT`), which
+ * hides it on a history replay.
  */
-export const CLAUDE_USAGE_LIMIT_CONTINUE_PROMPT =
-    'Your usage limit has reset. Pick up where you left off and continue the work, without repeating steps that are already done.';
-
 export function claudeUsageLimitContinueUuid(): UUID {
     return usageLimitContinuePromptUuid() as UUID;
 }
