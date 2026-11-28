@@ -1,4 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const electronMock = vi.hoisted(() => ({
     clipboard: { writeText: vi.fn() },
@@ -10,6 +14,36 @@ vi.mock('electron', () => electronMock);
 import { workbenchRootHarness } from './support/workbench-root-harness';
 
 const { authority, server } = workbenchRootHarness(electronMock.dialog);
+
+const scratchDirectories: string[] = [];
+
+async function scratch(): Promise<string> {
+    const directory = await mkdtemp(join(tmpdir(), 'caxri-open-in-browser-'));
+    scratchDirectories.push(directory);
+    return directory;
+}
+
+/**
+ * Server Core's resolution of a path outside every Project: the lexical path, unresolved and unchecked.
+ */
+function externalLink(path: string) {
+    return vi.fn(() =>
+        Promise.resolve({
+            status: 'external',
+            path,
+            sourceSessionId: 'source-session',
+            trusted: false,
+        }),
+    );
+}
+
+afterEach(async () => {
+    const directories = [...scratchDirectories];
+    scratchDirectories.length = 0;
+    await Promise.all(
+        directories.map((directory) => rm(directory, { recursive: true, force: true })),
+    );
+});
 
 describe('revealTerminalFileLink', () => {
     it.each([
@@ -81,46 +115,83 @@ describe('revealTerminalFileLink', () => {
 
     it('opens an HTML page outside every Project in the browser without prompting', async () => {
         electronMock.dialog.showMessageBox.mockClear();
-        const request = vi.fn(() =>
-            Promise.resolve({
-                status: 'external',
-                path: '/reports/daily.html',
-                sourceSessionId: 'source-session',
-                trusted: false,
-            }),
-        );
-        const { instance } = authority({ getServer: server(request) });
+        const page = join(await scratch(), 'daily.html');
+        await writeFile(page, '<p>report</p>');
+        const { instance } = authority({ getServer: server(externalLink(page)) });
 
         await expect(
             instance.revealTerminalFileLink({
                 terminalId: 'terminal-1',
-                target: '/reports/daily.html',
+                target: page,
                 action: 'openInBrowser',
             }),
         ).resolves.toEqual({ revealed: true });
-        expect(electronMock.shell.openPath).toHaveBeenLastCalledWith('/reports/daily.html');
+        expect(electronMock.shell.openPath).toHaveBeenLastCalledWith(await realpath(page));
         expect(electronMock.dialog.showMessageBox).not.toHaveBeenCalled();
     });
 
     it('refuses to hand a file that is not an HTML page to its default application', async () => {
         electronMock.shell.openPath.mockClear();
-        const request = vi.fn(() =>
-            Promise.resolve({
-                status: 'external',
-                path: '/downloads/run.command',
-                sourceSessionId: 'source-session',
-                trusted: true,
-            }),
-        );
-        const { instance } = authority({ getServer: server(request) });
+        const script = join(await scratch(), 'run.command');
+        await writeFile(script, 'echo run\n', { mode: 0o755 });
+        const { instance } = authority({ getServer: server(externalLink(script)) });
 
         await expect(
             instance.revealTerminalFileLink({
                 terminalId: 'terminal-1',
-                target: '/downloads/run.command',
+                target: script,
                 action: 'openInBrowser',
             }),
         ).rejects.toMatchObject({ code: 'VALIDATION' });
+        expect(electronMock.shell.openPath).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        {
+            name: 'an app bundle',
+            make: async (directory: string) => {
+                const bundle = join(directory, 'Tool.app');
+                await mkdir(bundle);
+                return bundle;
+            },
+        },
+        {
+            name: 'a script',
+            make: async (directory: string) => {
+                const script = join(directory, 'run.command');
+                await writeFile(script, 'echo run\n', { mode: 0o755 });
+                return script;
+            },
+        },
+    ])('refuses an HTML-named symlink to $name outside every Project', async ({ make }) => {
+        electronMock.shell.openPath.mockClear();
+        const directory = await scratch();
+        const link = join(directory, 'report.html');
+        await symlink(await make(directory), link);
+        const { instance } = authority({ getServer: server(externalLink(link)) });
+
+        await expect(
+            instance.revealTerminalFileLink({
+                terminalId: 'terminal-1',
+                target: link,
+                action: 'openInBrowser',
+            }),
+        ).rejects.toMatchObject({ code: 'VALIDATION' });
+        expect(electronMock.shell.openPath).not.toHaveBeenCalled();
+    });
+
+    it('refuses a missing page instead of handing its name to the default application', async () => {
+        electronMock.shell.openPath.mockClear();
+        const page = join(await scratch(), 'gone.html');
+        const { instance } = authority({ getServer: server(externalLink(page)) });
+
+        await expect(
+            instance.revealTerminalFileLink({
+                terminalId: 'terminal-1',
+                target: page,
+                action: 'openInBrowser',
+            }),
+        ).rejects.toMatchObject({ code: 'NOT_FOUND' });
         expect(electronMock.shell.openPath).not.toHaveBeenCalled();
     });
 });
