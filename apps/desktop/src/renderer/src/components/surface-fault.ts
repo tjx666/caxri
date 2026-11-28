@@ -21,6 +21,7 @@ export type SurfaceScope =
     | 'portal'
     | 'settings'
     | 'settings-page'
+    | 'status-bar'
     | 'terminal'
     | 'view';
 
