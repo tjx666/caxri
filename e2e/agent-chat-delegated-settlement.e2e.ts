@@ -26,6 +26,8 @@ const SIBLING_PROMPT = 'open another Session for the release notes';
 const HANDBACK_REPLY = 'Continued the handed-back Session.';
 const WAITED_REPLY = 'Waited for the review myself.';
 const SIBLING_REPLY = 'Started the sibling Session.';
+const KEEP_WORKING_PROMPT = 'delegate the review and keep working';
+const KEPT_WORKING_REPLY = 'Finished my own part too.';
 const SIBLING_TITLE = 'Write the release notes';
 const HOLD_PARENT_FILE = 'hold-parent';
 
@@ -84,6 +86,14 @@ async function writeSettlementScript(chat: DelegatingChat, projectId: string): P
                             shouldRun: true,
                         },
                         { kind: 'message', text: WAITED_REPLY },
+                    ],
+                },
+                {
+                    prompt: KEEP_WORKING_PROMPT,
+                    steps: [
+                        { kind: 'command', command: delegate, output: '', shouldRun: true },
+                        { kind: 'hold', file: HOLD_PARENT_FILE },
+                        { kind: 'message', text: KEPT_WORKING_REPLY },
                     ],
                 },
                 {
@@ -227,6 +237,39 @@ test('a delegated task the parent is waiting on produces no settlement notice tu
         await expect(session.getByText(SETTLEMENT_NOTICE_REPLY)).toHaveCount(0);
         await expect(session.getByText('[Caxri] Delegated task update:')).toHaveCount(0);
         await page.screenshot({ path: testInfo.outputPath('settlement-wait-no-notice.png') });
+    } finally {
+        await chat.cleanup();
+    }
+});
+
+/**
+ * The parent keeps working after delegating, and the task completes before that turn ends. The turn reports the result
+ * only when it ends, so the completed row stays listed until then instead of vanishing while the Agent still works.
+ */
+// eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured fixture argument.
+test('a task completed during the running turn stays listed until that turn ends', async ({}, testInfo) => {
+    const chat = await launchDelegatingChat('caxri-delegated-unreported-');
+    try {
+        const { page } = chat.running;
+        const { projectId, sessionId: parentId } = await createParentSession(chat);
+        await writeSettlementScript(chat, projectId);
+        await writeFile(join(chat.controlDirectory, HOLD_PARENT_FILE), '');
+        await openAgentChat(page, 'Codex Chat');
+        const session = page.locator(VISIBLE_SESSION);
+
+        await sendToParent(chat, KEEP_WORKING_PROMPT);
+        await completedChildId(chat, parentId);
+        const strip = session.getByRole('region', { name: 'Background work' });
+        const delegatedRow = strip.locator('[data-agent-chat-delegated-session]');
+        // The row reads the completion while the parent's turn still runs, rather than leaving the list.
+        await expect(delegatedRow).toContainText('Completed');
+        await expect(delegatedRow).toHaveCount(1);
+        await expect(strip).not.toContainText('running');
+        await page.screenshot({ path: testInfo.outputPath('unreported-completed-row.png') });
+
+        await rm(join(chat.controlDirectory, HOLD_PARENT_FILE));
+        await expect(session.getByText(KEPT_WORKING_REPLY)).toBeVisible({ timeout: 30_000 });
+        await expect(strip).toHaveCount(0);
     } finally {
         await chat.cleanup();
     }

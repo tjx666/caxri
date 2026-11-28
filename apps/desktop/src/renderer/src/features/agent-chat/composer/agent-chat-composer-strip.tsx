@@ -167,6 +167,9 @@ export function AgentChatComposerStrip({
                     )}
                     <AgentChatStripSection name="background" terminalId={terminalId}>
                         <AgentChatBackgroundSection
+                            runningTurnStartedAt={
+                                isTurnRunning ? agentChatLatestTurnStart(snapshot) : undefined
+                            }
                             terminalId={terminalId}
                             withDelegated={isShown && canShowDelegated}
                             work={work}

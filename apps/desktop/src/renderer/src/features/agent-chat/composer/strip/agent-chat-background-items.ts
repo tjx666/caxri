@@ -26,6 +26,11 @@ interface BackgroundItemBase {
      */
     id: string;
     /**
+     * The row's work is done but the Chat's running turn has not reported it yet (`delegatedBackgroundState`): it stays
+     * listed, needs nothing from the user, and does not count as running.
+     */
+    isSettled?: boolean;
+    /**
      * The row needs the user (a question or approval, a failure, an interruption): the header counts it.
      */
     requiresUser: boolean;
@@ -64,12 +69,18 @@ export function delegatedBackgroundItemId(
 
 /**
  * Where a delegated task stands for the list: `attention` when it needs the user (asks them, failed, or was
- * interrupted), `live` while it still works or waits on its delegating Agent or a scheduled retry, and `undefined` once
- * it settled any other way (completed, stopped by its caller, taken over), which removes it from the list.
+ * interrupted), `live` while it still works or waits on its delegating Agent or a scheduled retry, `unreported` when it
+ * completed during the Chat's running turn (`runningTurnStartedAt`), and `undefined` once it settled any other way
+ * (completed before that turn, stopped by its caller, taken over), which removes it from the list.
+ *
+ * A completed task leaves because the Agent reports its result in the conversation, but the turn that delegated it
+ * reports only when it ends. Until then the row is the only place the task shows (a consult takes no sidebar row), so
+ * dropping it on completion made the work vanish while the Agent still said it was waiting for it.
  */
 export function delegatedBackgroundState(
     entry: AgentDelegationSession,
-): 'attention' | 'live' | undefined {
+    runningTurnStartedAt?: number,
+): 'attention' | 'live' | 'unreported' | undefined {
     if (isDelegationNeedsInput(entry) || isDelegationFailed(entry)) return 'attention';
     if (
         entry.status === 'interrupted' ||
@@ -80,6 +91,13 @@ export function delegatedBackgroundState(
         return 'attention';
     if (LIVE_DELEGATION_STATUSES.has(entry.status) || isDelegationRetryPending(entry))
         return 'live';
+    if (
+        runningTurnStartedAt !== undefined &&
+        entry.createdAt !== undefined &&
+        entry.status === 'completed' &&
+        entry.createdAt >= runningTurnStartedAt
+    )
+        return 'unreported';
     return undefined;
 }
 
@@ -97,20 +115,31 @@ function taskKind(task: AgentChatTask): 'workflow' | 'subagent' | 'shell' {
 export function agentChatBackgroundItems({
     delegated,
     dismissedIds,
+    runningTurnStartedAt,
     work,
 }: {
     delegated: readonly AgentDelegationSession[];
     dismissedIds: ReadonlySet<string>;
+    /**
+     * When the Chat's running turn started, or undefined while no turn runs.
+     */
+    runningTurnStartedAt?: number;
     work: Pick<AgentChatBackgroundWork, 'failed' | 'running'> | undefined;
 }): AgentChatBackgroundItem[] {
     const items: AgentChatBackgroundItem[] = [];
     for (const entry of delegated) {
-        const state = delegatedBackgroundState(entry);
+        const state = delegatedBackgroundState(entry, runningTurnStartedAt);
         if (state === undefined) continue;
         const id = delegatedBackgroundItemId(entry);
         if (state === 'attention' && !isDelegationNeedsInput(entry) && dismissedIds.has(id))
             continue;
-        items.push({ entry, id, kind: 'delegated', requiresUser: state === 'attention' });
+        items.push({
+            entry,
+            id,
+            kind: 'delegated',
+            requiresUser: state === 'attention',
+            ...(state === 'unreported' && { isSettled: true }),
+        });
     }
     const failed = work?.failed ?? [];
     const running = work?.running ?? [];
@@ -143,7 +172,7 @@ function isEarlierInterruption(item: AgentChatBackgroundItem, openedAt: number):
 /**
  * The list split for its header: `current` rows (in display order) and the `earlier` interruptions
  * (`isEarlierInterruption`) the header counts instead of listing, with what the header says about `current`: how many
- * rows need the user and how many still run.
+ * rows need the user and how many still run (a settled row the turn has not reported yet is neither).
  */
 export function splitAgentChatBackgroundItems(
     items: readonly AgentChatBackgroundItem[],
@@ -159,7 +188,13 @@ export function splitAgentChatBackgroundItems(
     for (const item of items)
         (isEarlierInterruption(item, openedAt) ? earlier : current).push(item);
     const needsYouCount = current.filter((item) => item.requiresUser).length;
-    return { current, earlier, needsYouCount, runningCount: current.length - needsYouCount };
+    const settledCount = current.filter((item) => item.isSettled).length;
+    return {
+        current,
+        earlier,
+        needsYouCount,
+        runningCount: current.length - needsYouCount - settledCount,
+    };
 }
 
 /**
