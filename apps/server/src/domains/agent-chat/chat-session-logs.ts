@@ -33,11 +33,16 @@ export function chatSessionLogCallbacks(
     | 'onDeliveryChecked'
     | 'onForkReleaseFailed'
     | 'onProtocolRejected'
+    | 'onPromptAnswered'
     | 'onProviderNotice'
     | 'onTurnFinished'
     | 'onTurnHold'
 > {
     return {
+        onPromptAnswered: (event) =>
+            logger.write('info', logEventCatalog.agentChat.promptAnswered, {
+                fields: { terminalId, ...event },
+            }),
         onTurnFinished: (status, durationMs, turnId) => {
             const startRequestId = state.turnStartRequestId ?? null;
             state.turnStartRequestId = undefined;

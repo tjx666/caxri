@@ -35,6 +35,7 @@ import { JsonRpcConnection, JsonRpcRequestError } from '../../json-rpc-connectio
 import { queuedPromptUuid } from '../../queued-prompt-uuid';
 import type { AcpActiveTurn, AcpDialect } from './dialect';
 import type { AcpToolCall } from './items';
+import { trackPrompt } from './prompt-answers';
 import { AcpRequestBroker } from './requests';
 import { AcpRunningTools } from './running-tools';
 import { initializeAcpConnection, loadAcpSession, newAcpSession } from './session-open';
@@ -226,14 +227,6 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         for (const settle of turn.onFinished) settle();
     }
 
-    /**
-     * Whether `turnId` is still running on prompt request `prompt`, rather than having ended or moved to a later one.
-     */
-    private isCurrentPrompt(turnId: string, prompt: number): boolean {
-        const turn = this.activeTurn;
-        return turn?.id === turnId && turn.prompt === prompt;
-    }
-
     private async awaitPrompt(
         connection: JsonRpcConnection,
         turnId: string,
@@ -242,6 +235,7 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
     ): Promise<void> {
         let result: unknown;
         const meta = this.promptMeta?.(turnId);
+        const sent = trackPrompt(this.options, turnId, prompt, () => this.activeTurn);
         try {
             result = await connection.request('session/prompt', {
                 sessionId: this.sessionId,
@@ -249,9 +243,9 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
                 ...(meta && { _meta: meta }),
             });
         } catch (error) {
+            sent.answered(undefined, true);
             // A stopped process already closed the turn through `onEnd`; a provider error fails it visibly.
-            if (!(error instanceof JsonRpcRequestError) || !this.isCurrentPrompt(turnId, prompt))
-                return;
+            if (!(error instanceof JsonRpcRequestError) || !sent.isCurrent()) return;
             const usageLimit = this.dialect.isUsageLimitError?.(error.message)
                 ? ({ window: 'unknown' } as const)
                 : undefined;
@@ -259,12 +253,13 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
             if (usageLimit) void this.onUsageLimit?.(turnId);
             return;
         }
-        if (!this.isCurrentPrompt(turnId, prompt)) return;
-        const status = stopReasonStatus(isRecord(result) ? result.stopReason : undefined);
+        const stopReason = isRecord(result) ? result.stopReason : undefined;
+        sent.answered(stopReason, false);
+        if (!sent.isCurrent()) return;
+        const status = stopReasonStatus(stopReason);
         // A held end still belongs to this prompt only: a message steered in meanwhile carries the turn on.
         this.runningTools.endTurn(status, (stopped) => {
-            if (this.isCurrentPrompt(turnId, prompt))
-                this.finishTurn(turnId, stopped ?? status, { result });
+            if (sent.isCurrent()) this.finishTurn(turnId, stopped ?? status, { result });
         });
     }
 

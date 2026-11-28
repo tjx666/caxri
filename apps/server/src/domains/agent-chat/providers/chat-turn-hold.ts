@@ -1,4 +1,4 @@
-import type { TurnHoldReleaseReason } from '@caxri/protocol';
+import type { PromptAnswerOutcome, PromptStopReason, TurnHoldReleaseReason } from '@caxri/protocol';
 
 /**
  * A held turn's transition, content-free: a provider holds a turn's end open while a foreground command still runs
@@ -10,8 +10,22 @@ export type ChatTurnHoldEvent =
     | { kind: 'released'; reason: TurnHoldReleaseReason; holdMs: number };
 
 /**
- * The host callback a turn-holding provider reports through; `AgentChatSessionHost` extends it.
+ * One answered prompt request of an ACP turn, content-free. A steered message is a further `session/prompt` in the same
+ * turn (`prompt` counts them from 0), so a turn that never ends shows here as a prompt that was sent and never
+ * answered: the evidence that the agent, not Caxri, left the turn open.
+ */
+interface ChatPromptAnsweredEvent {
+    turnId: string;
+    prompt: number;
+    outcome: PromptAnswerOutcome;
+    stopReason: PromptStopReason;
+    durationMs: number;
+}
+
+/**
+ * The host callbacks a turn-holding or prompt-steering provider reports through; `AgentChatSessionHost` extends it.
  */
 export interface ChatTurnHoldHost {
     onTurnHold?(event: ChatTurnHoldEvent): void;
+    onPromptAnswered?(event: ChatPromptAnsweredEvent): void;
 }

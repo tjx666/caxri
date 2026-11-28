@@ -129,6 +129,13 @@ export const agentChatLogEvents = {
      * never reported its end.
      */
     turnHoldReleased: 'agent_chat.turn_hold_released',
+    /**
+     * An ACP Chat's `session/prompt` request answered: the turn, which `prompt` of it (0 for the message that started
+     * it, then one per steered message), the closed `outcome` (`PromptAnswerOutcome`), the closed `stopReason`
+     * (`PromptStopReason`), and how long the request took. A Chat working for a long time with its newest prompt never
+     * answered means the agent left the turn open. Never carries message text.
+     */
+    promptAnswered: 'agent_chat.prompt_answered',
 } as const;
 
 export const agentLogEvents = {

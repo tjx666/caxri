@@ -99,3 +99,17 @@ export type AntigravityStoreReadFailureReason =
  * another path while held).
  */
 export type TurnHoldReleaseReason = 'call_finished' | 'process_ended' | 'stopped' | 'superseded';
+
+/**
+ * Closed outcome set for `agent_chat.prompt_answered`: `current` (the answer ends the turn), `superseded` (a later
+ * steered prompt of the same turn now ends it), `stale` (the turn had already ended), `failed` (the request failed
+ * while current).
+ */
+export type PromptAnswerOutcome = 'current' | 'failed' | 'stale' | 'superseded';
+
+/**
+ * The ACP `stopReason` a prompt answer carried, or `other` for a value outside the ACP set and `none` for a failed
+ * request or a result without one.
+ */
+export type PromptStopReason =
+    'cancelled' | 'end_turn' | 'max_tokens' | 'max_turn_requests' | 'none' | 'other' | 'refusal';
