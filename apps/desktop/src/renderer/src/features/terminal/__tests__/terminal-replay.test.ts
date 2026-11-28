@@ -88,6 +88,28 @@ describe('TerminalReplayBuffer', () => {
         expect(dropped).toEqual([4]);
     });
 
+    it('requests recovery and reopens when a pending output write rejects', async () => {
+        const writes: string[] = [];
+        const dropped: number[] = [];
+        const failure = new Error('pending write failed');
+        const buffer = new TerminalReplayBuffer(
+            (value) => {
+                writes.push(value);
+                return value === 'during' ? Promise.reject(failure) : Promise.resolve();
+            },
+            { onDroppedOutput: (n) => dropped.push(n) },
+        );
+
+        const restoration = buffer.restore('snapshot');
+        buffer.push('during');
+        buffer.push('tail');
+        await expect(restoration).rejects.toBe(failure);
+
+        expect(dropped).toEqual([10]);
+        buffer.push('after');
+        expect(writes).toEqual(['snapshot', 'during', 'after']);
+    });
+
     it('bounds initial replay output and emits one aggregated marker after the retained prefix', async () => {
         const writes: string[] = [];
         const snapshotWrite = Promise.withResolvers<void>();

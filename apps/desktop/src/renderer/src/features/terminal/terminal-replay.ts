@@ -109,7 +109,17 @@ export class TerminalReplayBuffer {
         // eslint-disable-next-line unicorn/no-unnecessary-splice -- return value is used, see above
         const pending = this.pending.splice(0);
         this.pendingBytes = 0;
-        await this.writeBatch(pending);
+        try {
+            await this.writeBatch(pending);
+        } catch (error) {
+            /**
+             * The unwritten rest of the batch is a gap like output over the cap: finish draining so the dropped-output
+             * path still reopens the buffer and requests a fresh snapshot, then report the write failure. Without this
+             * the buffer never reopened and the pane froze silently, as a rejected snapshot write once did.
+             */
+            await this.drainPending();
+            throw error;
+        }
         if (this.pending.length > 0) return this.drainPending();
         if (this.droppedBytes > 0) {
             const droppedBytes = this.droppedBytes;
@@ -167,7 +177,13 @@ export class TerminalReplayBuffer {
         // project does not enable `noUncheckedIndexedAccess`.
         const value = pending.at(index);
         if (value === undefined) return;
-        await this.write(value);
+        try {
+            await this.write(value);
+        } catch (error) {
+            for (const unwritten of pending.slice(index))
+                this.droppedBytes += utf8ByteLength(unwritten);
+            throw error;
+        }
         return this.writeBatch(pending, index + 1);
     }
 
