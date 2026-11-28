@@ -64,6 +64,7 @@ export class PullRequestSettlementWiring {
     forgetSession(sessionId: string): void {
         this.pullRequests.delete(sessionId);
         this.settlement?.forgetSession(sessionId);
+        this.autoMarkDone?.forgetSession(sessionId);
     }
 
     dispose(): void {

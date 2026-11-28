@@ -1,6 +1,7 @@
 import type { SessionPullRequest } from '@caxri/protocol';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { AutoMarkDone } from '../../session/attention/auto-mark-done';
 import type { PullRequestSettlement } from '../settlement';
 import { PullRequestSettlementWiring } from '../settlement-wiring';
 
@@ -30,5 +31,15 @@ describe('PullRequestSettlementWiring', () => {
         wiring.observePullRequest('session', undefined, pullRequest('merged'));
         wiring.forgetSession('session');
         expect(wiring.pullRequest('session')).toBeUndefined();
+    });
+
+    it("forwards a forgotten Session to auto mark done, so its close sighting doesn't outlive it", () => {
+        const wiring = new PullRequestSettlementWiring(() => {});
+        const forgetSession = vi.fn();
+        wiring.attachAutoMarkDone({ forgetSession } as unknown as AutoMarkDone);
+
+        wiring.forgetSession('session');
+
+        expect(forgetSession).toHaveBeenCalledExactlyOnceWith('session');
     });
 });

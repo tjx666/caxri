@@ -189,4 +189,36 @@ describe('AutoMarkDone', () => {
         expect(settle).not.toHaveBeenCalled();
         sweep.dispose();
     });
+
+    it('forgets when it first saw a forgotten Session closed', () => {
+        vi.useFakeTimers();
+        const closedAtSighting = 10 * DAY_MS;
+        let now = closedAtSighting;
+        const settle = vi.fn(() => []);
+        const sweep = new AutoMarkDone({
+            database: {
+                attentionMarks: { settle },
+                listVisibleSessions: () => [session({ turnStartedAt: closedAtSighting + DAY_MS })],
+            },
+            logger: { write: vi.fn() },
+            now: () => now,
+            pullRequest: () => ({ state: 'closed' }),
+            send: vi.fn(),
+            settings: () => ({
+                'agentActivity.autoMarkDoneAfterInactivity': 'off',
+                'agentActivity.autoMarkDoneOnPullRequestClose': true,
+            }),
+        });
+        sweep.observePullRequest('session-1', { state: 'closed' } as never);
+        now = closedAtSighting + 2 * DAY_MS;
+        sweep.sweep();
+        // The turn began after the first sighting, so the remembered close keeps the row.
+        expect(settle).not.toHaveBeenCalled();
+
+        sweep.forgetSession('session-1');
+        sweep.sweep();
+        // A fresh sighting dates the close after that turn, which settles it.
+        expect(settle).toHaveBeenCalledOnce();
+        sweep.dispose();
+    });
 });

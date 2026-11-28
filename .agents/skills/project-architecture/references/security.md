@@ -246,7 +246,10 @@ XHR, and external loads reach the network, and its scripts can read any file und
 a Project page the whole root, dotfiles such as `.env` and `.git` included). That is the accepted
 single-user tradeoff, since the page comes from the user's own Project or Agent.
 `terminal.revealFileLink`'s `openInBrowser` action hands only an HTML page
-to `shell.openPath`, so a link cannot launch another file type's default application. Behavior is
+to `shell.openPath`, so a link cannot launch another file type's default application. It judges the
+resolved target, not the link's name: Main follows symlinks and requires a regular `.html` file,
+because a path outside every Project arrives from Server Core unresolved, and a `report.html`
+symlink to an `.app` or a script would otherwise launch it. Behavior is
 in [File preview](../../../../docs/file-preview.md#html).
 
 ## Accepted test seams

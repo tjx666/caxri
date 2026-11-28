@@ -6,11 +6,13 @@ import type {
     ProjectRecord,
     ProjectStatusOverview,
 } from '@caxri/protocol';
-import { Monitor } from 'lucide-react';
+import { Monitor, TriangleAlert } from 'lucide-react';
 
 import { usePolledQuery } from '@/hooks/use-polled-query';
 
 import { executeCommand } from '../../commands/execute';
+import { SurfaceErrorBoundary } from '../../components/surface-error-boundary';
+import { Button } from '../../components/ui/button';
 import { Tooltip } from '../../components/ui/tooltip';
 import type { TranslationKey } from '../../i18n';
 import { useTranslation } from '../../i18n';
@@ -232,7 +234,41 @@ function StatusBarContext({
     );
 }
 
+/**
+ * The status bar behind its own render guard. Its chips render live Server data in an always-mounted row, so without
+ * this a throw in one chip replaced the whole window, and the window's crash recovery only moves off a crashing
+ * Session: a throw from Project-level or global status data crashed again on every reload. Switching Session retries.
+ */
 export function StatusBar() {
+    const sessionId = useWorkbenchStore((state) => state.bootstrap?.selectedSessionId);
+    return (
+        <SurfaceErrorBoundary
+            fallback={({ reset }) => <StatusBarRenderFailure reset={reset} />}
+            resetKey={sessionId ?? 'no-session'}
+            scope="status-bar"
+        >
+            <StatusBarContent />
+        </SurfaceErrorBoundary>
+    );
+}
+
+function StatusBarRenderFailure({ reset }: { reset: () => void }) {
+    const { t } = useTranslation();
+    return (
+        <footer
+            role="alert"
+            className="statusbar col-span-full flex items-center gap-2 bg-surface px-2 text-[11px] text-muted"
+        >
+            <TriangleAlert aria-hidden="true" className="shrink-0 text-danger" size={12} />
+            <span className="min-w-0 truncate">{t('core.surfaceBoundary.message')}</span>
+            <Button size="inline" variant="link" onClick={reset}>
+                {t('common.retry')}
+            </Button>
+        </footer>
+    );
+}
+
+function StatusBarContent() {
     const { t } = useTranslation();
     const session = useSelectedSession();
     const workbenchProject = useSelectedWorkbenchProject();

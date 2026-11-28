@@ -232,6 +232,14 @@ export class AutoMarkDone {
         }
     }
 
+    /**
+     * Drops a deleted Session's first-closed sighting, which would otherwise outlive it for the rest of this Server
+     * Core.
+     */
+    forgetSession(sessionId: string): void {
+        this.closedSeenAt.delete(sessionId);
+    }
+
     dispose(): void {
         this.isDisposed = true;
         clearInterval(this.timer);

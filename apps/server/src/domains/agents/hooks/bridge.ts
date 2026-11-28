@@ -396,9 +396,10 @@ readIdentifiers(({ agentId, cwd, sessionId, toolUseId, turnId, worktreeCreateInt
 
 /**
  * Bump on every bridge script change, including a behavior-preserving one: same-version builds sharing the staged
- * bridge would otherwise keep rewriting each other's copy.
+ * bridge would otherwise keep rewriting each other's copy. `bridge-staging.test.ts` pins the staged content's digest to
+ * this number, so a change without a bump fails there.
  */
-const BRIDGE_VERSION = 28;
+const BRIDGE_VERSION = 29;
 
 const BRIDGE_WRAPPER = String.raw`#!/bin/sh
 bridge_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

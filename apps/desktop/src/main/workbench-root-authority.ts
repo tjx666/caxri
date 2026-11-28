@@ -15,6 +15,7 @@ import { dialog, shell } from 'electron';
 import type { DesktopServerConnection } from './connection/server-connection';
 import { confirmExternalOpen } from './external-documents/open-confirmation';
 import { readExternalFileSnapshot } from './external-documents/snapshot';
+import { resolvedBrowserPage } from './html-preview/browser-page';
 import { translateMain } from './locale';
 import type { PathBrowserOpenTarget } from './path-browser/authority';
 import { createPathBrowserAuthority } from './path-browser/authority';
@@ -390,7 +391,9 @@ export function createWorkbenchRootAuthority(options: WorkbenchRootAuthorityOpti
      *
      * `openInBrowser` opens an HTML page in the browser instead, also without that confirmation: Caxri reads nothing,
      * and the browser shows the page as it would from Finder. Any other file type is refused, so a link cannot launch
-     * an application or script through its default handler.
+     * an application or script through its default handler. The type is judged on the resolved target: a path outside
+     * every Project arrives lexical from Server Core, and a `report.html` symlink to an `.app` or a script would
+     * otherwise pass the name check and launch through LaunchServices.
      */
     async function revealTerminalFileLink({
         action,
@@ -404,12 +407,10 @@ export function createWorkbenchRootAuthority(options: WorkbenchRootAuthorityOpti
                 truncated: resolved.truncated,
             };
         if (action === 'openInBrowser') {
-            if (
-                (resolved.status === 'authorized' && resolved.kind !== 'file') ||
-                !isHtmlPreviewPath(resolved.path)
-            )
+            if (resolved.status === 'authorized' && resolved.kind !== 'file')
                 throw new CaxriError('VALIDATION', 'Only an HTML page opens in the browser');
-            const failure = await shell.openPath(resolved.path);
+            const page = await resolvedBrowserPage(resolved.path);
+            const failure = await shell.openPath(page);
             if (failure) throw new Error(failure);
             return { revealed: true as const };
         }

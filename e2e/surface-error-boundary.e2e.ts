@@ -27,8 +27,8 @@ const SURFACE_FAULT_KEY = 'caxri.test.surface-fault';
 test('a surface render failure stays local to its surface', async () => {
     // Per fault, React logs the caught render error and the boundary logs it again; Main mirrors both.
     allowE2EErrors([
-        { source: 'renderer', event: 'console', code: 'CONSOLE_ERROR', count: 6 },
-        { source: 'desktop', event: 'renderer.console_error', code: 'CONSOLE_ERROR', count: 6 },
+        { source: 'renderer', event: 'console', code: 'CONSOLE_ERROR', count: 8 },
+        { source: 'desktop', event: 'renderer.console_error', code: 'CONSOLE_ERROR', count: 8 },
     ]);
     const directory = await mkdtemp(join(tmpdir(), 'caxri-surface-boundary-e2e-'));
     const root = join(directory, 'project');
@@ -61,6 +61,19 @@ test('a surface render failure stays local to its surface', async () => {
         await terminalFailure.getByRole('button', { name: 'Retry' }).click();
         await expect(terminalFailure).toBeHidden();
         await expect(page.locator(VISIBLE_TERMINAL_INPUT)).toBeVisible();
+
+        // Status bar: always mounted chrome, so the row itself is replaced and the Terminal above keeps working.
+        await page.evaluate((key) => sessionStorage.setItem(key, 'status-bar'), SURFACE_FAULT_KEY);
+        await page.reload();
+        const statusBarFailure = page
+            .locator('footer.statusbar')
+            .getByText('This part of the window could not be displayed.');
+        await expect(statusBarFailure).toBeVisible();
+        await expect(crashHeading).toBeHidden();
+        await expect(page.locator(VISIBLE_TERMINAL_INPUT)).toBeVisible();
+        await page.locator('footer.statusbar').getByRole('button', { name: 'Retry' }).click();
+        await expect(statusBarFailure).toBeHidden();
+        await expect(page.locator('footer.statusbar[data-runtime-status]')).toBeVisible();
 
         // Settings page: the page header and navigation stay, only the content is replaced.
         await page.evaluate((key) => sessionStorage.setItem(key, 'settings'), SURFACE_FAULT_KEY);
