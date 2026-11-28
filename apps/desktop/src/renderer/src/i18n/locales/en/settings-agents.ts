@@ -110,7 +110,7 @@ export const settingsAgents = {
         'Multi-agent workflows at any effort, on models that offer it',
     'settings.chatDefaults.ultracodeValue.on': 'Ultracode on',
     'settings.chatDefaults.ultracodeValue.off': 'Ultracode off',
-    'settings.chatDefaults.noModels': 'Open a {{provider}} Chat once to choose from its models.',
+    'settings.chatDefaults.noModels': 'Open one {{provider}} Chat to choose from its models.',
     'settings.chatDefaults.override.launchArgs':
         'Initial arguments set {{value}}, so new Chats use that instead.',
     'settings.chatDefaults.override.environment':

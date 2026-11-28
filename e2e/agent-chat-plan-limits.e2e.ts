@@ -73,13 +73,11 @@ test("a running Claude Chat reports its plan's 5-hour and weekly limits and warn
         await expect(usageCard).toHaveCount(0);
 
         const pace = chat.locator('[data-agent-chat-plan-pace-alert]');
-        await expect(pace).toContainText(
-            'Weekly limit on track to run out: 39% left, resets in 5d',
-        );
+        await expect(pace).toContainText('Weekly limit may run out early: 39% left, resets in 5d');
         await page.screenshot({ path: testInfo.outputPath('claude-plan-pace-alert.png') });
         // Leave the pace alert first so the hover below is a fresh pointer entry, not a continuation.
         await page.mouse.move(1, 1);
-        await pace.getByText(/^Weekly limit on track to run out/u).hover();
+        await pace.getByText(/^Weekly limit may run out early/u).hover();
         await expect(page.locator('.tooltip-popup')).toContainText(
             'would still have about 73% left now',
         );
