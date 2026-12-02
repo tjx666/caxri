@@ -235,6 +235,8 @@ function parsePacket(
     }
     if (signal.agentContentOverflow !== undefined && signal.agentContentOverflow !== true)
         return { reason: 'invalidAgentDigest' };
+    // Server Core alone proves a continuation (`withStopTurn`, the work tracker); a hook never claims one.
+    if (signal.agentContinuedTurnId !== undefined) return { reason: 'invalidSignal' };
     const outcomeReason = validateTurnOutcomeSignal(signal);
     if (outcomeReason) return { reason: outcomeReason };
     const cwdReason = validateAgentCwd(signal);
@@ -276,6 +278,11 @@ function packetDiagnosticFields(packet: HookWirePacket) {
  * Antigravity's `Stop` carries only the conversation id, not the turn it ends. `agy` runs one turn per conversation at
  * a time, so a main-Agent `Stop` ends the turn its launch's first `PreInvocation` opened in the same conversation, and
  * takes that turn's id like every other provider's `Stop` does.
+ *
+ * A first call that arrives while that turn is still open continues it: agy drops a `Stop` sent while helpers still run
+ * (`fullyIdle: false`, see the bridge), then re-enters the model loop in the same conversation once they finish, with a
+ * new first call and a new step-count turn id. Without `agentContinuedTurnId` the delegation lifecycle read that as
+ * another turn replacing its task and settled it `answer_unavailable` (`turn_changed`) although agy went on to answer.
  */
 function withStopTurn(
     signal: HookWireSignal,
@@ -283,10 +290,16 @@ function withStopTurn(
 ): HookWireSignal {
     if (!launch || signal.agentId || signal.provider !== 'antigravity') return signal;
     if (signal.phase === 'turnStarted') {
+        const previous = launch.openTurn;
         launch.openTurn = signal.agentTurnId
             ? { agentSessionId: signal.agentSessionId, agentTurnId: signal.agentTurnId }
             : undefined;
-        return signal;
+        return previous &&
+            signal.agentTurnId &&
+            previous.agentSessionId === signal.agentSessionId &&
+            previous.agentTurnId !== signal.agentTurnId
+            ? { ...signal, agentContinuedTurnId: previous.agentTurnId }
+            : signal;
     }
     const { openTurn } = launch;
     if (

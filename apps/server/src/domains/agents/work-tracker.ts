@@ -283,8 +283,11 @@ export class AgentWorkTracker {
             if (signal.phase === 'turnStarted')
                 return { deferCompletion: false, outcome: 'accepted' };
         } else if (signal.phase === 'turnStarted') {
-            const continuedTurnId = this.workByTerminal.get(signal.terminalId)?.deferredParentFinish
-                ?.agentTurnId;
+            // A Claude parent resuming its deferred Stop, or an Antigravity turn re-entering after a Stop the bridge
+            // dropped (the hook server's `withStopTurn` proves it; a hook packet cannot carry the field).
+            const continuedTurnId =
+                this.workByTerminal.get(signal.terminalId)?.deferredParentFinish?.agentTurnId ??
+                signal.agentContinuedTurnId;
             this.parentStarted(signal.terminalId);
             return { deferCompletion: false, continuedTurnId };
         } else if (signal.phase === 'turnFailed') {

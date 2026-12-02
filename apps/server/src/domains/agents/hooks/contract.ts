@@ -100,7 +100,9 @@ export interface AgentLifecycleSignal {
      */
     agentTurnId?: string;
     /**
-     * Coordinator-only evidence: this parent resumed the exact Stop deferred behind tracked subagent work.
+     * Server-only evidence that this turn continues the named one rather than replacing it: a Claude parent resumed the
+     * exact Stop deferred behind tracked subagent work, or an Antigravity turn re-entered after a Stop the bridge
+     * dropped while helpers still ran. The hook boundary rejects a packet that carries it.
      */
     agentContinuedTurnId?: string;
     /**
