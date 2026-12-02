@@ -37,6 +37,68 @@ describe('AgentHookServer Antigravity Stop turn', () => {
         }
     });
 
+    it('marks a second turn in the same conversation as continuing the one no Stop ended yet', async () => {
+        const { server, socketPath, onSignal } = await createTestServer();
+        try {
+            const token = server.register('terminal-1', 'launch-1', 'antigravity');
+            const signal = (overrides: Record<string, unknown>) =>
+                send(
+                    socketPath,
+                    validPayload({
+                        token,
+                        provider: 'antigravity',
+                        agentSessionId: 'conversation-1',
+                        ...overrides,
+                    }),
+                );
+
+            // agy ignores (drops) a Stop while helpers still run, then re-enters the model loop with a new first call.
+            await signal({ phase: 'turnStarted', agentTurnId: 'step-0' });
+            await signal({ phase: 'turnStarted', agentTurnId: 'step-39' });
+            await signal({ phase: 'turnFinished' });
+            // That Stop ended the turn, so the next one starts fresh.
+            await signal({ phase: 'turnStarted', agentTurnId: 'step-41' });
+            // A turn in another conversation never continues this one.
+            await signal({
+                phase: 'turnStarted',
+                agentSessionId: 'conversation-2',
+                agentTurnId: 'step-0',
+            });
+
+            expect(
+                onSignal.mock.calls.map(([call]) => [call.agentTurnId, call.agentContinuedTurnId]),
+            ).toEqual([
+                ['step-0', undefined],
+                ['step-39', 'step-0'],
+                ['step-39', undefined],
+                ['step-41', undefined],
+                ['step-0', undefined],
+            ]);
+        } finally {
+            await server.close();
+        }
+    });
+
+    it('rejects a hook that claims a continuation itself', async () => {
+        const { server, socketPath, onSignal } = await createTestServer();
+        try {
+            const token = server.register('terminal-1', 'launch-1', 'antigravity');
+            await send(
+                socketPath,
+                validPayload({
+                    token,
+                    provider: 'antigravity',
+                    phase: 'turnStarted',
+                    agentTurnId: 'step-3',
+                    agentContinuedTurnId: 'step-0',
+                }),
+            );
+            expect(onSignal).not.toHaveBeenCalled();
+        } finally {
+            await server.close();
+        }
+    });
+
     it('leaves another provider and a turn without an id unchanged', async () => {
         const { server, socketPath, onSignal } = await createTestServer();
         try {

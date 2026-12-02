@@ -49,6 +49,28 @@ const INTERRUPTING_FAILURES: ReadonlySet<NonNullable<AgentDelegationSession['fai
     'target_changed',
 ]);
 
+/**
+ * Whether a task was cut short (`INTERRUPTING_FAILURES`) rather than failing at its work or still running.
+ */
+function isDelegationInterruption(entry: AgentDelegationSession): boolean {
+    return (
+        entry.status === 'interrupted' ||
+        (entry.status === 'failed' &&
+            entry.failure !== undefined &&
+            INTERRUPTING_FAILURES.has(entry.failure))
+    );
+}
+
+/**
+ * Settled endings the delegating Agent learns about only when its running turn reports them: a completed task, and one
+ * that finished but whose answer Caxri could not read (`answer_unavailable`). Both keep their row until that turn
+ * ends.
+ */
+const UNREPORTED_STATUSES: ReadonlySet<AgentDelegationSession['status']> = new Set([
+    'answer_unavailable',
+    'completed',
+]);
+
 const LIVE_DELEGATION_STATUSES: ReadonlySet<AgentDelegationSession['status']> = new Set([
     'awaiting_ready',
     'blocked',
@@ -70,8 +92,9 @@ export function delegatedBackgroundItemId(
 /**
  * Where a delegated task stands for the list: `attention` when it needs the user (asks them, failed, or was
  * interrupted), `live` while it still works or waits on its delegating Agent or a scheduled retry, `unreported` when it
- * completed during the Chat's running turn (`runningTurnStartedAt`), and `undefined` once it settled any other way
- * (completed before that turn, stopped by its caller, taken over), which removes it from the list.
+ * completed, or finished with an answer Caxri could not read, during the Chat's running turn (`runningTurnStartedAt`),
+ * and `undefined` once it settled any other way (completed before that turn, stopped by its caller, taken over), which
+ * removes it from the list.
  *
  * A completed task leaves because the Agent reports its result in the conversation, but the turn that delegated it
  * reports only when it ends. Until then the row is the only place the task shows (a consult takes no sidebar row), so
@@ -82,23 +105,41 @@ export function delegatedBackgroundState(
     runningTurnStartedAt?: number,
 ): 'attention' | 'live' | 'unreported' | undefined {
     if (isDelegationNeedsInput(entry) || isDelegationFailed(entry)) return 'attention';
-    if (
-        entry.status === 'interrupted' ||
-        (entry.status === 'failed' &&
-            entry.failure !== undefined &&
-            INTERRUPTING_FAILURES.has(entry.failure))
-    )
-        return 'attention';
+    if (isDelegationInterruption(entry)) return 'attention';
     if (LIVE_DELEGATION_STATUSES.has(entry.status) || isDelegationRetryPending(entry))
         return 'live';
     if (
         runningTurnStartedAt !== undefined &&
         entry.createdAt !== undefined &&
-        entry.status === 'completed' &&
+        UNREPORTED_STATUSES.has(entry.status) &&
         entry.createdAt >= runningTurnStartedAt
     )
         return 'unreported';
     return undefined;
+}
+
+/**
+ * Whether the delegating Agent already moved past an interruption or failure: after it settled, the same Chat delegated
+ * the same kind of task (`selection.type`) to the same Agent again. A rerun the Agent starts on its own is a new task
+ * in a new Session, so neither `collapseRetryChains` (it follows only Retry's `retriedAs`) nor the per-Session row sees
+ * it; without this the old "Interrupted" row kept asking for the user beside the rerun that replaced it. A question or
+ * approval that waits on the user is never superseded: only the user can answer it.
+ */
+function isSupersededByRerun(
+    entry: AgentDelegationSession,
+    delegated: readonly AgentDelegationSession[],
+): boolean {
+    if (!isDelegationInterruption(entry) && !isDelegationFailed(entry)) return false;
+    const settledAt = entry.settledAt ?? entry.createdAt;
+    if (settledAt === undefined || entry.provider === undefined) return false;
+    return delegated.some(
+        (other) =>
+            other.sessionId !== entry.sessionId &&
+            other.provider === entry.provider &&
+            other.selection?.type === entry.selection?.type &&
+            other.createdAt !== undefined &&
+            other.createdAt >= settledAt,
+    );
 }
 
 function taskKind(task: AgentChatTask): 'workflow' | 'subagent' | 'shell' {
@@ -130,6 +171,7 @@ export function agentChatBackgroundItems({
     for (const entry of delegated) {
         const state = delegatedBackgroundState(entry, runningTurnStartedAt);
         if (state === undefined) continue;
+        if (state === 'attention' && isSupersededByRerun(entry, delegated)) continue;
         const id = delegatedBackgroundItemId(entry);
         if (state === 'attention' && !isDelegationNeedsInput(entry) && dismissedIds.has(id))
             continue;
@@ -161,12 +203,11 @@ export function agentChatBackgroundItems({
 function isEarlierInterruption(item: AgentChatBackgroundItem, openedAt: number): boolean {
     if (item.kind !== 'delegated') return false;
     const { entry } = item;
-    const isInterruption =
-        entry.status === 'interrupted' ||
-        (entry.status === 'failed' &&
-            entry.failure !== undefined &&
-            INTERRUPTING_FAILURES.has(entry.failure));
-    return isInterruption && entry.settledAt !== undefined && entry.settledAt < openedAt;
+    return (
+        isDelegationInterruption(entry) &&
+        entry.settledAt !== undefined &&
+        entry.settledAt < openedAt
+    );
 }
 
 /**

@@ -94,6 +94,12 @@ describe('delegatedBackgroundState', () => {
             ),
         ).toBeUndefined();
     });
+
+    it('keeps a task whose answer could not be read until the running turn ends, like a completed one', () => {
+        const unreadable = entry('a', { createdAt: 200, status: 'answer_unavailable' });
+        expect(delegatedBackgroundState(unreadable, 100)).toBe('unreported');
+        expect(delegatedBackgroundState(unreadable, 300)).toBeUndefined();
+    });
 });
 
 describe('agentChatBackgroundItems', () => {
@@ -139,6 +145,80 @@ describe('agentChatBackgroundItems', () => {
             work: undefined,
         });
         expect(ids(items)).toEqual(['delegation:asking-child']);
+    });
+
+    it('drops an interruption or failure once the Agent delegated the same kind of task to the same Agent again', () => {
+        const review = {
+            provider: 'antigravity',
+            selection: { provider: 'antigravity', type: 'review' },
+        } as const;
+        const items = agentChatBackgroundItems({
+            delegated: [
+                entry('cut', {
+                    ...review,
+                    createdAt: 100,
+                    failure: 'target_changed',
+                    settledAt: 200,
+                    status: 'interrupted',
+                }),
+                entry('broke', {
+                    ...review,
+                    createdAt: 210,
+                    failure: 'provider_failed',
+                    settledAt: 220,
+                    status: 'failed',
+                }),
+                entry('rerun', { ...review, createdAt: 300 }),
+                // Another Agent, or another kind of task, does not replace them.
+                entry('other-agent', {
+                    createdAt: 50,
+                    failure: 'target_changed',
+                    provider: 'codex',
+                    selection: { provider: 'codex', type: 'review' },
+                    settledAt: 60,
+                    status: 'interrupted',
+                }),
+                entry('other-type', {
+                    createdAt: 50,
+                    failure: 'target_changed',
+                    provider: 'antigravity',
+                    selection: { provider: 'antigravity', type: 'second-opinion' },
+                    settledAt: 60,
+                    status: 'interrupted',
+                }),
+            ],
+            dismissedIds: NONE,
+            work: undefined,
+        });
+        expect(ids(items)).toEqual([
+            'delegation:other-agent',
+            'delegation:other-type',
+            'delegation:rerun',
+        ]);
+    });
+
+    it('keeps an interruption whose rerun started before it settled, and a question however many reruns follow', () => {
+        const items = agentChatBackgroundItems({
+            delegated: [
+                entry('cut', {
+                    createdAt: 100,
+                    failure: 'target_changed',
+                    provider: 'antigravity',
+                    settledAt: 400,
+                    status: 'interrupted',
+                }),
+                entry('asking', {
+                    createdAt: 100,
+                    failure: 'permission_required',
+                    provider: 'antigravity',
+                    status: 'blocked',
+                }),
+                entry('parallel', { createdAt: 300, provider: 'antigravity' }),
+            ],
+            dismissedIds: NONE,
+            work: undefined,
+        });
+        expect(ids(items)).toEqual(['delegation:cut', 'delegation:asking', 'delegation:parallel']);
     });
 
     it('keys a delegated row by its delegation so a retry in the same Session surfaces again', () => {

@@ -75,6 +75,16 @@ describe('Native Agent idle proof', () => {
         },
     );
 
+    it('passes the continuation the hook server proved through to the lifecycle', async () => {
+        const f = await fixture();
+        f.observe('turnStarted');
+        f.observe('turnStarted', { agentTurnId: 'step-39', agentContinuedTurnId: 'turn' });
+        expect(f.applied.at(-1)).toMatchObject({
+            agentTurnId: 'step-39',
+            agentContinuedTurnId: 'turn',
+        });
+    });
+
     it('does not treat a deferred parent Stop or another launch as an input-ready prompt', async () => {
         const f = await fixture();
         f.observe('turnStarted');
