@@ -365,4 +365,10 @@ export const cases = {
         recordingOwner: 'scenario',
         scenario: 'agent-chat-session-actions',
     },
+    'MOB-CHAT-SESSION-ACTIONS-02': {
+        desktopProfile: 'managed-by-isolated-e2e',
+        media: ['screenshot'],
+        recordingOwner: 'scenario',
+        scenario: 'agent-chat-self-naming-rename',
+    },
 } as const satisfies Record<string, MobileAndroidCaseDefinition>;

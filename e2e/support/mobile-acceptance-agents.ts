@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import process from 'node:process';
 
 import {
+    fakeAntigravityChatExecutableSource,
     fakeClaudeChatExecutableSource,
     fakeCodexChatExecutableSource,
 } from '../../apps/server/src/domains/agent-chat/__tests__/fixtures/fake-chat-executables.ts';
@@ -20,6 +21,13 @@ export async function fakeChatAgent(
     return createFakeAgentMode({
         userDataDir: userDataDirectory,
         providers: {
+            // Names its own conversations, so the phone hides Rename with AI (`MOB-CHAT-SESSION-ACTIONS-02`).
+            antigravity: {
+                executableSource: fakeAntigravityChatExecutableSource({
+                    stateDirectory: join(testDirectory, 'antigravity-sessions'),
+                    conversationHome: join(userDataDirectory, 'e2e-agents', 'home'),
+                }),
+            },
             claude: {
                 // Transcripts stay under the fake agent home, where the Server reads history and image originals back.
                 executableSource: fakeClaudeChatExecutableSource({

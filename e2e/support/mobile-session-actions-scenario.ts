@@ -94,3 +94,37 @@ export async function executeMobileSessionActionsScenario(
         await fixture.stop();
     }
 }
+
+/**
+ * `MOB-CHAT-SESSION-ACTIONS-02`: Rename on the phone offers no Rename with AI for an Agent that names its own
+ * conversations (Antigravity, issue #4221), while typing a name by hand stays available.
+ */
+export async function executeMobileSelfNamingRenameScenario(
+    environment: MobileAgentScenarioEnvironment,
+    artifacts: string[],
+): Promise<void> {
+    const { serial } = environment;
+    const fixture = await createMobileAcceptanceFixture({
+        chatProvider: 'antigravity',
+        mode: 'agent-chat',
+        serial,
+    });
+    try {
+        const sessionId = fixture.allowedSessionId;
+        if (!sessionId) throw new Error('Chat fixture is unavailable');
+        await fixture.pair();
+        await waitForCheck(serial, `session-row-${sessionId}`);
+
+        await tapMobileCheck(serial, `session-row-${sessionId}`, { isLongPress: true });
+        await waitForCheck(serial, 'session-action-rename');
+        await tapMobileCheckByBounds(serial, 'session-action-rename');
+        await waitForCheck(serial, 'session-rename-input');
+        await waitForCheck(serial, 'session-rename-save');
+        await waitForNoCheck(serial, 'session-rename-ai');
+        await capture(environment, 'rename-without-ai', artifacts);
+        await tapMobileCheckByBounds(serial, 'session-rename-cancel');
+        await finish(environment, artifacts, { manualRename: 'offered', renameWithAi: 'hidden' });
+    } finally {
+        await fixture.stop();
+    }
+}
