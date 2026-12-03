@@ -90,7 +90,8 @@ directory recency cannot separate simultaneous same-directory conversations. The
 probe reports no identity or activity of its own, and a missing, empty, oversized,
 multi-line, or unparseable value leaves the current title untouched. Caxri's own
 automatic Session naming stays off for Grok, which has no native rename to
-synchronize a generated name back into the provider.
+synchronize a generated name back into the provider. Rename with AI is not offered
+either (`capabilities.titleSuggestion` is `false`); the user renames by hand.
 
 ## Verification boundaries
 

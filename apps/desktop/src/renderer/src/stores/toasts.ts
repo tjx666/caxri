@@ -285,6 +285,16 @@ const messageReasons: ReadonlyArray<readonly [RegExp, TranslationKey]> = [
     [/\bGitHub API rate limit reached\b/u, 'toasts.failure.githubRateLimited'],
     [/\bGitHub CLI is not (?:logged|signed) in\b/u, 'toasts.failure.githubSignedOut'],
     [/\bGitHub CLI is not available on PATH\b/u, 'toasts.failure.githubCliMissing'],
+    /**
+     * `session.suggestTitle` rejects these as `UNAVAILABLE`, whose generic reason reads "Caxri is not ready yet" and
+     * sent users looking for a startup problem (issue #4221).
+     */
+    [
+        /\bNot enough conversation to name this Session yet\b/u,
+        'toasts.failure.titleNeedsConversation',
+    ],
+    [/\bThis Session has no Agent conversation to name\b/u, 'toasts.failure.titleNoAgent'],
+    [/\bnames its own conversations\b/u, 'toasts.failure.titleAgentNamesItself'],
 ];
 
 /**

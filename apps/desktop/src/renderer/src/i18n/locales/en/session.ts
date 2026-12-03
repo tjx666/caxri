@@ -189,6 +189,8 @@ export const session = {
     'session.agent.conversationIdCopied': 'Conversation ID copied',
     'session.agent.noTranscript': 'This Agent keeps no on-disk transcript',
     'session.rename.noConversation': 'This Session has no Agent conversation to name it from.',
+    'session.rename.agentNamesItself':
+        '{{agent}} names its own conversations, so this Session can only be renamed by hand.',
 
     // Restore what the last quit stopped
     'session.quitRestore.noticeOne': '{{count}} Session was stopped at the last quit, {{when}}.',

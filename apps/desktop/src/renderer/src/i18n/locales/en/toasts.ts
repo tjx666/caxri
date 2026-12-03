@@ -43,6 +43,10 @@ export const toasts = {
     'toasts.failure.githubSignedOut':
         'GitHub CLI is not signed in. Run gh auth login, then try again.',
     'toasts.failure.githubCliMissing': 'GitHub CLI (gh) is not installed or not on PATH.',
+    'toasts.failure.titleNeedsConversation':
+        'There is not enough conversation to name it from yet.',
+    'toasts.failure.titleNoAgent': 'It has no Agent conversation to name it from.',
+    'toasts.failure.titleAgentNamesItself': 'This Agent names its own conversations.',
     'toasts.muteFailed': 'Unable to mute notifications',
 
     // stores/toast-actions.ts: follow-up buttons

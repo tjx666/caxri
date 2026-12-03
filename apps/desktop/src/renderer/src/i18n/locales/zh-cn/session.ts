@@ -183,6 +183,7 @@ export const session: TranslatedNamespace<typeof source> = {
     'session.agent.conversationIdCopied': '已复制对话 ID',
     'session.agent.noTranscript': '此 Agent 不在磁盘上保存对话记录',
     'session.rename.noConversation': '此会话没有可用于命名的 Agent 对话。',
+    'session.rename.agentNamesItself': '{{agent}} 会自行为对话命名，此会话只能手动重命名。',
 
     // Restore what the last quit stopped
     'session.quitRestore.noticeOne': '上次退出时停止了 {{count}} 个会话（{{when}}）。',

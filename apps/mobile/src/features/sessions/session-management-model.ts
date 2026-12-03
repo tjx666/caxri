@@ -1,11 +1,18 @@
 import type { AgentChatContinuationTarget, AgentProvider } from '@caxri/protocol';
-import { sessionRenameTitleSchema } from '@caxri/protocol';
+import { agentProviderCatalog, sessionRenameTitleSchema } from '@caxri/protocol';
 
 import type { showToast } from '../../components/toast-store';
 import type { Translate } from '../../i18n';
 import { resetText } from '../agent-chat/agent-chat-plan-limits';
 import { mobileErrorMessage } from '../connection/mobile-error-message';
 import type { MobileTerminal } from './session-model';
+
+/**
+ * Whether Rename with AI is offered: the Session needs a primary Agent, and Antigravity and Grok Build name their own
+ * conversations, so the Server can only refuse them (issue #4221).
+ */
+export const canSuggestSessionTitle = (provider: AgentProvider | undefined): boolean =>
+    provider !== undefined && agentProviderCatalog[provider].capabilities.titleSuggestion;
 
 /**
  * Validates a rename draft with the Server's own schema, so the Save button disables exactly when the Server would

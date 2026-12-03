@@ -1,4 +1,5 @@
-import type { SessionRecord } from '@caxri/protocol';
+import type { SessionRecord, TerminalRecord } from '@caxri/protocol';
+import { agentProviderCatalog } from '@caxri/protocol';
 
 /**
  * What ending a rename editor should do with its draft.
@@ -42,12 +43,20 @@ export function syncUntouchedRenameDraft(
 
 /**
  * Whether the Server can generate a name for this Session: `session.suggestTitle` reads the primary Agent's
- * conversation, and a Shell-only Session has none, so offering the action there only produces a failure toast.
+ * conversation, and a Shell-only Session has none, so offering the action there only produces a failure toast. Neither
+ * does a provider that names its own conversations (Antigravity, Grok Build; issue #4221).
+ *
+ * @param session The Session the action would name.
+ * @param terminal The row's Agent Terminal. Only the primary Agent's provider decides; any other Terminal, or none
+ *   loaded yet, leaves the answer to the Server.
  */
 export function canSuggestSessionTitle(
     session: Pick<SessionRecord, 'primaryAgentTerminalId'>,
+    terminal: Pick<TerminalRecord, 'id' | 'provider'> | undefined,
 ): boolean {
-    return session.primaryAgentTerminalId !== undefined;
+    if (session.primaryAgentTerminalId === undefined) return false;
+    if (terminal?.id !== session.primaryAgentTerminalId || !terminal.provider) return true;
+    return agentProviderCatalog[terminal.provider].capabilities.titleSuggestion;
 }
 
 /**

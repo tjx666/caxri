@@ -223,7 +223,7 @@ export function AgentActivityRowTrigger({
     worktreeProject: ProjectRecord | undefined;
 }) {
     const { project, session, terminal } = row;
-    const canSuggest = canSuggestSessionTitle(session);
+    const canSuggest = canSuggestSessionTitle(session, terminal);
     const { viewportReference, textReference, setHovered, setFocused } = titleScroll;
     const note = agentActivityStatusNote(row, showExcerpts);
     return (

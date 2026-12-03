@@ -250,8 +250,10 @@ export function ActiveSessionRow({
         label.title,
         renaming || menuOpen,
     );
+    const canSuggest = canSuggestSessionTitle(session, terminal);
     const sessionCard = (
         <SessionRowTrigger
+            canSuggest={canSuggest}
             session={session}
             rowId={rowId}
             nested={nested}
@@ -283,7 +285,7 @@ export function ActiveSessionRow({
                     onCommit={onCommitRename}
                     onCancel={onCancelRename}
                     onSuggest={suggestRename}
-                    canSuggest={canSuggestSessionTitle(session)}
+                    canSuggest={canSuggest}
                     suggesting={renameSuggesting}
                 />
             ) : (

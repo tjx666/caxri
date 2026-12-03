@@ -54,9 +54,28 @@ describe('syncUntouchedRenameDraft', () => {
 });
 
 describe('canSuggestSessionTitle', () => {
+    const session = { primaryAgentTerminalId: 'terminal-1' };
+
     it('requires a primary Agent', () => {
-        expect(canSuggestSessionTitle({ primaryAgentTerminalId: 'terminal-1' })).toBe(true);
-        expect(canSuggestSessionTitle({ primaryAgentTerminalId: undefined })).toBe(false);
+        expect(canSuggestSessionTitle(session, undefined)).toBe(true);
+        expect(canSuggestSessionTitle({ primaryAgentTerminalId: undefined }, undefined)).toBe(
+            false,
+        );
+    });
+
+    it.each([
+        ['claude', true],
+        ['codex', true],
+        ['grok', false],
+        ['antigravity', false],
+    ] as const)('offers it for a %s primary Agent: %s', (provider, expected) => {
+        expect(canSuggestSessionTitle(session, { id: 'terminal-1', provider })).toBe(expected);
+    });
+
+    it("leaves the answer to the Server when the row's Terminal is not the primary Agent", () => {
+        expect(canSuggestSessionTitle(session, { id: 'terminal-2', provider: 'antigravity' })).toBe(
+            true,
+        );
     });
 });
 

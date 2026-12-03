@@ -112,6 +112,11 @@ The metadata probe reads the bound conversation's `title` from
 itself; the same row's `preview` holds the raw first prompt and is never read. An unbound Terminal
 reads no title, and a missing or invalid value leaves the current title untouched.
 
+Caxri generates no title of its own for Antigravity: Rename with AI is not offered
+(`capabilities.titleSuggestion` is `false`), because a generator would need `agy -p`, which saves
+every call as a new conversation in the user's `agy` history. A conversation `agy` never titled
+keeps its Session `Untitled` until the user renames it by hand.
+
 ## Chat
 
 A Chat runs `agy acp` and speaks ACP v1 through the shared ACP client; [Agent Chat](agent-chat.md#acp-mapping)

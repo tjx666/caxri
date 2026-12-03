@@ -125,6 +125,12 @@ export interface AgentProviderCatalogEntry {
         chatSideQuestion: boolean;
         messaging: boolean;
         nativeRename: boolean;
+        /**
+         * Whether Caxri can generate a Session title from this provider's conversation (`session.suggestTitle`, Rename
+         * with AI). A provider without it names its conversation itself and Caxri only adopts that title, so the action
+         * is not offered: it could only fail.
+         */
+        titleSuggestion: boolean;
     };
     /**
      * Human-readable name shown in the Renderer (e.g. Settings, Create Session dialog).
@@ -177,6 +183,7 @@ export const agentProviderCatalog: Record<AgentProvider, AgentProviderCatalogEnt
             chatSideQuestion: true,
             messaging: true,
             nativeRename: true,
+            titleSuggestion: true,
         },
         defaultLaunchArgs: ['--dangerously-skip-permissions'],
         displayName: 'Claude',
@@ -203,6 +210,7 @@ export const agentProviderCatalog: Record<AgentProvider, AgentProviderCatalogEnt
             chatSideQuestion: true,
             messaging: true,
             nativeRename: true,
+            titleSuggestion: true,
         },
         defaultLaunchArgs: ['--dangerously-bypass-approvals-and-sandbox'],
         displayName: 'Codex',
@@ -236,6 +244,7 @@ export const agentProviderCatalog: Record<AgentProvider, AgentProviderCatalogEnt
             chatSideQuestion: false,
             messaging: false,
             nativeRename: false,
+            titleSuggestion: false,
         },
         defaultLaunchArgs: ['--yolo'],
         displayName: 'Grok Build',
@@ -267,6 +276,7 @@ export const agentProviderCatalog: Record<AgentProvider, AgentProviderCatalogEnt
             chatSideQuestion: false,
             messaging: false,
             nativeRename: false,
+            titleSuggestion: false,
         },
         defaultLaunchArgs: ['--dangerously-skip-permissions'],
         displayName: 'Antigravity',
