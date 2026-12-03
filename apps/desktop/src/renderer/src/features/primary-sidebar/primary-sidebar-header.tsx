@@ -18,17 +18,51 @@ const NO_DRAG = { WebkitAppRegion: 'no-drag' } as CSSProperties;
 const MAX_BADGE_COUNT = 99;
 
 /**
- * Switches the side bar between the Project tree and the Activity queue, and carries the queue's own tally.
+ * The Activity queue's own tally, mounted only while the queue is showing.
  *
- * The badge is the reason this lives in the header rather than inside Activity: it has to be legible while the tree is
- * showing, which is exactly when the queue is unmounted. {@link useAgentAttentionCount} counts the Sessions with Pending
- * Attention through the same grouping the queue's "Needs attention" group uses, so the two agree without the badge
- * depending on the queue existing.
+ * In the Project tree a permanent count competed for attention after the user had deliberately chosen the tree, whose
+ * Project headings already carry their own attention dot. Mounting it only in Activity mode also keeps the tree from
+ * subscribing to the attention count. {@link useAgentAttentionCount} counts the Sessions with Pending Attention through
+ * the same grouping the queue's "Needs attention" group uses, so the two agree.
  */
-function ActivityModeToggle({ isActivityMode }: { isActivityMode: boolean }) {
+function ActivityAttentionBadge() {
     const attentionCount = useAgentAttentionCount();
     const { t } = useTranslation();
     const badge = attentionCount > MAX_BADGE_COUNT ? `${MAX_BADGE_COUNT}+` : String(attentionCount);
+
+    return (
+        <>
+            {attentionCount > 0 && (
+                <span
+                    aria-hidden="true"
+                    className="primary-sidebar-activity-badge absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-badge px-1 text-[10px] leading-none font-semibold text-badge-foreground tabular-nums ring-2 ring-surface"
+                    data-activity-badge={badge}
+                >
+                    {badge}
+                </span>
+            )}
+            {/* The badge is `aria-hidden` because "3" alone says nothing; the count reaches assistive technology
+                here instead, where it can carry its own noun. */}
+            <span className="sr-only">
+                {attentionCount === 0
+                    ? t('primarySidebar.header.attentionNone')
+                    : t(
+                          attentionCount === 1
+                              ? 'primarySidebar.header.attentionOne'
+                              : 'primarySidebar.header.attentionOther',
+                          { count: attentionCount },
+                      )}
+            </span>
+        </>
+    );
+}
+
+/**
+ * Switches the side bar between the Project tree and the Activity queue; in Activity mode it also carries the queue's
+ * tally ({@link ActivityAttentionBadge}).
+ */
+function ActivityModeToggle({ isActivityMode }: { isActivityMode: boolean }) {
+    const { t } = useTranslation();
 
     return (
         <CommandTooltip commandId="primarySidebar.toggleActivity">
@@ -53,27 +87,7 @@ function ActivityModeToggle({ isActivityMode }: { isActivityMode: boolean }) {
                  * `features/agent-inbox/`).
                  */}
                 <ListTodo size={14} />
-                {attentionCount > 0 && (
-                    <span
-                        aria-hidden="true"
-                        className="primary-sidebar-activity-badge absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-badge px-1 text-[10px] leading-none font-semibold text-badge-foreground tabular-nums ring-2 ring-surface"
-                        data-activity-badge={badge}
-                    >
-                        {badge}
-                    </span>
-                )}
-                {/* The badge is `aria-hidden` because "3" alone says nothing; the count reaches assistive technology
-                    here instead, where it can carry its own noun. */}
-                <span className="sr-only">
-                    {attentionCount === 0
-                        ? t('primarySidebar.header.attentionNone')
-                        : t(
-                              attentionCount === 1
-                                  ? 'primarySidebar.header.attentionOne'
-                                  : 'primarySidebar.header.attentionOther',
-                              { count: attentionCount },
-                          )}
-                </span>
+                {isActivityMode && <ActivityAttentionBadge />}
             </Button>
         </CommandTooltip>
     );

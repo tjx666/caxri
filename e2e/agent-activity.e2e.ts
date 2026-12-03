@@ -159,8 +159,8 @@ test('Activity groups every Project’s Sessions attention-first and clears a re
         // with the mode this test toggles.
         const activityToggle = page.locator('.primary-sidebar-activity-toggle');
         await expect(activityToggle).toHaveAttribute('aria-label', 'Show Activity');
-        // Three Sessions have Pending Attention. There is no retention window: the oldest one still counts.
-        await expect(activityToggle.locator('.primary-sidebar-activity-badge')).toHaveText('3');
+        // The tally belongs to the queue: the Project tree shows the toggle without it.
+        await expect(activityToggle.locator('.primary-sidebar-activity-badge')).toHaveCount(0);
 
         /*
          * Focus a tree row first, so the toggle below has something to lose. The body that leaves is unmounted, taking
@@ -176,6 +176,8 @@ test('Activity groups every Project’s Sessions attention-first and clears a re
         await page.keyboard.press('Meta+Alt+u');
         await expect(activityToggle).toHaveAttribute('aria-label', 'Show Projects');
         await expect(activityToggle).toHaveAttribute('aria-pressed', 'true');
+        // Three Sessions have Pending Attention. There is no retention window: the oldest one still counts.
+        await expect(activityToggle.locator('.primary-sidebar-activity-badge')).toHaveText('3');
         await expect
             .poll(() =>
                 page.evaluate(() => {
@@ -560,7 +562,12 @@ test('Activity groups every Project’s Sessions attention-first and clears a re
 
         await activityToggle.click();
         await expect(activityToggle).toHaveAttribute('aria-pressed', 'false');
+        await expect(activityToggle.locator('.primary-sidebar-activity-badge')).toHaveCount(0);
         await expect(projectTree).toBeVisible();
+        await page.screenshot({
+            path: test.info().outputPath('project-tree-toggle-without-badge.png'),
+            mask: [page.locator('.xterm')],
+        });
         await expect(page.getByRole('tree', { name: 'Activity' })).toHaveCount(0);
     } finally {
         await closeAppQuietly(running.app);
