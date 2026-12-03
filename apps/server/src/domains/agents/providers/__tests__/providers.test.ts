@@ -1,4 +1,4 @@
-import { agentProviderIds } from '@caxri/protocol';
+import { agentProviderCatalog, agentProviderIds } from '@caxri/protocol';
 import { describe, expect, it } from 'vitest';
 
 import { agentProviders } from '..';
@@ -30,6 +30,18 @@ describe('Agent provider Runtime descriptors', () => {
             ),
         ).toEqual(new Set(['claude', 'codex']));
     });
+
+    /**
+     * Clients read `capabilities.titleSuggestion` to offer Rename with AI, so it must match the Server's generator.
+     */
+    it.each(agentProviderIds)(
+        'advertises title suggestion for %s only with a generator',
+        (provider) => {
+            expect(agentProviderCatalog[provider].capabilities.titleSuggestion).toBe(
+                agentProviders[provider].generateTitle !== undefined,
+            );
+        },
+    );
 
     it.each([
         ['claude', ['--resume', 'provider-session-1']],

@@ -1,9 +1,12 @@
+import { agentProviderCatalog } from '@caxri/protocol';
+
 import { translate } from '../../i18n';
 import { isPrimarySidebarShown, useChromeLayoutStore } from '../../stores/chrome-layout';
 import { requestSessionRename } from '../../stores/dialogs';
-import { getSelectedSession } from '../../stores/selectors';
+import { getBootstrap, getSelectedSession } from '../../stores/selectors';
 import { pushToast } from '../../stores/toasts';
 import { canSuggestSessionTitle } from '../primary-sidebar/session-rename-draft';
+import { sessionAgentTerminal } from './session-agent-terminal';
 
 /**
  * Puts the selected Session's sidebar row into rename mode. The rename editor _is_ that row, so a hidden Primary Side
@@ -32,8 +35,16 @@ export function renameSession(sessionId: string): void {
 export function renameSelectedSessionWithAi(): void {
     const session = getSelectedSession();
     if (!session) return;
-    if (!canSuggestSessionTitle(session)) {
-        pushToast('info', translate('session.rename.noConversation'));
+    const terminal = sessionAgentTerminal(session, getBootstrap()?.terminals ?? []);
+    if (!canSuggestSessionTitle(session, terminal)) {
+        pushToast(
+            'info',
+            session.primaryAgentTerminalId !== undefined && terminal?.provider
+                ? translate('session.rename.agentNamesItself', {
+                      agent: agentProviderCatalog[terminal.provider].displayName,
+                  })
+                : translate('session.rename.noConversation'),
+        );
         return;
     }
     if (!isPrimarySidebarShown(useChromeLayoutStore.getState()))

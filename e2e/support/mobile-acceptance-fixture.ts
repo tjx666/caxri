@@ -94,7 +94,7 @@ interface CreateMobileAcceptanceFixtureInput {
     /**
      * The provider an `agent-chat` fixture opens its Chat with. Defaults to Codex.
      */
-    chatProvider?: 'claude' | 'codex';
+    chatProvider?: 'antigravity' | 'claude' | 'codex';
     /**
      * Scripted turns for the fake Claude (`fake-claude-script.ts`), played when the Chat sends a turn's prompt.
      */

@@ -49,6 +49,20 @@ describe('failure notice in a locale the Server does not write', () => {
         },
     );
 
+    it.each([
+        ['Not enough conversation to name this Session yet', '对话内容还不够，暂时无法命名。'],
+        ['This Session has no Agent conversation to name', '此会话没有可用于命名的 Agent 对话。'],
+        ['Antigravity names its own conversations', '该 Agent 会自行为对话命名。'],
+    ])('names the real reason a title suggestion failed: %s', (serverMessage, reason) => {
+        expect(
+            describeFailureNotice(
+                new CaxriError('UNAVAILABLE', serverMessage),
+                '无法为此会话命名',
+                translate,
+            ).message,
+        ).toBe(`无法为此会话命名：${reason}`);
+    });
+
     it('never leaves English or an English period in the toast sentence', () => {
         const { message } = describeFailureNotice(
             new Error('socket hang up'),

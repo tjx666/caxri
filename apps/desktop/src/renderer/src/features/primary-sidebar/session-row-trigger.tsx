@@ -6,10 +6,13 @@ import type { SessionRecord } from '@caxri/protocol';
 import { cn } from '../../lib/utilities';
 import { activateSessionRow } from '../session/session-commands';
 import type { SessionOrderController } from './hooks/use-session-order';
-import { canSuggestSessionTitle } from './session-rename-draft';
 import { sessionRowKeyShortcuts } from './session-row-key-shortcuts';
 
 interface SessionRowTriggerProperties extends ComponentProps<'div'> {
+    /**
+     * Whether `Shift+Enter` asks for an AI name; see `canSuggestSessionTitle`.
+     */
+    canSuggest: boolean;
     session: SessionRecord;
     /**
      * The tree row id. Defaults to the Session id; the Pinned group passes a namespaced one so its copy of a pinned
@@ -52,6 +55,7 @@ interface SessionRowTriggerProperties extends ComponentProps<'div'> {
  * announce itself as not selected, which is a worse lie than announcing one Session's selection twice.
  */
 export function SessionRowTrigger({
+    canSuggest,
     children,
     session,
     rowId: explicitRowId,
@@ -72,7 +76,6 @@ export function SessionRowTrigger({
      * destructured prop, and one such default silently leaves the whole component unoptimized.
      */
     const rowId = explicitRowId ?? session.id;
-    const canSuggest = canSuggestSessionTitle(session);
     const canReorder = !nested && !renaming;
     const trigger = (
         <div

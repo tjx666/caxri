@@ -3,11 +3,24 @@ import { describe, expect, it, vi } from 'vitest';
 import type { showToast } from '../../../components/toast-store';
 import type { Translate } from '../../../i18n';
 import {
+    canSuggestSessionTitle,
     continuationChoices,
     sessionForkBlocker,
     sessionRenameDraft,
     showArchiveUndo,
 } from '../session-management-model';
+
+describe('canSuggestSessionTitle', () => {
+    it.each([
+        ['claude', true],
+        ['codex', true],
+        ['grok', false],
+        ['antigravity', false],
+        [undefined, false],
+    ] as const)('offers Rename with AI for %s: %s', (provider, expected) => {
+        expect(canSuggestSessionTitle(provider)).toBe(expected);
+    });
+});
 
 describe('sessionRenameDraft', () => {
     it('returns the trimmed title for a valid change', () => {

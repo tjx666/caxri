@@ -434,6 +434,7 @@ export class SessionAutoNamingService {
         let reason:
             | 'completed'
             | 'noAgent'
+            | 'unsupported'
             | 'insufficientContext'
             | 'rejected'
             | 'skipped'
@@ -455,6 +456,17 @@ export class SessionAutoNamingService {
                 );
             }
             provider = terminal.provider;
+            /**
+             * Antigravity and Grok Build name their own conversations and keep no transcript this service can read, so
+             * a request for them could only fail later as `insufficientContext` (issue #4221).
+             */
+            if (!agentProviderCatalog[terminal.provider].capabilities.titleSuggestion) {
+                reason = 'unsupported';
+                throw new CaxriError(
+                    'UNAVAILABLE',
+                    `${agentProviderCatalog[terminal.provider].displayName} names its own conversations`,
+                );
+            }
             const terminalProvider = terminal.provider;
             const sampled = await this.executions.run(async () => {
                 signal?.throwIfAborted();

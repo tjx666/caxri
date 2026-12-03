@@ -40,6 +40,9 @@ export const toasts: TranslatedNamespace<typeof source> = {
     'toasts.failure.githubRateLimited': '已达到 GitHub API 限额，请等额度恢复后重试。',
     'toasts.failure.githubSignedOut': 'GitHub CLI 未登录，请运行 gh auth login 后重试。',
     'toasts.failure.githubCliMissing': '未找到 GitHub CLI（gh），请先安装。',
+    'toasts.failure.titleNeedsConversation': '对话内容还不够，暂时无法命名。',
+    'toasts.failure.titleNoAgent': '此会话没有可用于命名的 Agent 对话。',
+    'toasts.failure.titleAgentNamesItself': '该 Agent 会自行为对话命名。',
     'toasts.muteFailed': '无法静音通知',
 
     'toasts.action.copyDetails': '复制详细信息',

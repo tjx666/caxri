@@ -475,7 +475,7 @@ async function sessionRowMenu({
             onSelect: onBeginRename,
         },
         renameWithAi: onSuggestRename &&
-            canSuggestSessionTitle(session) && {
+            canSuggestSessionTitle(session, primaryTerminal) && {
                 label: translate('primarySidebar.sessionMenu.renameWithAi'),
                 shortcut: 'shift+enter',
                 onSelect: onSuggestRename,

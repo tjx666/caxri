@@ -28,12 +28,12 @@ const CONVERSATION = {
     recent: [],
 };
 
-async function fixture() {
+async function fixture(provider: 'antigravity' | 'codex' = 'codex') {
     const directory = await mkdtemp(join(tmpdir(), 'caxri-title-suggestion-'));
     const database = new CaxriDatabase(join(directory, 'state.db'));
     const projectId = database.createProject(directory).id;
-    const created = database.createSession(projectId, 'codex', directory);
-    database.rebindAgentSession(created.terminal!.id, 'codex', 'fixture-agent');
+    const created = database.createSession(projectId, provider, directory);
+    database.rebindAgentSession(created.terminal!.id, provider, 'fixture-agent');
     const agents = new AgentService(
         undefined,
         createPendingAgentAdapters({
@@ -122,6 +122,20 @@ describe('Session title suggestion', () => {
         });
         expect(generate).not.toHaveBeenCalled();
         expect(suggestionReasons(f.log)).toEqual(['insufficientContext']);
+    });
+
+    it('rejects a provider that names its own conversations without reading it', async () => {
+        const f = await fixture('antigravity');
+        const read = vi.spyOn(agentFunctions, 'readAgentTitleMessages');
+        const generate = vi.spyOn(f.agents, 'generateTitle');
+
+        await expect(f.service.suggestTitle(f.sessionId)).rejects.toMatchObject({
+            code: 'UNAVAILABLE',
+            message: 'Antigravity names its own conversations',
+        });
+        expect(read).not.toHaveBeenCalled();
+        expect(generate).not.toHaveBeenCalled();
+        expect(suggestionReasons(f.log)).toEqual(['unsupported']);
     });
 
     it('records a provider failure with its closed cause', async () => {

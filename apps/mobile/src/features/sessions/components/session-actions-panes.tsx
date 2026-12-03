@@ -13,7 +13,11 @@ import type { MobileTheme } from '../../../theme/tokens';
 import { mobileAgentDisplayName } from '../agent-display-name';
 import { useContinuationTargets } from '../hooks/use-continuation-targets';
 import type { useSessionManagement } from '../hooks/use-session-management';
-import { continuationChoices, sessionRenameDraft } from '../session-management-model';
+import {
+    canSuggestSessionTitle,
+    continuationChoices,
+    sessionRenameDraft,
+} from '../session-management-model';
 import type { MobileSessionItem } from '../session-model';
 
 type Management = ReturnType<typeof useSessionManagement>;
@@ -72,7 +76,7 @@ export const SessionRenamePane = ({
                 testID="session-rename-input"
                 value={draft}
             />
-            {session.primaryTerminal?.provider ? (
+            {canSuggestSessionTitle(session.primaryTerminal?.provider) ? (
                 <SheetAction
                     busy={isSuggesting}
                     disabled={isBusy}
