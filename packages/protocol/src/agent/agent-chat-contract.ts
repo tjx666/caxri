@@ -271,7 +271,7 @@ export const agentChatItemSchema = z.discriminatedUnion('type', [
          * plugin, and command names stay as the provider wrote them.
          */
         heading: agentChatNoticeHeadingSchema.optional(),
-        message: z.string().max(2_000).optional(),
+        message: z.string().max(MAX_AGENT_CHAT_OUTPUT_LENGTH).optional(),
         /**
          * For `compacted`: how large the context was before and after, and whether the user or the provider started it,
          * when the provider reports them (Claude Code's `compact_metadata`) or Caxri can read them off the usage on

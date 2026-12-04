@@ -66,7 +66,7 @@ describe('Codex feedback notices', () => {
         );
         expect(failed.items).toEqual([
             {
-                id: 'codex-hook:t1:preToolUse:0:1700000000000:0',
+                id: 'codex-hook:t1:preToolUse:0:1700000000000',
                 turnId: 't1',
                 type: 'notice',
                 kind: 'error',
@@ -126,14 +126,12 @@ describe('Codex feedback notices', () => {
         });
     });
 
-    it('splits long feedback into notices instead of cutting it', () => {
+    it('keeps long feedback whole in one notice, so one failure reads as one', () => {
         const text = 'x'.repeat(4_500);
         const { items } = notice('hook/completed', {
             run: hookRun('failed', [{ kind: 'error', text }]),
         });
-        expect(items.map((item) => (item?.type === 'notice' ? item.message?.length : 0))).toEqual([
-            2_000, 2_000, 500,
-        ]);
+        expect(items).toEqual([expect.objectContaining({ type: 'notice', message: text })]);
     });
 
     it('puts a warning in the running turn once, however often Codex repeats it', () => {

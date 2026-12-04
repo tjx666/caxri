@@ -95,6 +95,11 @@ export type FakeClaudeScriptStep =
      */
     | { kind: 'hold'; file: string }
     /**
+     * A PreToolUse Hook that failed without blocking, as Claude Code reports one: a live `hook_response` frame and a
+     * `hook_non_blocking_error` transcript record carrying its exit code and stderr.
+     */
+    | { kind: 'hookFailure'; hook: string; exitCode: number; stderr: string }
+    /**
      * Ends the turn as failed with this error text. It must be a turn's last step.
      */
     | { kind: 'fail'; message: string };
@@ -106,6 +111,7 @@ const STEP_FIELDS = {
     approval: ['name', 'input', 'output'],
     text: ['text', 'chunkDelayMs'],
     hold: ['file'],
+    hookFailure: ['hook', 'exitCode', 'stderr'],
     fail: ['message'],
 } as const;
 
@@ -198,6 +204,13 @@ function checkStep(at: string, value: unknown): FakeClaudeScriptStep {
         }
         case 'fail': {
             requireText(at, value, 'message');
+            break;
+        }
+        case 'hookFailure': {
+            requireText(at, value, 'hook');
+            requireText(at, value, 'stderr');
+            if (!Number.isSafeInteger(value.exitCode))
+                fail(`${at}.exitCode`, 'expected an integer');
             break;
         }
     }
@@ -462,6 +475,34 @@ export class FakeClaudeScriptPlayer {
             case 'hold': {
                 // eslint-disable-next-line no-await-in-loop -- polls until the file is removed
                 while (isHeld(step.file) && !io.isInterrupted()) await delay(100);
+                return false;
+            }
+            case 'hookFailure': {
+                const uuid = crypto.randomUUID();
+                io.send(
+                    io.frame({
+                        type: 'system',
+                        subtype: 'hook_response',
+                        uuid,
+                        hook_name: step.hook,
+                        hook_event: step.hook.split(':', 1)[0],
+                        outcome: 'error',
+                        exit_code: step.exitCode,
+                        stdout: '',
+                        stderr: step.stderr,
+                    }),
+                );
+                io.record({
+                    type: 'attachment',
+                    uuid,
+                    attachment: {
+                        type: 'hook_non_blocking_error',
+                        hookName: step.hook,
+                        exitCode: step.exitCode,
+                        stdout: '',
+                        stderr: step.stderr,
+                    },
+                });
                 return false;
             }
         }

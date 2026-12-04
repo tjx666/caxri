@@ -94,6 +94,33 @@ describe('real Claude feedback envelopes', () => {
             }),
         ]);
     });
+    it('shows a crashed Hook once, with its whole stack trace, and keeps the head of an oversized one', () => {
+        const failure = (stderr: string) =>
+            claudeFeedbackItems({
+                type: 'attachment',
+                uuid: 'oom',
+                attachment: {
+                    type: 'hook_non_blocking_error',
+                    hookName: 'PreToolUse:Bash',
+                    exitCode: 1,
+                    stderr,
+                },
+            });
+        const frames = Array.from({ length: 60 }, (_, index) => ` ${index + 1}: 0x1 frame`);
+        const trace = ['FATAL ERROR: JavaScript heap out of memory', ...frames].join('\n');
+        // About 10 KB, like the out-of-memory trace that arrived as six cards.
+        const long = `${trace}\n${'0x2 frame\n'.repeat(1_000)}`;
+        const items = failure(long);
+        expect(items).toHaveLength(1);
+        expect(items[0]).toMatchObject({
+            kind: 'error',
+            heading: { kind: 'hook', hook: 'PreToolUse:Bash', exitCode: 1 },
+            message: long.trim(),
+        });
+        const oversized = failure(`${trace}\n${'x'.repeat(20_000)}`);
+        expect(oversized).toHaveLength(1);
+        expect(oversized[0]?.message).toMatch(/^FATAL ERROR: JavaScript heap out of memory\n/);
+    });
     it('normalizes live and persisted tool ownership without guessing from Hook lifecycle events', () => {
         expect(
             claudeFeedbackToolUseId({ subtype: 'informational', tool_use_id: 'toolu_live' }),

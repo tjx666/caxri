@@ -1,6 +1,6 @@
 import type { AgentChatItem, AgentChatNoticeHeading } from '@caxri/protocol';
 
-import { clip, isRecord, noticeChunks, stringField } from '../chat-items';
+import { clip, isRecord, providerNotice, stringField } from '../chat-items';
 import type { AgentChatSessionHost, ChatProviderNotice } from '../chat-provider';
 import { chatTextDigest } from '../chat-turn-answer';
 
@@ -144,11 +144,13 @@ function mapCodexNotice(
             const runId = clip(`${stringField(run.id) ?? 'hook'}:${String(run.startedAt)}`, 200);
             return {
                 items: notice
-                    ? noticeChunks(`codex-hook:${scope}:${runId}`, notice.content, {
-                          ...base,
-                          kind: notice.kind,
-                          heading: notice.heading,
-                      })
+                    ? [
+                          providerNotice(`codex-hook:${scope}:${runId}`, notice.content, {
+                              ...base,
+                              kind: notice.kind,
+                              heading: notice.heading,
+                          }),
+                      ]
                     : [],
                 event: {
                     ...event,
@@ -167,15 +169,17 @@ function mapCodexNotice(
             const from = clip(stringField(parameters.fromModel) ?? 'the selected model', 100);
             const to = clip(stringField(parameters.toModel) ?? 'another model', 100);
             return {
-                items: noticeChunks(
-                    `codex-reroute:${scope}`,
-                    `Codex answered with ${to} instead of ${from} because ${why}.`,
-                    {
-                        ...base,
-                        kind: 'warning',
-                        heading: { kind: 'event', event: 'modelChanged' },
-                    },
-                ),
+                items: [
+                    providerNotice(
+                        `codex-reroute:${scope}`,
+                        `Codex answered with ${to} instead of ${from} because ${why}.`,
+                        {
+                            ...base,
+                            kind: 'warning',
+                            heading: { kind: 'event', event: 'modelChanged' },
+                        },
+                    ),
+                ],
                 event: {
                     ...event,
                     source: 'modelRerouted',
@@ -190,11 +194,13 @@ function mapCodexNotice(
             const content = lines(...verifications.map((value) => VERIFICATIONS[value]));
             return {
                 items: content
-                    ? noticeChunks(`codex-verification:${scope}`, content, {
-                          ...base,
-                          kind: 'warning',
-                          heading: { kind: 'event', event: 'verificationNeeded' },
-                      })
+                    ? [
+                          providerNotice(`codex-verification:${scope}`, content, {
+                              ...base,
+                              kind: 'warning',
+                              heading: { kind: 'event', event: 'verificationNeeded' },
+                          }),
+                      ]
                     : [],
                 event: {
                     ...event,
@@ -215,11 +221,17 @@ function mapCodexNotice(
             const id = `codex-${method}:${scope}:${chatTextDigest(content).slice(0, 16)}`;
             return {
                 items: content
-                    ? noticeChunks(id, content, {
-                          ...base,
-                          kind: 'warning',
-                          heading: { kind: 'provider', provider: 'codex', topic: warning.topic },
-                      })
+                    ? [
+                          providerNotice(id, content, {
+                              ...base,
+                              kind: 'warning',
+                              heading: {
+                                  kind: 'provider',
+                                  provider: 'codex',
+                                  topic: warning.topic,
+                              },
+                          }),
+                      ]
                     : [],
                 event: { ...event, source: warning.source },
             };

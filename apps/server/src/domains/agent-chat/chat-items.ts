@@ -112,24 +112,16 @@ export function mcpResultText(value: string): string {
 }
 
 /**
- * A notice the provider wrote, split into the 2,000-character pieces a notice `message` allows, so long feedback stays
- * complete instead of cut. Each piece's id appends its offset to `id`.
+ * A notice the provider wrote, as one item: a failed Hook's 10 KB stack trace once arrived as six 2,000-character
+ * notices, each headed "Hook failed", which read as six failures. Text past a command output's bound keeps its head,
+ * where a failure states its cause.
  */
-export function noticeChunks(
+export function providerNotice(
     id: string,
     content: string,
     notice: Omit<Extract<AgentChatItem, { type: 'notice' }>, 'id' | 'message' | 'type'>,
-): Array<Extract<AgentChatItem, { type: 'notice' }>> {
-    const items: Array<Extract<AgentChatItem, { type: 'notice' }>> = [];
-    for (let offset = 0; offset < content.length; offset += 2_000) {
-        items.push({
-            id: `${id}:${offset}`,
-            type: 'notice',
-            ...notice,
-            message: content.slice(offset, offset + 2_000),
-        });
-    }
-    return items;
+): Extract<AgentChatItem, { type: 'notice' }> {
+    return { id, type: 'notice', ...notice, message: clip(content, MAX_AGENT_CHAT_OUTPUT_LENGTH) };
 }
 
 /**
