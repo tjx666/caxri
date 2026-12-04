@@ -3,8 +3,24 @@ import type {
     PullRequestUnavailable,
     SessionPullRequest,
 } from '@caxri/protocol';
+import { z } from 'zod';
 
 import { parseGitHubPullRequest } from './parse';
+
+const branchCandidatesSchema = z.array(
+    z.looseObject({
+        number: z.number().int().positive(),
+        state: z.string(),
+        isDraft: z.boolean().optional(),
+    }),
+);
+
+/**
+ * Parses the `gh pr list --head=<branch>` discovery output: which pull requests a branch has, not their full state.
+ */
+export function parseBranchCandidates(output: string): z.infer<typeof branchCandidatesSchema> {
+    return branchCandidatesSchema.parse(JSON.parse(output));
+}
 
 /**
  * Pure projections from GitHub CLI output to the sidebar's per-Session pull-request row.

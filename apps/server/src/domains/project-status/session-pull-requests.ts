@@ -10,7 +10,6 @@ import type {
 import type { StructuredLogger } from '@caxri/system';
 import { errorLogFields, logEventCatalog, mapWithConcurrency, SingleFlight } from '@caxri/system';
 import { rememberBounded } from '@caxri/utils';
-import { z } from 'zod';
 
 import {
     runAsBackgroundWork,
@@ -41,7 +40,12 @@ import type {
     SessionEntry,
     SessionUpdate,
 } from './session-pull-request-entries';
-import { isSettled, pullRequestKey, wasMergedBefore } from './session-pull-request-entries';
+import {
+    isSettled,
+    pullRequestKey,
+    wasMergedBefore,
+    wasSettledBefore,
+} from './session-pull-request-entries';
 import type { PullRequestTtlOverrides } from './session-pull-request-limits';
 import {
     BRANCH_DISCOVERY_JSON_FIELDS,
@@ -59,6 +63,7 @@ import {
 import type { SessionPullRequestResolution } from './session-pull-request-parse';
 import {
     isRowChanged,
+    parseBranchCandidates,
     parseSessionPullRequest,
     selectBranchPullRequest,
 } from './session-pull-request-parse';
@@ -397,7 +402,7 @@ export class SessionPullRequestService {
         return {
             entry: {
                 expiresAt: branch.expiresAt,
-                value: branch.value,
+                value: wasSettledBefore(branch.value, session.createdAt) ? undefined : branch.value,
                 unavailable: branch.unavailable,
             },
             lookedUp: branch.lookedUp || isTranscriptLookedUp,
@@ -475,7 +480,11 @@ export class SessionPullRequestService {
         const branch = await this.branchPullRequest(session, isForced);
         const expiresAt = Math.min(transcript.entry.expiresAt, branch.expiresAt);
         const lookedUp = transcript.lookedUp || branch.lookedUp;
-        if (!branch.value || branch.value.url === settled.url)
+        if (
+            !branch.value ||
+            branch.value.url === settled.url ||
+            wasSettledBefore(branch.value, session.createdAt)
+        )
             return { entry: { ...transcript.entry, expiresAt }, lookedUp };
         return { entry: { expiresAt, key, value: branch.value }, lookedUp };
     }
@@ -597,16 +606,7 @@ export class SessionPullRequestService {
                 ],
                 github.rootPath,
             );
-            const candidates = z
-                .array(
-                    z.looseObject({
-                        number: z.number().int().positive(),
-                        state: z.string(),
-                        isDraft: z.boolean().optional(),
-                    }),
-                )
-                .parse(JSON.parse(output));
-            const selected = selectBranchPullRequest(candidates);
+            const selected = selectBranchPullRequest(parseBranchCandidates(output));
             /**
              * Discovery answered _which_ pull request; the shared record answers _what state it is in_, and is the same
              * record the Status panel and status bar read for this repository.

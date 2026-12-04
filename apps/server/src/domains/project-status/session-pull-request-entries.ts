@@ -71,3 +71,17 @@ export function isSettled(value: SessionPullRequest | undefined): value is Sessi
 export function wasMergedBefore(value: SessionPullRequest | undefined, createdAt: number): boolean {
     return value?.state === 'merged' && value.mergedAt !== undefined && value.mergedAt < createdAt;
 }
+
+/**
+ * Whether `value` was merged or closed before `createdAt`. A Session opened on a checkout still sitting on a finished
+ * branch did not deliver that branch's pull request, so the branch fallback must not badge the new row as merged.
+ * Applied per Session after the branch lookup, because that lookup is cached per checkout branch and shared by older
+ * Sessions.
+ */
+export function wasSettledBefore(
+    value: SessionPullRequest | undefined,
+    createdAt: number,
+): boolean {
+    const settledAt = value?.closedAt ?? value?.mergedAt;
+    return isSettled(value) && settledAt !== undefined && settledAt < createdAt;
+}
