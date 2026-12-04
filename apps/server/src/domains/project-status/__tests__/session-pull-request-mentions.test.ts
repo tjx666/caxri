@@ -72,3 +72,55 @@ describe('SessionPullRequestService mentioned pull requests', () => {
         });
     });
 });
+
+/**
+ * A Session with no pull request of its own falls back to its checkout's branch, which may still sit on a branch whose
+ * pull request landed long before the Session was opened.
+ */
+describe('SessionPullRequestService branch pull requests that predate the Session', () => {
+    const createdAt = Date.parse('2026-10-23T00:00:00Z');
+    const branchGh = (pullRequest: Record<string, unknown>) =>
+        vi.fn((arguments_: readonly string[]) =>
+            Promise.resolve(
+                arguments_[1] === 'list'
+                    ? `[${pullRequestJson({ number: 7, state: pullRequest.state })}]`
+                    : pullRequestJson({ number: 7, ...pullRequest }),
+            ),
+        );
+
+    it.each([
+        [
+            'merged',
+            { state: 'MERGED', mergedAt: '2026-10-19T06:11:53Z', closedAt: '2026-10-19T06:11:53Z' },
+        ],
+        ['closed', { state: 'CLOSED', closedAt: '2026-10-19T06:11:53Z' }],
+    ])('ignores a branch pull request %s before the Session existed', async (_, pullRequest) => {
+        const { service } = await harness({
+            gh: branchGh(pullRequest),
+            sessions: [session({ createdAt, primaryAgentTerminalId: 'terminal-1' })],
+        });
+
+        await service.refreshSession('session-1');
+
+        expect(service.snapshot().pullRequests['session-1']).toBeUndefined();
+    });
+
+    it('keeps a branch pull request merged after the Session was created', async () => {
+        const { service } = await harness({
+            gh: branchGh({
+                state: 'MERGED',
+                mergedAt: '2026-10-24T06:11:53Z',
+                closedAt: '2026-10-24T06:11:53Z',
+            }),
+            sessions: [session({ createdAt, primaryAgentTerminalId: 'terminal-1' })],
+        });
+
+        await service.refreshSession('session-1');
+
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({
+            number: 7,
+            source: 'branch',
+            state: 'merged',
+        });
+    });
+});
