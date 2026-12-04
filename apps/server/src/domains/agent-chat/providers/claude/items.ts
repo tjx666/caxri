@@ -26,6 +26,7 @@ import {
     replacementDiff,
     stringField,
 } from '../../chat-items';
+import { CLAUDE_FILE_TOOLS } from '../../feedback/claude-feedback';
 import { claudeChromeTitle } from './chrome';
 import { readableClaudeError } from './system-notices';
 
@@ -45,11 +46,6 @@ export function text(value: unknown): string {
 function optionalText(value: unknown, limit: number): string | undefined {
     return typeof value === 'string' && value ? clip(value, limit) : undefined;
 }
-
-/**
- * Tools whose input names a file they rewrite; their item is a file change rather than a generic tool row.
- */
-const FILE_TOOLS = new Set(['Edit', 'MultiEdit', 'NotebookEdit', 'Write']);
 
 /**
  * Input fields that name what a tool acts on, in precedence order, for a tool row's one-line summary.
@@ -221,7 +217,7 @@ export function mapClaudeToolUse(
             output: '',
         };
     }
-    if (FILE_TOOLS.has(name)) {
+    if (CLAUDE_FILE_TOOLS.has(name)) {
         const fullDiff = fileChangeDiff(name, input);
         const diff = clip(
             fullDiff,
@@ -391,7 +387,7 @@ export function mapClaudeApproval(
             ...(command && { command }),
         };
     }
-    if (FILE_TOOLS.has(toolName)) {
+    if (CLAUDE_FILE_TOOLS.has(toolName)) {
         const path = clip(filePath(fields), 4_096);
         return { ...base, kind: 'fileChange', itemId: id, ...(path && { paths: [path] }) };
     }

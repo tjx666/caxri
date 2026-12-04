@@ -66,15 +66,41 @@ describe('real Claude feedback envelopes', () => {
             stderr: 'Synthetic block.',
         };
         expect(claudeFeedbackItems(exitTwo)).toEqual([]);
-        // A crashing prompt Hook, or exit code 2 from a tool Hook, is still a failure worth showing.
+        // A crashing prompt Hook is still a failure worth showing.
         expect(claudeFeedbackItems({ ...exitTwo, exit_code: 1 })).toHaveLength(1);
-        expect(
-            claudeFeedbackItems({
-                ...exitTwo,
-                hook_name: 'PreToolUse:Bash',
-                hook_event: 'PreToolUse',
+    });
+    it('leaves a tool call blocked by a PreToolUse Hook to its card, which shows the reason', () => {
+        const block = {
+            subtype: 'hook_response',
+            uuid: 'block',
+            hook_name: 'PreToolUse:Bash',
+            hook_event: 'PreToolUse',
+            outcome: 'error',
+            exit_code: 2,
+            stderr: 'Blocked: synthetic reason.',
+        };
+        expect(claudeFeedbackItems(block)).toEqual([]);
+        // A file change keeps no result text, so its block shows here, as a block rather than a failure.
+        expect(claudeFeedbackItems({ ...block, hook_name: 'PreToolUse:Edit' })).toEqual([
+            expect.objectContaining({
+                kind: 'warning',
+                message: 'Blocked: synthetic reason.',
+                heading: { kind: 'hook', outcome: 'blocked', hook: 'PreToolUse:Edit' },
             }),
-        ).toHaveLength(1);
+        ]);
+        // Any other exit code is a crashed Hook.
+        expect(claudeFeedbackItems({ ...block, exit_code: 1 })).toEqual([
+            expect.objectContaining({
+                kind: 'error',
+                heading: {
+                    kind: 'hook',
+                    outcome: 'failed',
+                    hook: 'PreToolUse:Bash',
+                    session: true,
+                    exitCode: 1,
+                },
+            }),
+        ]);
     });
     it('uses the intact structured mod reason and warning severity', () => {
         expect(
