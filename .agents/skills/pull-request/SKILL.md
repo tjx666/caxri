@@ -173,7 +173,11 @@ or cancels the delivery, or a concrete blocker requires their input.
    diff-relative gates (the source-size ratchet) compare against its own push. When no successor exists yet or every successor it follows is cancelled too, the merge is still unverified, not
    failed: the watcher prints `UNVERIFIED` and exits 2; watch the next `main` run that contains it. Never `gh run rerun` a cancelled
    `main` push run: it shares the `ci-refs/heads/main` concurrency group, so the rerun cancels the newer run that already contains
-   the merge (rerunning #3839's run cancelled #3843's). Concurrent sessions, including other
+   the merge (rerunning #3839's run cancelled #3843's). A red run whose only cause is jobs no hosted
+   runner picked up (the watcher prints `RUNNER NOT ACQUIRED`, and `--sha` reports it `UNVERIFIED`
+   with exit 2) ran none of them: when no newer run on the branch contains the commit, rerun it once
+   with `gh run rerun <id> --failed` and watch that run; never treat it as a code failure, and never
+   substitute the PR's `affected` result for `main`'s `full` scope. Concurrent sessions, including other
    worktrees, share one GitHub poller
    through `~/.cache/caxri/ci-watch/`. A watcher reports the run attempt it was watching, so start a
    new one after `gh run rerun`. Failed jobs print an immediate console line; only a successful `Release macOS` run

@@ -375,6 +375,93 @@ async function readFailedRunJobs(runId: string): Promise<string[]> {
     return output.split('\n').filter(Boolean);
 }
 
+/**
+ * The check-run annotation GitHub leaves on a job it cancelled because no hosted runner picked it up (seen on macOS
+ * arm64 under capacity pressure, after about fifteen minutes in the queue). Nothing in such a job ran.
+ */
+const RUNNER_NOT_ACQUIRED = 'was not acquired by Runner';
+
+/**
+ * Jobs that only aggregate other jobs' results, so their failure follows from a job that never ran.
+ */
+const DERIVED_GATE_JOBS = new Set(['CI gate']);
+
+const FAILED_JOB_CONCLUSIONS = new Set(['failure', 'timed_out', 'startup_failure']);
+
+export interface CapacityJob {
+    annotations?: string[];
+    conclusion: string;
+    name: string;
+}
+
+/**
+ * The jobs of a red run that no hosted runner ever picked up, when that alone explains the red: every cancelled job
+ * carries the not-acquired annotation and nothing but a derived gate failed. Returns `undefined` for anything else (a
+ * real failure, a cancellation for another reason, missing annotations), so the caller keeps its ordinary failure.
+ */
+export function runnerNotAcquiredJobs(jobs: readonly CapacityJob[]): string[] | undefined {
+    const notAcquired: string[] = [];
+    for (const job of jobs) {
+        if (job.conclusion === 'cancelled') {
+            if (!job.annotations?.some((message) => message.includes(RUNNER_NOT_ACQUIRED)))
+                return undefined;
+            notAcquired.push(job.name);
+        } else if (FAILED_JOB_CONCLUSIONS.has(job.conclusion) && !DERIVED_GATE_JOBS.has(job.name)) {
+            return undefined;
+        }
+    }
+    return notAcquired.length > 0 ? notAcquired : undefined;
+}
+
+async function readCapacityJobs(runId: string): Promise<CapacityJob[]> {
+    const output = await ghApi(
+        `actions/runs/${runId}/jobs?filter=latest&per_page=100`,
+        '.jobs[] | [.id, .conclusion, .name] | @tsv',
+    );
+    const jobs = output
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => {
+            const [id = '', conclusion = '', name = ''] = line.split('\t', 3);
+            return { id, conclusion, name };
+        });
+    return Promise.all(
+        jobs.map(async ({ id, ...job }) =>
+            job.conclusion === 'cancelled'
+                ? {
+                      ...job,
+                      annotations: (
+                          await ghApi(`check-runs/${id}/annotations`, '.[].message')
+                      ).split('\n'),
+                  }
+                : job,
+        ),
+    );
+}
+
+/**
+ * Reads whether a finished red run failed only because hosted runners were never acquired. Fails closed: a lookup error
+ * reads as an ordinary failure.
+ */
+export async function readRunnerNotAcquired(
+    runId: string,
+    readJobs: (runId: string) => Promise<CapacityJob[]> = readCapacityJobs,
+): Promise<string[] | undefined> {
+    try {
+        return runnerNotAcquiredJobs(await readJobs(runId));
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * What to do about a run no runner picked up. Rerunning is safe only without a newer run on the branch: on `main` a
+ * rerun joins the shared `ci-refs/heads/main` concurrency group and cancels the newer run that already contains it.
+ */
+export function formatRunnerNotAcquired(runId: string, jobs: readonly string[]): string {
+    return `RUNNER NOT ACQUIRED: run ${runId}: no hosted runner picked up ${jobs.join(', ')}, so none of them ran. Rerun once with \`gh run rerun ${runId} --failed\` unless a newer run on this branch already contains the commit.`;
+}
+
 async function hasCommitAncestor(base: string, head: string): Promise<boolean> {
     const status = await ghApi(`compare/${base}...${head}`, '.status');
     return status === 'ahead' || status === 'identical';
@@ -478,6 +565,16 @@ export async function followAndReport(
             unverified.push(run);
             console.error(
                 `UNVERIFIED: ${run.name} (run ${run.id}): cancelled before any job failed, and no newer run containing this commit finished; watch the next main run instead of rerunning this one`,
+            );
+            continue;
+        }
+        // A run no hosted runner picked up ran nothing on this commit: unverified, like a cancelled run, not failed.
+        // eslint-disable-next-line no-await-in-loop -- see above
+        const notAcquired = await readRunnerNotAcquired(run.id);
+        if (notAcquired) {
+            unverified.push(run);
+            console.error(
+                `UNVERIFIED: ${run.name} (run ${run.id}): ${formatRunnerNotAcquired(run.id, notAcquired)}`,
             );
             continue;
         }

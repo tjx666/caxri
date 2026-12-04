@@ -55,7 +55,12 @@ import {
     shouldDeliverDesktopNotification,
 } from './watch-ci-notification';
 import { didPrRunsSucceed, resolvePrRuns } from './watch-ci-pr';
-import { followAndReport, isSuccessfulConclusion } from './watch-ci-sha';
+import {
+    followAndReport,
+    formatRunnerNotAcquired,
+    isSuccessfulConclusion,
+    readRunnerNotAcquired,
+} from './watch-ci-sha';
 
 /**
  * `--sha` exit code for a commit whose cancelled runs were superseded only by runs that were cancelled too: unverified,
@@ -420,6 +425,17 @@ async function didRunSucceed(
             if (hasFailedE2EJob(state.jobs))
                 // eslint-disable-next-line no-await-in-loop -- terminal summary; the loop exits right after
                 await printE2EFailures(runId);
+            // `--sha` (the only caller passing `isSkippedSuccess`) reports its own verdict for the commit, so only run
+            // and PR watches print this one.
+            if (
+                !isSkippedSuccess &&
+                state.conclusion !== 'success' &&
+                state.jobs.some((job) => job.conclusion === 'cancelled')
+            ) {
+                // eslint-disable-next-line no-await-in-loop -- terminal summary; the loop exits right after
+                const notAcquired = await readRunnerNotAcquired(runId);
+                if (notAcquired) console.error(formatRunnerNotAcquired(runId, notAcquired));
+            }
             return isSkippedSuccess
                 ? isSuccessfulConclusion(state.conclusion)
                 : state.conclusion === 'success';

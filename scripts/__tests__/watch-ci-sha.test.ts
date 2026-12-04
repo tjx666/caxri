@@ -5,15 +5,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 
 import { parseArguments } from '../watch-ci-arguments';
-import type { CommitRun } from '../watch-ci-sha';
+import type { CapacityJob, CommitRun } from '../watch-ci-sha';
 import {
     DOWNSTREAM_GRACE_MS,
     followCommit,
     followSupersedingRuns,
+    formatRunnerNotAcquired,
     isSuccessfulConclusion,
     nextFollowStep,
     parseWorkflowRunChains,
+    readRunnerNotAcquired,
     resolveCommitSha,
+    runnerNotAcquiredJobs,
 } from '../watch-ci-sha';
 
 const chains = new Map([['CI', ['Release macOS']]]);
@@ -401,5 +404,46 @@ describe('followSupersedingRuns', () => {
         expect(result).toBe(true);
         expect(listBranchRuns).toHaveBeenCalledTimes(3);
         expect(isRunGood).toHaveBeenCalledWith('11');
+    });
+});
+
+describe('runner capacity cancellations', () => {
+    const notAcquired = [
+        'The job was not acquired by Runner of type hosted even after multiple attempts',
+        'Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.',
+    ];
+    const jobs: CapacityJob[] = [
+        { name: 'lint', conclusion: 'success' },
+        { name: 'unit (1/3)', conclusion: 'cancelled', annotations: notAcquired },
+        { name: 'bundle budget', conclusion: 'cancelled', annotations: notAcquired },
+        { name: 'CI gate', conclusion: 'failure' },
+    ];
+
+    it('names the jobs no runner picked up when that alone turned the run red', async () => {
+        expect(runnerNotAcquiredJobs(jobs)).toEqual(['unit (1/3)', 'bundle budget']);
+        expect(await readRunnerNotAcquired('7', () => Promise.resolve(jobs))).toEqual([
+            'unit (1/3)',
+            'bundle budget',
+        ]);
+        expect(formatRunnerNotAcquired('7', ['unit (1/3)'])).toContain('gh run rerun 7 --failed');
+    });
+
+    it('keeps an ordinary failure when a real job failed or a cancellation has another cause', () => {
+        expect(
+            runnerNotAcquiredJobs([...jobs, { name: 'typecheck', conclusion: 'failure' }]),
+        ).toBeUndefined();
+        expect(
+            runnerNotAcquiredJobs([
+                ...jobs,
+                { name: 'e2e', conclusion: 'cancelled', annotations: [] },
+            ]),
+        ).toBeUndefined();
+        expect(runnerNotAcquiredJobs([{ name: 'CI gate', conclusion: 'failure' }])).toBeUndefined();
+    });
+
+    it('fails closed when the jobs or their annotations cannot be read', async () => {
+        expect(
+            await readRunnerNotAcquired('7', () => Promise.reject(new Error('HTTP 404'))),
+        ).toBeUndefined();
     });
 });
