@@ -175,6 +175,12 @@ export const statusBar: TranslatedNamespace<typeof source> = {
         '有 {{count}} 条其他 Agent 发来的消息正在等待你批准。点击查看最早的一条。',
     'statusBar.peerApproval.descriptionOther':
         '有 {{count}} 条其他 Agent 发来的消息正在等待你批准。点击查看最早的一条。',
+    'statusBar.onePassword.text': '1Password · {{session}}',
+    'statusBar.onePassword.textWithOthers': '1Password · {{session}} +{{count}}',
+    'statusBar.onePassword.description':
+        '「{{session}}」正在运行 1Password CLI 命令，1Password 可能会请你授权 Caxri：{{command}}。点击打开该会话。',
+    'statusBar.onePassword.othersDescriptionOne': '另有 {{count}} 个会话也在调用 1Password。',
+    'statusBar.onePassword.othersDescriptionOther': '另有 {{count}} 个会话也在调用 1Password。',
     'statusBar.permissionAutoAllow.description':
         '此会话已开启“始终允许”：所有 Agent 权限请求都会被自动允许。点击可关闭。',
     'statusBar.remoteDebugging.wherePipe': '通过启动 Caxri 的程序所打开的管道',

@@ -34,6 +34,7 @@ import type { ChipVisibility } from './chip-priority';
 import { CodexGlobalResetChip } from './codex-global-reset-chip';
 import { EnvironmentMonitorChip } from './environment-monitor-chip';
 import { useChipVisibility } from './hooks/use-chip-visibility';
+import { OnePasswordRequestChip } from './one-password/one-password-request-chip';
 import { PeerApprovalChip } from './peer-approval-chip';
 import { PermissionAutoAllowChip } from './permission-auto-allow-chip';
 import { RemoteDebuggingChip } from './remote-debugging-chip';
@@ -332,6 +333,7 @@ function StatusBarContent() {
                         )}
                     </Tooltip>
                 )}
+                <OnePasswordRequestChip />
                 <AgentChatWaitingChip />
                 <PeerApprovalChip />
                 <EnvironmentMonitorChip />

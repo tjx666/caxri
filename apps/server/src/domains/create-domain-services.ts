@@ -224,6 +224,7 @@ export async function createDomainServices(
         { waitingAt: (id) => agentChat.states.usageLimitWaits?.waitingAt(id) },
         agentRuntime.usageGuards,
         agentChat.states.backgroundTasks,
+        agentChat.states.onePasswordRequests,
     );
     const introspection = createIntrospectionServices(
         database,

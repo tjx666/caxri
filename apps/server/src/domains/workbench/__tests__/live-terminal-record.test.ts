@@ -36,6 +36,7 @@ describe('createLiveTerminalRecord', () => {
                         : undefined,
             },
             { count: () => 2 },
+            { command: () => 'op read op://Vault/Item/field' },
         );
         expect(live(pty).usageGuard).toEqual({ usedPercent: 99.4, resetsAt: 9_000 });
         expect(live(chat).usageGuard).toBeUndefined();
@@ -46,6 +47,8 @@ describe('createLiveTerminalRecord', () => {
         expect(live(pty).subagents).toBeUndefined();
         expect(live(chat).backgroundTaskCount).toBe(2);
         expect(live(pty).backgroundTaskCount).toBeUndefined();
+        expect(live(chat).onePasswordCommand).toBe('op read op://Vault/Item/field');
+        expect(live(pty).onePasswordCommand).toBeUndefined();
         const empty = database.createTerminal(session.id, 'codex', undefined, 'chat');
         expect(live(empty)).not.toHaveProperty('subagents');
     });

@@ -94,6 +94,11 @@ interface ChatProjectionOptions {
      */
     onTasksChanged?(tasks: readonly AgentChatTask[] | undefined): void;
     /**
+     * Runs after every applied patch with the operations as Clients will see them and the resulting snapshot. The
+     * running 1Password CLI commands follow it; see `ChatOnePasswordRequests`.
+     */
+    onApplied?(operations: readonly AgentChatPatchOperation[], snapshot: AgentChatSnapshot): void;
+    /**
      * Where `answered` notices outlive this Server Core process; see {@link AnsweredNoticeStore}.
      */
     answeredNotices?: AnsweredNoticeStore;
@@ -503,6 +508,7 @@ export class ChatProjection {
             this.logFinishedTasks(previousTasks ?? []);
             this.options.onTasksChanged?.(this.snapshot.tasks);
         }
+        this.options.onApplied?.(applied, this.snapshot);
         this.queued.push(...this.withoutEvictedItems(applied, evictedInBatch));
         this.scheduleFlush();
         this.options.onChange();

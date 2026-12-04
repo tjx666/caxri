@@ -24,6 +24,7 @@ import type { ChatUsageContinuation } from './continuation/chat-usage-continuati
 import type { ChatUsageLimitWaits } from './continuation/chat-usage-limit-waits';
 import type { ProjectionUsageLimitWaits } from './continuation/usage-continuation-stamp';
 import { forgetParsedTranscript } from './history/read';
+import { ChatOnePasswordRequests } from './one-password/one-password-requests';
 import { ChatFollowUpQueue } from './queue/follow-up-queue';
 import { deliveredNoticeOf } from './stamps/delegation-notices';
 import { ChatBackgroundTaskCounts } from './tasks/background-task-counts';
@@ -161,11 +162,19 @@ export class ChatStates {
      */
     readonly backgroundTasks: ChatBackgroundTaskCounts;
 
+    /**
+     * The running 1Password CLI commands the status bar names; see {@link ChatOnePasswordRequests}.
+     */
+    readonly onePasswordRequests: ChatOnePasswordRequests;
+
     constructor(private readonly options: ChatStatesOptions) {
         this.subagents = new ChatSubagentSummaries(options.database, (terminalId) =>
             this.publish(terminalId),
         );
         this.backgroundTasks = new ChatBackgroundTaskCounts((terminalId) =>
+            this.publish(terminalId),
+        );
+        this.onePasswordRequests = new ChatOnePasswordRequests((terminalId) =>
             this.publish(terminalId),
         );
         this.reconcileSubagentsOnStart();
@@ -259,6 +268,12 @@ export class ChatStates {
                     this.subagents.record(terminalId, tasks);
                     this.backgroundTasks.record(terminalId, tasks);
                 },
+                onApplied: (operations, snapshot) =>
+                    this.onePasswordRequests.observe(
+                        terminalId,
+                        operations,
+                        snapshot.activeTurnId !== undefined,
+                    ),
                 delegatedTask: (delegationId, redirect) =>
                     delegatedTaskDetails(this.options.database, delegationId, redirect),
                 delegationNotice: deliveredNoticeOf(this.options.database, terminalId),
@@ -350,6 +365,7 @@ export class ChatStates {
             this.states.delete(terminalId);
             this.subagents.forget(terminalId);
             this.backgroundTasks.forget(terminalId);
+            this.onePasswordRequests.forget(terminalId);
         }
         if (isClosed) {
             forgetTaskRevisions(this.taskRevisionFloors, terminalId);

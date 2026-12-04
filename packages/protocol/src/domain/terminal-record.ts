@@ -108,6 +108,14 @@ export const terminalRecordSchema = z.object({
      */
     backgroundTaskCount: z.number().int().positive().optional(),
     /**
+     * Live Runtime-only: the most recently started command of this Chat that calls the 1Password CLI (`op`) and is
+     * still running. 1Password's own authorization prompt names only the app and the account, so the status bar shows
+     * which Session asked and with which command (issue #4236). The command is the same text the Chat's transcript
+     * already shows. Projected when the Terminal is read and never stored on the Terminal row; PTY Terminals never
+     * carry it, since their hook channel deliberately drops command text.
+     */
+    onePasswordCommand: z.string().max(4_096).optional(),
+    /**
      * Live Runtime-only: set on a PTY Agent Terminal while its provider's account is at the weekly usage guard (issue
      * #2608), so the Terminal can say so. Chat Terminals carry the guard in their own snapshot and never get it.
      * Informational: a running PTY is not interrupted and `--resume` is not refused. Projected when the Terminal is
