@@ -182,6 +182,14 @@ export const statusBar = {
         '{{count}} peer message is waiting for your approval. Click to review the oldest one.',
     'statusBar.peerApproval.descriptionOther':
         '{{count}} peer messages are waiting for your approval. Click to review the oldest one.',
+    'statusBar.onePassword.text': '1Password · {{session}}',
+    'statusBar.onePassword.textWithOthers': '1Password · {{session}} +{{count}}',
+    'statusBar.onePassword.description':
+        '"{{session}}" is running a 1Password CLI command, so 1Password may ask you to authorize Caxri: {{command}}. Click to open the Session.',
+    'statusBar.onePassword.othersDescriptionOne':
+        '{{count}} more Session is also calling 1Password.',
+    'statusBar.onePassword.othersDescriptionOther':
+        '{{count}} more Sessions are also calling 1Password.',
     'statusBar.permissionAutoAllow.description':
         'Always allow is on for this Session: every Agent permission request is allowed automatically. Click to turn it off.',
     'statusBar.remoteDebugging.wherePipe': 'through a pipe opened by whatever started Caxri',

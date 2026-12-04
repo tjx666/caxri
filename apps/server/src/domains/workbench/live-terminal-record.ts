@@ -7,9 +7,9 @@ import type {
 
 /**
  * Adds what only a running Server Core knows to a stored Terminal row before any Client sees it: the live Agent
- * subphase, the time a usage-limit wait continues, a Chat's running background task count, a PTY Agent's weekly usage
- * guard, the PTY's process id, and a Chat's persisted subagent summaries (read from SQLite, so projecting them starts
- * no provider the way `agentChat.read` does).
+ * subphase, the time a usage-limit wait continues, a Chat's running background task count and 1Password CLI command, a
+ * PTY Agent's weekly usage guard, the PTY's process id, and a Chat's persisted subagent summaries (read from SQLite, so
+ * projecting them starts no provider the way `agentChat.read` does).
  */
 export function createLiveTerminalRecord(
     coordinator: { agentOperation(terminalId: string): TerminalRecord['agentOperation'] },
@@ -31,6 +31,10 @@ export function createLiveTerminalRecord(
      * The Chats' running background task counts, injected for the same reason as `summaries`.
      */
     backgroundTasks: { count(terminalId: string): number | undefined },
+    /**
+     * The Chats' running 1Password CLI commands, injected for the same reason as `summaries`.
+     */
+    onePasswordRequests: { command(terminalId: string): string | undefined },
 ): (terminal: TerminalRecord) => TerminalRecord {
     return (terminal) => {
         const isChat = terminal.surface === 'chat';
@@ -46,6 +50,7 @@ export function createLiveTerminalRecord(
             agentOperation: coordinator.agentOperation(terminal.id),
             usageLimitWaitAt: usageLimitWaits.waitingAt(terminal.id),
             backgroundTaskCount: isChat ? backgroundTasks.count(terminal.id) : undefined,
+            onePasswordCommand: isChat ? onePasswordRequests.command(terminal.id) : undefined,
             processId: terminals.processId(terminal.id),
         };
     };
