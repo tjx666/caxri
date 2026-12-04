@@ -65,13 +65,17 @@ export function AgentChatFeedback({ item }: { item: Extract<AgentChatItem, { typ
                         {agentChatNoticeHeading(item.heading, t)}
                     </div>
                 )}
-                {item.kind === 'error' || item.kind === 'warning' ? (
-                    <FeedbackMarkdown text={agentChatNoticeMessage(item, t)} />
-                ) : (
-                    <div className="wrap-anywhere whitespace-pre-wrap">
-                        {agentChatNoticeMessage(item, t)}
-                    </div>
-                )}
+                {/* A crashed Hook's stack trace can run to hundreds of lines; it scrolls inside its card like a tool's
+                output rather than pushing the conversation away. */}
+                <div className="max-h-80 overflow-y-auto">
+                    {item.kind === 'error' || item.kind === 'warning' ? (
+                        <FeedbackMarkdown text={agentChatNoticeMessage(item, t)} />
+                    ) : (
+                        <div className="wrap-anywhere whitespace-pre-wrap">
+                            {agentChatNoticeMessage(item, t)}
+                        </div>
+                    )}
+                </div>
             </div>
         </div>
     );

@@ -41,6 +41,14 @@ const GREETING_SOURCE = [
     '',
 ].join('\n');
 
+/**
+ * A crashed Hook's stderr well past one notice's former 2,000 characters, like Node's out-of-memory stack trace.
+ */
+const HOOK_TRACE = [
+    'FATAL ERROR: JavaScript heap out of memory',
+    ...Array.from({ length: 120 }, (_, index) => ` ${index + 1}: 0x1 v8::internal::Frame [node]`),
+].join('\n');
+
 const SCRIPT: FakeClaudeScript = {
     model: { value: 'claude-opus-4-7', displayName: 'Opus 4.7' },
     turns: [
@@ -114,6 +122,13 @@ const SCRIPT: FakeClaudeScript = {
             steps: [
                 { kind: 'text', text: 'Building now.', chunkDelayMs: 0 },
                 { kind: 'fail', message: 'The fake model is overloaded.' },
+            ],
+        },
+        {
+            prompt: 'Crash the hook',
+            steps: [
+                { kind: 'hookFailure', hook: 'PreToolUse:Bash', exitCode: 1, stderr: HOOK_TRACE },
+                { kind: 'text', text: 'Ran it anyway.', chunkDelayMs: 0 },
             ],
         },
     ],
@@ -286,6 +301,22 @@ describe('AgentChatService with scripted fake Claude turns', () => {
         await rm(join(claudeConfigDirectory, 'gate'));
         const done = await until((snapshot) => snapshot.turns.at(-1)?.status === 'completed');
         expect(done.items.at(-1)).toMatchObject({ text: 'The gate opened.' });
+    });
+
+    it('shows a long Hook failure as one notice, live and after a restart', async () => {
+        const { service, terminal, until } = await startClaude();
+        await service.send(terminal.id, { text: 'Crash the hook' });
+        const done = await until((snapshot) => snapshot.turns.at(-1)?.status === 'completed');
+        const hookNotices = (items: typeof done.items) =>
+            items.filter((item) => item.type === 'notice' && item.heading?.kind === 'hook');
+        expect(hookNotices(done.items)).toEqual([
+            expect.objectContaining({ kind: 'error', message: HOOK_TRACE }),
+        ]);
+
+        await service.restart(terminal.id);
+        expect(hookNotices(service.read(terminal.id).items)).toEqual([
+            expect.objectContaining({ kind: 'error', message: HOOK_TRACE }),
+        ]);
     });
 
     it("fails the turn with the fail step's own error", async () => {

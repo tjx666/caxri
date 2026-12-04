@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { AgentChatItem, AgentChatNoticeHeading } from '@caxri/protocol';
 
-import { clip, isRecord, noticeChunks, stringField } from '../chat-items';
+import { clip, isRecord, providerNotice, stringField } from '../chat-items';
 
 type Json = Record<string, unknown>;
 type Notice = Extract<AgentChatItem, { type: 'notice' }>;
@@ -175,9 +175,11 @@ export function claudeFeedbackItems(
     }
     if (!content.trim()) return [];
     const id = clip(`claude-output:${stringField(message.uuid) ?? randomUUID()}`, 180);
-    return noticeChunks(id, content, {
-        ...(turnId && { turnId }),
-        kind,
-        ...(heading && { heading }),
-    });
+    return [
+        providerNotice(id, content, {
+            ...(turnId && { turnId }),
+            kind,
+            ...(heading && { heading }),
+        }),
+    ];
 }
