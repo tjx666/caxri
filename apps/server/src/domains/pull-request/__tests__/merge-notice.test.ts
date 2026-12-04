@@ -10,7 +10,7 @@ const URL = 'https://github.com/acme/widget/pull/42';
 function harness(overrides: {
     enabled?: boolean;
     launchId?: string;
-    session?: { primaryAgentTerminalId?: string | null } | undefined;
+    session?: { createdAt?: number; primaryAgentTerminalId?: string | null } | undefined;
     terminal?: Record<string, unknown> | undefined;
     submit?: 'accepted' | 'rejected' | 'unknown';
     withinTurn?: boolean;
@@ -169,6 +169,35 @@ describe('createPullRequestMergeNotice', () => {
             expect.any(String),
             expect.objectContaining({ fields: { outcome: 'self-merged', origin: 'detected' } }),
         );
+    });
+
+    it('skips a merge that predates the Session, such as a new Session opened on an already merged branch', async () => {
+        const { notice, submitAgentExact, write } = harness({
+            session: { createdAt: 2_000, primaryAgentTerminalId: 'terminal-1' },
+        });
+
+        await expect(
+            notice('session-1', URL, { origin: 'detected', mergedAt: 1_000 }),
+        ).resolves.toBe('predates-session');
+
+        expect(submitAgentExact).not.toHaveBeenCalled();
+        expect(write).toHaveBeenCalledWith(
+            'info',
+            expect.any(String),
+            expect.objectContaining({
+                fields: { outcome: 'predates-session', origin: 'detected' },
+            }),
+        );
+    });
+
+    it('announces a detected merge that happened after the Session was created', async () => {
+        const { notice } = harness({
+            session: { createdAt: 1_000, primaryAgentTerminalId: 'terminal-1' },
+        });
+
+        await expect(
+            notice('session-1', URL, { origin: 'detected', mergedAt: 2_000 }),
+        ).resolves.toBe('sent');
     });
 
     it('still announces a detected merge whose timestamp is unknown', async () => {

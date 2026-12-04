@@ -17,6 +17,7 @@ export type MergeNoticeOutcome =
     | 'no-agent'
     | 'agent-not-running'
     | 'self-merged'
+    | 'predates-session'
     | 'duplicate'
     | 'rejected'
     | 'unknown'
@@ -56,7 +57,8 @@ export interface PullRequestMergeNoticeOptions {
  * Tells the Session's primary Agent that one of its pull requests was merged, so an Agent waiting on CI or a review can
  * move on without the user typing the news (`projectStatus.notifyAgentOnMerge`). Each pull request is announced once
  * per Server Core lifetime, so the merge button and the later detection of the same merge never double-send, and a
- * merge whose `mergedAt` falls inside one of the Session's Agent turns is skipped because the Agent did it itself.
+ * merge whose `mergedAt` falls inside one of the Session's Agent turns is skipped because the Agent did it itself, as
+ * is one that predates the Session.
  *
  * Delivery is best effort and never fails the merge that already happened: a PTY Agent receives a fenced submit pinned
  * to its current launch, a Chat Agent receives an ordinary turn, and every other case is only logged. Neither counts as
@@ -82,6 +84,10 @@ export function createPullRequestMergeNotice(options: PullRequestMergeNoticeOpti
             options.isWithinAgentTurn?.(sessionId, request.mergedAt)
         )
             return 'self-merged';
+        // A Session created after the merge never waited on it: a new Session opened on a checkout whose branch already
+        // merged would otherwise start its first turn on old news (the Status refresh counts a fresh first sighting).
+        if (request.mergedAt !== undefined && request.mergedAt < session.createdAt)
+            return 'predates-session';
         const terminalId = session.primaryAgentTerminalId;
         const terminal = terminalId ? options.database.getTerminal(terminalId) : undefined;
         if (!terminalId || terminal?.sessionId !== sessionId || !terminal.provider)
@@ -122,7 +128,9 @@ export function createPullRequestMergeNotice(options: PullRequestMergeNoticeOpti
         }
         if (outcome !== 'disabled')
             options.logger.write(
-                ['sent', 'self-merged', 'duplicate'].includes(outcome) ? 'info' : 'warn',
+                ['sent', 'self-merged', 'predates-session', 'duplicate'].includes(outcome)
+                    ? 'info'
+                    : 'warn',
                 logEventCatalog.git.mergeAgentNotice,
                 {
                     durationMs: performance.now() - startedAt,
