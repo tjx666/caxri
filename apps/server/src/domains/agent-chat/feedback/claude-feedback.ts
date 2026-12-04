@@ -9,6 +9,18 @@ type Notice = Extract<AgentChatItem, { type: 'notice' }>;
 type FeedbackScope = 'agent' | 'session';
 
 /**
+ * Claude Code tools whose input names a file they rewrite. The Chat shows their calls as file changes rather than
+ * generic tool rows, and a file change keeps no result text, so a blocked call's reason does not reach its card. Kept
+ * here rather than beside the item mapping, which already depends on this module.
+ */
+export const CLAUDE_FILE_TOOLS: ReadonlySet<string> = new Set([
+    'Edit',
+    'MultiEdit',
+    'NotebookEdit',
+    'Write',
+]);
+
+/**
  * Claude's readable block feedback retains the tool id that triggered it, while raw Hook lifecycle messages do not.
  * Persisted non-blocking Hook errors use a different attachment field, so both envelopes are normalized here.
  */
@@ -153,6 +165,20 @@ export function claudeFeedbackItems(
                 // twice (red, then yellow) until a reload (verified with Claude Code 2.1.304).
                 if (message.hook_event === 'UserPromptSubmit' && message.exit_code === 2) return [];
                 const name = clip(stringField(message.hook_name) ?? 'Unknown', 100);
+                if (message.hook_event === 'PreToolUse' && message.exit_code === 2) {
+                    // Exit code 2 is also how a PreToolUse Hook blocks a tool call. Claude Code writes the reason into
+                    // that call's result, which its card shows, so a red "Hook failed" card per attempt repeated it
+                    // under the wrong name. Only a file change keeps no result text and needs the reason shown here.
+                    const tool = /^PreToolUse:(.+)$/u.exec(name)?.[1];
+                    if (tool && !CLAUDE_FILE_TOOLS.has(tool)) return [];
+                    heading = { kind: 'hook', outcome: 'blocked', hook: name };
+                    content =
+                        diagnostic(message.stderr) ||
+                        diagnostic(message.output) ||
+                        'No reason was provided.';
+                    kind = 'warning';
+                    break;
+                }
                 heading = {
                     kind: 'hook',
                     outcome: 'failed',

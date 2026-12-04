@@ -89,7 +89,8 @@ export async function runSubagent(io: FakeClaudeIo, startedAt: number) {
         output: 'Subagent read Hook failed.\n',
         stdout: '',
         stderr: 'Subagent read Hook failed.\n',
-        exit_code: 2,
+        // A crash, not exit code 2: a PreToolUse block leaves its reason to the blocked call's card.
+        exit_code: 1,
         outcome: 'error',
     });
     io.system('informational', {

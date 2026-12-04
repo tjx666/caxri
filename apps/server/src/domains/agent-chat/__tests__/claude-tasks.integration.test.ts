@@ -62,7 +62,7 @@ describe('Claude Code background work in Agent Chat', () => {
         expect(task.items[3]).toMatchObject({
             type: 'notice',
             kind: 'error',
-            heading: { kind: 'hook', outcome: 'failed', hook: 'PreToolUse:Read', exitCode: 2 },
+            heading: { kind: 'hook', outcome: 'failed', hook: 'PreToolUse:Read', exitCode: 1 },
             message: 'Subagent read Hook failed.',
         });
         task.items.splice(3, 1);
