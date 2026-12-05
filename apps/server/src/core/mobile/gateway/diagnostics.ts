@@ -62,8 +62,79 @@ export interface MobileConnectionEnd {
      * The Server's failure reason when it terminated the connection.
      */
     failureReason?: MobileGatewayFailureReason;
+    /**
+     * The frame that did not fit when the failure is `outboundCapacity`.
+     */
+    outboundOverflow?: MobileOutboundOverflow;
+}
+
+/**
+ * Sizes and closed kind of the frame an over-full socket refused. Without them an `outboundCapacity` end cannot tell a
+ * large command reply from a burst of subscription pushes on a slow link.
+ */
+export interface MobileOutboundOverflow {
+    /**
+     * Bytes the socket still held unsent.
+     */
+    bufferedBytes: number;
+    frameBytes: number;
+    payloadKind: MobileOutboundPayloadKind;
+}
+
+const outboundPayloadKinds = [
+    'reply',
+    'heartbeat-ack',
+    'event:dashboard.changed',
+    'event:conversation.changed',
+    'event:changes.changed',
+    'event:extensionViews.changed',
+    'event:agentChat.changed',
+    'event:botInbox.changed',
+    'event:agentChat.patch',
+    'event:deviceAction.requested',
+    'event:resync-required',
+    'stream:terminal.snapshot',
+    'stream:terminal.output',
+    'other',
+] as const;
+
+export type MobileOutboundPayloadKind = (typeof outboundPayloadKinds)[number];
+
+/**
+ * Classifies an outbound payload by its `type` and `kind` literals only, never its content. An unknown shape reads as
+ * `other`, so a new payload variant cannot write an arbitrary string into the log.
+ */
+export function mobileOutboundPayloadKind(payload: unknown): MobileOutboundPayloadKind {
+    if (typeof payload !== 'object' || payload === null) return 'other';
+    const { kind, type } = payload as { kind?: unknown; type?: unknown };
+    if (typeof type !== 'string') return 'other';
+    const label = typeof kind === 'string' ? `${type}:${kind}` : type;
+    return outboundPayloadKinds.find((known) => known === label) ?? 'other';
 }
 export type MobileConnectionRoute = 'lan' | 'relay';
+
+/**
+ * Ends one connection on the Server's own decision; `overflow` names the refused frame of an `outboundCapacity` end.
+ */
+export type MobileGatewayTerminate = (
+    reason?: MobileGatewayFailureReason,
+    overflow?: MobileOutboundOverflow,
+) => void;
+
+/**
+ * The end record a Server-side termination leaves for `connectionEnded`.
+ */
+export function serverTerminationEnd(
+    reason: MobileGatewayFailureReason,
+    overflow?: MobileOutboundOverflow,
+): MobileConnectionEnd {
+    if (reason === 'heartbeatIdle') return { cause: 'heartbeat-idle' };
+    return {
+        cause: 'server-terminated',
+        failureReason: reason,
+        ...(overflow && { outboundOverflow: overflow }),
+    };
+}
 
 /**
  * Server decisions win over the close code: a `terminate()` reaches the close handler as 1006, the same code a lost
@@ -274,6 +345,7 @@ export class MobileGatewayDiagnostics {
                 route,
                 cause: end.cause,
                 ...(end.failureReason !== undefined && { failureReason: end.failureReason }),
+                ...end.outboundOverflow,
                 ...(end.closeCode !== undefined && { closeCode: end.closeCode }),
                 ...(end.clientReason !== undefined && { clientReason: end.clientReason }),
             },

@@ -272,6 +272,33 @@ describe('TerminalSuspensionService', () => {
         ]);
     });
 
+    it('prunes parked Agents a sweep no longer finds without looking each one up', async () => {
+        const harness = createHarness({ selected: 'session-b' });
+        const parked = {
+            lastAgentProcessState: 'suspended',
+            lastProcessState: 'suspended',
+        } as const;
+        for (let index = 0; index < 50; index += 1)
+            harness.terminals.set(
+                `parked-${index}`,
+                terminal(`parked-${index}`, 'session-a', parked),
+            );
+        harness.service.start();
+        harness.terminals.delete('parked-0');
+        harness.getTerminal.mockClear();
+        expect(await harness.service.sweep()).toEqual([]);
+        // One Terminal list per sweep, however many Agents are parked.
+        expect(harness.getTerminal).not.toHaveBeenCalled();
+        // The deleted one was pruned, so a later Terminal reusing nothing logs no resume; a surviving one still does.
+        harness.service.observeLaunch('parked-0');
+        harness.service.observeLaunch('parked-1');
+        expect(
+            harness.logs
+                .filter(({ event }) => event === 'terminal.resumed')
+                .map(({ fields }) => fields.terminalId),
+        ).toEqual(['parked-1']);
+    });
+
     it('notices a selection change made outside the select handler at the next sweep', async () => {
         const harness = createHarness({ selected: 'session-a' });
         harness.service.start();

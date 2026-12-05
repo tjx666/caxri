@@ -65,6 +65,7 @@ async function bootstrapWith(counts: { active: number; archived: number }) {
         configuration: config,
         database: counted,
         liveTerminalRecord: (terminal) => terminal,
+        subagentSummaries: () => new Map(),
     });
     return { active, archived, calls, state: snapshots.bootstrap() };
 }

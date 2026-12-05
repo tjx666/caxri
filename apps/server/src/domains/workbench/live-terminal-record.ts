@@ -5,6 +5,18 @@ import type {
     TerminalSubagentSummary,
 } from '@caxri/protocol';
 
+export interface LiveTerminalRecordOptions {
+    /**
+     * `false` skips the Chat's subagent summaries for a caller that never exposes them.
+     */
+    includeSubagents?: boolean;
+    /**
+     * Every Chat's summaries read in one query, for a caller projecting many Terminals at once; without it each Chat
+     * reads its own rows.
+     */
+    subagentsByTerminal?: ReadonlyMap<string, readonly TerminalSubagentSummary[]>;
+}
+
 /**
  * Adds what only a running Server Core knows to a stored Terminal row before any Client sees it: the live Agent
  * subphase, the time a usage-limit wait continues, a Chat's running background task count and 1Password CLI command, a
@@ -35,11 +47,15 @@ export function createLiveTerminalRecord(
      * The Chats' running 1Password CLI commands, injected for the same reason as `summaries`.
      */
     onePasswordRequests: { command(terminalId: string): string | undefined },
-): (terminal: TerminalRecord, options?: { includeSubagents?: boolean }) => TerminalRecord {
+): (terminal: TerminalRecord, options?: LiveTerminalRecordOptions) => TerminalRecord {
     return (terminal, options) => {
         const isChat = terminal.surface === 'chat';
         const subagents =
-            isChat && options?.includeSubagents !== false ? summaries.list(terminal.id) : undefined;
+            !isChat || options?.includeSubagents === false
+                ? undefined
+                : options?.subagentsByTerminal
+                  ? options.subagentsByTerminal.get(terminal.id)
+                  : summaries.list(terminal.id);
         const guard =
             !isChat && terminal.provider ? usageGuards.current(terminal.provider) : undefined;
         return {

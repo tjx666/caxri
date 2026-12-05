@@ -198,7 +198,9 @@ without hiding repeated admission, authentication, frame, or capacity failures.
 Every `mobile_gateway.connection_ended` record carries a closed `cause`: `peer-closed` (the phone
 sent a close frame), `peer-dropped` (the socket ended with no close frame), `heartbeat-idle` (no
 client frame for 12 seconds, usually a phone in the background), `server-terminated` (with the
-Server's `failureReason`), `revoked`, or `gateway-disabled`. The Server records its own decision
+Server's `failureReason`), `revoked`, or `gateway-disabled`. An `outboundCapacity` end also records
+the refused frame's `bufferedBytes`, `frameBytes`, and closed `payloadKind` (such as `reply` or
+`event:dashboard.changed`), so a large reply can be told from a push burst on a slow link. The Server records its own decision
 before the socket closes, because its `terminate()` and a lost network both reach the close handler
 as code 1006. `heartbeat-idle` is counted as `heartbeatIdle` in the failure summary but never
 raises the first-occurrence warning, since a backgrounded phone is expected to go quiet.

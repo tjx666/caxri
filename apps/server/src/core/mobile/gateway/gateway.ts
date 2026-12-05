@@ -33,9 +33,9 @@ import { DeviceActionBroker, deviceActionListeners } from './device-actions';
 import type {
     MobileConnectionEnd,
     MobileConnectionRoute,
-    MobileGatewayFailureReason,
+    MobileGatewayTerminate,
 } from './diagnostics';
-import { mobileConnectionEnd, MobileGatewayDiagnostics } from './diagnostics';
+import { mobileConnectionEnd, MobileGatewayDiagnostics, serverTerminationEnd } from './diagnostics';
 import type { MobileGatewayOptions } from './gateway-options';
 import type { GatewaySession } from './gateway-session';
 import { beginMobileHandshake, versionMismatchFrame } from './handshake';
@@ -82,7 +82,7 @@ export class MobileGateway {
     readonly #sockets = new Set<WebSocket>();
     readonly #sourceAttempts: SourceAttemptLimiter;
     readonly #tcpSockets = new Set<Socket>();
-    readonly #terminators = new Map<WebSocket, (reason?: MobileGatewayFailureReason) => void>();
+    readonly #terminators = new Map<WebSocket, MobileGatewayTerminate>();
     /**
      * Sockets `disable()` cut off, so their close records read as a disabled gateway instead of a dropped peer.
      */
@@ -390,13 +390,10 @@ export class MobileGateway {
         let queue = Promise.resolve();
         const queueBudget = new MobileSocketQueueBudget();
         let serverEnd: MobileConnectionEnd | undefined;
-        const terminate = (reason: MobileGatewayFailureReason = 'applicationClosed'): void => {
+        const terminate: MobileGatewayTerminate = (reason = 'applicationClosed', overflow) => {
             if (didTerminate || session?.revoking) return;
             didTerminate = true;
-            serverEnd =
-                reason === 'heartbeatIdle'
-                    ? { cause: 'heartbeat-idle' }
-                    : { cause: 'server-terminated', failureReason: reason };
+            serverEnd = serverTerminationEnd(reason, overflow);
             this.#diagnostics.failure(reason);
             isAcceptingMessages = false;
             session?.application?.close();
@@ -624,14 +621,14 @@ export class MobileGateway {
             socket,
             session,
             payload,
-            (reason) => this.#terminate(socket, reason),
+            (reason, overflow) => this.#terminate(socket, reason, overflow),
             onSent,
         );
     }
 
-    #terminate(socket: WebSocket, reason: MobileGatewayFailureReason): void {
+    #terminate(socket: WebSocket, ...end: Parameters<MobileGatewayTerminate>): void {
         const terminate = this.#terminators.get(socket);
-        if (terminate) terminate(reason);
+        if (terminate) terminate(...end);
         else socket.terminate();
     }
 }

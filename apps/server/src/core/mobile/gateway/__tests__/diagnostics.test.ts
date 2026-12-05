@@ -29,6 +29,37 @@ describe('mobile gateway diagnostics', () => {
         ]);
     });
 
+    it('records the refused frame on a connection the Server ended for outbound capacity', () => {
+        const write = vi.fn();
+        const diagnostics = new MobileGatewayDiagnostics({ write }, () => 0);
+        diagnostics.connectionEnded(
+            'device-1',
+            5_000,
+            {
+                cause: 'server-terminated',
+                failureReason: 'outboundCapacity',
+                outboundOverflow: {
+                    bufferedBytes: 1_100_000,
+                    frameBytes: 60_000,
+                    payloadKind: 'reply',
+                },
+            },
+            'lan',
+        );
+        expect(write).toHaveBeenCalledExactlyOnceWith('info', 'mobile_gateway.connection_ended', {
+            fields: {
+                deviceId: 'device-1',
+                durationMs: 5_000,
+                route: 'lan',
+                cause: 'server-terminated',
+                failureReason: 'outboundCapacity',
+                bufferedBytes: 1_100_000,
+                frameBytes: 60_000,
+                payloadKind: 'reply',
+            },
+        });
+    });
+
     it('counts terminal resync causes separately from transport failures', () => {
         const write = vi.fn();
         const diagnostics = new MobileGatewayDiagnostics({ write }, () => 0);
