@@ -1,14 +1,16 @@
 import { Buffer } from 'node:buffer';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 
 import { MOBILE_UPDATE_APK_FILE, MOBILE_UPDATE_MANIFEST_FILE } from '@caxri/protocol';
 
 import { createMobileAcceptanceFixture } from './mobile-acceptance-fixture';
 import type { MobileAgentScenarioEnvironment } from './mobile-agent-actions-scenarios';
-import { capture, finish } from './mobile-agent-actions-scenarios';
+import { capture, concludeScenario, finish } from './mobile-agent-actions-scenarios';
 import { hasCheck, waitForCheck } from './mobile-agent-chat-helpers';
 import {
     adbShell,
@@ -20,6 +22,7 @@ import {
 } from './mobile-android';
 import { setEmulatorNetworkDelay } from './mobile-android-network';
 
+const execFileAsync = promisify(execFile);
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -39,6 +42,47 @@ const WATCH_MS = 6_000;
  * An outage long enough that the Reconnecting notice must appear over the open Session.
  */
 const OUTAGE_MS = 9_000;
+
+/**
+ * The capsule's leading strip in device pixels: past its rounded left end, where the title's last letters still peek
+ * out beside the pill, and short of its spinner.
+ */
+const CAPSULE_LEAD = { leftPx: 22, verticalInsetPx: 6, widthPx: 22 } as const;
+/**
+ * Gray level above which a pixel is title text: the capsule's own fill is a dark elevated color.
+ */
+const TEXT_GRAY = 180;
+
+/**
+ * Counts title-bright pixels inside the capsule's leading strip of a captured frame. The Session title runs under the
+ * capsule's left end, so a capsule drawn above the header leaves that strip dark, while a capsule drawn below it shows
+ * the title's last letters there.
+ */
+async function brightPixelsInCapsuleLead(
+    screenshotPath: string,
+    capsule: { bottom: number; left: number; top: number },
+): Promise<number> {
+    const height = capsule.bottom - capsule.top - 2 * CAPSULE_LEAD.verticalInsetPx;
+    const crop = `crop=${CAPSULE_LEAD.widthPx}:${height}:${capsule.left + CAPSULE_LEAD.leftPx}:${capsule.top + CAPSULE_LEAD.verticalInsetPx}`;
+    const { stdout } = await execFileAsync(
+        'ffmpeg',
+        [
+            '-v',
+            'error',
+            '-i',
+            screenshotPath,
+            '-vf',
+            crop,
+            '-f',
+            'rawvideo',
+            '-pix_fmt',
+            'gray',
+            '-',
+        ],
+        { encoding: 'buffer', maxBuffer: 1024 * 1024 },
+    );
+    return stdout.filter((value) => value > TEXT_GRAY).length;
+}
 
 /**
  * A Desktop update directory carrying an Android build newer than any real one, so the phone always offers it. The APK
@@ -199,15 +243,25 @@ export async function executeMobileSessionIslandHeaderScenario(
         const back = bounds('session-detail-back');
         if (!island || !back) throw new Error('The offline Session screen is not laid out');
         await capture(environment, 'session-offline', artifacts);
+        const coveredInk = await brightPixelsInCapsuleLead(
+            join(environment.assetsDirectory, `${environment.caseId}-session-offline-android.png`),
+            island,
+        );
         await setMobileNetworkAvailable(serial, true);
         isOffline = false;
-        await finish(environment, artifacts, {
-            backTopPx: back.top,
-            islandBottomPx: island.bottom,
-            islandTopPx: island.top,
-            outageMs: OUTAGE_MS,
-            status: 'passed',
-        });
+        await concludeScenario(
+            environment,
+            artifacts,
+            {
+                backTopPx: back.top,
+                coveredInk,
+                islandBottomPx: island.bottom,
+                islandLeftPx: island.left,
+                islandTopPx: island.top,
+                outageMs: OUTAGE_MS,
+            },
+            { 'the Reconnecting capsule is drawn over the Session header title': coveredInk === 0 },
+        );
     } finally {
         if (isOffline) await setMobileNetworkAvailable(serial, true);
         await fixture.stop();
