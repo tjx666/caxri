@@ -107,8 +107,10 @@ export async function executeMobileUpdateNoticeColdStartScenario(
             await pause(READ_CACHE_SETTLE_MS);
             // eslint-disable-next-line no-await-in-loop -- see above.
             await adbShell(serial, ['am', 'force-stop', 'com.caxri.mobile']);
+
+            // Clearing a delay that was never set fails, so only a set delay is ever cleared.
             // eslint-disable-next-line no-await-in-loop -- see above.
-            await setEmulatorNetworkDelay(serial, delayMs);
+            if (isDelayed || delayMs > 0) await setEmulatorNetworkDelay(serial, delayMs);
             isDelayed = delayMs > 0;
             if (index === 0)
                 // eslint-disable-next-line no-await-in-loop -- see above.
@@ -137,7 +139,7 @@ export async function executeMobileUpdateNoticeColdStartScenario(
                 recording = undefined;
             }
         }
-        await setEmulatorNetworkDelay(serial, 0);
+        if (isDelayed) await setEmulatorNetworkDelay(serial, 0);
         isDelayed = false;
         const lost = runs.filter(({ timeline }) =>
             timeline.some(({ notices: shown }) => !shown.includes('mobile-update-banner')),
