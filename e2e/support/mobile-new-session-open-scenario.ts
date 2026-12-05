@@ -197,14 +197,12 @@ export async function executeMobileNewSessionOpenScenario(
     if (!remoteVideoPath) throw new Error('MOB-NEW-OPEN-01 judges each open from its recording');
     const fixture = await createMobileAcceptanceFixture({ mode: 'conversation', serial });
     const analysis = await mkdtemp(join(tmpdir(), 'caxri-new-session-open-'));
-    let isDelayed = false;
     let isPassed = false;
     try {
         if (!fixture.allowedSessionId) throw new Error('The allowed Session is unavailable');
         const row = `session-row-${fixture.allowedSessionId}`;
         await fixture.pair();
         await setEmulatorNetworkDelay(serial, RELAY_DELAY_MS);
-        isDelayed = true;
         const firstVideo = join(analysis, 'first-open.mp4');
         const settled = await recordOpen(serial, remoteVideoPath, firstVideo);
         const top = settled.find(({ checkId }) => checkId === 'new-session-agent-claude');
@@ -233,7 +231,6 @@ export async function executeMobileNewSessionOpenScenario(
         await recordOpen(serial, remoteVideoPath, thirdVideo);
         await capture(environment, 'after-restart-open-settled', artifacts);
         await setEmulatorNetworkDelay(serial, 0);
-        isDelayed = false;
         const screenHeight = androidScreenSize(await adbShell(serial, ['wm', 'size'])).height;
         const firstOpen = await dimmedFrames(firstVideo, screenHeight, band);
         const secondOpen = await dimmedFrames(secondVideo, screenHeight, band);
@@ -257,7 +254,7 @@ export async function executeMobileNewSessionOpenScenario(
             status: 'passed',
         });
     } finally {
-        if (isDelayed) await setEmulatorNetworkDelay(serial, 0);
+        await setEmulatorNetworkDelay(serial, 0);
         // A failed run keeps its three recordings on the host, so the flagged frames can be inspected.
         if (isPassed) await rm(analysis, { force: true, recursive: true });
         else console.log(`MOB-NEW-OPEN-01 kept its recordings in ${analysis}`);

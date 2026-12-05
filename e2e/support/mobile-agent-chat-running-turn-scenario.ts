@@ -236,7 +236,6 @@ export async function executeMobileChatLongTurnOpenScenario(
         serial,
     });
     let recording: Awaited<ReturnType<typeof startMobileFramebufferRecording>> | undefined;
-    let isDelayed = false;
     try {
         const chat = fixture.agentChat;
         if (!chat || !fixture.allowedSessionId) throw new Error('Chat fixture is unavailable');
@@ -269,11 +268,9 @@ export async function executeMobileChatLongTurnOpenScenario(
         recording = await startMobileFramebufferRecording(serial, remoteVideoPath);
         // The round trips a phone pays over the Relay; on the local gateway every page landed within one frame.
         await setEmulatorNetworkDelay(serial, RELAY_DELAY_MS);
-        isDelayed = true;
         await tapRow();
         await pause(LONG_TURN_WATCH_MS);
         await setEmulatorNetworkDelay(serial, 0);
-        isDelayed = false;
         await capture(environment, 'opened', artifacts);
         await recording.stop();
         recording = undefined;
@@ -299,7 +296,7 @@ export async function executeMobileChatLongTurnOpenScenario(
             await rm(analysis, { force: true, recursive: true });
         }
     } finally {
-        if (isDelayed) await setEmulatorNetworkDelay(serial, 0);
+        await setEmulatorNetworkDelay(serial, 0);
         await recording?.stop();
         await fixture.stop();
     }

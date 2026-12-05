@@ -75,7 +75,6 @@ export async function executeMobileHomeNoticeSettleScenario(
         throw new Error('MOB-SESSION-NOTICE-SETTLE-01 judges the cold start from its recording');
     const fixture = await createMobileAcceptanceFixture({ mode: 'agent-chat', serial });
     let recording: Awaited<ReturnType<typeof startMobileFramebufferRecording>> | undefined;
-    let isDelayed = false;
     try {
         if (!fixture.allowedSessionId) throw new Error('Chat fixture is unavailable');
         await fixture.pair();
@@ -90,7 +89,6 @@ export async function executeMobileHomeNoticeSettleScenario(
 
         await adbShell(serial, ['am', 'force-stop', 'com.caxri.mobile']);
         await setEmulatorNetworkDelay(serial, RELAY_DELAY_MS);
-        isDelayed = true;
         recording = await startMobileFramebufferRecording(serial, remoteVideoPath);
         const recordedAt = Date.now();
         await adbShell(serial, ['am', 'start', '-W', 'com.caxri.mobile/.MainActivity']);
@@ -115,7 +113,6 @@ export async function executeMobileHomeNoticeSettleScenario(
         await recording.stop();
         recording = undefined;
         await setEmulatorNetworkDelay(serial, 0);
-        isDelayed = false;
 
         const analysis = await mkdtemp(join(tmpdir(), 'caxri-home-notice-'));
         try {
@@ -146,7 +143,7 @@ export async function executeMobileHomeNoticeSettleScenario(
             await rm(analysis, { force: true, recursive: true });
         }
     } finally {
-        if (isDelayed) await setEmulatorNetworkDelay(serial, 0);
+        await setEmulatorNetworkDelay(serial, 0);
         await recording?.stop();
         await fixture.stop();
     }
