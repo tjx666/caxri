@@ -168,7 +168,8 @@ export async function fixture(
             }),
             ...(options.endpoint && { endpoint: options.endpoint }),
             sessionInstructions:
-                options.sessionInstructions ?? (() => ({ includeBuiltIn: true, custom: null })),
+                options.sessionInstructions ??
+                (() => ({ includeBuiltIn: true, includeComputerUse: false, custom: null })),
             displayLocale: options.displayLocale,
             onAgentStateChanged: options.onAgentStateChanged,
             delegation: options.delegation,

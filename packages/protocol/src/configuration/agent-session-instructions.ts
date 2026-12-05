@@ -11,12 +11,21 @@ import type { AppSettings } from './settings-schema.js';
  * Sessions to an explicit request: "batch these issues" once read as "parallelize" and filled the sidebar with Sessions
  * the user never asked for (issue #2612). Changes to another repository are the exception: they go to a Session in that
  * repository's Project, since only there do its own agent files and skills load (issue #3572). The last sentence names
- * the typed asks, so an Agent reaches for them without a separate dispatcher installed. It stays a short pointer: the
- * version-matched guide behind `skills get` owns the commands, so this text never drifts from them. It is never stored
- * in settings, so every profile follows the installed version's text (issue #4058). Caxri Bot gets its own workspace
- * instructions instead.
+ * the typed asks, so an Agent reaches for them without a separate dispatcher installed; `computer-use` is opt-in
+ * through {@link COMPUTER_USE_DELEGATION_INSTRUCTION}. It stays a short pointer: the version-matched guide behind
+ * `skills get` owns the commands, so this text never drifts from them. It is never stored in settings, so every profile
+ * follows the installed version's text (issue #4058). Caxri Bot gets its own workspace instructions instead.
  */
-export const BUILT_IN_AGENT_SESSION_INSTRUCTIONS = `You are running inside Caxri, a desktop workbench that lists every Agent Session in the user's sidebar. Work in this repository stays in this Session: batching, parallelizing, or delegating it means subagents and workflows, not new Sessions. Create another Session for this repository only when the user asks for one; for an unrelated new task you may suggest one. Changes to another repository belong to a Session in that repository's Project, where its own agent files and skills apply; reading it for reference needs no Session. Start and manage Sessions with the Caxri CLI, never a background process: run \`"$CAXRI_CLI" skills get caxri-cli --full\` and follow its "Start work in another Session" section. For a second opinion, a code review by another Agent, operating a signed-in browser or desktop app when you have no computer-use tools of your own, or a live X (Twitter) search, run \`"$CAXRI_CLI" agent delegate create --type second-opinion|review|computer-use|x-search\` as its "Ask another Agent" section describes.`;
+export const BUILT_IN_AGENT_SESSION_INSTRUCTIONS = `You are running inside Caxri, a desktop workbench that lists every Agent Session in the user's sidebar. Work in this repository stays in this Session: batching, parallelizing, or delegating it means subagents and workflows, not new Sessions. Create another Session for this repository only when the user asks for one; for an unrelated new task you may suggest one. Changes to another repository belong to a Session in that repository's Project, where its own agent files and skills apply; reading it for reference needs no Session. Start and manage Sessions with the Caxri CLI, never a background process: run \`"$CAXRI_CLI" skills get caxri-cli --full\` and follow its "Start work in another Session" section. For a second opinion, a code review by another Agent, or a live X (Twitter) search, run \`"$CAXRI_CLI" agent delegate create --type second-opinion|review|x-search\` as its "Ask another Agent" section describes.`;
+
+/**
+ * Points an Agent at the `computer-use` delegate, added only when `agents.sessionInstructions.computerUse` is on. It is
+ * off by default because an Agent cannot reliably tell whether a CLI it already has (such as `agent-desktop`) counts as
+ * "computer-use tools of your own": naming the delegate made it hand signed-in browser or desktop work to another Agent
+ * instead of driving it itself (issue #4238). The delegate type still works for an explicit ask either way. The
+ * sentence is self-contained so it also reads correctly with the built-in instructions off.
+ */
+export const COMPUTER_USE_DELEGATION_INSTRUCTION = `To operate a signed-in browser or desktop app when you have no computer-use tools of your own, run \`"$CAXRI_CLI" agent delegate create --type computer-use\` as the "Ask another Agent" section of \`"$CAXRI_CLI" skills get caxri-cli --full\` describes.`;
 
 /**
  * Upper bound for `agents.sessionInstructions.custom`. Every launch pays for this text in context, and Codex reads hook
@@ -25,22 +34,29 @@ export const BUILT_IN_AGENT_SESSION_INSTRUCTIONS = `You are running inside Caxri
 export const MAX_AGENT_SESSION_INSTRUCTIONS_LENGTH = 4_000;
 
 /**
- * What the user chose to add to each Agent's context: Caxri's built-in instructions, their own text appended after
- * them, both, or neither.
+ * What the user chose to add to each Agent's context: Caxri's built-in instructions, the opt-in `computer-use` pointer,
+ * and their own text appended after them, in any combination.
  */
 export interface AgentSessionInstructionSettings {
     includeBuiltIn: boolean;
+    /**
+     * Adds {@link COMPUTER_USE_DELEGATION_INSTRUCTION}; off by default.
+     */
+    includeComputerUse: boolean;
     custom: string | null;
 }
 
 export function agentSessionInstructionSettings(
     settings: Pick<
         AppSettings,
-        'agents.sessionInstructions.includeBuiltIn' | 'agents.sessionInstructions.custom'
+        | 'agents.sessionInstructions.includeBuiltIn'
+        | 'agents.sessionInstructions.computerUse'
+        | 'agents.sessionInstructions.custom'
     >,
 ): AgentSessionInstructionSettings {
     return {
         includeBuiltIn: settings['agents.sessionInstructions.includeBuiltIn'],
+        includeComputerUse: settings['agents.sessionInstructions.computerUse'],
         custom: settings['agents.sessionInstructions.custom'],
     };
 }
@@ -65,8 +81,9 @@ export function agentDisplayLanguageInstruction(locale: AppLocale): string {
 
 /**
  * The instructions to add to an Agent's context: the built-in text with {@link agentDisplayLanguageInstruction} for
- * `locale` when `includeBuiltIn` is on, then the user's own text. The language line follows only the built-in text,
- * since it only matters to an Agent told how to start Sessions. `undefined` means there is nothing to add.
+ * `locale` when `includeBuiltIn` is on, the `computer-use` pointer when `includeComputerUse` is on, then the user's own
+ * text. The language line follows only the built-in text, since it only matters to an Agent told how to start Sessions.
+ * `undefined` means there is nothing to add.
  */
 export function agentSessionInstructions(
     settings: AgentSessionInstructionSettings,
@@ -77,6 +94,7 @@ export function agentSessionInstructions(
         parts.push(BUILT_IN_AGENT_SESSION_INSTRUCTIONS);
         if (locale) parts.push(agentDisplayLanguageInstruction(locale));
     }
+    if (settings.includeComputerUse) parts.push(COMPUTER_USE_DELEGATION_INSTRUCTION);
     const custom = settings.custom?.trim();
     if (custom) parts.push(custom);
     return parts.length > 0 ? parts.join('\n\n') : undefined;

@@ -372,6 +372,9 @@ export const settingsCatalog: TranslatedNamespace<typeof source> = {
     'settings.agents.sessionInstructions.includeBuiltIn.title': 'Caxri 会话说明',
     'settings.agents.sessionInstructions.includeBuiltIn.description':
         'Agent 启动时，在它自己的系统提示词之后追加 Caxri 内置说明，让它知道自己运行在 Caxri 中，以及如何在另一个会话中开始工作。内置说明随 Caxri 版本更新；修改只对之后启动的 Agent 生效',
+    'settings.agents.sessionInstructions.computerUse.title': '提示委派电脑操作',
+    'settings.agents.sessionInstructions.computerUse.description':
+        '告诉每个 Agent：自己没有电脑操作工具时，可以请另一个 Agent 操作已登录的浏览器或桌面应用。默认关闭，因为自带桌面工具的 Agent 可能会把自己能做的事委派出去；修改只对之后启动的 Agent 生效',
     'settings.agents.sessionInstructions.custom.title': '自定义会话说明',
     'settings.agents.sessionInstructions.custom.description':
         '你自己的说明，追加在 Caxri 内置说明之后。留空则不追加；修改只对之后启动的 Agent 生效',

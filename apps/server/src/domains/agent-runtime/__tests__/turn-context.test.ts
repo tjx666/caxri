@@ -39,12 +39,17 @@ function signal(overrides: Partial<AgentLifecycleSignal> = {}): AgentLifecycleSi
     };
 }
 
-const builtIn = (): AgentSessionInstructionSettings => ({ includeBuiltIn: true, custom: null });
+const builtIn = (): AgentSessionInstructionSettings => ({
+    includeBuiltIn: true,
+    includeComputerUse: false,
+    custom: null,
+});
 
 describe('AgentTurnContext', () => {
     it('follows the Settings as they are at each delivery', () => {
         let settings: AgentSessionInstructionSettings = {
             includeBuiltIn: true,
+            includeComputerUse: false,
             custom: 'Reply in haiku.',
         };
         const context = new AgentTurnContext(database(), () => settings);
@@ -52,7 +57,11 @@ describe('AgentTurnContext', () => {
         expect(context.for(signal())).toBe(
             `${BUILT_IN_AGENT_SESSION_INSTRUCTIONS}\n\nReply in haiku.`,
         );
-        settings = { includeBuiltIn: false, custom: '  Answer in French.\n' };
+        settings = {
+            includeBuiltIn: false,
+            includeComputerUse: false,
+            custom: '  Answer in French.\n',
+        };
         expect(context.for(signal({ launchId: 'launch-2' }))).toBe('Answer in French.');
         settings = builtIn();
         expect(context.for(signal({ launchId: 'launch-3' }))).toBe(
@@ -64,7 +73,7 @@ describe('AgentTurnContext', () => {
         expect(
             new AgentTurnContext(
                 database(),
-                () => ({ includeBuiltIn: false, custom: ' \n ' }),
+                () => ({ includeBuiltIn: false, includeComputerUse: false, custom: ' \n ' }),
                 () => 'zh-CN',
             ).for(signal()),
         ).toBeUndefined();

@@ -55,6 +55,22 @@ export const agentSettingsSpec = [
         default: true,
     },
     {
+        kind: 'boolean',
+        key: 'agents.sessionInstructions.computerUse',
+        title: 'Suggest computer-use delegation',
+        description:
+            'Tell each Agent it can ask another Agent to operate a signed-in browser or desktop app when it has no computer-use tools of its own. Off by default, since an Agent with its own desktop tools may delegate work it could do itself; changes apply to Agents started afterward',
+        category: 'agents',
+        keywords: [
+            ...SESSION_INSTRUCTION_KEYWORDS,
+            'computer use',
+            'delegation',
+            'browser',
+            'desktop',
+        ],
+        default: false,
+    },
+    {
         kind: 'string',
         key: 'agents.sessionInstructions.custom',
         title: 'Custom Session instructions',

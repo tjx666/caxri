@@ -520,7 +520,11 @@ describe('AgentChatService with a fake Antigravity ACP agent', () => {
                 environment: () => Promise.resolve({ CAXRI_CLI: '/profile/bin/caxri' }),
                 retire: () => Promise.resolve(),
             },
-            sessionInstructions: () => ({ includeBuiltIn: false, custom: 'Reply in haiku.' }),
+            sessionInstructions: () => ({
+                includeBuiltIn: false,
+                includeComputerUse: false,
+                custom: 'Reply in haiku.',
+            }),
         });
         await service.send(terminal.id, { text: 'remember me' });
         await until((snapshot) => snapshot.turns.at(-1)?.status === 'completed');
