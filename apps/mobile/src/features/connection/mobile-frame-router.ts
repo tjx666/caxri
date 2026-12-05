@@ -180,7 +180,7 @@ export class MobileFrameRouter {
             if (this.#retiredSubscriptionIds.has(message.subscriptionId)) return;
             if (this.#pendingSubscriptionRequests.size === 0)
                 throw new Error('Caxri sent an unexpected subscription message.');
-            if (this.#preAckMessageCount >= 32)
+            if (this.#preAckMessageCount >= 128)
                 throw new Error('Caxri exceeded the pre-ACK subscription message limit.');
             const messages = this.#preAckMessages.get(message.subscriptionId) ?? [];
             messages.push(message);

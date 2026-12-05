@@ -35,10 +35,11 @@ export function createLiveTerminalRecord(
      * The Chats' running 1Password CLI commands, injected for the same reason as `summaries`.
      */
     onePasswordRequests: { command(terminalId: string): string | undefined },
-): (terminal: TerminalRecord) => TerminalRecord {
-    return (terminal) => {
+): (terminal: TerminalRecord, options?: { includeSubagents?: boolean }) => TerminalRecord {
+    return (terminal, options) => {
         const isChat = terminal.surface === 'chat';
-        const subagents = isChat ? summaries.list(terminal.id) : undefined;
+        const subagents =
+            isChat && options?.includeSubagents !== false ? summaries.list(terminal.id) : undefined;
         const guard =
             !isChat && terminal.provider ? usageGuards.current(terminal.provider) : undefined;
         return {

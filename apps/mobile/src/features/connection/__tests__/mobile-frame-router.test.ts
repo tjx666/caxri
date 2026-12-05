@@ -207,7 +207,7 @@ describe('mobile frame router', () => {
     it('rejects unknown push floods instead of accumulating unbounded pre-ACK frames', () => {
         const router = new MobileFrameRouter();
         router.beginSubscriptionRequest('subscribe-1');
-        for (let index = 0; index < 32; index += 1)
+        for (let index = 0; index < 128; index += 1)
             router.receiveSubscriptionMessage({
                 type: 'event',
                 subscriptionId: `unknown-${index}`,

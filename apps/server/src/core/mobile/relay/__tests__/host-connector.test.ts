@@ -291,9 +291,16 @@ describe('RelayHostConnector', () => {
         await relay.dataSockets[0].first;
         relay.dataSockets[0].socket.terminate();
         await vi.waitFor(() =>
-            expect(write).toHaveBeenCalledWith('warn', 'mobile_gateway.relay_dial_failed', {
-                fields: { reason: 'standby-failed' },
-            }),
+            expect(write).toHaveBeenCalledWith(
+                'warn',
+                'mobile_gateway.relay_dial_failed',
+                expect.objectContaining({
+                    fields: expect.objectContaining({
+                        reason: 'standby-failed',
+                        closeCode: 1006,
+                    }) as Record<string, unknown>,
+                }),
+            ),
         );
         await vi.waitFor(() => expect(relay.dataSockets).toHaveLength(2));
         expect(onConnection).not.toHaveBeenCalled();
@@ -315,9 +322,16 @@ describe('RelayHostConnector', () => {
         await vi.waitFor(() => expect(relay.dataSockets).toHaveLength(1), patience);
         await vi.waitFor(
             () =>
-                expect(write).toHaveBeenCalledWith('warn', 'mobile_gateway.relay_dial_failed', {
-                    fields: { reason: 'standby-failed' },
-                }),
+                expect(write).toHaveBeenCalledWith(
+                    'warn',
+                    'mobile_gateway.relay_dial_failed',
+                    expect.objectContaining({
+                        fields: expect.objectContaining({
+                            reason: 'standby-failed',
+                            closeCode: 1006,
+                        }) as Record<string, unknown>,
+                    }),
+                ),
             patience,
         );
         await vi.waitFor(

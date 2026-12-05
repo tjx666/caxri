@@ -16,7 +16,7 @@ import type { MobileDeviceRegistry } from '../device-registry';
 import { shouldCancelDelayedPairing } from './acceptance-pairing-delay';
 import type { MobileGatewayDiagnostics, MobileGatewayFailureReason } from './diagnostics';
 import type { MobileAppOptions } from './frame-router';
-import { MobileGatewayFrameRouter } from './frame-router';
+import { MobileGatewayFrameRouter, RELAY_HEARTBEAT_IDLE_MS } from './frame-router';
 import type { MobileGatewayOptions } from './gateway-options';
 import type { GatewaySession } from './gateway-session';
 
@@ -97,6 +97,7 @@ export async function authenticateConnection(
         if (await shouldCancelDelayedPairing(isAcceptingMessages)) return undefined;
         const candidate = session.candidate!;
         await dependencies.options.registry.commitPair(candidate);
+        if (!isAcceptingMessages() || socket.readyState !== 1) return undefined;
         dependencies.diagnostics.pairingOutcome('succeeded');
         principal = dependencies.options.registry.currentPrincipal(
             candidate.deviceId,
@@ -116,12 +117,14 @@ export async function authenticateConnection(
             session.generation,
         );
         await dependencies.options.registry.markConnected(session.deviceId, session.generation);
+        if (!isAcceptingMessages() || socket.readyState !== 1) return undefined;
         dependencies.sendSealed(socket, session, {
             type: 'ready',
             deviceId: session.deviceId,
             generation: session.generation,
         });
     }
+    if (!isAcceptingMessages()) return undefined;
     session.principal = principal;
     return new MobileGatewayFrameRouter({
         authorizeMethod: dependencies.options.authorizeMethod,
@@ -131,6 +134,7 @@ export async function authenticateConnection(
         agentChatProjectRoot: dependencies.options.agentChatProjectRoot,
         context: () => dependencies.context(session),
         dispatch: dependencies.dispatch,
+        heartbeatIdleMs: session.route === 'relay' ? RELAY_HEARTBEAT_IDLE_MS : undefined,
         isActive: () => isAcceptingMessages() && !session.revoking && socket.readyState === 1,
         matchesSubscriptionEvent: dependencies.options.matchesSubscriptionEvent,
         now: dependencies.now,

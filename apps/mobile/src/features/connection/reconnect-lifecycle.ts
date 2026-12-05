@@ -78,21 +78,23 @@ export const runReconnectAttempt = async <Connection extends ClosableMobileConne
     isActive,
     onConnected,
     onFailed,
+    signal,
 }: {
-    connect: () => Promise<Connection>;
+    connect: (signal?: AbortSignal) => Promise<Connection>;
     isActive: () => boolean;
     onConnected: (connection: Connection) => void;
     onFailed: (error: unknown) => void;
+    signal?: AbortSignal;
 }): Promise<void> => {
     try {
-        const connection = await connect();
-        if (!isActive()) {
+        const connection = await connect(signal);
+        if (!isActive() || signal?.aborted) {
             connection.close('superseded');
             return;
         }
         onConnected(connection);
     } catch (error) {
-        if (isActive()) onFailed(error);
+        if (isActive() && !signal?.aborted) onFailed(error);
     }
 };
 
@@ -110,7 +112,7 @@ export const hedgeSuspectConnection = async <Connection extends ClosableMobileCo
     onReplaced,
     suspect,
 }: {
-    connect: () => Promise<Connection>;
+    connect: (signal?: AbortSignal) => Promise<Connection>;
     /**
      * Whether the suspect still owns the phone's connection slot, or left it empty by ending meanwhile.
      */
@@ -118,12 +120,16 @@ export const hedgeSuspectConnection = async <Connection extends ClosableMobileCo
     onReplaced: (connection: Connection) => void;
     suspect: { onObservation(listener: () => void): () => void };
 }): Promise<'kept' | 'replaced'> => {
+    const controller = new AbortController();
     const observed = { isAlive: false };
     const stopObserving = suspect.onObservation(() => {
         observed.isAlive = true;
+        // Abort the in-flight replacement immediately so it does not finish a Relay splice and handshake only to close
+        // with `4014 superseded`.
+        controller.abort();
     });
     try {
-        const replacement = await connect();
+        const replacement = await connect(controller.signal);
         if (observed.isAlive || !isCurrent()) {
             replacement.close('superseded');
             return 'kept';

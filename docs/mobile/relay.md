@@ -60,14 +60,15 @@ vanished without a close frame becomes `peer-gone`.
 
 A pairing link carries `relay` and `relay-host` when the Server has a Relay configured; the phone
 stores both with its credential. Each connection opens the direct addresses and the Relay socket together, but
-asks the Relay for the computer only after a 2.5 second grace, or immediately once every direct
+asks the Relay for the computer only after a 1 second grace, or immediately once every direct
 address has failed; a direct win closes the Relay socket before it has sent anything. The grace drops to
 300 ms when the Relay won the previous connection to that computer (remembered across app restarts)
 or when the phone is on cellular data and no stored address is on a tailnet: a LAN socket that
 answers at all opens well inside 300 ms, so a phone back home still connects directly. While a session is on
-the Relay and the app is in the foreground, the phone probes the direct addresses every 30 seconds;
+the Relay and the app is in the foreground, the phone probes the direct addresses every 30 seconds
+(skipping the probe on cellular data when no stored address is on a tailnet);
 after three consecutive successes, with the Relay session at least 60 seconds old and no request in
-flight, it closes with `route-upgrade` and reconnects directly. Recovery after any switch uses the
+flight, it closes with `route-upgrade` and reconnects directly with the full 1 second direct grace. Recovery after any switch uses the
 transport's subscribe-then-snapshot rule, so a running Agent is unaffected.
 
 The direct addresses a pairing link carries are the ones the computer had at pairing time, and they go
@@ -131,7 +132,7 @@ one region; add regions as separate deployments rather than clustering.
 | `CAXRI_RELAY_MAX_PROCESS_BUFFERED_BYTES` | 64 MiB    | Total queued bytes before the largest backlog is closed  |
 
 Each spliced direction pauses its source above 256 KiB queued, resumes below 64 KiB, and closes
-with `capacity` when one direction stays above 8 MiB or paused for 10 seconds. The 20 second ping
+with `capacity` when one direction stays above 8 MiB or paused for 30 seconds. The 20 second ping
 also keeps idle mappings alive on carrier NATs that drop quiet TCP flows.
 
 ## Extending the Relay

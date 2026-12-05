@@ -137,15 +137,16 @@ command replies finish out of order. Before sending a completed operation, the g
 that the same authenticated device and generation are still active.
 
 The client sends a heartbeat every three seconds while foregrounded and treats a missing answer
-after eight seconds as a connection failure; a late answer to a heartbeat sent before a background
-pause is ignored. A foreground probe that waits more than 1.5 seconds, or an idempotent read that
-waits more than three, fails only itself: the connection stays open and the phone dials a
-replacement, keeping the old connection if any authenticated frame arrives on it before the
-replacement is ready. A computer whose Server is briefly starved of CPU therefore never costs the
-phone its connection, and the heartbeat alone decides that a path is gone. The Server closes a socket after 12 seconds without a
-valid authenticated client frame. The client considers its view stale after five seconds without a
-valid authenticated Server observation, retains the last snapshot, and disables mutations until
-fresh data arrives. On reconnect, a visible view sends its subscribe and then its snapshot read
+after eight seconds as a connection failure; late answers to heartbeats sent before background
+pauses or timed-out probes are ignored. A foreground heartbeat probe that waits more than 1.5 seconds
+(4 seconds over the Relay), or an idempotent read that waits more than three seconds (8 seconds over
+the Relay), fails only itself: the connection stays open and the phone dials a replacement, aborting
+that dial at once if any authenticated frame arrives on the old connection before the replacement is
+ready. A computer whose Server is briefly starved of CPU therefore never costs the phone its
+connection, and the heartbeat alone decides that a path is gone. The Server closes a direct socket
+after 12 seconds (30 seconds over the Relay) without a valid authenticated client frame. The client
+considers its view stale after eight seconds without a valid authenticated Server observation,
+retains the last snapshot, and disables mutations until fresh data arrives. On reconnect, a visible view sends its subscribe and then its snapshot read
 right behind it, without waiting for the acknowledgement, so the two cost one round trip instead of
 two; several subscribes may await acknowledgement at once. The gateway registers a non-Terminal
 subscription while it dispatches the subscribe frame, before the asynchronous authorization check,

@@ -38,7 +38,15 @@ export interface Subscription {
      * Releases what the subscription registered as a phone watching an Agent (a Conversation or an Agent Chat).
      */
     closeWatch?: () => void;
+    /**
+     * Trailing timer that coalesces rapid `dashboard.changed` bursts into one hint.
+     */
+    dashboardCoalesceTimer?: ReturnType<typeof setTimeout>;
     id: string;
+    /**
+     * Timestamp of the most recent `dashboard.changed` queued for this subscription.
+     */
+    lastDashboardQueuedAt?: number;
     /**
      * The latest change published before the phone saw this subscription's acknowledgement. It is sent as one re-read
      * hint on activation, because the phone may have sent its first read alongside the subscribe and taken a snapshot
@@ -46,6 +54,10 @@ export interface Subscription {
      */
     missed?: { body: QueuedBody; event: ServerEvent };
     pendingBytes: number;
+    /**
+     * Latest coalesced `dashboard.changed` event waiting for `dashboardCoalesceTimer`.
+     */
+    pendingDashboardEvent?: ServerEvent;
     pendingFrames: number;
     resource: MobileSubscriptionResource;
     sequence: number;
@@ -78,6 +90,7 @@ export interface MobileSubscriptionOptions {
         resource: MobileSubscriptionResource,
         event: ServerEvent,
     ) => Promise<boolean>;
+    now?: () => number;
     randomId: () => string;
     send: (payload: MobileEventPayload | MobileStreamPayload) => Promise<void>;
     reportTerminalResync?: (reason: MobileTerminalResyncReason) => void;

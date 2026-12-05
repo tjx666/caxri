@@ -22,7 +22,10 @@ export function createIntrospectionServices(
      * The Workbench's live projection, so CLI queries report the same Runtime-only fields Clients see, such as when a
      * Chat continues after a plan limit resets and whether an Agent only waits on its own background work.
      */
-    liveTerminalRecord: (terminal: TerminalRecord) => TerminalRecord,
+    liveTerminalRecord: (
+        terminal: TerminalRecord,
+        options?: { includeSubagents?: boolean },
+    ) => TerminalRecord,
     keychainBlockedSessionIds: () => ReadonlySet<string>,
 ) {
     return {
@@ -42,7 +45,13 @@ export function createIntrospectionServices(
                 // Hidden Projects stay out of CLI queries exactly as they stay out of the Workbench.
                 projects: () => database.listVisibleProjects(),
                 sessions: () => database.listVisibleSessions(),
-                terminals: () => database.listTerminals().map(liveTerminalRecord),
+                // `RecordQueryService` never exposes `subagents`, so skip the per-terminal SQLite lookup here.
+                terminals: () =>
+                    database
+                        .listTerminals()
+                        .map((terminal) =>
+                            liveTerminalRecord(terminal, { includeSubagents: false }),
+                        ),
                 keychainBlockedSessionIds,
             },
             homedir(),

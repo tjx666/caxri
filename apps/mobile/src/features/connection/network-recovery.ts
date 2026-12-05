@@ -46,6 +46,9 @@ export const mobileNetworkWakeAction = ({
             ? 'ignore'
             : 'reconnect';
     if (status !== 'connected') return 'ignore';
+    // Ignore duplicate same-type Android/VPN network events while already connected so they do not trigger spurious
+    // probes and hedge-dial churn.
+    if (previousType !== undefined && previousType === network.type) return 'ignore';
     return hasOutstandingMutation ? 'defer' : 'probe';
 };
 

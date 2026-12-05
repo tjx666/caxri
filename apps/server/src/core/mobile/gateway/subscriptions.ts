@@ -17,6 +17,11 @@ const MAXIMUM_TERMINAL_SUBSCRIPTIONS = 4;
 const MAXIMUM_PENDING_FRAMES = 32;
 const MAXIMUM_PENDING_BYTES = MOBILE_GATEWAY_MAX_WIRE_BYTES * 8;
 const MAXIMUM_CONNECTION_PENDING_BYTES = MOBILE_GATEWAY_MAX_WIRE_BYTES * 16;
+/**
+ * Leading-plus-trailing window for content-free `dashboard.changed` hints so rapid state bursts do not trigger
+ * redundant full `mobile.dashboard` refetches over high-RTT links.
+ */
+const DASHBOARD_COALESCE_MS = 250;
 
 /**
  * Owns one socket's subscriptions and isolates each subscription's output budget.
@@ -190,6 +195,10 @@ export class MobileGatewaySubscriptions {
             subscription.activated ||
             (subscription.authorized && subscription.resource.kind === 'dashboard')
         ) {
+            if (body.kind === 'dashboard.changed') {
+                this.#deliverDashboardChanged(subscription, event, body);
+                return;
+            }
             this.#queue(subscription, event, body);
             return;
         }
@@ -197,6 +206,33 @@ export class MobileGatewaySubscriptions {
             event,
             body: body.kind === 'agentChat.patch' ? { kind: 'agentChat.changed' } : body,
         };
+    }
+
+    #deliverDashboardChanged(
+        subscription: Subscription,
+        event: ServerEvent,
+        body: QueuedBody,
+    ): void {
+        const now = (this.#options.now ?? Date.now)();
+        const lastQueuedAt = subscription.lastDashboardQueuedAt;
+        if (lastQueuedAt !== undefined && now - lastQueuedAt < DASHBOARD_COALESCE_MS) {
+            subscription.pendingDashboardEvent = event;
+            if (!subscription.dashboardCoalesceTimer) {
+                const delayMs = Math.max(1, DASHBOARD_COALESCE_MS - (now - lastQueuedAt));
+                subscription.dashboardCoalesceTimer = setTimeout(() => {
+                    subscription.dashboardCoalesceTimer = undefined;
+                    const pendingEvent = subscription.pendingDashboardEvent;
+                    subscription.pendingDashboardEvent = undefined;
+                    if (!pendingEvent || !this.#isActive(subscription)) return;
+                    subscription.lastDashboardQueuedAt = (this.#options.now ?? Date.now)();
+                    this.#queue(subscription, pendingEvent, { kind: 'dashboard.changed' });
+                }, delayMs);
+                subscription.dashboardCoalesceTimer.unref();
+            }
+            return;
+        }
+        subscription.lastDashboardQueuedAt = now;
+        this.#queue(subscription, event, body);
     }
 
     publishObserverEvent(event: TerminalObserverEvent): void {
@@ -240,6 +276,11 @@ export class MobileGatewaySubscriptions {
         const subscription = this.#subscriptions.get(id);
         if (!subscription) return;
         subscription.active = false;
+        if (subscription.dashboardCoalesceTimer) {
+            clearTimeout(subscription.dashboardCoalesceTimer);
+            subscription.dashboardCoalesceTimer = undefined;
+        }
+        subscription.pendingDashboardEvent = undefined;
         this.#subscriptions.delete(id);
         subscription.closeWatch?.();
         if (subscription.terminal) void subscription.terminal.close();
@@ -249,6 +290,11 @@ export class MobileGatewaySubscriptions {
         this.#closed = true;
         for (const subscription of this.#subscriptions.values()) {
             subscription.active = false;
+            if (subscription.dashboardCoalesceTimer) {
+                clearTimeout(subscription.dashboardCoalesceTimer);
+                subscription.dashboardCoalesceTimer = undefined;
+            }
+            subscription.pendingDashboardEvent = undefined;
             subscription.closeWatch?.();
             if (subscription.terminal) void subscription.terminal.close();
         }

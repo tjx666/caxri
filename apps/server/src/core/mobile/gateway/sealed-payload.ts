@@ -1,9 +1,20 @@
-import { decodeSealedFrame, openMobilePayload, sealMobilePayload } from '@caxri/mobile-transport';
+import {
+    decodeSealedFrame,
+    MOBILE_GATEWAY_MAX_WIRE_BYTES,
+    openMobilePayload,
+    sealMobilePayload,
+} from '@caxri/mobile-transport';
 import WebSocket from 'ws';
 
+import type { MobileGatewayFailureReason } from './diagnostics';
 import type { GatewaySession } from './gateway-session';
 
 const FINAL_FRAME_CLOSE_TIMEOUT_MS = 1_000;
+/**
+ * Matches the per-connection subscription pending budget (16 wire frames, ~1 MiB) so reconnect reply bursts over
+ * high-RTT Relay or cellular links do not trip outbound capacity while TCP cwnd is still small.
+ */
+const MAXIMUM_SOCKET_BUFFERED_BYTES = MOBILE_GATEWAY_MAX_WIRE_BYTES * 16;
 
 /**
  * Marker for `MobileReplayGuard`'s counter-sequence rejection so it logs as `replayRejected`, not `invalidFrame`.
@@ -88,3 +99,30 @@ export const sealSessionPayload = (session: GatewaySession, payload: unknown): U
         },
         payload,
     );
+
+/**
+ * Seals and writes one frame to an open socket. A socket that is already closing or closed rejects `onSent` without
+ * misclassifying the end as `outboundCapacity`.
+ */
+export const sendSealedPayload = (
+    socket: WebSocket,
+    session: GatewaySession,
+    payload: unknown,
+    terminate: (reason: MobileGatewayFailureReason) => void,
+    onSent?: (error?: Error) => void,
+): void => {
+    if (socket.readyState !== WebSocket.OPEN) {
+        onSent?.(new Error('Mobile socket is no longer open'));
+        return;
+    }
+    const sourceFrame = sealSessionPayload(session, payload);
+    if (socket.bufferedAmount + sourceFrame.byteLength > MAXIMUM_SOCKET_BUFFERED_BYTES) {
+        terminate('outboundCapacity');
+        onSent?.(new Error('Mobile socket cannot accept another frame'));
+        return;
+    }
+    socket.send(sourceFrame, { binary: true }, (error) => {
+        if (error) terminate('sendFailed');
+        onSent?.(error);
+    });
+};

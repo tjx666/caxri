@@ -225,4 +225,29 @@ describe('suspect connection hedge', () => {
         expect(onReplaced).not.toHaveBeenCalled();
         expect(replacement.close).toHaveBeenCalledExactlyOnceWith('superseded');
     });
+
+    it('aborts the in-flight replacement dial as soon as the suspect proves alive', async () => {
+        const fixture = suspectFixture();
+        let capturedSignal: AbortSignal | undefined;
+        const onReplaced = vi.fn();
+        const hedging = hedgeSuspectConnection({
+            connect: (signal) => {
+                capturedSignal = signal;
+                return new Promise((_resolve, reject) => {
+                    signal?.addEventListener('abort', () => reject(new Error('Aborted')), {
+                        once: true,
+                    });
+                });
+            },
+            isCurrent: () => true,
+            onReplaced,
+            suspect: fixture.suspect,
+        });
+        expect(capturedSignal?.aborted).toBe(false);
+        fixture.observe();
+        expect(capturedSignal?.aborted).toBe(true);
+        await expect(hedging).resolves.toBe('kept');
+        expect(onReplaced).not.toHaveBeenCalled();
+        expect(fixture.listenerCount()).toBe(0);
+    });
 });

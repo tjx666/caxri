@@ -100,4 +100,58 @@ describe('mobile heartbeat', () => {
             vi.useRealTimers();
         }
     });
+
+    it('probes with a lightweight heartbeat and ignores late acknowledgements after timeout', async () => {
+        vi.useFakeTimers();
+        try {
+            let fill = 0;
+            const send = vi.fn();
+            const onTimeout = vi.fn();
+            const heartbeat = new MobileHeartbeat({
+                randomBytes: (size) => new Uint8Array(size).fill((fill += 1)),
+                send,
+                onTimeout,
+            });
+            const fastProbe = heartbeat.probe(1_500);
+            expect(send).toHaveBeenCalledWith({ type: 'heartbeat', nonce: '01'.repeat(16) });
+            heartbeat.acknowledge('01'.repeat(16));
+            await expect(fastProbe).resolves.toBeUndefined();
+
+            const slowProbe = heartbeat.probe(1_500);
+            const rejected = expect(slowProbe).rejects.toThrow('foreground probe');
+            await vi.advanceTimersByTimeAsync(1_500);
+            await rejected;
+            // A late answer to the timed-out probe must not raise a protocol error.
+            expect(() => heartbeat.acknowledge('02'.repeat(16))).not.toThrow();
+            expect(onTimeout).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('remembers multiple abandoned nonces across rapid background pauses', () => {
+        vi.useFakeTimers();
+        try {
+            let fill = 0;
+            const heartbeat = new MobileHeartbeat({
+                randomBytes: (size) => new Uint8Array(size).fill((fill += 1)),
+                send: vi.fn(),
+                onTimeout: vi.fn(),
+            });
+            heartbeat.start();
+            vi.advanceTimersByTime(3_000);
+            heartbeat.stop();
+            heartbeat.start();
+            vi.advanceTimersByTime(3_000);
+            heartbeat.stop();
+            heartbeat.start();
+            vi.advanceTimersByTime(3_000);
+            expect(() => heartbeat.acknowledge('01'.repeat(16))).not.toThrow();
+            expect(() => heartbeat.acknowledge('02'.repeat(16))).not.toThrow();
+            heartbeat.acknowledge('03'.repeat(16));
+            heartbeat.stop();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

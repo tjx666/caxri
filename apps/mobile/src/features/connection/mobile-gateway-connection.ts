@@ -33,7 +33,11 @@ import { DirectRouteProbe } from './direct-route-probe';
 import type { MobileGatewayRouteKind } from './gateway-routes';
 import type { MobileSubscriptionListener } from './mobile-frame-router';
 import { MobileFrameRouter } from './mobile-frame-router';
-import { MobileGatewayRequestError, MobileGatewayTimeoutError } from './mobile-gateway-errors';
+import {
+    MobileConnectionClosedError,
+    MobileGatewayRequestError,
+    MobileGatewayTimeoutError,
+} from './mobile-gateway-errors';
 import type { EstablishedSession } from './mobile-gateway-session';
 import { HANDSHAKE_TIMEOUT_MS, receiveSealed, sendSealed } from './mobile-gateway-session';
 import { MobileHeartbeat } from './mobile-heartbeat';
@@ -41,8 +45,12 @@ import { isFastMobileRead } from './mobile-read-timeouts';
 import { connectionClosedError } from './socket-reader';
 
 const READ_REQUEST_TIMEOUT_MS = 3_000;
+const RELAY_READ_REQUEST_TIMEOUT_MS = 8_000;
+const SUBSCRIPTION_TIMEOUT_MS = 6_000;
+const RELAY_SUBSCRIPTION_TIMEOUT_MS = 12_000;
 const REQUEST_TIMEOUT_MS = 15_000;
 const FOREGROUND_PROBE_TIMEOUT_MS = 1_500;
+const RELAY_FOREGROUND_PROBE_TIMEOUT_MS = 4_000;
 
 const mobileReadySchema = z.strictObject({
     type: z.literal('ready'),
@@ -192,7 +200,7 @@ export class MobileGatewayConnection {
     #finish(
         reason: MobileGatewayTermination,
         error: Error,
-        closeReason: MobileClientCloseReason,
+        closeReason?: MobileClientCloseReason,
     ): void {
         if (this.#termination || this.#closedByOwner) return;
         this.#termination = reason;
@@ -201,7 +209,7 @@ export class MobileGatewayConnection {
         this.#directRoute?.stop();
         this.#router.rejectAll(error);
         this.#session.reader.close();
-        closeSocketFor(this.#session.socket, closeReason);
+        if (closeReason !== undefined) closeSocketFor(this.#session.socket, closeReason);
         // Isolates each termination subscriber so one throwing screen cannot stop the rest from observing this
         // connection's termination. Mobile has no structured-log sink to report into yet, so the failure is isolated
         // silently rather than reported.
@@ -227,11 +235,14 @@ export class MobileGatewayConnection {
                 notifyListeners(this.#observationListeners, undefined);
             }
         } catch (error) {
-            // A peer close also lands here; closing an already closed socket again sends nothing.
+            // A transport drop or peer close raises `MobileConnectionClosedError`; do not actively transmit a
+            // `4004 protocol-error` close frame on a transport drop.
+            const closeReason: MobileClientCloseReason | undefined =
+                error instanceof MobileConnectionClosedError ? undefined : 'protocol-error';
             this.#finish(
                 'disconnected',
                 error instanceof Error ? error : new Error('The Caxri connection closed.'),
-                'protocol-error',
+                closeReason,
             );
         }
     }
@@ -347,6 +358,10 @@ export class MobileGatewayConnection {
         if (!isFastRead) this.#outstandingMutations += 1;
         try {
             const id = `mobile_${encodeHex(this.#session.runtime.randomBytes(16))}`;
+            const readTimeoutMs =
+                this.#session.route === 'relay'
+                    ? RELAY_READ_REQUEST_TIMEOUT_MS
+                    : READ_REQUEST_TIMEOUT_MS;
             const reply = await this.#sendWithReply(
                 id,
                 {
@@ -358,7 +373,7 @@ export class MobileGatewayConnection {
                         params: arguments_[0] ?? {},
                     }),
                 },
-                isFastRead ? READ_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
+                isFastRead ? readTimeoutMs : REQUEST_TIMEOUT_MS,
                 isFastRead ? 'read' : 'mutation',
             );
             if (!reply.ok)
@@ -387,10 +402,14 @@ export class MobileGatewayConnection {
         try {
             id = `mobile_${encodeHex(this.#session.runtime.randomBytes(16))}`;
             this.#router.beginSubscriptionRequest(id);
+            const subscriptionTimeoutMs =
+                this.#session.route === 'relay'
+                    ? RELAY_SUBSCRIPTION_TIMEOUT_MS
+                    : SUBSCRIPTION_TIMEOUT_MS;
             const reply = await this.#sendWithReply(
                 id,
                 { type: 'subscribe', id, resource },
-                READ_REQUEST_TIMEOUT_MS,
+                subscriptionTimeoutMs,
                 'subscription',
             );
             if (!reply.ok)
@@ -411,7 +430,7 @@ export class MobileGatewayConnection {
                     const unsubscribeReply = await this.#sendWithReply(
                         unsubscribeId,
                         { type: 'unsubscribe', id: unsubscribeId, subscriptionId },
-                        READ_REQUEST_TIMEOUT_MS,
+                        subscriptionTimeoutMs,
                         'subscription',
                     );
                     if (!unsubscribeReply.ok)
@@ -428,23 +447,15 @@ export class MobileGatewayConnection {
     }
 
     /**
-     * Asks for a quick answer after a wake. A late answer rejects the probe but leaves the connection open: the owner
-     * dials a replacement and keeps whichever proves alive first.
+     * Sends a lightweight heartbeat probe after a wake or network change. A late answer rejects the probe without
+     * closing the connection: the owner dials a replacement and keeps whichever proves alive first.
      */
     async probe(): Promise<void> {
-        let timeout: ReturnType<typeof setTimeout> | undefined;
-        try {
-            await Promise.race([
-                this.request('mobile.dashboard'),
-                new Promise<never>((_resolve, reject) => {
-                    timeout = setTimeout(
-                        () => reject(new Error('Caxri did not respond to the foreground probe.')),
-                        FOREGROUND_PROBE_TIMEOUT_MS,
-                    );
-                }),
-            ]);
-        } finally {
-            clearTimeout(timeout);
-        }
+        if (this.#termination || this.#closedByOwner) throw connectionClosedError();
+        const timeoutMs =
+            this.#session.route === 'relay'
+                ? RELAY_FOREGROUND_PROBE_TIMEOUT_MS
+                : FOREGROUND_PROBE_TIMEOUT_MS;
+        await this.#heartbeat.probe(timeoutMs);
     }
 }

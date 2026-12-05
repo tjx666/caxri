@@ -130,6 +130,8 @@ export class RelayHostConnector {
     readonly #scheme: 'ws' | 'wss';
     #attempt = 0;
     #control?: WebSocket;
+    #controlProbeTimer?: ReturnType<typeof setTimeout>;
+    #failControl?: (cause: RelayFailure) => void;
     #isStarted = false;
     #lastFailure?: RelayFailure;
     #lastPongAt = 0;
@@ -237,8 +239,11 @@ export class RelayHostConnector {
         control.on('error', () => {
             closeCause ??= 'network-error';
         });
+        this.#failControl = fail;
         control.on('pong', () => {
             this.#lastPongAt = this.#now();
+            clearTimeout(this.#controlProbeTimer);
+            this.#controlProbeTimer = undefined;
         });
         control.on('message', (data, isBinary) => {
             if (this.#control !== control) return;
@@ -405,15 +410,20 @@ export class RelayHostConnector {
         // dropped it, so without our own pong deadline every later phone reconnect falls back to a dial-back.
         let pingTimer: ReturnType<typeof setInterval> | undefined;
         let lastPongAt = this.#now();
+        let openedAt: number | undefined;
         const onPong = (): void => {
             lastPongAt = this.#now();
         };
-        const onClose = (): void => {
+        const onClose = (code: number): void => {
             clearTimeout(timer);
             clearInterval(pingTimer);
             if (this.#standby !== socket) return;
             this.#standby = undefined;
-            this.#dialFailed('standby-failed');
+            this.#dialFailed('standby-failed', {
+                closeCode: code,
+                ...(openedAt !== undefined && { connectedMs: this.#now() - openedAt }),
+            });
+            this.#probeControlOnStandbyDrop();
             this.#scheduleStandby();
         };
         const onMessage = (data: RawData, isBinary: boolean): void => {
@@ -445,7 +455,8 @@ export class RelayHostConnector {
         socket.on('pong', onPong);
         socket.once('open', () => {
             clearTimeout(timer);
-            lastPongAt = this.#now();
+            openedAt = this.#now();
+            lastPongAt = openedAt;
             pingTimer = setInterval(() => {
                 if (this.#standby !== socket) return;
                 if (this.#now() - lastPongAt > this.#timing.pongTimeoutMs) {
@@ -486,9 +497,36 @@ export class RelayHostConnector {
         this.#standbyTimer.unref();
     }
 
-    #dialFailed(reason: RelayDialFailure): void {
+    #probeControlOnStandbyDrop(): void {
+        const control = this.#control;
+        if (
+            !control ||
+            control.readyState !== WebSocket.OPEN ||
+            this.#state !== 'online' ||
+            this.#controlProbeTimer
+        )
+            return;
+        // A broken host-to-Relay path often kills the standby socket first; probe control immediately so recovery does
+        // not wait for the full 45s regular heartbeat window.
+        const probeWindowMs = Math.min(5_000, this.#timing.pongTimeoutMs);
+        control.ping();
+        this.#controlProbeTimer = setTimeout(() => {
+            this.#controlProbeTimer = undefined;
+            if (this.#control === control) this.#failControl?.('heartbeat-timeout');
+        }, probeWindowMs);
+        this.#controlProbeTimer.unref();
+    }
+
+    #dialFailed(
+        reason: RelayDialFailure,
+        extra?: { closeCode?: number; connectedMs?: number },
+    ): void {
         this.#options.logger?.write('warn', logEventCatalog.mobileGateway.relayDialFailed, {
-            fields: { reason },
+            fields: {
+                reason,
+                ...(extra?.closeCode !== undefined && { closeCode: extra.closeCode }),
+                ...(extra?.connectedMs !== undefined && { connectedMs: extra.connectedMs }),
+            },
         });
     }
 
@@ -498,6 +536,9 @@ export class RelayHostConnector {
 
     #teardownControl(): void {
         clearInterval(this.#pingTimer);
+        clearTimeout(this.#controlProbeTimer);
+        this.#controlProbeTimer = undefined;
+        this.#failControl = undefined;
         clearTimeout(this.#registrationTimer);
         clearTimeout(this.#stableTimer);
         clearTimeout(this.#standbyTimer);

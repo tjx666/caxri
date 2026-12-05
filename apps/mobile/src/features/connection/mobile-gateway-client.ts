@@ -14,7 +14,7 @@ import {
 import type { MobileCredential, MobileCredentialStore } from './credential-store';
 import type { MobileDirectEndpoints } from './direct-endpoint';
 import { refreshDirectEndpoint, resolveDirectEndpoint } from './direct-endpoint';
-import { isDirectRouteReachable, pairedGatewayRoutes } from './gateway-routes';
+import { isDirectRouteReachable, isTailnetAddress, pairedGatewayRoutes } from './gateway-routes';
 import type { MobileGatewayConnectionOptions } from './mobile-gateway-connection';
 import { MobileGatewayConnection } from './mobile-gateway-connection';
 import {
@@ -115,9 +115,26 @@ const directProbeOptions = (
     preference === 'auto'
         ? {
               directProbe: async () => {
+                  const isCellular = (await runtime.isCellular?.()) ?? false;
+                  const knownEndpoint = await resolveDirectEndpoint(
+                      credential,
+                      runtime.directEndpoints,
+                  );
+                  // On cellular data without any tailnet address, private LAN IPs cannot be reached directly; skip the
+                  // Relay RPC and 4s blackhole probe until the phone leaves cellular.
+                  if (
+                      isCellular &&
+                      knownEndpoint.addresses.every((address) => !isTailnetAddress(address))
+                  )
+                      return false;
                   const current = connection();
                   if (current) await refreshEndpointOver(current, credential, runtime);
                   const endpoint = await resolveDirectEndpoint(credential, runtime.directEndpoints);
+                  if (
+                      isCellular &&
+                      endpoint.addresses.every((address) => !isTailnetAddress(address))
+                  )
+                      return false;
                   return isDirectRouteReachable(endpoint.addresses, endpoint.port, runtime);
               },
           }
@@ -145,6 +162,7 @@ export const pairMobileGateway = async (input: {
     if (link.expiresAt <= Date.now())
         throw new MobilePairingError('expired', 'This pairing code has expired.');
     const clientSecretKey = input.runtime.randomBytes(X25519_KEY_BYTES);
+    const clientPublicKey = mobilePublicKey(clientSecretKey);
     const clientNonce = input.runtime.randomBytes(HANDSHAKE_NONCE_BYTES);
     const { runtime, dispose } = createPairingSocketRuntime(input.runtime, input.signal);
     let session: EstablishedSession;
@@ -153,10 +171,12 @@ export const pairMobileGateway = async (input: {
             routes: pairedGatewayRoutes({ ...link, purpose: 'pairing', secret: link.secret }),
             mode: 'pair',
             expectedServerId: link.serverId,
+            clientPublicKey,
             clientSecretKey,
             clientNonce,
             presharedKey: decodeHex(link.secret, PAIRING_SECRET_BYTES),
             runtime,
+            signal: input.signal,
             clientHello: pairingClientHello({
                 pairingId: link.pairingId,
                 displayName: input.displayName,
@@ -196,6 +216,7 @@ export const pairMobileGateway = async (input: {
                 () => connection,
             ),
         );
+        void input.runtime.routeHints?.save(credential.serverId, session.route);
         void refreshEndpointOver(connection, credential, input.runtime);
         return { connection, credential };
     } catch (error) {
@@ -210,12 +231,16 @@ export const reconnectMobileGateway = async (
     credential: MobileCredential,
     runtime: MobileGatewayRuntime,
     store: MobileCredentialStore,
+    options: { directGraceMs?: number; signal?: AbortSignal } = {},
 ): Promise<MobileGatewayConnection> => {
     const clientSecretKey = runtime.randomBytes(X25519_KEY_BYTES);
+    const clientPublicKey = mobilePublicKey(clientSecretKey);
     const clientNonce = runtime.randomBytes(HANDSHAKE_NONCE_BYTES);
     const endpoint = await resolveDirectEndpoint(credential, runtime.directEndpoints);
     const [directGraceMs, preference] = await Promise.all([
-        reconnectDirectGrace({ ...runtime, ...credential, ...endpoint }),
+        options.directGraceMs !== undefined
+            ? Promise.resolve(options.directGraceMs)
+            : reconnectDirectGrace({ ...runtime, ...credential, ...endpoint }),
         loadRoutePreference(runtime),
     ]);
     let session: EstablishedSession;
@@ -233,17 +258,19 @@ export const reconnectMobileGateway = async (
             ),
             mode: 'connect',
             expectedServerId: credential.serverId,
+            clientPublicKey,
             clientSecretKey,
             clientNonce,
             presharedKey: decodeHex(credential.credential, PAIRING_SECRET_BYTES),
             runtime,
+            signal: options.signal,
             clientHello: {
                 type: 'hello',
                 version: MOBILE_TRANSPORT_VERSION,
                 mode: 'connect',
                 deviceId: credential.deviceId,
                 generation: credential.generation,
-                clientPublicKey: encodeHex(mobilePublicKey(clientSecretKey)),
+                clientPublicKey: encodeHex(clientPublicKey),
                 clientNonce: encodeHex(clientNonce),
             },
         });

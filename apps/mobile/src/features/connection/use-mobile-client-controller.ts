@@ -35,16 +35,14 @@ import { createPairingAttemptOwner } from './pairing-attempt';
 import {
     countWhileDialing,
     foregroundRecoveryAction,
-    hedgeSuspectConnection,
     observeMobileConnectionTermination,
     retryAttemptAfterConnectionEnded,
-    runReconnectAttempt,
     terminationOutcome,
 } from './reconnect-lifecycle';
 import { recoverMobileUpdate } from './recover-mobile-update';
 import type { MobileRelayFailureKind } from './relay-failure';
 import { relayFailureKindOf } from './relay-failure';
-import { useMobileReconnect } from './use-mobile-reconnect';
+import { useMobileReconnect, useMobileRecoveryActions } from './use-mobile-reconnect';
 import { useRoutePreference } from './use-route-preference';
 
 export const useMobileClientController = (): MobileClientContextValue => {
@@ -143,7 +141,7 @@ export const useMobileClientController = (): MobileClientContextValue => {
                     if (connection.current === current) setLastSeenAt(Date.now());
                 })
                 .catch(() => {
-                    if (connection.current !== current) return;
+                    if (connection.current !== current || appState.current !== 'active') return;
                     if (current.hasOutstandingMutation()) {
                         deferredNetworkWake.current = true;
                         return;
@@ -182,9 +180,12 @@ export const useMobileClientController = (): MobileClientContextValue => {
                 backOffAfterConnectionEnded();
                 if (outcome.kind === 'revoked') {
                     // The saved copy belongs to the revoked pairing; nothing of it stays on the phone.
+                    hedgingSuspect.current = null;
                     readCache.clear();
                     setCredential(null);
                     setStatus('revoked');
+                } else if (hedgingSuspect.current === next) {
+                    setStatus('connecting');
                 } else setStatus('stale');
             });
             removeTerminationListener.current = observation.unsubscribe;
@@ -216,12 +217,16 @@ export const useMobileClientController = (): MobileClientContextValue => {
 
     const dialingReconnects = useRef(0);
     const reconnect = useCallback(
-        (storedCredential: MobileCredential) =>
+        (
+            storedCredential: MobileCredential,
+            options?: { directGraceMs?: number; signal?: AbortSignal },
+        ) =>
             countWhileDialing(dialingReconnects, () =>
                 reconnectMobileGateway(
                     storedCredential,
                     expoMobileGatewayRuntime,
                     expoMobileCredentialStore,
+                    options,
                 ),
             ),
         [],
@@ -230,7 +235,6 @@ export const useMobileClientController = (): MobileClientContextValue => {
         (next: MobileGatewayConnection, replacedReason?: MobileClientCloseReason): void => {
             if (!adoptConnection(next, replacedReason)) return;
             setLastSeenAt(Date.now());
-            setRelayFailure(null);
             setRelayFailure(null);
             // The attempt count survives until this connection proves stable; see `retryAttemptAfterConnectionEnded`.
             setStatus('connected');
@@ -257,40 +261,34 @@ export const useMobileClientController = (): MobileClientContextValue => {
     useEffect(() => {
         credentialReference.current = credential;
     }, [credential]);
+    const isHedging = useCallback(
+        (suspect: MobileGatewayConnection) => hedgingSuspect.current === suspect,
+        [],
+    );
+    const onHedgeChange = useCallback((suspect: MobileGatewayConnection | null) => {
+        hedgingSuspect.current = suspect;
+    }, []);
+    const { runRouteUpgrade, runSuspectHedge } = useMobileRecoveryActions({
+        acceptReconnection,
+        connection,
+        credentialReference,
+        isHedging,
+        onHedgeChange,
+        reconnect,
+        rejectReconnection,
+        setStatus,
+    });
     useEffect(() => {
-        startRouteUpgrade.current = () => {
-            const stored = credentialReference.current;
-            if (!stored) return;
-            void runReconnectAttempt({
-                connect: () => reconnect(stored),
-                // A newer connection, a reset, or a forgotten pairing makes this hand-over obsolete.
-                isActive: () =>
-                    connection.current === null && credentialReference.current === stored,
-                onConnected: acceptReconnection,
-                onFailed: rejectReconnection,
-            });
-        };
-        hedgeSuspect.current = (suspect) => {
-            const stored = credentialReference.current;
-            if (!stored || hedgingSuspect.current === suspect) return;
-            hedgingSuspect.current = suspect;
-            void hedgeSuspectConnection({
-                connect: () => reconnect(stored),
-                // A suspect that ended meanwhile leaves the slot empty, and the replacement is still wanted then. A
-                // mutation started during the dial keeps the suspect, so swapping never leaves its outcome unknown.
-                isCurrent: () =>
-                    credentialReference.current === stored &&
-                    (connection.current === null ||
-                        (connection.current === suspect && !suspect.hasOutstandingMutation())),
-                onReplaced: (next) => acceptReconnection(next, 'probe-failed'),
-                suspect,
-            }).finally(() => {
-                if (hedgingSuspect.current === suspect) hedgingSuspect.current = null;
-            });
-        };
-    }, [acceptReconnection, reconnect, rejectReconnection]);
+        startRouteUpgrade.current = runRouteUpgrade;
+        hedgeSuspect.current = runSuspectHedge;
+    }, [runRouteUpgrade, runSuspectHedge]);
+    const reconnectWithSignal = useCallback(
+        (storedCredential: MobileCredential, signal?: AbortSignal) =>
+            reconnect(storedCredential, { signal }),
+        [reconnect],
+    );
     useMobileReconnect({
-        connect: reconnect,
+        connect: reconnectWithSignal,
         credential,
         isForeground,
         onConnected: acceptReconnection,
@@ -388,6 +386,7 @@ export const useMobileClientController = (): MobileClientContextValue => {
                 throw new Error('Pairing is unavailable while Caxri is in the background.');
             const attempt = pairingAttempts.begin();
             const isCurrent = () => attempt.isCurrent() && appState.current === 'active';
+            hedgingSuspect.current = null;
             replaceConnection(null, 'superseded');
             setStatus('connecting');
             try {
@@ -436,6 +435,7 @@ export const useMobileClientController = (): MobileClientContextValue => {
 
     const forgetDevice = useCallback(async (): Promise<void> => {
         pairingAttempts.invalidate();
+        hedgingSuspect.current = null;
         replaceConnection(null, 'forgotten');
         // Cleared first, so a failing secure store cannot leave the forgotten computer's content behind.
         readCache.clear();
