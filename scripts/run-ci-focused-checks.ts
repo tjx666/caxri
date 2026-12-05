@@ -43,16 +43,14 @@ export function focusedCheckArguments(
 }
 
 /**
- * React Doctor (`doctor:changed`) also runs in the `affected` scope when the diff touches a Desktop or Mobile script
- * module: `check` only suggests it, and leaving it to the `main` push's `full` checks let a PR's new warnings turn
- * `main` red after merge (#2499). It scans only the changed files, in about 4 s on a hosted runner.
+ * React Doctor (`doctor:changed`) also runs in the `affected` scope when the diff touches any script module: `check`
+ * only suggests it, and leaving it to the `main` push's `full` checks let a PR's new warnings turn `main` red after
+ * merge (#2499). It is not limited to React: its Server rules (`server-sequential-independent-await`) flag Server
+ * sources, so a Server-only diff needs it too. It scans only the changed files, in about 4 s on a hosted runner.
  */
 // eslint-disable-next-line unicorn/no-exports-in-scripts -- imported by scripts/__tests__/run-ci-focused-checks.test.ts
 export function shouldRunReactDoctor(scope: CIChecksScope, paths: readonly string[]): boolean {
-    return (
-        scope === 'affected' &&
-        paths.some((path) => /^apps\/(?:desktop|mobile)\/.+\.[cm]?[jt]sx?$/u.test(path))
-    );
+    return scope === 'affected' && paths.some((path) => /\.[cm]?[jt]sx?$/u.test(path));
 }
 
 // eslint-disable-next-line unicorn/no-exports-in-scripts -- imported by scripts/__tests__/run-ci-focused-checks.test.ts

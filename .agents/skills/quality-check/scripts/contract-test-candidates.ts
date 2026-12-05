@@ -42,7 +42,31 @@ export function contractTestCandidates(
         ...atomicWriteContractTestCandidates(files, removedFiles),
         ...loggingContractTestCandidates(files),
         ...networkEgressContractTestCandidates(files, removedFiles),
+        ...agentProviderCapabilityContractTestCandidates(files, removedFiles),
     ];
+}
+
+const AGENT_PROVIDER_CATALOG_SOURCE = 'packages/protocol/src/agent/agents.ts';
+
+/**
+ * Desktop and Mobile assert a per-provider capability table (which Agents offer Rename with AI) through feature helpers
+ * and the aggregated `@caxri/protocol` entrypoint, so import discovery never links them to the catalog. Flipping
+ * Antigravity's `titleSuggestion` passed `check --test` and failed hosted CI on both.
+ */
+const AGENT_PROVIDER_CAPABILITY_CONTRACT_TESTS = [
+    'apps/desktop/src/renderer/src/features/primary-sidebar/__tests__/session-rename-draft.test.ts',
+    'apps/mobile/src/features/sessions/__tests__/session-management-model.test.ts',
+];
+
+function agentProviderCapabilityContractTestCandidates(
+    files: readonly string[],
+    removedFiles: readonly string[],
+): string[] {
+    return [...files, ...removedFiles].some(
+        (file) => file.replaceAll('\\', '/') === AGENT_PROVIDER_CATALOG_SOURCE,
+    )
+        ? [...AGENT_PROVIDER_CAPABILITY_CONTRACT_TESTS]
+        : [];
 }
 
 /**
