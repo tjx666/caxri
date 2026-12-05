@@ -114,6 +114,7 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
             onToolCall: (call, isDeclined) => {
                 this.showProposedPlan(call);
                 this.runningTools.observe(call, !isDeclined && this.activeTurn !== undefined);
+                this.onToolCall?.(call, isDeclined);
             },
             onContextUsage: (used, size) => this.onContextUsage?.(used, size),
             onModeChanged: (modeId) => this.onModeChanged?.(modeId),
@@ -268,6 +269,7 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         this.activeTurn = undefined;
         this.updates.dropStreaming();
         this.runningTools.clear();
+        this.onSessionEnded?.();
         const unanswered = this.requests.drain();
         this.options.apply(endedSessionOperations(snapshot));
         this.requests.resolveAttention(unanswered);
@@ -343,7 +345,7 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
                 },
             },
         ]);
-        await this.onOpened?.();
+        await this.onOpened?.(outcome);
         return outcome;
     }
 
@@ -363,7 +365,9 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
      * Runs once the conversation is open and its opening state applied, before the first message, such as putting the
      * agent into the session mode the Chat's permission names.
      */
-    protected onOpened?(): Promise<void>;
+    protected onOpened?(outcome: 'resumed' | 'started'): Promise<void>;
+    protected onToolCall?(call: AcpToolCall, isDeclined: boolean): void;
+    protected onSessionEnded?(): void;
 
     /**
      * The context a `usage_update` reports; see `AcpUpdatesHost.onContextUsage`.
@@ -552,7 +556,8 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         return Promise.reject(new CaxriError('CONFLICT', 'This task is no longer running'));
     }
 
-    readTaskHistory(): Promise<ChatTaskHistory | undefined> {
+    readTaskHistory(taskId: string): Promise<ChatTaskHistory | undefined> {
+        void taskId;
         return Promise.resolve(undefined);
     }
 

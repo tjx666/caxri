@@ -44,6 +44,7 @@ import {
     encodeMessage,
     varint,
 } from '../../../agents/providers/antigravity/__tests__/fixtures/protobuf-encode.ts';
+import { startAntigravityBackgroundCommand } from './fake-antigravity-background.ts';
 import { askQuestions } from './fake-antigravity-questions.ts';
 
 interface RpcMessage {
@@ -315,35 +316,8 @@ async function didRunCommand(command: string): Promise<boolean> {
     return isAllowed;
 }
 
-/**
- * Like `agy` 1.5 moving a slow foreground command to the background: the prompt ends while the command still runs, and
- * the command reports finished afterwards. A `daemon` command is started as one (`IsDaemon`), and a `forever` one never
- * finishes; neither reports an end.
- */
 function startBackgroundCommand(text: string): void {
-    const toolCallId = crypto.randomUUID();
-    update({
-        sessionUpdate: 'tool_call',
-        toolCallId,
-        name: 'run_command',
-        title: 'npm run build',
-        kind: 'execute',
-        status: 'in_progress',
-        rawInput: {
-            CommandLine: 'npm run build',
-            Cwd: process.cwd(),
-            IsDaemon: text.includes('daemon'),
-        },
-    });
-    if (text.includes('daemon') || text.includes('forever')) return;
-    setTimeout(() => {
-        update({
-            sessionUpdate: 'tool_call_update',
-            toolCallId,
-            status: 'completed',
-            content: [{ type: 'content', content: { type: 'text', text: 'built' } }],
-        });
-    }, 300);
+    startAntigravityBackgroundCommand(text, update);
 }
 
 function writePlan(): void {
