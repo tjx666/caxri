@@ -46,6 +46,7 @@ export interface AcpToolCall {
     kind: string;
     status: string;
     rawInput: Json;
+    rawOutput?: unknown;
     content: unknown[];
     /**
      * The provider's own tool identifier when it sends one beside the protocol fields (Antigravity's `name`).
@@ -99,12 +100,14 @@ export function mergeAcpToolCall(
     const id = acpToolCallId(update);
     if (!id) return undefined;
     const toolName = stringField(update.name) ?? previous?.toolName;
+    const rawOutput = 'rawOutput' in update ? update.rawOutput : previous?.rawOutput;
     return {
         id,
         title: stringField(update.title) ?? previous?.title ?? '',
         kind: stringField(update.kind) ?? previous?.kind ?? 'other',
         status: stringField(update.status) ?? previous?.status ?? 'pending',
         rawInput: isRecord(update.rawInput) ? update.rawInput : (previous?.rawInput ?? {}),
+        ...(rawOutput !== undefined && { rawOutput }),
         content: Array.isArray(update.content) ? update.content : (previous?.content ?? []),
         ...(toolName && { toolName: clip(toolName, 200) }),
     };

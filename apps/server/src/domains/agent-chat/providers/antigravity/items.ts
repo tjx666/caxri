@@ -7,7 +7,13 @@ import type {
 
 import { isRecord, stringField } from '../../chat-items';
 import type { AcpToolCall, AcpToolPresentation } from '../acp/items';
-import { acpConfigChoices, acpConfigValue, acpToolSubject, acpUsage } from '../acp/items';
+import {
+    acpConfigChoices,
+    acpConfigValue,
+    acpContentText,
+    acpToolSubject,
+    acpUsage,
+} from '../acp/items';
 
 /**
  * Antigravity's dialect of ACP (`agy acp`): its tool names, the `model` and `thought_level` config options that carry
@@ -53,12 +59,40 @@ const ANTIGRAVITY_SUBJECT_FIELDS = [
     'Url',
 ] as const;
 
+/**
+ * Maps an Antigravity tool identifier (`run_command`, `view_file`, ...) to the shared Chat tool name.
+ */
+export function antigravityToolName(rawName: string): string {
+    return ANTIGRAVITY_TOOL_NAMES[rawName] ?? rawName;
+}
+
+/**
+ * Placeholder `agy` emits when `run_command` exceeds `WaitMsBeforeAsync` and moves into its own background task
+ * manager: the original tool call never updates again and completion arrives later as an internal system message.
+ */
+const BACKGROUND_TASK_NOTICE = /Tool is running as a background task with task id:/iu;
+
+/**
+ * Whether an `execute` tool call has already moved into `agy`'s asynchronous background task manager and therefore must
+ * not hold the current turn open.
+ */
+export function isAntigravityBackgroundTaskCall(call: AcpToolCall): boolean {
+    if (BACKGROUND_TASK_NOTICE.test(acpContentText(call.content))) return true;
+    if (typeof call.rawOutput === 'string' && BACKGROUND_TASK_NOTICE.test(call.rawOutput))
+        return true;
+    if (isRecord(call.rawOutput)) {
+        for (const value of Object.values(call.rawOutput)) {
+            if (typeof value === 'string' && BACKGROUND_TASK_NOTICE.test(value)) return true;
+        }
+    }
+    return false;
+}
+
 export const antigravityToolPresentation: AcpToolPresentation = {
     nameAndSubject: (call) => {
         const subject = acpToolSubject(call.rawInput, ANTIGRAVITY_SUBJECT_FIELDS);
         const name =
-            (call.toolName && ANTIGRAVITY_TOOL_NAMES[call.toolName]) ??
-            call.toolName ??
+            (call.toolName ? antigravityToolName(call.toolName) : undefined) ??
             (call.title || call.kind);
         return { name, ...(subject && { subject }) };
     },

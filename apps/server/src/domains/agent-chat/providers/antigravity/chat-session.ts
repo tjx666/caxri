@@ -18,12 +18,14 @@ import type {
     ChatForkTarget,
     ChatResumePoint,
     ChatRewindTarget,
+    ChatTaskHistory,
 } from '../../chat-provider';
 import { USAGE_LIMIT_CONTINUE_PROMPT } from '../../continuation/usage-limit-continue-prompt';
 import type { JsonRpcConnection, JsonRpcServerRequest } from '../../json-rpc-connection';
 import { JsonRpcRequestError } from '../../json-rpc-connection';
 import { antigravityChatSettings } from '../../launch-settings';
 import type { AcpActiveTurn } from '../acp/dialect';
+import type { AcpToolCall } from '../acp/items';
 import { AcpChatSession, TURN_REQUEST_TIMEOUT_MS } from '../acp/session';
 import { refinedUsageLimitOperations } from '../acp/turn-operations';
 import {
@@ -36,9 +38,11 @@ import {
     antigravityToolPresentation,
     antigravityUsage,
     antigravityUsageLimitError,
+    isAntigravityBackgroundTaskCall,
 } from './items';
 import { AntigravityPlanLimits, antigravityUsageLimit } from './plan-limits';
 import { antigravityQuestions, mapAntigravityQuestion } from './questions';
+import { AntigravityTasks, resolveAntigravityBrainDirectory } from './tasks';
 
 /**
  * One live `agy acp` process: standard ACP with the model and its thinking level as config options, and session modes
@@ -49,6 +53,8 @@ import { antigravityQuestions, mapAntigravityQuestion } from './questions';
  */
 class AntigravityChatSession extends AcpChatSession {
     private readonly planLimits: AntigravityPlanLimits;
+
+    private readonly tasks: AntigravityTasks;
 
     /**
      * The permission level the process launched with; only crossing full access needs a restart.
@@ -83,9 +89,12 @@ class AntigravityChatSession extends AcpChatSession {
                 images: true,
                 proposedPlan: antigravityProposedPlan,
                 usageLimitError: (message) => antigravityUsageLimitError(message),
-                // A command `agy` started as a daemon (`IsDaemon`) runs on by design; a foreground one is the turn's work.
+                // A command `agy` started as a daemon (`IsDaemon`) or explicitly moved into its background task
+                // manager runs asynchronously; a foreground one is still the turn's work.
                 shouldHoldTurn: (call) =>
-                    call.kind === 'execute' && call.rawInput.IsDaemon !== true,
+                    call.kind === 'execute' &&
+                    call.rawInput.IsDaemon !== true &&
+                    !isAntigravityBackgroundTaskCall(call),
                 // `agy acp` first shipped in 1.5.0 (its changelog); an older `agy` has no ACP server at all.
                 minimumVersion: '1.5.0',
             },
@@ -98,6 +107,17 @@ class AntigravityChatSession extends AcpChatSession {
                 env: options.environment,
             }),
         );
+        const { args } = antigravityChatSettings(options.launch);
+        this.tasks = new AntigravityTasks({
+            host: options,
+            brainDirectory: resolveAntigravityBrainDirectory({
+                args,
+                environment: options.environment,
+                ...(options.agentEnvironment?.homeDirectory && {
+                    homeDirectory: options.agentEnvironment.homeDirectory,
+                }),
+            }),
+        });
     }
 
     /**
@@ -199,11 +219,24 @@ class AntigravityChatSession extends AcpChatSession {
      * `agy acp` remembers each conversation's mode, and a new one starts in `default`, so the mode the Chat's
      * permission names is set on every open.
      */
-    protected async onOpened(): Promise<void> {
+    protected async onOpened(outcome: 'resumed' | 'started'): Promise<void> {
         await this.setMode({
             ...(this.launchedPermission && { permissionMode: this.launchedPermission }),
             planMode: this.launchedPlanMode,
         });
+        this.tasks.start(this.requireSessionId(), outcome === 'resumed');
+    }
+
+    protected onToolCall(call: AcpToolCall): void {
+        this.tasks.onToolCall(call);
+    }
+
+    protected onSessionEnded(): void {
+        this.tasks.close();
+    }
+
+    override readTaskHistory(taskId: string): Promise<ChatTaskHistory | undefined> {
+        return this.tasks.readTaskHistory(taskId);
     }
 
     protected onInitialized(initialized: Record<string, unknown>): void {

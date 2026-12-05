@@ -540,6 +540,12 @@ diff`, and a work summary whose waits name one subagent reads `waited for Review
   time: a request made during a read gets one more read after it, shared with every other request
   made meanwhile, so a turn end never settles for an answer from before Codex reaped a terminal. A
   terminal that completed while a read was in flight is not taken back running from that answer.
+- **Antigravity.** `agy acp` emits no structured ACP task stream, so `providers/antigravity/tasks/`
+  reads `~/.gemini/antigravity-cli/brain/<conversationId>/.system_generated/` (`subagents/*.json`,
+  `swarm/members.json`, and bounded incremental tails of `logs/transcript.jsonl`) to project live
+  subagents and Swarm workers into `tasks` and per-task projections (`canStop: false`), and to
+  rebuild task history on `readTask`. Background shells stay out of `tasks` until `agy acp` exposes
+  an authoritative task lifecycle.
 - **Grok Build.** No tasks are projected yet: its background task updates are ignored, `stopTask`
   answers `CONFLICT`, and `readTaskHistory` knows no task.
 - **Portal.** A subagent or background row opens its task

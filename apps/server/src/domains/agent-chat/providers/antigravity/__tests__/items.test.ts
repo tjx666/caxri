@@ -14,6 +14,7 @@ import {
     antigravityToolPresentation,
     antigravityUsage,
     antigravityUsageLimitError,
+    isAntigravityBackgroundTaskCall,
 } from '../items';
 
 /**
@@ -329,5 +330,48 @@ describe('antigravitySystemPromptMeta', () => {
         ],
     ])('adds nothing with %s', (_case, initialized, instructions) => {
         expect(antigravitySystemPromptMeta(initialized, instructions)).toBeUndefined();
+    });
+});
+
+describe('isAntigravityBackgroundTaskCall', () => {
+    const baseCall = {
+        id: 'call-1',
+        title: 'bun run watch.ts',
+        kind: 'execute',
+        status: 'in_progress',
+        rawInput: { CommandLine: 'bun run watch.ts' },
+        content: [],
+    };
+
+    it('detects the background task placeholder in content blocks or rawOutput', () => {
+        expect(
+            isAntigravityBackgroundTaskCall({
+                ...baseCall,
+                content: [
+                    {
+                        type: 'content',
+                        content: {
+                            type: 'text',
+                            text: 'Tool is running as a background task with task id: abc/task-1',
+                        },
+                    },
+                ],
+            }),
+        ).toBe(true);
+        expect(
+            isAntigravityBackgroundTaskCall({
+                ...baseCall,
+                rawOutput: 'Tool is running as a background task with task id: abc/task-2',
+            }),
+        ).toBe(true);
+        expect(
+            isAntigravityBackgroundTaskCall({
+                ...baseCall,
+                rawOutput: {
+                    output: 'Tool is running as a background task with task id: abc/task-3',
+                },
+            }),
+        ).toBe(true);
+        expect(isAntigravityBackgroundTaskCall(baseCall)).toBe(false);
     });
 });
