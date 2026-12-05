@@ -12,6 +12,7 @@ import { antigravityDelegationAdapter } from './delegation';
 import { antigravityHookAdapter } from './hooks';
 import { generateAntigravityLowCostText } from './low-cost-generation';
 import { antigravityConversationPath } from './paths';
+import { antigravityActionAdapter } from './skills/actions';
 import { readAntigravityState } from './state';
 
 /**
@@ -34,6 +35,7 @@ const CONFLICTING_ARGUMENTS = new Set([
 
 export const antigravityProvider: AgentProviderDescriptor = {
     id: 'antigravity',
+    actions: antigravityActionAdapter,
     delegation: antigravityDelegationAdapter,
     generateTitle: (context) =>
         generateAntigravityLowCostText(

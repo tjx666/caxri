@@ -81,6 +81,58 @@ export async function readAntigravityFileDefaults(
     return antigravityChoiceFromName(typeof model === 'string' ? model : undefined, models);
 }
 
+const EFFORT_SUFFIXES = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/**
+ * Parses `agy models` stdout (`<id>\t<displayName>` rows) into grouped Chat models. Levelled rows such as
+ * `gemini-4-neon-high\tGemini 4 Neon (High)` fold into one `gemini-4-neon` model with its supported efforts; unlevelled
+ * rows keep their exact id and display name.
+ */
+export function parseAntigravityModelsOutput(stdout: string): AgentChatModel[] {
+    const grouped = new Map<string, { displayName: string; efforts: Set<string> }>();
+    for (const rawLine of stdout.split('\n')) {
+        const tabIndex = rawLine.indexOf('\t');
+        if (tabIndex === -1) continue;
+        const id = rawLine.slice(0, tabIndex).trim();
+        const displayName = rawLine.slice(tabIndex + 1).trim();
+        if (!id || !displayName) continue;
+        const suffixMatch = /^(.+)-(low|medium|high|xhigh|max)$/u.exec(id);
+        const levelMatch = /^(.+\S)\s+\(([^()]+)\)$/u.exec(displayName);
+        if (
+            suffixMatch &&
+            levelMatch &&
+            EFFORT_SUFFIXES.has(suffixMatch[2]) &&
+            levelMatch[2].toLowerCase() === suffixMatch[2]
+        ) {
+            const baseId = suffixMatch[1];
+            const baseName = levelMatch[1].trim();
+            const existing = grouped.get(baseId);
+            if (existing) existing.efforts.add(suffixMatch[2]);
+            else grouped.set(baseId, { displayName: baseName, efforts: new Set([suffixMatch[2]]) });
+        } else if (!grouped.has(id)) {
+            grouped.set(id, { displayName, efforts: new Set() });
+        }
+    }
+    return [...grouped].map(([id, { displayName, efforts }]) => ({
+        id,
+        displayName,
+        efforts: EFFORT_ORDER.filter((effort) => efforts.has(effort)),
+    }));
+}
+
+/**
+ * Lists Antigravity's available Chat models by running `agy models`, so Settings can refresh after an `agy` upgrade
+ * without waiting for a new Chat session.
+ */
+export async function listAntigravityModels(executable: string): Promise<AgentChatModel[]> {
+    const { stdout } = await runExternalCommand(executable, ['models'], {
+        timeout: 20_000,
+        maxBuffer: 256 * 1024,
+    });
+    return parseAntigravityModelsOutput(stdout);
+}
+
 /**
  * The names `agy models` lists, one `<id>\t<name>` row per model after a progress line. They are the only spellings
  * `agy` accepts in its settings file.

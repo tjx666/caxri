@@ -1,4 +1,5 @@
 import type {
+    AgentChatItem,
     AgentChatSnapshot,
     AgentChatTurn,
     AgentChatUsageLimit,
@@ -14,6 +15,10 @@ export interface AcpActiveTurn {
     id: string;
     startedAt: number;
     isCompaction: boolean;
+    /**
+     * Objective of a native `/goal <objective>` turn, cleared when that turn ends.
+     */
+    goalObjective?: string;
     /**
      * Which `session/prompt` request carries the turn now. An agent that takes a mid-turn message as a new prompt ends
      * the earlier request on its own, and that request's answer no longer ends the turn (see
@@ -68,6 +73,22 @@ export interface AcpDialect {
      * while a foreground command it moved to the background still runs; see `AcpRunningTools`.
      */
     shouldHoldTurn?: (call: AcpToolCall) => boolean;
+    /**
+     * Whether the agent runs `/goal <objective>` natively for the lifetime of a single prompt turn without emitting
+     * structured ACP goal notifications (Antigravity). Marks `goal` with `goal: true` and tracks `snapshot.goal` while
+     * the turn runs.
+     */
+    nativeGoal?: boolean;
+    /**
+     * Whether `usage_update` frames emitted during a `/compact` turn carry the pre-compaction summarization total
+     * rather than the compacted context size (Antigravity). Suppresses those frames and clears stale usage on finish.
+     */
+    compactionUsageIsStale?: boolean;
+    /**
+     * Extracts an in-band fatal error from a turn's items when the agent reports a failure as a plain warning chunk and
+     * still resolves `session/prompt` with `end_turn` (Antigravity `⚠ <error>`).
+     */
+    inBandTurnError?: (turnItems: readonly AgentChatItem[]) => string | undefined;
     /**
      * The oldest CLI version whose ACP server Chat supports. An older CLI fails the start as `unsupported_version`, so
      * the user reads "update the CLI" instead of a failed handshake; see `initializeAcpConnection`.

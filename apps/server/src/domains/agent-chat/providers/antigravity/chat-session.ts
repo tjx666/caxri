@@ -30,6 +30,7 @@ import { AcpChatSession, TURN_REQUEST_TIMEOUT_MS } from '../acp/session';
 import { refinedUsageLimitOperations } from '../acp/turn-operations';
 import {
     antigravityConfigState,
+    antigravityInBandError,
     antigravityMode,
     antigravityModels,
     antigravityPermission,
@@ -39,6 +40,7 @@ import {
     antigravityUsage,
     antigravityUsageLimitError,
     isAntigravityBackgroundTaskCall,
+    isAntigravityUnknownModelIdError,
 } from './items';
 import { AntigravityPlanLimits, antigravityUsageLimit } from './plan-limits';
 import { antigravityQuestions, mapAntigravityQuestion } from './questions';
@@ -73,6 +75,11 @@ class AntigravityChatSession extends AcpChatSession {
      */
     private sessionMeta: Record<string, unknown> | undefined;
 
+    /**
+     * Bounds automatic recovery for a degraded `agy acp` process with a partial model list to one recycle per session.
+     */
+    private hasRecycledForStaleModel = false;
+
     constructor(options: AgentChatSessionHost) {
         super(
             options,
@@ -97,6 +104,12 @@ class AntigravityChatSession extends AcpChatSession {
                     !isAntigravityBackgroundTaskCall(call),
                 // `agy acp` first shipped in 1.5.0 (its changelog); an older `agy` has no ACP server at all.
                 minimumVersion: '1.5.0',
+                // `agy` runs `/goal <objective>` natively for that single prompt turn without ACP goal events.
+                nativeGoal: true,
+                // `agy` emits a pre-compaction `usage_update` during `/compact`; suppress and clear it on finish.
+                compactionUsageIsStale: true,
+                // `agy acp` frames some fatal turn errors as `\n⚠ <error>\n` chunks with `end_turn`.
+                inBandTurnError: antigravityInBandError,
             },
             options.agentSessionId,
         );
@@ -128,17 +141,37 @@ class AntigravityChatSession extends AcpChatSession {
         value: string,
         failure: string,
     ): Promise<void> {
-        const connection = this.requireConnection();
-        let result: unknown;
-        try {
-            result = await connection.request(
+        const send = () =>
+            this.requireConnection().request(
                 'session/set_config_option',
                 { sessionId: this.requireSessionId(), configId, value },
                 TURN_REQUEST_TIMEOUT_MS,
             );
+        let result: unknown;
+        try {
+            result = await send();
         } catch (error) {
             if (!(error instanceof JsonRpcRequestError)) throw error;
-            throw new CaxriError('UNAVAILABLE', failure);
+            const detail =
+                (isRecord(error.data) ? stringField(error.data.details) : undefined) ??
+                error.message;
+            if (
+                configId === 'model' &&
+                !this.activeTurn &&
+                !this.hasRecycledForStaleModel &&
+                isAntigravityUnknownModelIdError(detail, value)
+            ) {
+                this.hasRecycledForStaleModel = true;
+                await this.recycleIdleProcess();
+                try {
+                    result = await send();
+                } catch (retryError) {
+                    if (!(retryError instanceof JsonRpcRequestError)) throw retryError;
+                    throw new CaxriError('UNAVAILABLE', failure);
+                }
+            } else {
+                throw new CaxriError('UNAVAILABLE', failure);
+            }
         }
         const state = antigravityConfigState(isRecord(result) ? result.configOptions : undefined);
         this.options.apply([
@@ -263,10 +296,16 @@ class AntigravityChatSession extends AcpChatSession {
     }
 
     protected onContextUsage(used: number, size: number): void {
+        // `agy` emits a pre-compaction summarization `usage_update` while `/compact` runs; keep it from sticking.
+        if (this.activeTurn?.isCompaction) return;
         this.context = { used, size };
         if (this.updates.isReplaying) return;
         const usage = antigravityUsage(undefined, this.context);
         if (usage) this.updates.applyState({ usage });
+    }
+
+    protected onCompactionFinished(): void {
+        this.context = undefined;
     }
 
     /**

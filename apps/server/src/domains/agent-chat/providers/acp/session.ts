@@ -30,21 +30,25 @@ import type {
 } from '../../chat-provider';
 import { turnNotSteerableError } from '../../chat-provider';
 import { withCacheRewriteEstimate } from '../../chat-usage';
-import type { JsonRpcServerRequest } from '../../json-rpc-connection';
-import { JsonRpcConnection, JsonRpcRequestError } from '../../json-rpc-connection';
+import type { JsonRpcConnection, JsonRpcServerRequest } from '../../json-rpc-connection';
+import { JsonRpcRequestError } from '../../json-rpc-connection';
 import { queuedPromptUuid } from '../../queued-prompt-uuid';
 import type { AcpActiveTurn, AcpDialect } from './dialect';
 import type { AcpToolCall } from './items';
 import { trackPrompt } from './prompt-answers';
 import { AcpRequestBroker } from './requests';
 import { AcpRunningTools } from './running-tools';
-import { initializeAcpConnection, loadAcpSession, newAcpSession } from './session-open';
+import { createAcpConnection, openAcpConversation } from './session-open';
 import type { AcpPromptBlock, AcpTurnDetails } from './turn-operations';
 import {
+    activeGoalOperation,
     finishedTurnEvent,
     finishedTurnOperations,
+    isNativeGoalClearCommand,
+    nativeGoalObjective,
     promptBlocks,
     proposedPlanItem,
+    resolveAcpTurnOutcome,
     startedTurnEvent,
     userMessageItem,
 } from './turn-operations';
@@ -110,6 +114,7 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
             apply: (operations) => options.apply(operations),
             activeTurnId: () => this.activeTurn?.id,
             presentation: dialect.presentation,
+            ...(dialect.nativeGoal && { nativeGoal: true }),
             ...(dialect.displayText && { displayText: dialect.displayText }),
             ...(dialect.configState && { configState: dialect.configState }),
             onToolCall: (call, isDeclined) => {
@@ -156,29 +161,14 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
 
     private onServerRequest(request: JsonRpcServerRequest): void {
         const connection = this.connection;
-        if (!connection) return;
-        if (this.onExtensionRequest?.(connection, request)) return;
-        if (request.method !== 'session/request_permission') {
-            this.rejectedRequests += 1;
-            this.options.onProtocolRejected('unsupportedRequest', request.method);
-            connection.respondError(request.id, -32601, 'Caxri Chat does not support this request');
-            return;
-        }
-        const toolCall = isRecord(request.params.toolCall) ? request.params.toolCall : {};
-        const call = this.updates.upsertToolCall(toolCall);
-        if (!call) {
-            this.rejectedRequests += 1;
-            this.options.onProtocolRejected('unkeyedRequest', request.method);
-            connection.respond(request.id, { outcome: { outcome: 'cancelled' } });
-            return;
-        }
-        this.requests.ask(
+        if (!connection || this.onExtensionRequest?.(connection, request)) return;
+        const isRejected = this.requests.handleServerRequest(
             connection,
-            request.id,
-            call,
-            request.params.options,
+            request,
+            (toolCall) => this.updates.upsertToolCall(toolCall),
             this.activeTurn?.id,
         );
+        if (isRejected) this.rejectedRequests += 1;
     }
 
     private beginTurn(turnId: string, isCompaction: boolean, prompt: string): void {
@@ -189,15 +179,21 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
             this.options.lifecycle({ phase: 'sessionIdentified', agentSessionId: sessionId });
         }
         this.turnCount += 1;
+        const startedAt = Date.now();
+        const goalObjective = this.dialect.nativeGoal ? nativeGoalObjective(prompt) : undefined;
         this.activeTurn = {
             id: turnId,
-            startedAt: Date.now(),
+            startedAt,
             isCompaction,
+            ...(goalObjective && { goalObjective }),
             prompt: 0,
             onFinished: [],
         };
         const snapshot = this.options.read();
-        this.options.apply([startedTurnOperation(snapshot, turnId)]);
+        this.options.apply([
+            startedTurnOperation(snapshot, turnId),
+            ...(goalObjective ? [activeGoalOperation(goalObjective, startedAt)] : []),
+        ]);
         this.options.lifecycle(startedTurnEvent(sessionId, turnId, prompt));
     }
 
@@ -213,15 +209,27 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         this.updates.closeStreaming();
         const durationMs = Date.now() - turn.startedAt;
         const snapshot = this.options.read();
-        const reported = this.usage(details.result);
+        const resolved = resolveAcpTurnOutcome(this.dialect, snapshot, turnId, status, details);
+        const isCompletedCompaction = resolved.status === 'completed' && turn.isCompaction;
+        const isClearUsage = Boolean(isCompletedCompaction && this.dialect.compactionUsageIsStale);
+        if (isClearUsage) this.onCompactionFinished?.();
+        const reported = isClearUsage ? undefined : this.usage(resolved.details.result);
         const usage = reported && withCacheRewriteEstimate(reported, snapshot.model);
-        const end = { ...details, turnId, status, durationMs, isCompaction: turn.isCompaction };
+        const end = {
+            ...resolved.details,
+            turnId,
+            status: resolved.status,
+            durationMs,
+            isCompaction: turn.isCompaction,
+            ...(turn.goalObjective && { clearGoal: true }),
+            ...(isClearUsage && { clearUsage: true }),
+        };
         this.options.apply(finishedTurnOperations(snapshot, { ...end, ...(usage && { usage }) }));
         this.requests.settleTurn(turnId);
-        this.options.onTurnFinished(status, durationMs, turnId);
+        this.options.onTurnFinished(resolved.status, durationMs, turnId);
         this.options.lifecycle(finishedTurnEvent(this.sessionId ?? '', end));
-        if (status === 'completed' && turn.isCompaction)
-            this.options.lifecycle({ phase: 'compactionFinished' });
+        if (isCompletedCompaction) this.options.lifecycle({ phase: 'compactionFinished' });
+        if (resolved.details.usageLimit && !details.usageLimit) void this.onUsageLimit?.(turnId);
         for (const settle of turn.onFinished) settle();
     }
 
@@ -268,7 +276,10 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         this.runningTools.clear();
         this.onSessionEnded?.();
         const unanswered = this.requests.drain();
-        this.options.apply(endedSessionOperations(snapshot));
+        this.options.apply([
+            ...endedSessionOperations(snapshot),
+            ...(turn?.goalObjective ? [{ op: 'state' as const, state: { goal: null } }] : []),
+        ]);
         this.requests.resolveAttention(unanswered);
         const waiting = turn?.onFinished ?? [];
         for (const settle of waiting) settle();
@@ -287,63 +298,50 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
     private async open(): Promise<'resumed' | 'started'> {
         const { args, permissionMode, planMode = false } = this.launchArguments();
         let spawnFailure: ChatProcessEnd | undefined;
-        const connection = new JsonRpcConnection({
-            label: this.dialect.label,
-            jsonrpc: true,
-            executable: this.options.executable,
-            args,
-            cwd: this.options.cwd,
-            environment: this.options.environment,
-            spawnProcess: this.options.spawnProcess,
-            processGroups: this.options.processGroups,
-            handlers: {
-                onNotification: (method, parameters) => this.onNotification(method, parameters),
-                onServerRequest: (request) => this.onServerRequest(request),
-                onEnd: (end) => {
-                    if (end.reason === 'spawnFailed') spawnFailure = end;
-                    this.onEnd(end);
-                },
+        const connection = createAcpConnection(this.dialect, this.options, args, {
+            onNotification: (method, parameters) => this.onNotification(method, parameters),
+            onServerRequest: (request) => this.onServerRequest(request),
+            onEnd: (ended, end) => {
+                if (end.reason === 'spawnFailed') spawnFailure = end;
+                if (ended !== this.connection) return;
+                this.onEnd(end);
             },
         });
         this.connection = connection;
-        const initialized = await initializeAcpConnection(
+        const { outcome, sessionId, opened } = await openAcpConversation({
             connection,
-            this.dialect,
-            this.options,
-            () => spawnFailure,
-        );
-        this.onInitialized?.(initialized);
-        const outcome = this.isSessionBound ? 'resumed' : 'started';
-        let opened: unknown;
-        if (this.isSessionBound)
-            opened = await loadAcpSession(
-                connection,
-                this.dialect,
-                { ...this.sessionParameters(), sessionId: this.sessionId },
-                this.updates,
-                (operations) => this.options.apply(operations),
-            );
-        else {
-            const created = await newAcpSession(
-                connection,
-                this.dialect.label,
-                this.newSessionParameters(),
-                this.sessionId,
-            );
-            this.sessionId = created.sessionId;
-            opened = created;
-        }
-        this.options.apply([
-            {
-                op: 'state',
-                state: {
-                    ...this.openingState(opened),
-                    ...chatPermissionState(this.dialect.provider, permissionMode, planMode),
-                },
-            },
-        ]);
+            dialect: this.dialect,
+            host: this.options,
+            isSessionBound: this.isSessionBound,
+            sessionId: this.sessionId,
+            sessionParameters: () => this.sessionParameters(),
+            newSessionParameters: () => this.newSessionParameters(),
+            onInitialized: (initialized) => this.onInitialized?.(initialized),
+            spawnFailure: () => spawnFailure,
+            updates: this.updates,
+        });
+        this.sessionId = sessionId;
+        const opening = {
+            ...this.openingState(opened),
+            ...chatPermissionState(this.dialect.provider, permissionMode, planMode),
+        };
+        this.options.apply([{ op: 'state', state: opening }]);
         await this.onOpened?.(outcome);
         return outcome;
+    }
+
+    /**
+     * Replaces an idle ACP child process without tearing down the Chat state, for recovering a freshly started process
+     * that received a partial model catalog (`Unknown model ID`).
+     */
+    protected async recycleIdleProcess(): Promise<void> {
+        if (this.activeTurn) return;
+        const previous = this.connection;
+        this.connection = undefined;
+        this.onSessionEnded?.();
+        await previous?.close();
+        if (!this.isSessionBound) this.sessionId = undefined;
+        await this.open();
     }
 
     /**
@@ -364,6 +362,8 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
      */
     protected onOpened?(outcome: 'resumed' | 'started'): Promise<void>;
     protected onToolCall?(call: AcpToolCall, isDeclined: boolean): void;
+    protected onCompactionFinished?(): void;
+
     protected onSessionEnded?(): void;
 
     /**
@@ -530,20 +530,22 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         this.prompt(message.text, false, options, message.images);
     }
 
-    runCommand(
+    async runCommand(
         name: string,
         arguments_: string | undefined,
         options?: ChatInputOptions,
     ): Promise<void> {
+        if (this.dialect.nativeGoal && isNativeGoalClearCommand(name, arguments_)) {
+            if (this.activeTurn?.goalObjective) await this.interrupt();
+            else this.options.apply([{ op: 'state', state: { goal: null } }]);
+            return;
+        }
         if (this.activeTurn)
-            return Promise.reject(
-                new CaxriError(
-                    'CONFLICT',
-                    'Wait for the current turn to finish before running a command',
-                ),
+            throw new CaxriError(
+                'CONFLICT',
+                'Wait for the current turn to finish before running a command',
             );
         this.prompt(slashCommandPrompt(name, arguments_), name === 'compact', options);
-        return Promise.resolve();
     }
 
     /**

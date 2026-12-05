@@ -1,3 +1,4 @@
+import { realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -18,6 +19,7 @@ import type { TerminalManagerOptions } from '../../terminal';
 import { resolveTerminalExecutable } from '../../terminal';
 import {
     listAntigravityModelNames,
+    listAntigravityModels,
     readAntigravityFileDefaults,
     writeAntigravityFileDefaults,
 } from './antigravity-defaults';
@@ -68,6 +70,23 @@ export interface AgentChatDefaultsOptions {
             change: Pick<AgentChatDefaultsChange, 'effort' | 'model'>,
         ) => Promise<void>;
     };
+    /**
+     * Overrides Antigravity binary fingerprinting and `agy models` probing, so tests need no host `agy`.
+     */
+    antigravity?: {
+        listModels?: (executable: string) => Promise<AgentChatModel[]>;
+        fingerprint?: (executable: string) => Promise<string | undefined>;
+    };
+}
+
+async function binaryFingerprint(executable: string): Promise<string | undefined> {
+    try {
+        const resolved = await realpath(executable);
+        const info = await stat(resolved);
+        return `${resolved}:${info.size}:${info.mtimeMs}`;
+    } catch {
+        return undefined;
+    }
 }
 
 interface ProviderReading {
@@ -90,6 +109,18 @@ interface ProviderReading {
  * are cached in app state for Settings; Codex lists them through the same one-shot app-server that reads its config.
  */
 export class AgentChatDefaultsService {
+    /**
+     * Last binary fingerprint (`realpath:size:mtimeMs`) for which Antigravity models were observed or refreshed. Unset
+     * when no probe has succeeded yet, so an upgrade or recovery after a failed probe re-probes immediately.
+     */
+    private antigravityBinaryFingerprint: string | undefined;
+
+    /**
+     * True once a live Antigravity Chat reported its rich ACP `configOptions` models in this process, so the next read
+     * anchors `antigravityBinaryFingerprint` to the current binary without overwriting `defaultEffort` metadata.
+     */
+    private antigravityObservedInProcess = false;
+
     constructor(private readonly options: AgentChatDefaultsOptions) {}
 
     private async readProvider(provider: AgentChatDefaultsProvider): Promise<ProviderReading> {
@@ -109,7 +140,7 @@ export class AgentChatDefaultsService {
         }
         if (provider === 'antigravity') {
             const path = antigravitySettingsPath(this.options.agentEnvironment);
-            const models = this.cachedModels('antigravity');
+            const models = await this.antigravityModels();
             return {
                 file: await readAntigravityFileDefaults(path, models),
                 launch: {},
@@ -139,6 +170,51 @@ export class AgentChatDefaultsService {
                 accountDefaultModel: reading.accountDefaultModel,
             }),
         };
+    }
+
+    /**
+     * Returns Antigravity's model catalog, refreshing from `agy models` when the cache is empty or the `agy` binary's
+     * fingerprint changed (e.g. after an upgrade). A failed probe leaves the fingerprint unset so the next read retries
+     * once the binary is fixed or upgraded. Precedent: cmux `acpmux` binary-fingerprint revalidation.
+     */
+    private async antigravityModels(): Promise<AgentChatModel[]> {
+        const cached = this.cachedModels('antigravity');
+        if (readE2EAgentPolicy() && !this.options.antigravity) return cached;
+        let executable: string;
+        try {
+            executable = await this.executable('antigravity');
+        } catch {
+            return cached;
+        }
+        const fingerprint = await (this.options.antigravity?.fingerprint ?? binaryFingerprint)(
+            executable,
+        );
+        if (
+            fingerprint !== undefined &&
+            this.antigravityObservedInProcess &&
+            this.antigravityBinaryFingerprint === undefined &&
+            cached.length > 0
+        ) {
+            this.antigravityBinaryFingerprint = fingerprint;
+            return cached;
+        }
+        const shouldProbe =
+            cached.length === 0 ||
+            (fingerprint !== undefined && fingerprint !== this.antigravityBinaryFingerprint);
+        if (!shouldProbe) return cached;
+        try {
+            const probed = await (this.options.antigravity?.listModels ?? listAntigravityModels)(
+                executable,
+            );
+            if (probed.length > 0) {
+                this.observeModels('antigravity', probed);
+                if (fingerprint !== undefined) this.antigravityBinaryFingerprint = fingerprint;
+                return probed;
+            }
+        } catch {
+            // Keep the last cached models and leave the fingerprint unset so the next read can retry.
+        }
+        return cached;
     }
 
     private async codexContext(): Promise<CodexDefaultsContext> {
@@ -248,6 +324,7 @@ export class AgentChatDefaultsService {
             (candidate) => candidate === provider,
         );
         if (!defaultsProvider || !models?.length) return;
+        if (defaultsProvider === 'antigravity') this.antigravityObservedInProcess = true;
         const cached = this.options.database.getAppState('agentChatModels') ?? {};
         // Parsed like the stored copy, so a listing equal to it compares equal whatever its key order.
         const next = agentChatModelSchema.array().parse(models.slice(0, 50));

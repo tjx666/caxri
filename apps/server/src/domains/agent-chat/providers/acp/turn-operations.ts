@@ -6,11 +6,16 @@ import type {
     AgentChatTurn,
     AgentChatUsageLimit,
 } from '@caxri/protocol';
-import { MAX_AGENT_CHAT_TEXT_LENGTH } from '@caxri/protocol';
+import {
+    MAX_AGENT_CHAT_GOAL_OBJECTIVE_LENGTH,
+    MAX_AGENT_CHAT_TEXT_LENGTH,
+    parseAgentChatGoalArguments,
+} from '@caxri/protocol';
 
 import { clip, closeDanglingItem } from '../../chat-items';
 import type { ChatLifecycleEvent } from '../../chat-provider';
 import { chatTextDigest } from '../../chat-turn-answer';
+import type { AcpDialect } from './dialect';
 
 /**
  * The pure pieces of an ACP turn: the content blocks a `session/prompt` carries, and the projection items and
@@ -35,6 +40,45 @@ export function promptBlocks(
             data: image.data,
         })),
     ];
+}
+
+/**
+ * Extracts a native `/goal <objective>` target when the provider runs goals natively for one prompt turn.
+ */
+export function nativeGoalObjective(prompt: string): string | undefined {
+    const trimmed = prompt.trim();
+    if (!trimmed.startsWith('/goal')) return undefined;
+    const rest = trimmed.slice('/goal'.length);
+    if (rest.length === 0 || !/^\s/u.test(rest)) return undefined;
+    const parsed = parseAgentChatGoalArguments(rest.trim());
+    if (parsed?.action !== 'set') return undefined;
+    return clip(parsed.objective, MAX_AGENT_CHAT_GOAL_OBJECTIVE_LENGTH);
+}
+
+/**
+ * State patch that activates a native single-turn goal in the snapshot.
+ */
+export function activeGoalOperation(objective: string, startedAt: number): AgentChatPatchOperation {
+    return {
+        op: 'state',
+        state: {
+            goal: {
+                objective,
+                status: 'active',
+                tokensUsed: 0,
+                timeUsedSeconds: 0,
+                updatedAt: startedAt,
+                pausable: false,
+            },
+        },
+    };
+}
+
+/**
+ * Whether a `/goal` slash command is clearing a native goal rather than starting one.
+ */
+export function isNativeGoalClearCommand(name: string, arguments_: string | undefined): boolean {
+    return name === 'goal' && arguments_?.trim().toLowerCase() === 'clear';
 }
 
 /**
@@ -87,9 +131,35 @@ export interface AcpTurnEnd {
     status: AgentChatTurn['status'];
     durationMs: number;
     isCompaction: boolean;
+    clearGoal?: boolean;
+    clearUsage?: boolean;
     error?: string;
     usageLimit?: AgentChatUsageLimit | undefined;
     usage?: AgentChatSnapshot['usage'];
+}
+
+/**
+ * Resolves in-band warning errors into a failed turn status and optional usage-limit metadata when the agent finished
+ * `session/prompt` with `end_turn` after streaming an in-band warning chunk.
+ */
+export function resolveAcpTurnOutcome(
+    dialect: Pick<AcpDialect, 'inBandTurnError' | 'usageLimitError'>,
+    snapshot: AgentChatSnapshot,
+    turnId: string,
+    status: AgentChatTurn['status'],
+    details: AcpTurnDetails,
+): { status: AgentChatTurn['status']; details: AcpTurnDetails } {
+    if (status !== 'completed' || details.error || !dialect.inBandTurnError)
+        return { status, details };
+    const inBandError = dialect.inBandTurnError(
+        snapshot.items.filter((item) => item.turnId === turnId),
+    );
+    if (!inBandError) return { status, details };
+    const usageLimit = dialect.usageLimitError?.(inBandError);
+    return {
+        status: 'failed',
+        details: { ...details, error: inBandError, ...(usageLimit && { usageLimit }) },
+    };
 }
 
 /**
@@ -131,7 +201,8 @@ export function finishedTurnOperations(
                 existing.id === turnId ? { ...existing, status, durationMs } : existing,
             ),
             activeTurnId: null,
-            ...(usage && { usage }),
+            ...(end.clearGoal && { goal: null }),
+            ...(end.clearUsage ? { usage: null } : usage && { usage }),
         },
     });
     return operations;

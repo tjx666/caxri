@@ -244,6 +244,18 @@ describe('Grok Build permissions', () => {
 });
 
 describe('acpCommands', () => {
+    it('marks /goal as goal: true only when nativeGoal is enabled', () => {
+        const raw = [
+            { name: 'goal', description: 'Run until finished', input: { hint: '<goal>' } },
+        ];
+        expect(acpCommands(raw)).toEqual([
+            { name: 'goal', description: 'Run until finished', argumentHint: '<goal>' },
+        ]);
+        expect(acpCommands(raw, { nativeGoal: true })).toEqual([
+            { name: 'goal', description: 'Run until finished', argumentHint: '<goal>', goal: true },
+        ]);
+    });
+
     it('keeps valid, distinct commands with their argument hint', () => {
         expect(
             acpCommands([

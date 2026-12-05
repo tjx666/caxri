@@ -47,8 +47,12 @@ marks the turn failed. Both events carry the `conversationId`, which binds the T
 `SessionStart` is deliberately not bound: a subagent's conversation fires it too, with nothing that
 tells it apart from the main one, and any identity signal rebinds the Terminal.
 
-Native rename, Agent messaging, and Agent Actions are unavailable. Messaging stays off as for Grok
-Build, yet an `agy` Terminal can still start a delegation through the `caxri` CLI.
+Native rename and Agent messaging are unavailable. Messaging stays off as for Grok Build, yet an
+`agy` Terminal can still start a delegation through the `caxri` CLI. Agent Actions discover
+Antigravity skills from built-in, global (`~/.gemini/antigravity-cli/builtin/skills`,
+`~/.gemini/antigravity-cli/skills`, `~/.gemini/config/skills`, `~/.agents/skills`), and workspace
+(`.agent/skills`, `.agents/skills`) directories plus global and workspace `skills.json` manifests
+(`entries`, `inherits`, `include_only`, `exclude`); see `providers/antigravity/skills/actions.ts`.
 
 ## Delegation
 
@@ -157,10 +161,24 @@ answer it.
 - The global default is the `model` key of `~/.gemini/antigravity-cli/settings.json`, which `agy`'s
   own `/model` writes as a name from `agy models` with the level inside it
   (`Gemini 3.8 Flash (High)`; a model listed once, such as `Claude Sonnet 4.6 (Thinking)`, has no
-  level). Settings › Agents › Default model reads and writes that key against the models a Chat
-  listed last, and checks the name against `agy models` before saving. `agy acp` ignores the key
-  (agy 1.5.14), so a Chat applies the default itself once it starts, then its own choice on top;
-  see `model-choice/antigravity-defaults.ts`.
+  level). Settings › Agents › Default model reads and writes that key against the cached model list,
+  refreshing from `agy models` whenever the cache is empty or the `agy` binary fingerprint changes
+  (for example after an upgrade), and checks the name against `agy models` before saving. `agy acp`
+  ignores the key (agy 1.5.14), so a Chat applies the default itself once it starts, then its own
+  choice on top; see `model-choice/antigravity-defaults.ts`. When `session/set_config_option`
+  rejects a model switch on an idle process with `Unknown model ID` (excluding internal
+  `MODEL_PLACEHOLDER_*` enums), Caxri recycles the idle `agy acp` process once and retries the
+  switch.
+- `/goal` is marked as Antigravity's native goal command (`goal: true`) when `agy acp` advertises it
+  in `available_commands_update`. Starting `/goal <objective>` tracks `snapshot.goal` (`pausable:
+false`) for that turn and clears it when the turn ends; `/goal clear` interrupts and clears it.
+- During `/compact`, `agy acp` emits a `usage_update` carrying the pre-compaction summarization
+  token total; Caxri suppresses `usage_update` frames during compaction and clears the stale context
+  reading when compaction finishes.
+- `agy acp` (1.5.20+) can frame fatal turn errors (404, network issues, unknown model key, quota) as
+  a plain `agent_message_chunk` (`\n⚠ <error>\n`) while still resolving `session/prompt` with
+  `end_turn`. Caxri promotes a sole warning reply (or a trailing fatal/quota warning after partial
+  text) to a failed turn, and runs the quota handler when it matches a usage-limit message.
 - Tool calls carry Antigravity's own tool name (`view_file`, `run_command`, ...) and PascalCase
   input; `providers/antigravity/items.ts` maps them to the names every Chat surface uses. A rejected
   command goes back to `in_progress`, so only the Chat's record of the user's answer marks it

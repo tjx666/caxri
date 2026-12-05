@@ -41,6 +41,10 @@ export interface AcpUpdatesHost {
     activeTurnId: () => string | undefined;
     presentation: AcpToolPresentation;
     /**
+     * Whether `available_commands_update` marks `/goal` as the provider's native goal command.
+     */
+    nativeGoal?: boolean;
+    /**
      * What the user typed, when the provider replays a user message wrapped for the model.
      */
     displayText?: (content: Json | undefined) => string | undefined;
@@ -340,7 +344,11 @@ export class AcpUpdates {
                     this.emit([
                         {
                             op: 'state',
-                            state: { commands: acpCommands(update.availableCommands) },
+                            state: {
+                                commands: acpCommands(update.availableCommands, {
+                                    ...(this.host.nativeGoal && { nativeGoal: true }),
+                                }),
+                            },
                         },
                     ]);
                 return;

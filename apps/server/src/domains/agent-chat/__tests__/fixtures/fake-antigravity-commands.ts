@@ -1,0 +1,47 @@
+import fs from 'node:fs';
+import process from 'node:process';
+import { setTimeout as delay } from 'node:timers/promises';
+
+type EmitUpdate = (payload: Record<string, unknown>, isRecorded?: boolean) => void;
+
+export const FAKE_ANTIGRAVITY_COMMANDS = [
+    { name: 'compact', description: 'Compact conversation', input: null },
+    {
+        name: 'goal',
+        description: 'Run until the specified goal is completely finished',
+        input: { hint: '<objective>' },
+    },
+];
+
+export async function fakeAntigravityCommandReply(
+    text: string,
+    update: EmitUpdate,
+    isCancelled: () => boolean,
+): Promise<string | undefined> {
+    if (text.includes('in-band error'))
+        return '\n⚠ NOT_FOUND (code 404): Requested entity was not found.\n';
+    if (text.includes('in-band quota')) return '\n⚠ You have exhausted your quota on this model.\n';
+    if (text.trim() === '/compact') {
+        update({ sessionUpdate: 'usage_update', used: 950_000, size: 1_000_000 });
+        return 'Compacted.';
+    }
+    if (text.startsWith('/goal ')) {
+        for (let index = 0; index < 4 && !isCancelled(); index += 1) {
+            // eslint-disable-next-line no-await-in-loop -- brief pause so tests can observe active goal state
+            await delay(25);
+        }
+        return `Goal finished: ${text.slice('/goal '.length).trim()}`;
+    }
+    return undefined;
+}
+
+export function maybeRejectStaleModelOnce(configId: unknown, value: string): void {
+    const staleFlagPath = process.env.FAKE_ANTIGRAVITY_STALE_MODEL_ONCE_FILE;
+    if (staleFlagPath && configId === 'model' && !fs.existsSync(staleFlagPath)) {
+        fs.writeFileSync(staleFlagPath, 'rejected-once');
+        const error = new Error('Invalid params') as Error & { code?: number; data?: unknown };
+        error.code = -32_602;
+        error.data = { details: `Unknown model ID: ${value}` };
+        throw error;
+    }
+}

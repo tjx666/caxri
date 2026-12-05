@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import type { Dirent } from 'node:fs';
 import { open, readdir, realpath } from 'node:fs/promises';
-import { basename, extname, join, relative, sep } from 'node:path';
+import { basename, dirname, extname, join, relative, sep } from 'node:path';
 
 import type { AgentAction } from '@caxri/protocol';
 import { agentActionSchema, requiresAgentActionArguments } from '@caxri/protocol';
@@ -146,7 +146,7 @@ async function actionFromFile(
     const kind = root.kind === 'skills' ? 'skill' : 'command';
     const fallbackName =
         kind === 'skill'
-            ? basename(relativePath.slice(0, -'/SKILL.md'.length))
+            ? basename(dirname(path))
             : relativePath.slice(0, -extname(relativePath).length);
     const name = kind === 'skill' && isValidName(metadata.name) ? metadata.name : fallbackName;
     const invocation =
@@ -165,6 +165,12 @@ async function actionFromFile(
     // A command file has no model-only form; `user-invocable: false` there still hides it entirely.
     if (kind === 'command' && metadata.userInvocable === false) return;
     return { action: parsed.data, userInvocable: metadata.userInvocable !== false };
+}
+
+function isAllowedByRootFilter(name: string, root: AgentActionDiscoveryRoot): boolean {
+    if (root.exclude?.has(name)) return false;
+    if (root.includeOnly && !root.includeOnly.has(name)) return false;
+    return true;
 }
 
 async function scanRoot(
@@ -243,27 +249,36 @@ async function scanRoot(
                         ? entry.name === 'SKILL.md'
                         : extname(entry.name).toLowerCase() === '.md';
                 if (isActionFile) {
-                    try {
-                        // eslint-disable-next-line no-await-in-loop -- bounded reads keep deterministic precedence
-                        const discovered = await actionFromFile(
-                            canonicalPath,
-                            relativePath,
-                            root,
-                            adapter,
-                        );
-                        if (discovered) {
-                            const list = discovered.userInvocable ? actions : referenceOnly;
-                            if (list.length < MAX_DISCOVERED_ACTIONS) {
-                                list.push(discovered.action);
-                                files.set(discovered.action.invocation, canonicalPath);
-                            } else isPartial = true;
+                    const isAllowed =
+                        root.kind !== 'skills' ||
+                        current.depth !== 0 ||
+                        isAllowedByRootFilter(basename(canonicalRoot), root);
+                    if (isAllowed) {
+                        try {
+                            // eslint-disable-next-line no-await-in-loop -- bounded reads keep deterministic precedence
+                            const discovered = await actionFromFile(
+                                canonicalPath,
+                                relativePath,
+                                root,
+                                adapter,
+                            );
+                            if (discovered) {
+                                const list = discovered.userInvocable ? actions : referenceOnly;
+                                if (list.length < MAX_DISCOVERED_ACTIONS) {
+                                    list.push(discovered.action);
+                                    files.set(discovered.action.invocation, canonicalPath);
+                                } else isPartial = true;
+                            }
+                        } catch {
+                            isPartial = true;
                         }
-                    } catch {
-                        isPartial = true;
                     }
                 } else if (
                     current.depth < MAX_DISCOVERY_DEPTH &&
-                    (entry.isDirectory() || entry.isSymbolicLink())
+                    (entry.isDirectory() || entry.isSymbolicLink()) &&
+                    (root.kind !== 'skills' ||
+                        current.depth !== 0 ||
+                        isAllowedByRootFilter(entry.name, root))
                 ) {
                     queue.push({
                         directory: canonicalPath,

@@ -45,6 +45,11 @@ import {
     varint,
 } from '../../../agents/providers/antigravity/__tests__/fixtures/protobuf-encode.ts';
 import { startAntigravityBackgroundCommand } from './fake-antigravity-background.ts';
+import {
+    FAKE_ANTIGRAVITY_COMMANDS,
+    fakeAntigravityCommandReply,
+    maybeRejectStaleModelOnce,
+} from './fake-antigravity-commands.ts';
 import { askQuestions } from './fake-antigravity-questions.ts';
 
 interface RpcMessage {
@@ -350,8 +355,11 @@ async function prompt(text: string, images: number): Promise<Record<string, unkn
         throw new Error(
             'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h0m0s.',
         );
+    const commandReply = await fakeAntigravityCommandReply(text, update, isCancelled);
     let reply: string;
-    if (images > 0) {
+    if (commandReply !== undefined) {
+        reply = commandReply;
+    } else if (images > 0) {
         reply = `Saw ${images} image${images === 1 ? '' : 's'}`;
     } else if (text.includes('session mode')) {
         reply = `Mode: ${state.mode}`;
@@ -445,7 +453,7 @@ async function handle(message: RpcMessage): Promise<unknown> {
             state.sessionId = crypto.randomUUID();
             state.updates = [];
             persist();
-            return {
+            const result = {
                 sessionId: state.sessionId,
                 configOptions: configOptions(),
                 modes: {
@@ -453,6 +461,16 @@ async function handle(message: RpcMessage): Promise<unknown> {
                     availableModes: MODES.map((id) => ({ id, name: id })),
                 },
             };
+            queueMicrotask(() => {
+                update(
+                    {
+                        sessionUpdate: 'available_commands_update',
+                        availableCommands: FAKE_ANTIGRAVITY_COMMANDS,
+                    },
+                    false,
+                );
+            });
+            return result;
         }
         case 'session/set_mode': {
             const modeId = String(parameters.modeId);
@@ -489,6 +507,7 @@ async function handle(message: RpcMessage): Promise<unknown> {
         }
         case 'session/set_config_option': {
             const value = String(parameters.value);
+            maybeRejectStaleModelOnce(parameters.configId, value);
             if (parameters.configId === 'model' && MODELS.some((model) => model.value === value))
                 state.model = value;
             else if (parameters.configId === 'thought_level' && LEVELS.includes(value))
@@ -560,11 +579,13 @@ async function reply(id: number | string, message: RpcMessage): Promise<void> {
     try {
         write({ id, result: await handle(message) });
     } catch (error) {
+        const rpcError = error as Error & { code?: number; data?: unknown };
         write({
             id,
             error: {
-                code: -32_603,
+                code: rpcError.code ?? -32_603,
                 message: error instanceof Error ? error.message : String(error),
+                ...(rpcError.data !== undefined && { data: rpcError.data }),
             },
         });
     }
