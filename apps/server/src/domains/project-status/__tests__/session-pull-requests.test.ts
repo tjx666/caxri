@@ -387,7 +387,7 @@ describe('SessionPullRequestService', () => {
                  * Discovery only has to rank candidates, so it must never pay for `statusCheckRollup` across a page of
                  * pull requests. The selected one's checks come from the shared record below.
                  */
-                expect(arguments_.at(-1)).toBe('number,state,isDraft');
+                expect(arguments_.at(-1)).toBe('number,state,isDraft,isCrossRepository');
                 return Promise.resolve(
                     `[${pullRequestJson({ number: 1, state: 'MERGED' })},${pullRequestJson({
                         number: 2,

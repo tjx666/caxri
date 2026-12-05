@@ -34,9 +34,11 @@ export const INTEGRATION_BRANCHES = new Set(['main', 'master', 'develop', 'dev',
 /**
  * Branch discovery only has to answer "which pull request is this branch's?", so it asks for identity and nothing else.
  * `statusCheckRollup` here used to multiply the query's GraphQL cost by every candidate returned; the selected pull
- * request's checks now come from the shared record, which the Status panel and status bar read too.
+ * request's checks now come from the shared record, which the Status panel and status bar read too. `isCrossRepository`
+ * is identity too: `--head` matches a branch name in any fork, so a contributor's fork PR from a same-named branch
+ * would otherwise become this Session's pull request.
  */
-export const BRANCH_DISCOVERY_JSON_FIELDS = 'number,state,isDraft';
+export const BRANCH_DISCOVERY_JSON_FIELDS = 'number,state,isDraft,isCrossRepository';
 /**
  * Enough candidates to rank an open pull request above a merged and a closed one for the same branch, without paying
  * for a page of history nobody renders.
