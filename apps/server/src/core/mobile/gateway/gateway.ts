@@ -5,7 +5,6 @@ import type { Socket } from 'node:net';
 import {
     encodeHex,
     handshakeConfirmation,
-    MOBILE_GATEWAY_MAX_WIRE_BYTES,
     MOBILE_TRANSPORT_VERSION,
     mobileClientHelloSchema,
     mobileServerHelloSchema,
@@ -46,11 +45,7 @@ import { MobilePairingLedger } from './pairing-ledger';
 import { adoptCurrentPairedPrincipal, currentPrincipalAdapter } from './principal-grant';
 import { sendRevokedAndClose } from './revoked-close';
 import { mobileCapabilitiesByRole } from './role-capabilities';
-import {
-    MobileFrameReplayRejected,
-    openSessionPayload,
-    sealSessionPayload,
-} from './sealed-payload';
+import { MobileFrameReplayRejected, openSessionPayload, sendSealedPayload } from './sealed-payload';
 import { messageByteLength, messageBytes, messageText } from './socket-message';
 import { MobileSocketQueueBudget } from './socket-queue-budget';
 import { SourceAttemptLimiter } from './source-attempt-limiter';
@@ -530,6 +525,11 @@ export class MobileGateway {
                     terminate,
                 );
                 if (!app) return;
+                // oxlint-disable-next-line typescript/no-unnecessary-condition -- close or termination can land while `authenticateConnection` awaits registry persistence.
+                if (!isAcceptingMessages || socket.readyState !== 1) {
+                    app.close();
+                    return;
+                }
                 session.application = app;
                 isReady = true;
                 session.readyAt = this.#now();
@@ -620,19 +620,13 @@ export class MobileGateway {
         payload: unknown,
         onSent?: (error?: Error) => void,
     ): void {
-        const sourceFrame = sealSessionPayload(session, payload);
-        if (
-            socket.readyState !== 1 ||
-            socket.bufferedAmount + sourceFrame.byteLength > MOBILE_GATEWAY_MAX_WIRE_BYTES * 2
-        ) {
-            this.#terminate(socket, 'outboundCapacity');
-            onSent?.(new Error('Mobile socket cannot accept another frame'));
-            return;
-        }
-        socket.send(sourceFrame, { binary: true }, (error) => {
-            if (error) this.#terminate(socket, 'sendFailed');
-            onSent?.(error);
-        });
+        sendSealedPayload(
+            socket,
+            session,
+            payload,
+            (reason) => this.#terminate(socket, reason),
+            onSent,
+        );
     }
 
     #terminate(socket: WebSocket, reason: MobileGatewayFailureReason): void {

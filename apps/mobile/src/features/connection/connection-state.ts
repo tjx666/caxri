@@ -1,4 +1,4 @@
-export const CONNECTION_STALE_AFTER_MS = 5_000;
+export const CONNECTION_STALE_AFTER_MS = 8_000;
 export const MAXIMUM_RECONNECT_DELAY_MS = 30_000;
 
 export type ConnectionFreshness = 'fresh' | 'stale';
@@ -73,4 +73,13 @@ export const initialConnectionClock = (
 export const reconnectDelay = (attempt: number): number => {
     const boundedAttempt = Math.max(0, Math.min(attempt, 10));
     return Math.min(500 * 2 ** boundedAttempt, MAXIMUM_RECONNECT_DELAY_MS);
+};
+
+/**
+ * Adds ±25% jitter to `reconnectDelay` so repeated failures across devices or wakes do not synchronize into lockstep
+ * reconnect bursts against the Relay.
+ */
+export const jitteredReconnectDelay = (attempt: number, random = Math.random): number => {
+    const base = reconnectDelay(attempt);
+    return Math.round(base * (0.75 + random() * 0.5));
 };

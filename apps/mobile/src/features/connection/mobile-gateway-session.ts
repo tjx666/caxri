@@ -27,6 +27,7 @@ import {
     X25519_KEY_BYTES,
 } from '@caxri/mobile-transport';
 
+import { discardSocket } from './discard-socket';
 import type { MobileGatewayRoute, MobileGatewayRouteKind } from './gateway-routes';
 import { DIRECT_ROUTE_GRACE_MS, gatewayRoutes, openGatewaySocket } from './gateway-routes';
 import type { MobileGatewayRuntime } from './mobile-gateway-client';
@@ -128,6 +129,10 @@ export const sendSealed = (session: EstablishedSession, payload: unknown): Promi
 export const establish = async (input: {
     clientHello: Record<string, unknown>;
     clientNonce: Uint8Array;
+    /**
+     * Precomputed X25519 public key matching `clientSecretKey`, avoiding a second pure-JS scalar multiply on Hermes.
+     */
+    clientPublicKey?: Uint8Array;
     clientSecretKey: Uint8Array;
     /**
      * How long direct routes race alone before the Relay joins; defaults to the full grace.
@@ -138,6 +143,7 @@ export const establish = async (input: {
     presharedKey: Uint8Array;
     routes: MobileGatewayRoute[];
     runtime: MobileGatewayRuntime;
+    signal?: AbortSignal;
 }): Promise<EstablishedSession> => {
     const graceMs = input.directGraceMs ?? DIRECT_ROUTE_GRACE_MS;
     const startedAt = Date.now();
@@ -152,14 +158,21 @@ export const establish = async (input: {
     };
     // Only a reconnect hello may travel ahead on the Relay: it reserves nothing on the Server, while a pairing hello
     // consumes its pairing code and must reach only the route that wins.
-    const opened = await openGatewaySocket(
-        input.routes,
-        input.runtime,
-        graceMs,
-        input.mode === 'connect' ? { relayHello: hello } : {},
-    );
+    const opened = await openGatewaySocket(input.routes, input.runtime, graceMs, {
+        ...(input.mode === 'connect' && { relayHello: hello }),
+        ...(input.signal && { signal: input.signal }),
+    });
     const { route, socket } = opened;
     const reader = opened.reader ?? createSocketReader(socket);
+    const onAbort = (): void => {
+        reader.close();
+        discardSocket(socket);
+    };
+    if (input.signal?.aborted) {
+        onAbort();
+        throw new Error('The Caxri connection attempt was cancelled.');
+    }
+    input.signal?.addEventListener('abort', onAbort, { once: true });
     try {
         if (!opened.isHelloSent) socket.send(hello());
         const response = await reader.next(HANDSHAKE_TIMEOUT_MS);
@@ -171,7 +184,7 @@ export const establish = async (input: {
             serverId: input.expectedServerId,
             principalId: `paired-device:${challenge.deviceId}`,
             connectionId: decodeHex(challenge.connectionId, 16),
-            clientPublicKey: mobilePublicKey(input.clientSecretKey),
+            clientPublicKey: input.clientPublicKey ?? mobilePublicKey(input.clientSecretKey),
             serverPublicKey: decodeHex(challenge.serverPublicKey, X25519_KEY_BYTES),
             clientNonce: input.clientNonce,
             serverNonce: decodeHex(challenge.serverNonce, HANDSHAKE_NONCE_BYTES),
@@ -184,6 +197,7 @@ export const establish = async (input: {
         });
         if (!isHandshakeConfirmationValid(decodeHex(challenge.confirmation, 32), keys, 'server'))
             throw new MobileServerVerificationError();
+        if (input.signal?.aborted) throw new Error('The Caxri connection attempt was cancelled.');
         const confirmation = mobileClientConfirmationSchema.parse({
             type: 'confirm',
             version: MOBILE_TRANSPORT_VERSION,
@@ -191,6 +205,7 @@ export const establish = async (input: {
             confirmation: encodeHex(handshakeConfirmation(keys, 'client')),
         });
         socket.send(JSON.stringify(confirmation));
+        input.signal?.removeEventListener('abort', onAbort);
         return {
             connectionId: transcript.connectionId,
             deviceId: challenge.deviceId,
@@ -205,6 +220,7 @@ export const establish = async (input: {
             socket,
         };
     } catch (error) {
+        input.signal?.removeEventListener('abort', onAbort);
         reader.close();
         socket.close();
         throw error;

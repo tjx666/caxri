@@ -49,6 +49,24 @@ describe('mobile network recovery', () => {
             mobileNetworkWakeAction({
                 network,
                 isForeground: true,
+                status: 'connected',
+                hasOutstandingMutation: false,
+                previousType: 'CELLULAR',
+            }),
+        ).toBe('ignore');
+        expect(
+            mobileNetworkWakeAction({
+                network,
+                isForeground: true,
+                status: 'connected',
+                hasOutstandingMutation: false,
+                previousType: 'WIFI',
+            }),
+        ).toBe('probe');
+        expect(
+            mobileNetworkWakeAction({
+                network,
+                isForeground: true,
                 status: 'version-mismatch',
                 hasOutstandingMutation: false,
             }),

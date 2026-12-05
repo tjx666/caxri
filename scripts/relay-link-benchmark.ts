@@ -162,6 +162,7 @@ const session = {
     agentActivityState: 'idle',
     attentionGeneration: 0,
     hasUnread: false,
+    hasPendingAttention: false,
     primaryTerminal: {
         id: TERMINAL_ID,
         sessionId: SESSION_ID,

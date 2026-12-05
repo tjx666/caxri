@@ -9,6 +9,14 @@ const HEARTBEAT_INTERVAL_MS = 3_000;
  */
 const HEARTBEAT_ACK_DEADLINE_MS = 8_000;
 
+const MAXIMUM_ABANDONED_NONCES = 8;
+
+interface PendingProbe {
+    reject: (error: Error) => void;
+    resolve: () => void;
+    timeout: ReturnType<typeof setTimeout>;
+}
+
 /**
  * Application heartbeat is paused in background; the Server may close the idle socket.
  */
@@ -18,11 +26,12 @@ export class MobileHeartbeat {
     readonly #send: (payload: MobileClientPayload) => void;
     #interval?: ReturnType<typeof setInterval>;
     #pending?: { nonce: string; timeout: ReturnType<typeof setTimeout> };
+    readonly #probes = new Map<string, PendingProbe>();
     /**
-     * The unacknowledged nonce a background pause abandoned. A stalled Server may still answer it after the next
-     * heartbeat went out; that late answer is stale, not a protocol violation.
+     * Unacknowledged nonces abandoned by background pauses or timed-out probes. A stalled Server or high-RTT Relay may
+     * still answer them later; those late answers are stale, not protocol violations.
      */
-    #abandonedNonce?: string;
+    readonly #abandonedNonces = new Set<string>();
 
     constructor(input: {
         onTimeout: () => void;
@@ -32,6 +41,13 @@ export class MobileHeartbeat {
         this.#onTimeout = input.onTimeout;
         this.#randomBytes = input.randomBytes;
         this.#send = input.send;
+    }
+
+    #rememberAbandoned(nonce: string): void {
+        this.#abandonedNonces.add(nonce);
+        if (this.#abandonedNonces.size <= MAXIMUM_ABANDONED_NONCES) return;
+        const oldest = this.#abandonedNonces.values().next().value;
+        if (oldest) this.#abandonedNonces.delete(oldest);
     }
 
     start(): void {
@@ -55,11 +71,38 @@ export class MobileHeartbeat {
         }, HEARTBEAT_INTERVAL_MS);
     }
 
+    /**
+     * Sends a lightweight one-shot heartbeat probe and waits for its acknowledgement without touching Server Core
+     * domain queries or closing the connection on timeout.
+     */
+    probe(timeoutMs: number): Promise<void> {
+        const nonce = encodeHex(this.#randomBytes(16));
+        return new Promise<void>((resolve, reject) => {
+            const timeout = setTimeout(() => {
+                if (!this.#probes.delete(nonce)) return;
+                this.#rememberAbandoned(nonce);
+                reject(new Error('Caxri did not respond to the foreground probe.'));
+            }, timeoutMs);
+            this.#probes.set(nonce, { reject, resolve, timeout });
+            try {
+                this.#send({ type: 'heartbeat', nonce });
+            } catch (error) {
+                clearTimeout(timeout);
+                this.#probes.delete(nonce);
+                reject(error instanceof Error ? error : new Error('The Caxri connection closed.'));
+            }
+        });
+    }
+
     acknowledge(nonce: string): void {
-        if (nonce === this.#abandonedNonce) {
-            this.#abandonedNonce = undefined;
+        const probe = this.#probes.get(nonce);
+        if (probe) {
+            this.#probes.delete(nonce);
+            clearTimeout(probe.timeout);
+            probe.resolve();
             return;
         }
+        if (this.#abandonedNonces.delete(nonce)) return;
         if (!this.#pending) return;
         if (this.#pending.nonce !== nonce)
             throw new Error('Caxri returned an unexpected heartbeat nonce.');
@@ -72,8 +115,14 @@ export class MobileHeartbeat {
         this.#interval = undefined;
         if (this.#pending) {
             clearTimeout(this.#pending.timeout);
-            this.#abandonedNonce = this.#pending.nonce;
+            this.#rememberAbandoned(this.#pending.nonce);
         }
         this.#pending = undefined;
+        for (const [nonce, probe] of this.#probes) {
+            clearTimeout(probe.timeout);
+            this.#rememberAbandoned(nonce);
+            probe.reject(new Error('The Caxri connection closed.'));
+        }
+        this.#probes.clear();
     }
 }

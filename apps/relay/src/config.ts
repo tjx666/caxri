@@ -57,7 +57,8 @@ export const defaultRelayConfig: RelayConfig = {
     pauseAboveBytes: 256 * 1024,
     resumeBelowBytes: 64 * 1024,
     maxDirectionBufferedBytes: 8 * 1024 * 1024,
-    maxPausedMs: 10_000,
+    // Cellular downlinks draining a >256 KiB burst can stay paused past 10s without the peer being gone.
+    maxPausedMs: 30_000,
     maxProcessBufferedBytes: 64 * 1024 * 1024,
     summaryIntervalMs: 60_000,
 };

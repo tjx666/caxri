@@ -169,7 +169,7 @@ describe('mobile gateway deadlines', () => {
         try {
             const subscription = paired.connection.subscribe({ kind: 'dashboard' }, vi.fn());
             const rejected = expect(subscription).rejects.toThrow();
-            await vi.advanceTimersByTimeAsync(3_000);
+            await vi.advanceTimersByTimeAsync(6_000);
             await rejected;
             // The Server may hold a subscription this client can no longer route, so the connection starts over.
             expect(isTerminated).toBe(true);

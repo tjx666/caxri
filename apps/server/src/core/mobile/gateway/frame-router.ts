@@ -33,6 +33,11 @@ import { MobileGatewaySubscriptions } from './subscriptions';
 const MAXIMUM_ACTIVE_OPERATIONS = 8;
 const HEARTBEAT_CHECK_MS = 3_000;
 const HEARTBEAT_IDLE_MS = 12_000;
+/**
+ * Relayed connections cross cellular handovers and NATs with higher jitter than a LAN, so allow more silence before
+ * terminating them as idle.
+ */
+export const RELAY_HEARTBEAT_IDLE_MS = 30_000;
 const e2eAckDropState = { didDrop: false };
 
 function shouldDropE2ESubmitAcknowledgement(method: string, isSucceeded: boolean): boolean {
@@ -69,6 +74,10 @@ export interface MobileAppOptions {
     agentChatProjectRoot?: (principal: Principal, terminalId: string) => Promise<string>;
     context: () => CommandExecutionContext;
     dispatch: CommandDispatcher;
+    /**
+     * Idle window before terminating a silent socket; defaults to `HEARTBEAT_IDLE_MS` (12s) for direct routes.
+     */
+    heartbeatIdleMs?: number;
     isActive: () => boolean;
     matchesSubscriptionEvent: (
         principal: Principal,
@@ -114,6 +123,7 @@ export class MobileGatewayFrameRouter {
             agentChatProjectRoot: options.agentChatProjectRoot,
             currentPrincipal: () => options.context().principal,
             matches: options.matchesSubscriptionEvent,
+            now: options.now,
             randomId: options.randomSubscriptionId,
             send: options.send,
             reportTerminalResync: options.reportTerminalResync,
@@ -123,8 +133,9 @@ export class MobileGatewayFrameRouter {
             terminalExecution: options.terminalExecution,
             connectionId,
         });
+        const heartbeatIdleMs = options.heartbeatIdleMs ?? HEARTBEAT_IDLE_MS;
         this.#timer = setInterval(() => {
-            if (this.#options.now() - this.#lastClientFrameAt >= HEARTBEAT_IDLE_MS)
+            if (this.#options.now() - this.#lastClientFrameAt >= heartbeatIdleMs)
                 this.#options.terminate('heartbeatIdle');
         }, HEARTBEAT_CHECK_MS);
         this.#timer.unref();

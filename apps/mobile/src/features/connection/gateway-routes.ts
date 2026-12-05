@@ -37,10 +37,10 @@ export type MobileGatewayRouteKind = MobileGatewayRoute['kind'];
 
 const SOCKET_OPEN_TIMEOUT_MS = 4_000;
 /**
- * How long direct candidates race alone before the Relay joins, matching Orca's and T3 Code's head start: long enough
- * for a LAN socket that answers at all, short enough that a phone away from home does not stare at a spinner.
+ * How long direct candidates race alone before the Relay joins: long enough for a LAN (<100 ms) or healthy Tailscale
+ * (<600 ms) socket to answer, short enough that a phone away from home does not stall behind blackholed LAN IPs.
  */
-export const DIRECT_ROUTE_GRACE_MS = 2_500;
+export const DIRECT_ROUTE_GRACE_MS = 1_000;
 /**
  * The head start left when the direct addresses are probably unreachable. A LAN socket that answers at all opens well
  * inside it, so a phone back home still connects directly, while a phone that is away waits a fraction of the full
@@ -51,7 +51,7 @@ export const SHORT_DIRECT_ROUTE_GRACE_MS = 300;
 /**
  * Tailscale's CGNAT range, the only stored address kind a phone on cellular data can still reach directly.
  */
-const isTailnetAddress = (address: string): boolean => {
+export const isTailnetAddress = (address: string): boolean => {
     const [first, second] = address.split('.').map(Number);
     return first === 100 && second >= 64 && second <= 127;
 };
@@ -320,8 +320,9 @@ export const openGatewaySocket = (
     routes: readonly MobileGatewayRoute[],
     runtime: RouteRuntime,
     directGraceMs = DIRECT_ROUTE_GRACE_MS,
-    options: { relayHello?: () => string } = {},
+    options: { relayHello?: () => string; signal?: AbortSignal } = {},
 ): Promise<OpenedGatewaySocket> => {
+    if (options.signal?.aborted) return Promise.reject(unreachable());
     const directCount = routes.filter((route) => route.kind === 'direct').length;
     const hasRelay = routes.some((route) => route.kind === 'relay');
     const sockets: WebSocket[] = [];
@@ -341,10 +342,23 @@ export const openGatewaySocket = (
             clearTimeout(graceTimer.handle);
             openRelayLatch();
         };
+        function cleanupSignal(): void {
+            options.signal?.removeEventListener('abort', onAbort);
+        }
+        function onAbort(): void {
+            if (isSettled) return;
+            isSettled = true;
+            clearTimeout(graceTimer.handle);
+            cleanupSignal();
+            for (const socket of sockets) discardSocket(socket);
+            reject(unreachable());
+        }
+        options.signal?.addEventListener('abort', onAbort, { once: true });
         const settleFailure = (): void => {
             if (isSettled || pending > 0) return;
             isSettled = true;
             clearTimeout(graceTimer.handle);
+            cleanupSignal();
             reject(lastRelayError ?? unreachable());
         };
         const start = async (route: MobileGatewayRoute): Promise<void> => {
@@ -354,7 +368,10 @@ export const openGatewaySocket = (
                 opened = await openRouteSocket(
                     route,
                     runtime,
-                    (socket) => sockets.push(socket),
+                    (socket) => {
+                        sockets.push(socket);
+                        if (isSettled) discardSocket(socket);
+                    },
                     relayLeg,
                 );
             } catch (error) {
@@ -375,6 +392,7 @@ export const openGatewaySocket = (
             }
             isSettled = true;
             clearTimeout(graceTimer.handle);
+            cleanupSignal();
             for (const other of sockets) if (other !== opened.socket) discardSocket(other);
             resolve(opened);
         };

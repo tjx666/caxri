@@ -213,6 +213,8 @@ export class RelayServer {
         );
         deadline.unref();
         socket.on('pong', () => (state.missedPongs = 0));
+        // Any incoming frame proves the peer path is still alive even if a control pong is delayed behind traffic.
+        socket.on('message', () => (state.missedPongs = 0));
         socket.on('error', () => {});
         socket.on('close', () => {
             clearTimeout(deadline);
