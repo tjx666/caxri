@@ -17,42 +17,47 @@ import process from 'node:process';
 import type { FakeCodexIo, FakeTurn } from './fake-codex-io.ts';
 
 /**
- * The `table` reply: headings, nested and task lists, cited files, a quote, a table, and a fenced code block.
+ * The `table` reply: headings, nested and task lists, cited files, a quote, a table, and a fenced code block. One file
+ * is cited the way Antigravity writes it, as a `file://` URL to the absolute path in the Project root (the fake's
+ * cwd).
  */
-const MARKDOWN_REPLY = [
-    '## Summary',
-    '',
-    'Updated [app.ts](src/app.ts:2) and `src/app.ts#L1-L2`; see **the plan** below.',
-    '',
-    '### Plan',
-    '',
-    '1. Read the *current* state',
-    '   - check `package.json`',
-    '   - compare with ~~old~~ new',
-    '2. Apply the fix',
-    '',
-    '- [x] Write tests',
-    '- [ ] Ship it',
-    '',
-    '> Note: nothing outside the Project was touched.',
-    '',
-    'Background: [the Markdown guide](https://example.com/guide), https://example.com/faq, and [the tracking issue](https://github.com/octo-org/octo-repo/issues/1).',
-    '',
-    '| Option | Cost |',
-    '| :--- | ---: |',
-    '| Fast | 2 |',
-    '| Safe | 5 |',
-    '',
-    '```ts',
-    'const choice = "Safe";',
-    'export function pick(cost: number): string {',
-    '    return cost > 3 ? choice : "Fast";',
-    '}',
-    '```',
-].join('\n');
+const markdownReply = (root: string) =>
+    [
+        '## Summary',
+        '',
+        'Updated [app.ts](src/app.ts:2) and `src/app.ts#L1-L2`; see **the plan** below.',
+        '',
+        `Checked [src/app.ts:1-2](file://${encodeURI(root)}/src/app.ts#L1-L2) first.`,
+        '',
+        '### Plan',
+        '',
+        '1. Read the *current* state',
+        '   - check `package.json`',
+        '   - compare with ~~old~~ new',
+        '2. Apply the fix',
+        '',
+        '- [x] Write tests',
+        '- [ ] Ship it',
+        '',
+        '> Note: nothing outside the Project was touched.',
+        '',
+        'Background: [the Markdown guide](https://example.com/guide), https://example.com/faq, and [the tracking issue](https://github.com/octo-org/octo-repo/issues/1).',
+        '',
+        '| Option | Cost |',
+        '| :--- | ---: |',
+        '| Fast | 2 |',
+        '| Safe | 5 |',
+        '',
+        '```ts',
+        'const choice = "Safe";',
+        'export function pick(cost: number): string {',
+        '    return cost > 3 ? choice : "Fast";',
+        '}',
+        '```',
+    ].join('\n');
 
 export async function runMarkdownTable(io: FakeCodexIo, turn: FakeTurn) {
-    await io.streamMessage(turn, MARKDOWN_REPLY, 5);
+    await io.streamMessage(turn, markdownReply(process.cwd()), 5);
 }
 
 /**
