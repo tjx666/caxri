@@ -10,6 +10,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { CaxriDatabase } from '../../../db';
 import {
     antigravityChoiceFromName,
+    parseAntigravityModelsOutput,
     readAntigravityFileDefaults,
     writeAntigravityFileDefaults,
 } from '../antigravity-defaults';
@@ -152,5 +153,84 @@ describe('Antigravity defaults', () => {
             model: 'gemini-3.8-flash',
             effort: 'medium',
         });
+    });
+
+    it('parses agy models output into grouped models with efforts', () => {
+        const parsed = parseAntigravityModelsOutput(
+            [
+                'Fetching available models...',
+                'gemini-4-neon-high\tGemini 4 Neon (High)',
+                'gemini-4-neon-low\tGemini 4 Neon (Low)',
+                'gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)',
+                'gemini-pro-orchestrator\tOrchestrator (Carbon)',
+            ].join('\n'),
+        );
+        expect(parsed).toEqual([
+            {
+                id: 'gemini-4-neon',
+                displayName: 'Gemini 4 Neon',
+                efforts: ['low', 'high', 'xhigh'],
+            },
+            {
+                id: 'gemini-pro-orchestrator',
+                displayName: 'Orchestrator (Carbon)',
+                efforts: [],
+            },
+        ]);
+    });
+
+    it('refreshes Antigravity models when cache is empty, binary fingerprint changes, or prior probe failed', async () => {
+        const directory = await temporaryDirectory();
+        const database = new CaxriDatabase(join(directory, 'state.db'));
+        onTestFinished(() => database.close());
+
+        let currentFingerprint = '/bin/agy:100:1';
+        let probeCalls = 0;
+        let shouldFail = true;
+        let probedModels: AgentChatModel[] = [
+            { id: 'gemini-4-neon', displayName: 'Gemini 4 Neon', efforts: ['low', 'high'] },
+        ];
+
+        const service = new AgentChatDefaultsService({
+            database,
+            logger: { write: vi.fn() } as unknown as StructuredLogger,
+            agentEnvironment: { homeDirectory: directory, variables: {} },
+            launchSettings: (provider) => ({
+                ...defaultAgentProviderSettings[provider].launch,
+                args: [],
+            }),
+            resolveExecutable: () => Promise.resolve('/bin/agy'),
+            environment: () => Promise.resolve({}),
+            antigravity: {
+                fingerprint: () => Promise.resolve(currentFingerprint),
+                listModels: () => {
+                    probeCalls += 1;
+                    if (shouldFail) return Promise.reject(new Error('old agy'));
+                    return Promise.resolve(probedModels);
+                },
+            },
+        });
+
+        // Failed probe leaves cache empty and does not pin the fingerprint.
+        expect((await service.read('antigravity')).models).toEqual([]);
+        expect(probeCalls).toBe(1);
+
+        // Next read retries and caches the probed models.
+        shouldFail = false;
+        expect((await service.read('antigravity')).models).toEqual(probedModels);
+        expect(probeCalls).toBe(2);
+
+        // Unchanged binary fingerprint serves from cache without re-probing.
+        expect((await service.read('antigravity')).models).toEqual(probedModels);
+        expect(probeCalls).toBe(2);
+
+        // Upgraded binary (new fingerprint) triggers a fresh probe immediately.
+        currentFingerprint = '/bin/agy:200:2';
+        probedModels = [
+            { id: 'gemini-4-neon', displayName: 'Gemini 4 Neon', efforts: ['low', 'high'] },
+            { id: 'gemini-4-carbon', displayName: 'Gemini 4 Carbon', efforts: ['medium'] },
+        ];
+        expect((await service.read('antigravity')).models).toEqual(probedModels);
+        expect(probeCalls).toBe(3);
     });
 });

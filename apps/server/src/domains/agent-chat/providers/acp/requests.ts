@@ -3,7 +3,7 @@ import { agentChatAnsweredNotice, CaxriError } from '@caxri/protocol';
 
 import { questionAnswers } from '../../chat-items';
 import type { AgentChatSessionHost } from '../../chat-provider';
-import type { JsonRpcConnection } from '../../json-rpc-connection';
+import type { JsonRpcConnection, JsonRpcServerRequest } from '../../json-rpc-connection';
 import type { AcpToolCall, AcpToolPresentation } from './items';
 import { acpPermissionOutcome, mapAcpPermission } from './items';
 
@@ -105,6 +105,36 @@ export class AcpRequestBroker {
             { kind: 'permission', transportId, options, ...(turnId && { turnId }) },
             mapAcpPermission(call, options, this.owner.presentation),
         );
+    }
+
+    /**
+     * Handles an incoming `session/request_permission` (or rejects an unsupported method). Returns `true` when the
+     * request was rejected as unsupported or unkeyed so the caller can increment its counter.
+     */
+    handleServerRequest(
+        connection: JsonRpcConnection,
+        request: JsonRpcServerRequest,
+        upsertToolCall: (toolCall: Record<string, unknown>) => AcpToolCall | undefined,
+        turnId: string | undefined,
+    ): boolean {
+        if (request.method !== 'session/request_permission') {
+            this.owner.host.onProtocolRejected('unsupportedRequest', request.method);
+            connection.respondError(request.id, -32601, 'Caxri Chat does not support this request');
+            return true;
+        }
+        const raw = request.params.toolCall;
+        const toolCall =
+            typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+                ? (raw as Record<string, unknown>)
+                : {};
+        const call = upsertToolCall(toolCall);
+        if (!call) {
+            this.owner.host.onProtocolRejected('unkeyedRequest', request.method);
+            connection.respond(request.id, { outcome: { outcome: 'cancelled' } });
+            return true;
+        }
+        this.ask(connection, request.id, call, request.params.options, turnId);
+        return false;
     }
 
     /**

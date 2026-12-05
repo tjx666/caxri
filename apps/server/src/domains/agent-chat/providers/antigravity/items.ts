@@ -1,4 +1,5 @@
 import type {
+    AgentChatItem,
     AgentChatModel,
     AgentChatPermission,
     AgentChatSnapshot,
@@ -130,7 +131,12 @@ export function antigravityModels(configOptions: unknown): AgentChatModel[] {
 export function antigravityConfigState(configOptions: unknown): Partial<AgentChatSnapshot> {
     const model = acpConfigValue(configOptions, 'model');
     const effort = acpConfigValue(configOptions, 'thought_level');
-    return { ...(model && { model }), ...(effort && { effort }) };
+    const models = antigravityModels(configOptions);
+    return {
+        ...(model && { model }),
+        ...(effort && { effort }),
+        ...(models.length > 0 && { models }),
+    };
 }
 
 /**
@@ -258,6 +264,63 @@ export function antigravityUsageLimitError(
     const duration = /resets in ((?:\d+(?:\.\d+)?(?:ms|[hms]))+)/iu.exec(message)?.[1];
     const resetsInMs = duration ? goDurationMs(duration) : undefined;
     return { window: 'unknown', ...(resetsInMs !== undefined && { resetsAt: now + resetsInMs }) };
+}
+
+const SOLE_WARNING_LINE = /^⚠\u{FE0F}?\s+(\S[\s\S]*)$/u;
+const FATAL_IN_BAND_ERROR =
+    /\bNOT_FOUND\b.+\b404\b|Requested entity was not found|agent executor error:|unknown model key|model not found|Unknown model ID:|network issue connecting to the server|unavailable \(code 503\)|internal error/iu;
+
+/**
+ * `agy acp` (1.5.20+) converts some fatal turn errors (404, network issues, unknown model key, quota) into a plain
+ * `agent_message_chunk` framed as `\n⚠ <error>\n` and still resolves `session/prompt` with `end_turn`. Promotes a sole
+ * warning reply unconditionally, and a trailing warning after partial text when it matches a fatal error pattern (or a
+ * quota error). Ordinary warnings followed by real text stay untouched. Precedent: cmux `acpmux`.
+ */
+export function antigravityInBandError(turnItems: readonly AgentChatItem[]): string | undefined {
+    const messages = turnItems.filter(
+        (item): item is Extract<AgentChatItem, { type: 'agentMessage' }> =>
+            item.type === 'agentMessage' && item.text.trim().length > 0,
+    );
+    const last = messages.at(-1);
+    if (!last) return undefined;
+    // Only consider the final item in the turn when it is the last message (a trailing reply after a warning is fine).
+    const lastNonReasoning = turnItems.findLast(
+        (item) => item.type !== 'reasoning' && item.type !== 'userMessage',
+    );
+    if (lastNonReasoning && lastNonReasoning.id !== last.id) return undefined;
+
+    const trimmed = last.text.trim();
+    const soleMatch = SOLE_WARNING_LINE.exec(trimmed);
+    if (messages.length === 1 && soleMatch?.[1]) {
+        return soleMatch[1].trim();
+    }
+    const lastNewline = trimmed.lastIndexOf('\n');
+    if (lastNewline !== -1) {
+        const trailingMatch = SOLE_WARNING_LINE.exec(trimmed.slice(lastNewline + 1));
+        if (trailingMatch?.[1]) {
+            const errorText = trailingMatch[1].trim();
+            if (FATAL_IN_BAND_ERROR.test(errorText) || antigravityUsageLimitError(errorText)) {
+                return errorText;
+            }
+        }
+    }
+    return undefined;
+}
+
+const UNKNOWN_MODEL_ID_ERROR = /(?:^|:\s*)Unknown model ID:\s*(\S+?)\.?$/u;
+
+/**
+ * Matches Antigravity's `Unknown model ID: <model>` rejection when a freshly started `agy acp` process receives a
+ * partial model catalog, excluding internal `MODEL_PLACEHOLDER_*` enums. Precedent: Orca `antigravity-executor-error`.
+ */
+export function isAntigravityUnknownModelIdError(message: string, modelId: string): boolean {
+    const reported = UNKNOWN_MODEL_ID_ERROR.exec(message.trim())?.[1];
+    if (!reported || reported.startsWith('MODEL_PLACEHOLDER_')) return false;
+    return (
+        reported === modelId ||
+        (reported.startsWith(`${modelId}-`) && reported.length > modelId.length + 1) ||
+        (reported.startsWith(`${modelId}:`) && reported.length > modelId.length + 1)
+    );
 }
 
 /**

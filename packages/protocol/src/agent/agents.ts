@@ -261,7 +261,7 @@ export const agentProviderCatalog: Record<AgentProvider, AgentProviderCatalogEnt
     antigravity: {
         autonomyArgs: ['--dangerously-skip-permissions'],
         capabilities: {
-            actions: false,
+            actions: true,
             automaticSuspension: false,
             chat: true,
             /**

@@ -6,6 +6,7 @@ import { mapAcpPermission, mapAcpToolCall, mergeAcpToolCall } from '../../acp/it
 import { AcpUpdates } from '../../acp/updates';
 import {
     antigravityConfigState,
+    antigravityInBandError,
     antigravityMode,
     antigravityModels,
     antigravityPermission,
@@ -15,6 +16,7 @@ import {
     antigravityUsage,
     antigravityUsageLimitError,
     isAntigravityBackgroundTaskCall,
+    isAntigravityUnknownModelIdError,
 } from '../items';
 
 /**
@@ -120,7 +122,7 @@ describe('Antigravity config options', () => {
     });
 
     it('reads the current model and thinking level', () => {
-        expect(antigravityConfigState(CONFIG_OPTIONS)).toEqual({
+        expect(antigravityConfigState(CONFIG_OPTIONS)).toMatchObject({
             model: 'gemini-fake-flash',
             effort: 'high',
         });
@@ -373,5 +375,117 @@ describe('isAntigravityBackgroundTaskCall', () => {
             }),
         ).toBe(true);
         expect(isAntigravityBackgroundTaskCall(baseCall)).toBe(false);
+    });
+});
+
+describe('antigravityInBandError', () => {
+    const message = (id: string, text: string) => ({
+        id,
+        turnId: 't1',
+        type: 'agentMessage' as const,
+        text,
+        streaming: false,
+    });
+
+    it('promotes a sole warning chunk unconditionally', () => {
+        expect(
+            antigravityInBandError([
+                message('m1', '\n⚠ NOT_FOUND (code 404): Requested entity was not found.\n'),
+            ]),
+        ).toBe('NOT_FOUND (code 404): Requested entity was not found.');
+        expect(
+            antigravityInBandError([
+                message(
+                    'm1',
+                    '\n⚠️ There was a network issue connecting to the server, please try again.\n',
+                ),
+            ]),
+        ).toBe('There was a network issue connecting to the server, please try again.');
+    });
+
+    it('promotes a trailing fatal warning after partial reply text, but leaves ordinary warnings untouched', () => {
+        expect(
+            antigravityInBandError([
+                message(
+                    'm1',
+                    'Starting work...\n⚠ agent executor error: unknown model key foo: model not found\n',
+                ),
+            ]),
+        ).toBe('agent executor error: unknown model key foo: model not found');
+        expect(
+            antigravityInBandError([
+                message('m1', 'Summary:\n⚠ Be sure to review the migration before running it.\n'),
+            ]),
+        ).toBeUndefined();
+    });
+
+    it('leaves warnings followed by a real reply untouched', () => {
+        expect(
+            antigravityInBandError([
+                message('m1', '\n⚠ Temporary warning\n'),
+                message('m2', 'All done.'),
+            ]),
+        ).toBeUndefined();
+    });
+});
+
+describe('isAntigravityUnknownModelIdError', () => {
+    it('matches Unknown model ID errors for the target model and excludes placeholders', () => {
+        expect(
+            isAntigravityUnknownModelIdError('Unknown model ID: gemini-4-neon', 'gemini-4-neon'),
+        ).toBe(true);
+        expect(
+            isAntigravityUnknownModelIdError(
+                'Invalid params: Unknown model ID: gemini-4-neon-high.',
+                'gemini-4-neon',
+            ),
+        ).toBe(true);
+        expect(
+            isAntigravityUnknownModelIdError(
+                'Unknown model ID: claude-opus-4-6:low',
+                'claude-opus-4-6',
+            ),
+        ).toBe(true);
+        expect(
+            isAntigravityUnknownModelIdError('Unknown model ID: gemini-4-neon2', 'gemini-4-neon'),
+        ).toBe(false);
+        expect(
+            isAntigravityUnknownModelIdError(
+                'Unknown model ID: MODEL_PLACEHOLDER_M532',
+                'MODEL_PLACEHOLDER_M532',
+            ),
+        ).toBe(false);
+    });
+});
+
+describe('antigravityConfigState models refresh', () => {
+    it('includes updated models when configOptions carry model choices', () => {
+        const state = antigravityConfigState([
+            {
+                id: 'model',
+                currentValue: 'gemini-4-neon',
+                options: [{ value: 'gemini-4-neon', name: 'Gemini 4 Neon' }],
+            },
+            {
+                id: 'thought_level',
+                currentValue: 'high',
+                options: [
+                    { value: 'low', name: 'Low' },
+                    { value: 'high', name: 'High' },
+                ],
+            },
+        ]);
+        expect(state).toMatchObject({
+            model: 'gemini-4-neon',
+            effort: 'high',
+            models: [
+                {
+                    id: 'gemini-4-neon',
+                    displayName: 'Gemini 4 Neon',
+                    efforts: ['low', 'high'],
+                    defaultEffort: 'high',
+                },
+            ],
+        });
     });
 });

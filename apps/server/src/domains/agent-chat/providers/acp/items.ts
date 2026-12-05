@@ -329,7 +329,10 @@ const COMMAND_NAME = /^[\w:.-]{1,100}$/u;
  * The agent's slash commands, from an `available_commands_update` (or a provider's equivalent in `initialize`). A
  * command runs as prompt text, exactly as typed in the provider's TUI.
  */
-export function acpCommands(available: unknown): AgentChatCommand[] {
+export function acpCommands(
+    available: unknown,
+    options: { nativeGoal?: boolean } = {},
+): AgentChatCommand[] {
     if (!Array.isArray(available)) return [];
     const seen = new Set<string>();
     const commands: AgentChatCommand[] = [];
@@ -344,6 +347,7 @@ export function acpCommands(available: unknown): AgentChatCommand[] {
             name,
             ...(description && { description: clip(description, 500) }),
             ...(hint && { argumentHint: clip(hint, 200) }),
+            ...(options.nativeGoal && name === 'goal' && { goal: true as const }),
         });
         if (commands.length >= MAX_AGENT_CHAT_COMMANDS) break;
     }

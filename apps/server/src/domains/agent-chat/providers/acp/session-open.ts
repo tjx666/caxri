@@ -3,9 +3,10 @@ import { coerce, lt } from 'semver';
 
 import { readVersion } from '../../../agents';
 import { isRecord } from '../../chat-items';
-import type { ChatProcessEnd } from '../../chat-provider';
+import type { AgentChatSessionHost, ChatProcessEnd } from '../../chat-provider';
 import { AgentChatStartError } from '../../chat-provider';
-import type { JsonRpcConnection } from '../../json-rpc-connection';
+import type { JsonRpcServerRequest } from '../../json-rpc-connection';
+import { JsonRpcConnection } from '../../json-rpc-connection';
 import type { AcpDialect } from './dialect';
 import { ACP_PROTOCOL_VERSION, acpInitializeParameters } from './items';
 import type { AcpUpdates } from './updates';
@@ -47,7 +48,7 @@ function isOlderThan(version: unknown, minimum: string): boolean {
  * handshake error does. A failed handshake from a CLI older than the dialect's `minimumVersion` (one that has no ACP
  * server yet) and a handshake whose `agentInfo.version` is older both fail as `unsupported_version`.
  */
-export async function initializeAcpConnection(
+async function initializeAcpConnection(
     connection: JsonRpcConnection,
     dialect: Pick<AcpDialect, 'clientCapabilities' | 'label' | 'minimumVersion' | 'provider'>,
     options: { clientVersion: string; executable: string },
@@ -101,7 +102,7 @@ export async function initializeAcpConnection(
  * Starts a conversation. With `sessionId`, the agent must adopt that client-chosen id (Grok Build reads it from
  * `_meta.sessionId`); without one, the agent's returned `sessionId` names the conversation.
  */
-export async function newAcpSession(
+async function newAcpSession(
     connection: JsonRpcConnection,
     label: string,
     parameters: Json,
@@ -137,7 +138,7 @@ export async function newAcpSession(
  * Replays a bound conversation through `session/load`, which streams the history as session updates into `updates`
  * before it answers, then applies it as one reset.
  */
-export async function loadAcpSession(
+async function loadAcpSession(
     connection: JsonRpcConnection,
     dialect: Pick<AcpDialect, 'label' | 'settledReplayTurns'>,
     parameters: Json,
@@ -160,4 +161,85 @@ export async function loadAcpSession(
     }
     apply(updates.endReplay(true, dialect.settledReplayTurns));
     return result;
+}
+
+/**
+ * Spawns one ACP JSON-RPC child process with the session host's executable, environment, and handlers.
+ */
+export function createAcpConnection(
+    dialect: Pick<AcpDialect, 'label'>,
+    host: Pick<
+        AgentChatSessionHost,
+        'cwd' | 'environment' | 'executable' | 'processGroups' | 'spawnProcess'
+    >,
+    arguments_: string[],
+    handlers: {
+        onNotification: (method: string, parameters: Json) => void;
+        onServerRequest: (request: JsonRpcServerRequest) => void;
+        onEnd: (connection: JsonRpcConnection, end: ChatProcessEnd) => void;
+    },
+): JsonRpcConnection {
+    const connection: JsonRpcConnection = new JsonRpcConnection({
+        label: dialect.label,
+        jsonrpc: true,
+        executable: host.executable,
+        args: arguments_,
+        cwd: host.cwd,
+        environment: host.environment,
+        spawnProcess: host.spawnProcess,
+        processGroups: host.processGroups,
+        handlers: {
+            onNotification: handlers.onNotification,
+            onServerRequest: handlers.onServerRequest,
+            onEnd: (end) => handlers.onEnd(connection, end),
+        },
+    });
+    return connection;
+}
+
+/**
+ * Runs the `initialize` handshake and opens or resumes the ACP conversation on `connection`.
+ */
+export async function openAcpConversation(options: {
+    connection: JsonRpcConnection;
+    dialect: Pick<
+        AcpDialect,
+        'clientCapabilities' | 'label' | 'minimumVersion' | 'provider' | 'settledReplayTurns'
+    >;
+    host: Pick<
+        AgentChatSessionHost,
+        'apply' | 'clientVersion' | 'cwd' | 'environment' | 'executable'
+    >;
+    isSessionBound: boolean;
+    sessionId: string | undefined;
+    sessionParameters: () => Json;
+    newSessionParameters: () => Json;
+    onInitialized?: (initialized: Json) => void;
+    spawnFailure: () => ChatProcessEnd | undefined;
+    updates: AcpUpdates;
+}): Promise<{ outcome: 'resumed' | 'started'; sessionId: string | undefined; opened: unknown }> {
+    const initialized = await initializeAcpConnection(
+        options.connection,
+        options.dialect,
+        options.host,
+        options.spawnFailure,
+    );
+    options.onInitialized?.(initialized);
+    if (options.isSessionBound) {
+        const opened = await loadAcpSession(
+            options.connection,
+            options.dialect,
+            { ...options.sessionParameters(), sessionId: options.sessionId },
+            options.updates,
+            (operations) => options.host.apply(operations),
+        );
+        return { outcome: 'resumed', sessionId: options.sessionId, opened };
+    }
+    const created = await newAcpSession(
+        options.connection,
+        options.dialect.label,
+        options.newSessionParameters(),
+        options.sessionId,
+    );
+    return { outcome: 'started', sessionId: created.sessionId, opened: created };
 }

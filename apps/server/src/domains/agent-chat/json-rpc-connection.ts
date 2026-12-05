@@ -62,6 +62,7 @@ export class JsonRpcRequestError extends Error {
     constructor(
         readonly code: number | undefined,
         message: string,
+        readonly data?: unknown,
     ) {
         super(message);
     }
@@ -209,11 +210,12 @@ export class JsonRpcConnection {
         if (entry.timer) clearTimeout(entry.timer);
         entry.onResponse?.();
         if (isRecord(frame.error)) {
-            const { code, message } = frame.error;
+            const { code, message, data } = frame.error;
             entry.reject(
                 new JsonRpcRequestError(
                     typeof code === 'number' ? code : undefined,
                     typeof message === 'string' ? message : `${this.options.label} request failed`,
+                    data,
                 ),
             );
         } else entry.resolve(frame.result);

@@ -1,0 +1,125 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { AntigravityUsageAnswer } from '../../agents/providers/antigravity/usage-command';
+import { fixture } from './chat-service-fixture';
+
+const usageReading = vi.hoisted(() => ({
+    held: undefined as PromiseWithResolvers<AntigravityUsageAnswer> | undefined,
+}));
+
+vi.mock('../../agents/providers/antigravity/usage-command', async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    readAntigravityUsage: () =>
+        usageReading.held?.promise ?? Promise.resolve({ status: 'unknown' as const }),
+}));
+
+afterEach(() => {
+    usageReading.held = undefined;
+    vi.unstubAllEnvs();
+});
+
+describe('Antigravity ACP commands, in-band errors, and stale model recovery', () => {
+    it('advertises native /goal, tracks snapshot.goal while running, and clears it on finish', async () => {
+        const { service, terminal, until } = await fixture({ provider: 'antigravity' });
+        const ready = await until(
+            (snapshot) =>
+                snapshot.status === 'ready' &&
+                Boolean(snapshot.commands?.some((command) => command.name === 'goal')),
+        );
+        expect(ready.commands?.find((command) => command.name === 'goal')).toMatchObject({
+            name: 'goal',
+            goal: true,
+        });
+
+        await service.runCommand(terminal.id, 'goal', 'Ship all fixes');
+        expect(service.read(terminal.id).goal).toMatchObject({
+            objective: 'Ship all fixes',
+            status: 'active',
+            pausable: false,
+        });
+
+        const done = await until(
+            (snapshot) => snapshot.turns.length === 1 && snapshot.turns[0].status === 'completed',
+        );
+        expect(done.goal).toBeUndefined();
+    });
+
+    it('suppresses stale pre-compaction usage_update during /compact and clears context usage', async () => {
+        const { service, terminal, until } = await fixture({ provider: 'antigravity' });
+        await until(
+            (snapshot) =>
+                snapshot.status === 'ready' &&
+                Boolean(snapshot.commands?.some((command) => command.name === 'compact')),
+        );
+
+        await service.send(terminal.id, { text: 'hello' });
+        const afterFirst = await until(
+            (snapshot) => snapshot.turns.length === 1 && snapshot.turns[0].status === 'completed',
+        );
+        expect(afterFirst.usage?.totalTokens).toBe(850);
+
+        await service.runCommand(terminal.id, 'compact');
+        const afterCompact = await until(
+            (snapshot) => snapshot.turns.length === 2 && snapshot.turns[1].status === 'completed',
+        );
+        expect(afterCompact.usage).toBeUndefined();
+        expect(
+            afterCompact.items.some((item) => item.type === 'notice' && item.kind === 'compacted'),
+        ).toBe(true);
+    });
+
+    it('promotes in-band warning error chunks to failed turns and detects quota warnings', async () => {
+        const { service, terminal, until } = await fixture({ provider: 'antigravity' });
+        await until((snapshot) => snapshot.status === 'ready');
+
+        await service.send(terminal.id, { text: 'trigger in-band error' });
+        const failed = await until(
+            (snapshot) => snapshot.turns.length === 1 && snapshot.turns[0].status === 'failed',
+        );
+        expect(failed.items).toContainEqual(
+            expect.objectContaining({
+                type: 'notice',
+                kind: 'error',
+                message: 'NOT_FOUND (code 404): Requested entity was not found.',
+            }),
+        );
+
+        await service.send(terminal.id, { text: 'trigger in-band quota' });
+        const quotaFailed = await until(
+            (snapshot) => snapshot.turns.length === 2 && snapshot.turns[1].status === 'failed',
+        );
+        const quotaNotice = quotaFailed.items.findLast(
+            (item) => item.type === 'notice' && item.kind === 'error',
+        );
+        expect(quotaNotice).toMatchObject({
+            type: 'notice',
+            kind: 'error',
+            usageLimit: { window: 'unknown' },
+        });
+    });
+
+    it('recycles an idle Antigravity process once when set_config_option rejects with Unknown model ID', async () => {
+        const flagDirectory = mkdtempSync(join(tmpdir(), 'caxri-agy-stale-'));
+        try {
+            vi.stubEnv(
+                'FAKE_ANTIGRAVITY_STALE_MODEL_ONCE_FILE',
+                join(flagDirectory, 'stale-model-rejected'),
+            );
+            const { service, terminal, until } = await fixture({
+                provider: 'antigravity',
+            });
+            await until((snapshot) => snapshot.status === 'ready');
+
+            await service.configure(terminal.id, { model: 'gemini-fake-pro' });
+            const switched = await until((snapshot) => snapshot.model === 'gemini-fake-pro');
+            expect(switched.status).toBe('ready');
+            expect(switched.model).toBe('gemini-fake-pro');
+        } finally {
+            rmSync(flagDirectory, { recursive: true, force: true });
+        }
+    });
+});

@@ -33,10 +33,11 @@ async function discoverTerminalActions(
         throw new CaxriError('UNAVAILABLE', 'The selected Agent is no longer running');
     const adapter = agentProviders[provider].actions;
     const discovered = adapter
-        ? await discoverAgentActions(
-              adapter,
-              adapter.roots({ cwd: terminal.cwd, projectRoot }, environment),
-          )
+        ? await discoverAgentActions(adapter, [
+              ...adapter.roots({ cwd: terminal.cwd, projectRoot }, environment),
+              ...((await adapter.extraRoots?.({ cwd: terminal.cwd, projectRoot }, environment)) ??
+                  []),
+          ])
         : { actions: [], referenceOnly: [], files: new Map<string, string>(), partial: false };
     /**
      * Only a Chat whose provider process is already running answers, so listing never starts one. A failed read leaves

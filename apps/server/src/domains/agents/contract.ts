@@ -151,6 +151,14 @@ export interface AgentActionDiscoveryRoot {
      */
     boundaryDirectory?: string;
     directory: string;
+    /**
+     * Optional allowlist of top-level skill directory names (from `skills.json` `include_only`).
+     */
+    includeOnly?: ReadonlySet<string>;
+    /**
+     * Optional denylist of top-level skill directory names (from `skills.json` `exclude`).
+     */
+    exclude?: ReadonlySet<string>;
     kind: 'commands' | 'skills';
     scope: 'global' | 'project' | 'legacy';
 }
@@ -187,6 +195,13 @@ export interface AgentActionDiscoveryAdapter {
         context: AgentActionDiscoveryContext,
         environment: AgentEnvironment,
     ): AgentActionDiscoveryRoot[];
+    /**
+     * Optional async discovery roots resolved from provider manifests such as Antigravity's `skills.json`.
+     */
+    extraRoots?(
+        context: AgentActionDiscoveryContext,
+        environment: AgentEnvironment,
+    ): Promise<AgentActionDiscoveryRoot[]>;
     skillInvocation(name: string): string;
     commandInvocation?(relativeName: string): string;
 }
