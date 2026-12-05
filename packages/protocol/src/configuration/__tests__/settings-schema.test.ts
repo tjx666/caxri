@@ -74,6 +74,13 @@ describe('settings spec and schema agreement', () => {
         );
     });
 
+    it('does not point every Agent at the computer-use delegate', () => {
+        expect(BUILT_IN_AGENT_SESSION_INSTRUCTIONS).toContain(
+            '--type second-opinion|review|x-search',
+        );
+        expect(BUILT_IN_AGENT_SESSION_INSTRUCTIONS).not.toContain('computer-use');
+    });
+
     it('shows every Git diff by default and keeps opted-in exclusions independent of the file tree', () => {
         expect(appSettingsFileSchema.parse({})['git.diffExclude']).toEqual({});
         /**

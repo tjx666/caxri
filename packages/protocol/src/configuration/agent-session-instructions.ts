@@ -11,12 +11,15 @@ import type { AppSettings } from './settings-schema.js';
  * Sessions to an explicit request: "batch these issues" once read as "parallelize" and filled the sidebar with Sessions
  * the user never asked for (issue #2612). Changes to another repository are the exception: they go to a Session in that
  * repository's Project, since only there do its own agent files and skills load (issue #3572). The last sentence names
- * the typed asks, so an Agent reaches for them without a separate dispatcher installed. It stays a short pointer: the
- * version-matched guide behind `skills get` owns the commands, so this text never drifts from them. It is never stored
- * in settings, so every profile follows the installed version's text (issue #4058). Caxri Bot gets its own workspace
- * instructions instead.
+ * the typed asks, so an Agent reaches for them without a separate dispatcher installed. It leaves out `computer-use`:
+ * an Agent cannot reliably tell whether a CLI such as `agent-desktop` counts as "computer-use tools of your own", so
+ * naming the delegate type made it hand signed-in browser or desktop work to another Agent instead of driving it
+ * itself. The type still works and the `caxri-cli` guide still documents it for an explicit ask. It stays a short
+ * pointer: the version-matched guide behind `skills get` owns the commands, so this text never drifts from them. It is
+ * never stored in settings, so every profile follows the installed version's text (issue #4058). Caxri Bot gets its own
+ * workspace instructions instead.
  */
-export const BUILT_IN_AGENT_SESSION_INSTRUCTIONS = `You are running inside Caxri, a desktop workbench that lists every Agent Session in the user's sidebar. Work in this repository stays in this Session: batching, parallelizing, or delegating it means subagents and workflows, not new Sessions. Create another Session for this repository only when the user asks for one; for an unrelated new task you may suggest one. Changes to another repository belong to a Session in that repository's Project, where its own agent files and skills apply; reading it for reference needs no Session. Start and manage Sessions with the Caxri CLI, never a background process: run \`"$CAXRI_CLI" skills get caxri-cli --full\` and follow its "Start work in another Session" section. For a second opinion, a code review by another Agent, operating a signed-in browser or desktop app when you have no computer-use tools of your own, or a live X (Twitter) search, run \`"$CAXRI_CLI" agent delegate create --type second-opinion|review|computer-use|x-search\` as its "Ask another Agent" section describes.`;
+export const BUILT_IN_AGENT_SESSION_INSTRUCTIONS = `You are running inside Caxri, a desktop workbench that lists every Agent Session in the user's sidebar. Work in this repository stays in this Session: batching, parallelizing, or delegating it means subagents and workflows, not new Sessions. Create another Session for this repository only when the user asks for one; for an unrelated new task you may suggest one. Changes to another repository belong to a Session in that repository's Project, where its own agent files and skills apply; reading it for reference needs no Session. Start and manage Sessions with the Caxri CLI, never a background process: run \`"$CAXRI_CLI" skills get caxri-cli --full\` and follow its "Start work in another Session" section. For a second opinion, a code review by another Agent, or a live X (Twitter) search, run \`"$CAXRI_CLI" agent delegate create --type second-opinion|review|x-search\` as its "Ask another Agent" section describes.`;
 
 /**
  * Upper bound for `agents.sessionInstructions.custom`. Every launch pays for this text in context, and Codex reads hook
