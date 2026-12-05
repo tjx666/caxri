@@ -14,6 +14,7 @@ import type { AgentDelegationAdapter } from './delegation-contract';
 import type { AgentHookAdapter, AgentLifecycleSignal } from './hooks/contract';
 import type { ThroughputLineScanner } from './throughput';
 import type { TimelineBuilder } from './timeline-model';
+import type { AgentTitleContext } from './title/context';
 import type { AgentTranscriptLocation } from './transcript-security';
 
 export interface AgentSnapshotContext {
@@ -253,6 +254,15 @@ export interface AgentProviderDescriptor {
         agentTurnId: string,
     ): AgentLifecycleSignal['agentFailure'] | undefined;
     generateTitle?(context: AgentProviderLowCostGenerationContext): Promise<string>;
+    /**
+     * Reads naming material from a conversation record that is not a line-oriented transcript, such as Antigravity's
+     * SQLite database. A provider without it is read through its transcript location.
+     */
+    readTitleContext?(
+        this: void,
+        agentSessionId: string,
+        environment: AgentEnvironment,
+    ): Promise<AgentTitleContext | undefined>;
     actions?: AgentActionDiscoveryAdapter;
     hooks?: AgentHookAdapter;
     id: AgentProvider;

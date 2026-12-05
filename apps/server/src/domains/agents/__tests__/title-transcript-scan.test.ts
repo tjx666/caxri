@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { readAgentTitleMessages } from '../title-generation';
+import { readAgentTitleMessages } from '../title/context';
 import type { AgentTranscriptLocation } from '../transcript-security';
 
 describe('Session title record bounds', () => {

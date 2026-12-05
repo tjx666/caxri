@@ -28,7 +28,7 @@ const CONVERSATION = {
     recent: [],
 };
 
-async function fixture(provider: 'antigravity' | 'codex' = 'codex') {
+async function fixture(provider: 'codex' | 'grok' = 'codex') {
     const directory = await mkdtemp(join(tmpdir(), 'caxri-title-suggestion-'));
     const database = new CaxriDatabase(join(directory, 'state.db'));
     const projectId = database.createProject(directory).id;
@@ -69,11 +69,6 @@ async function fixture(provider: 'antigravity' | 'codex' = 'codex') {
         await logger.flush();
         await rm(directory, { recursive: true, force: true });
     });
-    vi.spyOn(agentFunctions, 'locateAgentTranscript').mockResolvedValue({
-        baseRoot: directory,
-        root: directory,
-        path: join(directory, 'fixture.jsonl'),
-    });
     return {
         agents,
         database,
@@ -96,7 +91,7 @@ describe('Session title suggestion', () => {
     it('suggests a title for a manually named Session without applying it', async () => {
         const f = await fixture();
         await f.renames.rename(f.sessionId, 'Typed by hand');
-        vi.spyOn(agentFunctions, 'readAgentTitleMessages').mockResolvedValue(CONVERSATION);
+        vi.spyOn(agentFunctions, 'readAgentTitleContext').mockResolvedValue(CONVERSATION);
         const generate = vi
             .spyOn(f.agents, 'generateTitle')
             .mockResolvedValue('Session transcript backup');
@@ -111,7 +106,7 @@ describe('Session title suggestion', () => {
 
     it('rejects a Session whose conversation has nothing to name yet', async () => {
         const f = await fixture();
-        vi.spyOn(agentFunctions, 'readAgentTitleMessages').mockResolvedValue({
+        vi.spyOn(agentFunctions, 'readAgentTitleContext').mockResolvedValue({
             opening: [{ role: 'user', text: 'hello' }],
             recent: [],
         });
@@ -125,13 +120,13 @@ describe('Session title suggestion', () => {
     });
 
     it('rejects a provider that names its own conversations without reading it', async () => {
-        const f = await fixture('antigravity');
-        const read = vi.spyOn(agentFunctions, 'readAgentTitleMessages');
+        const f = await fixture('grok');
+        const read = vi.spyOn(agentFunctions, 'readAgentTitleContext');
         const generate = vi.spyOn(f.agents, 'generateTitle');
 
         await expect(f.service.suggestTitle(f.sessionId)).rejects.toMatchObject({
             code: 'UNAVAILABLE',
-            message: 'Antigravity names its own conversations',
+            message: 'Grok Build names its own conversations',
         });
         expect(read).not.toHaveBeenCalled();
         expect(generate).not.toHaveBeenCalled();
@@ -140,7 +135,7 @@ describe('Session title suggestion', () => {
 
     it('records a provider failure with its closed cause', async () => {
         const f = await fixture();
-        vi.spyOn(agentFunctions, 'readAgentTitleMessages').mockResolvedValue(CONVERSATION);
+        vi.spyOn(agentFunctions, 'readAgentTitleContext').mockResolvedValue(CONVERSATION);
         vi.spyOn(f.agents, 'generateTitle').mockRejectedValue(
             Object.assign(new Error('boom'), { exitCode: 1 }),
         );

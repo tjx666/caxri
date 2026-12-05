@@ -11,6 +11,8 @@ import {
     isOpaqueAgentSessionId,
 } from './contract';
 import { agentProviders } from './providers';
+import type { AgentTitleContext } from './title/context';
+import { readAgentTitleMessages } from './title/context';
 import type { AgentTranscriptLocation } from './transcript-security';
 import { openSafeAgentTranscript, resolveSafeAgentTranscriptPath } from './transcript-security';
 
@@ -179,6 +181,26 @@ export async function locateAgentTranscript(
     const identity = boundAgentIdentity(database, terminalId);
     if (!identity) return;
     return locateAgentTranscriptForIdentity(identity, environment, signal);
+}
+
+/**
+ * Naming material for the Terminal's bound conversation: the provider's own reader when its record is not a
+ * line-oriented transcript (Antigravity), otherwise the transcript scan. Empty when nothing is bound or readable yet.
+ */
+export async function readAgentTitleContext(
+    database: CaxriDatabase,
+    terminalId: string,
+    environment: AgentEnvironment = defaultAgentEnvironment(),
+    signal?: AbortSignal,
+): Promise<AgentTitleContext> {
+    const empty: AgentTitleContext = { opening: [], recent: [] };
+    signal?.throwIfAborted();
+    const identity = boundAgentIdentity(database, terminalId);
+    if (!identity) return empty;
+    const readNative = agentProviders[identity.provider].readTitleContext;
+    if (readNative) return (await readNative(identity.agentSessionId, environment)) ?? empty;
+    const location = await locateAgentTranscriptForIdentity(identity, environment, signal);
+    return location ? readAgentTitleMessages(location) : empty;
 }
 
 async function readTranscriptTail(

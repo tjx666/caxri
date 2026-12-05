@@ -15,7 +15,7 @@ describe('canSuggestSessionTitle', () => {
         ['claude', true],
         ['codex', true],
         ['grok', false],
-        ['antigravity', false],
+        ['antigravity', true],
         [undefined, false],
     ] as const)('offers Rename with AI for %s: %s', (provider, expected) => {
         expect(canSuggestSessionTitle(provider)).toBe(expected);

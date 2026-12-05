@@ -9,9 +9,8 @@ import {
     hasOpeningRequestMaterial,
     hasTitleNamingMaterial,
     isBareIssueReferenceTitle,
-    locateAgentTranscript,
     lowCostSandboxFailureReason,
-    readAgentTitleMessages,
+    readAgentTitleContext,
     sampleAgentTitle,
 } from '../../agents';
 import type { CaxriDatabase } from '../../db';
@@ -138,7 +137,11 @@ export class SessionAutoNamingService {
             session.archivedAt !== undefined ||
             !terminal.agentSessionId ||
             !terminal.provider ||
-            !agentProviderCatalog[terminal.provider].capabilities.nativeRename
+            /**
+             * Generation, not native rename, decides: Antigravity cannot take a name back into its conversation, but
+             * its own generated title is English whatever the conversation's language, so Caxri names it too.
+             */
+            !agentProviderCatalog[terminal.provider].capabilities.titleSuggestion
         )
             return;
         if (!this.isCurrentLaunch(terminal.id, event.launchId)) return;
@@ -246,14 +249,11 @@ export class SessionAutoNamingService {
                     }
                     let title = state?.title;
                     if (!title) {
-                        const location = await locateAgentTranscript(
+                        const context = await readAgentTitleContext(
                             this.database,
                             terminal.id,
                             this.environment,
                         );
-                        const context = location
-                            ? await readAgentTitleMessages(location)
-                            : { opening: [], recent: [] };
                         if (!isEligible()) return;
                         if (
                             !(isOpening ? hasOpeningRequestMaterial : hasTitleNamingMaterial)(
@@ -457,8 +457,8 @@ export class SessionAutoNamingService {
             }
             provider = terminal.provider;
             /**
-             * Antigravity and Grok Build name their own conversations and keep no transcript this service can read, so
-             * a request for them could only fail later as `insufficientContext` (issue #4221).
+             * Grok Build names its own conversations and keeps no transcript this service can read, so a request for it
+             * could only fail later as `insufficientContext` (issue #4221).
              */
             if (!agentProviderCatalog[terminal.provider].capabilities.titleSuggestion) {
                 reason = 'unsupported';
@@ -470,15 +470,12 @@ export class SessionAutoNamingService {
             const terminalProvider = terminal.provider;
             const sampled = await this.executions.run(async () => {
                 signal?.throwIfAborted();
-                const location = await locateAgentTranscript(
+                const context = await readAgentTitleContext(
                     this.database,
                     terminal.id,
                     this.environment,
                     signal,
                 );
-                const context = location
-                    ? await readAgentTitleMessages(location)
-                    : { opening: [], recent: [] };
                 if (!hasTitleNamingMaterial(context)) return;
                 return sampleAgentTitle({
                     context,

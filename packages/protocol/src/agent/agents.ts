@@ -126,9 +126,10 @@ export interface AgentProviderCatalogEntry {
         messaging: boolean;
         nativeRename: boolean;
         /**
-         * Whether Caxri can generate a Session title from this provider's conversation (`session.suggestTitle`, Rename
-         * with AI). A provider without it names its conversation itself and Caxri only adopts that title, so the action
-         * is not offered: it could only fail.
+         * Whether Caxri can generate a Session title from this provider's conversation: automatic naming and
+         * `session.suggestTitle` (Rename with AI). A provider without it names its conversation itself and Caxri only
+         * adopts that title, so the action is not offered: it could only fail. Independent of `nativeRename`, which
+         * only decides whether the generated title is also written back into the provider's conversation.
          */
         titleSuggestion: boolean;
     };
@@ -276,7 +277,12 @@ export const agentProviderCatalog: Record<AgentProvider, AgentProviderCatalogEnt
             chatSideQuestion: false,
             messaging: false,
             nativeRename: false,
-            titleSuggestion: false,
+            /**
+             * Antigravity's own title is English whatever the conversation's language, so Caxri generates one with a
+             * headless `agy` run and deletes that run's conversation afterwards (`generateAntigravityTitle`). The title
+             * stays in Caxri: `agy` has no rename command.
+             */
+            titleSuggestion: true,
         },
         defaultLaunchArgs: ['--dangerously-skip-permissions'],
         displayName: 'Antigravity',

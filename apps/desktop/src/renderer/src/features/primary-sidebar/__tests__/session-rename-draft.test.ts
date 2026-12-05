@@ -67,7 +67,7 @@ describe('canSuggestSessionTitle', () => {
         ['claude', true],
         ['codex', true],
         ['grok', false],
-        ['antigravity', false],
+        ['antigravity', true],
     ] as const)('offers it for a %s primary Agent: %s', (provider, expected) => {
         expect(canSuggestSessionTitle(session, { id: 'terminal-1', provider })).toBe(expected);
     });

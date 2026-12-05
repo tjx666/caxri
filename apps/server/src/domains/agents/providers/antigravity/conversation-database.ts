@@ -1,7 +1,7 @@
 import type { Stats } from 'node:fs';
 import { existsSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { AntigravityStoreReadFailureReason } from '@caxri/protocol';
@@ -520,6 +520,41 @@ export function readAntigravityConversationSummaryResult(
             ...(typeof row.title === 'string' && row.title.trim() && { title: row.title }),
         },
     };
+}
+
+/**
+ * Ids of the conversations whose workspace folder name starts with `folderPrefix`: the throwaway runs Caxri's own
+ * headless `agy` calls leave behind (`low-cost-generation.ts`). Matching the folder, not a recorded id, also finds a
+ * run whose Server crashed or timed out before its id was read. Selects only ids and folders, never titles or
+ * previews.
+ */
+export function readAntigravityScratchConversations(
+    environment: AgentEnvironment,
+    folderPrefix: string,
+): Array<{ conversationId: string; folder: string }> {
+    const rows = withDatabase(
+        'scratch',
+        join(antigravityStateDirectory(environment), 'conversation_summaries.db'),
+        (database) =>
+            database
+                .prepare(
+                    `SELECT conversation_id, workspace_uris FROM conversation_summaries
+                    WHERE instr(workspace_uris, ?) > 0`,
+                )
+                .all(folderPrefix) as Array<{
+                conversation_id?: unknown;
+                workspace_uris?: unknown;
+            }>,
+    );
+    return (rows ?? []).flatMap((row) => {
+        const folder = firstWorkspaceFolder(row.workspace_uris);
+        return folder !== undefined &&
+            typeof row.conversation_id === 'string' &&
+            isOpaqueAgentSessionId(row.conversation_id) &&
+            basename(folder).startsWith(folderPrefix)
+            ? [{ conversationId: row.conversation_id, folder }]
+            : [];
+    });
 }
 
 /**

@@ -123,21 +123,21 @@ export {
     type ThroughputSink,
 } from './throughput';
 export { AgentTimelineService } from './timeline';
-export type { AgentTitleContext } from './title-generation';
+export type { AgentTitleContext } from './title/context';
 export {
     assertAgentTitleLanguage,
     hasOpeningRequestMaterial,
     hasTitleNamingMaterial,
     isBareIssueReferenceTitle,
-    readAgentTitleMessages,
     sampleAgentTitle,
-} from './title-generation';
+} from './title/generation';
 export type { AgentTranscriptIdentity, DelegationTranscriptBatch } from './transcript';
 export {
     boundAgentIdentity,
     isAgentConversationUnwritten,
     locateAgentTranscript,
     locateAgentTranscriptForIdentity,
+    readAgentTitleContext,
     readAgentTranscript,
     readDelegationTranscript,
     resolveAgentTranscriptLocation,

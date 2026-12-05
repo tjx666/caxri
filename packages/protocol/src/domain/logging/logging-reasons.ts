@@ -74,7 +74,14 @@ export type BackgroundWorkSource = 'delivery-watch' | 'project-status-poll' | 'p
  * `conversation_summaries.db`; `usageCommand` is the `agy -p /usage` probe.
  */
 export type AntigravityStoreReadSite =
-    'conversation' | 'head' | 'summary' | 'title' | 'usage' | 'usageCommand' | 'userSteps';
+    | 'conversation'
+    | 'head'
+    | 'scratch'
+    | 'summary'
+    | 'title'
+    | 'usage'
+    | 'usageCommand'
+    | 'userSteps';
 
 /**
  * Closed reason set for `agent.antigravity_store_read_failed`. Database reads: `missing` (no file), `locked`

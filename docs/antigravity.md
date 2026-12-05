@@ -112,10 +112,25 @@ The metadata probe reads the bound conversation's `title` from
 itself; the same row's `preview` holds the raw first prompt and is never read. An unbound Terminal
 reads no title, and a missing or invalid value leaves the current title untouched.
 
-Caxri generates no title of its own for Antigravity: Rename with AI is not offered
-(`capabilities.titleSuggestion` is `false`), because a generator would need `agy -p`, which saves
-every call as a new conversation in the user's `agy` history. A conversation `agy` never titled
-keeps its Session `Untitled` until the user renames it by hand.
+`agy` writes that title in English Title Case whatever the conversation language, so Caxri names
+the Session itself (`capabilities.titleSuggestion` is `true`), in the conversation's language as for
+Claude Code and Codex. Naming context comes from the conversation database's visible messages, not a
+transcript file. Because `agy` has no rename command (`nativeRename` is `false`), the title stays in
+Caxri: automatic naming writes the Session title and its completed naming state directly, and that
+state keeps a later probe's `agy` title from replacing it. Before naming completes, the probe's title
+still shows.
+
+Generation needs `agy` 1.5.24 or later. Each call runs `agy` headless
+(`--input-format stream-json --output-format stream-json`) on `gemini-4-neon-low` from a throwaway
+`caxri-antigravity-text-*` folder under the system temporary directory, inside the low-cost sandbox
+that hides the Project, the global `GEMINI.md` and `AGENTS.md`, and `config/hooks.json` and
+`config/mcp_config.json`, so the user's hooks (Caxri's own Session hooks included) and MCP servers
+never run for it; `agy` 1.5.24 starts normally without them. The prompt travels on stdin only.
+`agy` saves every headless call as a conversation, so after each call Caxri removes its folder and
+runs `agy conversations clean --yes` for every summary row whose workspace is such a folder, which
+also removes any left by an interrupted earlier run. A folder still on disk and younger than 30
+minutes marks a concurrent run, whose conversation is left for a later sweep. The user's own
+conversations never match.
 
 ## Chat
 

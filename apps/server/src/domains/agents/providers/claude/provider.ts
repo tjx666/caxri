@@ -4,7 +4,7 @@ import { agentProviderCatalog } from '@caxri/protocol';
 
 import type { AgentProviderDescriptor } from '../../contract';
 import { projectDirectories } from '../../contract';
-import { AGENT_TITLE_SYSTEM_INSTRUCTIONS } from '../../title-generation';
+import { AGENT_TITLE_SYSTEM_INSTRUCTIONS } from '../../title/generation';
 import { claudeDelegationAdapter } from './delegation';
 import { claudeHookAdapter } from './hooks';
 import { generateClaudeLowCostText } from './low-cost-generation';

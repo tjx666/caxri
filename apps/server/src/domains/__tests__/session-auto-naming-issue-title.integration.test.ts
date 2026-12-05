@@ -88,12 +88,7 @@ describe('Automatic Session naming from an issue-only request', () => {
                 () => true,
                 logger,
             );
-            vi.spyOn(agentFunctions, 'locateAgentTranscript').mockResolvedValue({
-                baseRoot: directory,
-                root: directory,
-                path: join(directory, 'fixture.jsonl'),
-            });
-            vi.spyOn(agentFunctions, 'readAgentTitleMessages').mockResolvedValue({
+            vi.spyOn(agentFunctions, 'readAgentTitleContext').mockResolvedValue({
                 opening: [
                     { role: 'user', text: 'TASK-1234' },
                     { role: 'assistant', text: '需要修复会话标题同步。' },
