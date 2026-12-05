@@ -6,7 +6,8 @@ import {
 } from '@caxri/mobile-transport';
 import WebSocket from 'ws';
 
-import type { MobileGatewayFailureReason } from './diagnostics';
+import type { MobileGatewayFailureReason, MobileOutboundOverflow } from './diagnostics';
+import { mobileOutboundPayloadKind } from './diagnostics';
 import type { GatewaySession } from './gateway-session';
 
 const FINAL_FRAME_CLOSE_TIMEOUT_MS = 1_000;
@@ -108,7 +109,7 @@ export const sendSealedPayload = (
     socket: WebSocket,
     session: GatewaySession,
     payload: unknown,
-    terminate: (reason: MobileGatewayFailureReason) => void,
+    terminate: (reason: MobileGatewayFailureReason, overflow?: MobileOutboundOverflow) => void,
     onSent?: (error?: Error) => void,
 ): void => {
     if (socket.readyState !== WebSocket.OPEN) {
@@ -117,7 +118,11 @@ export const sendSealedPayload = (
     }
     const sourceFrame = sealSessionPayload(session, payload);
     if (socket.bufferedAmount + sourceFrame.byteLength > MAXIMUM_SOCKET_BUFFERED_BYTES) {
-        terminate('outboundCapacity');
+        terminate('outboundCapacity', {
+            bufferedBytes: socket.bufferedAmount,
+            frameBytes: sourceFrame.byteLength,
+            payloadKind: mobileOutboundPayloadKind(payload),
+        });
         onSent?.(new Error('Mobile socket cannot accept another frame'));
         return;
     }

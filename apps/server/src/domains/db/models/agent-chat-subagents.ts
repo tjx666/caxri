@@ -1,6 +1,6 @@
 import type { TerminalSubagentSummary } from '@caxri/protocol';
 import { MAX_TERMINAL_SUBAGENT_SUMMARIES } from '@caxri/protocol';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 
 import type { CaxriDrizzleDatabase } from '../connection';
 import { agentChatSubagents } from '../schema';
@@ -34,8 +34,29 @@ export class AgentChatSubagentsModel {
             .select()
             .from(agentChatSubagents)
             .where(eq(agentChatSubagents.terminalId, terminalId))
+            .orderBy(asc(agentChatSubagents.startedAt))
             .all()
             .map(toSummary);
+    }
+
+    /**
+     * Every Chat's summaries in one query, keyed by Terminal, in the same order {@link list} returns them. A full
+     * Workbench snapshot reads this once instead of calling {@link list} per Terminal: with a few thousand Chats the
+     * per-Terminal queries blocked Server Core's event loop for hundreds of milliseconds per `app.bootstrap`.
+     */
+    listByTerminal(): Map<string, TerminalSubagentSummary[]> {
+        const byTerminal = new Map<string, TerminalSubagentSummary[]>();
+        const rows = this.database
+            .select()
+            .from(agentChatSubagents)
+            .orderBy(asc(agentChatSubagents.terminalId), asc(agentChatSubagents.startedAt))
+            .all();
+        for (const row of rows) {
+            const summaries = byTerminal.get(row.terminalId);
+            if (summaries) summaries.push(toSummary(row));
+            else byTerminal.set(row.terminalId, [toSummary(row)]);
+        }
+        return byTerminal;
     }
 
     /**

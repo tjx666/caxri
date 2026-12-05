@@ -144,8 +144,14 @@ export class TerminalSuspensionService {
          * abandoned; its Terminal is supervised by its own window instead.
          */
         const botSessionId = caxriBotIdentity(database)?.sessionId;
+        /**
+         * One Terminal list serves both the pruning and the policy. `parked` keeps every suspended Agent, which reaches
+         * the thousands on a long-lived profile; looking each one up separately blocked the event loop every sweep.
+         */
+        const terminals = database.listTerminals();
+        const terminalIds = new Set(terminals.map(({ id }) => id));
         for (const terminalId of this.parked.keys())
-            if (!database.getTerminal(terminalId)) this.parked.delete(terminalId);
+            if (!terminalIds.has(terminalId)) this.parked.delete(terminalId);
         const decisions = decideTerminalSuspensions({
             deselectedAt: (sessionId) => this.deselectedAt.get(sessionId),
             // Leaving stamps `deselectedAt`, so a Session with no stamp that is not on screen was never shown.
@@ -166,9 +172,7 @@ export class TerminalSuspensionService {
             session: (sessionId) => database.getSession(sessionId) ?? undefined,
             settings: this.options.settings(),
             startedAt: this.startedAt,
-            terminals: database
-                .listTerminals()
-                .filter((terminal) => terminal.sessionId !== botSessionId),
+            terminals: terminals.filter((terminal) => terminal.sessionId !== botSessionId),
         });
         const suspended: string[] = [];
         // Suspensions run one at a time so each restart barrier and snapshot capture finishes before the next kill.

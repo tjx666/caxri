@@ -252,6 +252,7 @@ export async function createDomainServices(
         database,
         logger,
         liveTerminalRecord,
+        subagentSummaries: () => chatStateStore(database).subagents.listByTerminal(),
     });
     const { createAndStartTerminal, newTerminalWorkingDirectory, terminalWorkingDirectory } =
         createTerminalCreation({ configuration, coordinator, database, terminals });

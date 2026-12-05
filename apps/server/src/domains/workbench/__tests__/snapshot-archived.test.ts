@@ -51,6 +51,7 @@ async function fixture(
         configuration: config,
         database,
         liveTerminalRecord: (terminal) => terminal,
+        subagentSummaries: () => new Map(),
         logger,
     });
     return { active, archived, database, snapshots };

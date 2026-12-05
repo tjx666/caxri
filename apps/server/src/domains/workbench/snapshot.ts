@@ -6,12 +6,14 @@ import type {
     ProjectRecord,
     SessionRecord,
     TerminalRecord,
+    TerminalSubagentSummary,
 } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 import { logEventCatalog } from '@caxri/system';
 
 import type { ConfigService } from '../config';
 import type { CaxriDatabase } from '../db';
+import type { LiveTerminalRecordOptions } from './live-terminal-record';
 
 /**
  * Builds the Workbench read models: the full `app.bootstrap`, targeted `app.records`, and Caxri Bot's scoped snapshot.
@@ -21,7 +23,14 @@ export function createWorkbenchSnapshots(dependencies: {
     automaticNamingNotices: () => AutomaticNamingNotice[];
     configuration: ConfigService;
     database: CaxriDatabase;
-    liveTerminalRecord: (terminal: TerminalRecord) => TerminalRecord;
+    liveTerminalRecord: (
+        terminal: TerminalRecord,
+        options?: LiveTerminalRecordOptions,
+    ) => TerminalRecord;
+    /**
+     * Every Chat's persisted subagent summaries in one read, so a full snapshot does not query once per Chat.
+     */
+    subagentSummaries: () => ReadonlyMap<string, readonly TerminalSubagentSummary[]>;
     /**
      * Receives one `workbench_snapshot.built` record per snapshot with row counts and build time, never row contents.
      */
@@ -70,10 +79,13 @@ export function createWorkbenchSnapshots(dependencies: {
             .listSessionStates(terminalRecords, true)
             .filter((state) => visibleSessionIds.has(state.sessionId));
         const archivedSessionCount = archivedSessionIds.size;
+        const subagentsByTerminal = dependencies.subagentSummaries();
         const state: BootstrapState = {
             projects,
             sessions,
-            terminals: terminalRecords.map(liveTerminalRecord),
+            terminals: terminalRecords.map((terminal) =>
+                liveTerminalRecord(terminal, { subagentsByTerminal }),
+            ),
             archivedTerminals,
             ...selection,
             sessionStates,

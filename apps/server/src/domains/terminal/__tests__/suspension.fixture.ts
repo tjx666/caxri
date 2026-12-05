@@ -106,6 +106,7 @@ export function createHarness(
             pendingSuspends.push(() => resolve(finish()));
         });
     });
+    const getTerminal = vi.fn((id: string) => terminals.get(id));
     const service = new TerminalSuspensionService({
         database: {
             getAppState: () =>
@@ -116,7 +117,7 @@ export function createHarness(
                 },
             getProject: () => ({ hiddenAt: undefined }),
             getSession: (id: string) => sessions.get(id),
-            getTerminal: (id: string) => terminals.get(id),
+            getTerminal,
             listSessions: () => sessions.values().toArray(),
             listTerminals: (sessionId?: string) =>
                 terminals
@@ -162,6 +163,7 @@ export function createHarness(
         },
         conversationWatched,
         events,
+        getTerminal,
         live,
         logs,
         observedRemotely,

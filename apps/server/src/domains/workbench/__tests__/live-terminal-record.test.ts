@@ -52,4 +52,49 @@ describe('createLiveTerminalRecord', () => {
         const empty = database.createTerminal(session.id, 'codex', undefined, 'chat');
         expect(live(empty)).not.toHaveProperty('subagents');
     });
+
+    it('takes a batched subagent read instead of querying each Chat', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'caxri-live-terminal-'));
+        const database = new CaxriDatabase(join(directory, 'state.db'));
+        onTestFinished(async () => {
+            database.close();
+            await rm(directory, { recursive: true, force: true });
+        });
+        const project = database.createProject(join(directory, 'project'));
+        const { session } = database.createSession(project.id, null);
+        const chats = [0, 1, 2].map(() =>
+            database.createTerminal(session.id, 'claude', undefined, 'chat'),
+        );
+        const store = chatStateStore(database).subagents;
+        store.sync(chats[0].id, [
+            { taskId: 'late', title: 'Review', status: 'running', startedAt: 20 },
+            { taskId: 'early', title: 'Explore', status: 'completed', startedAt: 10, endedAt: 15 },
+        ]);
+        store.sync(chats[1].id, [
+            { taskId: 'only', title: 'Plan', status: 'failed', startedAt: 5 },
+        ]);
+        let perChatReads = 0;
+        const live = createLiveTerminalRecord(
+            { agentOperation: () => {} },
+            { processId: () => {} },
+            {
+                list: (terminalId) => {
+                    perChatReads += 1;
+                    return store.list(terminalId);
+                },
+            },
+            { waitingAt: () => {} },
+            { current: () => {} },
+            { count: () => {} },
+            { command: () => {} },
+        );
+        const subagentsByTerminal = store.listByTerminal();
+        const batched = chats.map((chat) => live(chat, { subagentsByTerminal }));
+        expect(perChatReads).toBe(0);
+        expect(batched.map((record) => record.subagents)).toEqual(
+            chats.map((chat) => live(chat).subagents),
+        );
+        expect(batched[0].subagents?.map(({ taskId }) => taskId)).toEqual(['early', 'late']);
+        expect(batched[2]).not.toHaveProperty('subagents');
+    });
 });
