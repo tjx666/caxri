@@ -38,6 +38,18 @@ describe('conversation markdown parser', () => {
         expect(links(parseMarkdown('```\nhttps://example.com\n```'))).toEqual([]);
     });
 
+    it('links a `file://` citation instead of leaving its brackets and URL as text', () => {
+        expect(
+            links(
+                parseMarkdown(
+                    '网关（[src/client-ip.ts:12-38](file:///repo/src/client-ip.ts#L12-L38)）目前',
+                ),
+            ),
+        ).toEqual([
+            { href: 'file:///repo/src/client-ip.ts#L12-L38', text: 'src/client-ip.ts:12-38' },
+        ]);
+    });
+
     it('keys a node by its position, so a reparse or a streamed append keeps a code block mounted', () => {
         const keys = (nodes: ASTNode[]): string[] =>
             nodes.flatMap((node) => [node.key, ...keys(node.children)]);
