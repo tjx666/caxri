@@ -123,7 +123,9 @@ still shows.
 Generation needs `agy` 1.5.24 or later. Each call runs `agy` headless
 (`--input-format stream-json --output-format stream-json`) on `gemini-4-neon-low` from a throwaway
 `caxri-antigravity-text-*` folder under the system temporary directory, inside the low-cost sandbox
-that hides the Project and the global `GEMINI.md` and `AGENTS.md`. The prompt travels on stdin only.
+that hides the Project, the global `GEMINI.md` and `AGENTS.md`, and `config/hooks.json` and
+`config/mcp_config.json`, so the user's hooks (Caxri's own Session hooks included) and MCP servers
+never run for it; `agy` 1.5.24 starts normally without them. The prompt travels on stdin only.
 `agy` saves every headless call as a conversation, so after each call Caxri removes its folder and
 runs `agy conversations clean --yes` for every summary row whose workspace is such a folder, which
 also removes any left by an interrupted earlier run. A folder still on disk and younger than 30

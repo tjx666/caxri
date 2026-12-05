@@ -69,9 +69,12 @@ describe('Antigravity title generation', () => {
         const { directory, project, environment } = await fixture();
         const projectMarker = join(project, 'private-source.txt');
         const instructions = join(directory, '.gemini', 'GEMINI.md');
+        const hooks = join(directory, '.gemini', 'config', 'hooks.json');
+        await mkdir(join(directory, '.gemini', 'config'));
         await Promise.all([
             writeFile(projectMarker, 'PROJECT_SOURCE_MARKER'),
             writeFile(instructions, 'GLOBAL_INSTRUCTION_MARKER'),
+            writeFile(hooks, 'HOOKS_MARKER'),
         ]);
         const record = join(directory, 'record.json');
         const cleaned = join(directory, 'cleaned.json');
@@ -94,6 +97,7 @@ process.stdin.on('end', () => {
         argv,
         cwd: process.cwd(),
         input,
+        hooks: readMarker(${JSON.stringify(hooks)}),
         instructions: readMarker(${JSON.stringify(instructions)}),
         project: readMarker(${JSON.stringify(projectMarker)}),
     }));
@@ -119,6 +123,7 @@ process.stdin.on('end', () => {
         const run = JSON.parse(await readFile(record, 'utf8')) as {
             argv: string[];
             cwd: string;
+            hooks: string;
             input: string;
             instructions: string;
             project: string;
@@ -135,6 +140,7 @@ process.stdin.on('end', () => {
         );
         expect(run.cwd).toContain('caxri-antigravity-text-');
         expect(run.instructions).toBe('blocked');
+        expect(run.hooks).toBe('blocked');
         expect(run.project).toBe('blocked');
         expect(JSON.parse(await readFile(cleaned, 'utf8'))).toEqual([
             'conversations',

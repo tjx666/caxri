@@ -30,6 +30,18 @@ const ANTIGRAVITY_SCRATCH_FOLDER_PREFIX = 'caxri-antigravity-text-';
 const CLEAN_TIMEOUT_MS = 15_000;
 
 /**
+ * Files under `~/.gemini` a throwaway run must not read: the global instructions, which would steer the title, and the
+ * user's hooks and MCP servers, which would run their commands (Caxri's own Session hooks included) for a conversation
+ * that is not a Session. `agy` has no switch for either, and it starts without them when they are unreadable.
+ */
+const ANTIGRAVITY_DENIED_CONFIG_FILES = [
+    'GEMINI.md',
+    'AGENTS.md',
+    'config/hooks.json',
+    'config/mcp_config.json',
+];
+
+/**
  * Longer than any generation's timeout, so a scratch folder this old belongs to a run that can no longer be in flight.
  */
 const SCRATCH_FOLDER_STALE_MS = 30 * 60_000;
@@ -105,9 +117,10 @@ async function cleanScratchConversations(
 
 /**
  * `agy` has no switch that keeps a headless run out of its history, turns off tools, or replaces its system prompt. So
- * the run happens in an isolated folder under the host sandbox, which denies the Project and the global `GEMINI.md` and
- * `AGENTS.md`; the instructions travel inside the one stdin prompt, never in argv; and the conversation the run saved
- * is deleted afterwards, found by its folder so that a timed-out or crashed run is deleted too.
+ * the run happens in an isolated folder under the host sandbox, which denies the Project and
+ * `ANTIGRAVITY_DENIED_CONFIG_FILES`; the instructions travel inside the one stdin prompt, never in argv; and the
+ * conversation the run saved is deleted afterwards, found by its folder so that a timed-out or crashed run is deleted
+ * too.
  */
 export async function generateAntigravityLowCostText(
     context: AgentProviderLowCostGenerationContext,
@@ -128,7 +141,7 @@ export async function generateAntigravityLowCostText(
             configDirectory: antigravityConfigDirectory(context.environment),
             executable: context.executable,
             isolatedDirectory,
-            instructionNames: ['GEMINI.md', 'AGENTS.md'],
+            instructionNames: ANTIGRAVITY_DENIED_CONFIG_FILES,
         });
         const stdout = await runAgentTextCommand({
             arguments: [
