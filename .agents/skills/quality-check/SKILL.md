@@ -68,7 +68,9 @@ bun run --silent check [files...] [--lint] [--test] [--type] [--knip] [--related
   and the Caxri Bot and Benchmark window policies), which reach method specs only through the
   aggregated registry. It also runs every test under `packages/protocol/src/`, because their payload
   fixtures are untyped literals parsed at runtime that neither typecheck nor import discovery ties to
-  the schema.
+  the schema. A changed or removed `packages/protocol/src/agent/agents.ts` also runs the Desktop and
+  Mobile provider-capability table tests, which reach `agentProviderCatalog` only through feature
+  helpers and the aggregated package entrypoint.
   A changed or removed top-level `e2e/*.e2e.ts` spec runs `scripts/__tests__/e2e-pools.test.ts`,
   which reads every spec's launch options to check its pool classification.
   A locale catalog, Desktop-shared i18n copy, or protocol Agent Chat label file runs the four
@@ -136,8 +138,9 @@ already runs it for TypeScript and manifest changes; pass `--knip` when an expli
 it. CI runs `doctor` through `bun run doctor:changed` (scoped to the diff
 against `origin/main`, full-repo only on an initial push); `doctor` is slower and normally remains
 a CI validator.
-For mobile or Renderer React changes, run `bun run doctor:changed` before pushing, and before the
-delivery's final Acceptance round (see `acceptance` Prepare). It includes untracked files.
+For any TypeScript change, run `bun run doctor:changed` before pushing, since its Server rules flag
+non-React sources too; for mobile or Renderer React changes, rerun it before the delivery's final
+Acceptance round (see `acceptance` Prepare). It includes untracked files.
 
 ## Repository-wide gates
 

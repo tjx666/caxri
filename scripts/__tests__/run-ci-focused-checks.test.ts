@@ -9,12 +9,19 @@ import {
 } from '../run-ci-focused-checks';
 
 describe('focused CI checks', () => {
-    it('runs React Doctor for an affected Desktop or Mobile source change only', () => {
+    it('runs React Doctor for any affected script change', () => {
         const renderer =
             'apps/desktop/src/renderer/src/features/agent-chat/composer/agent-chat-composer.tsx';
         expect(shouldRunReactDoctor('affected', [renderer])).toBe(true);
         expect(shouldRunReactDoctor('affected', ['apps/mobile/src/app/index.ts'])).toBe(true);
-        expect(shouldRunReactDoctor('affected', ['apps/cli/src/main.ts'])).toBe(false);
+        // Its Server rules flag Server sources, so a Server-only diff needs it as well.
+        expect(shouldRunReactDoctor('affected', ['apps/server/src/domains/agents/rename.ts'])).toBe(
+            true,
+        );
+        expect(shouldRunReactDoctor('affected', ['packages/protocol/src/agent/agents.ts'])).toBe(
+            true,
+        );
+        expect(shouldRunReactDoctor('affected', ['apps/cli/src/main.ts'])).toBe(true);
         expect(shouldRunReactDoctor('affected', ['apps/desktop/README.md'])).toBe(false);
         // Draft and focused scopes keep their cheaper gate set; the `full` scope runs it from the platform gates.
         expect(shouldRunReactDoctor('focused-source', [renderer])).toBe(false);

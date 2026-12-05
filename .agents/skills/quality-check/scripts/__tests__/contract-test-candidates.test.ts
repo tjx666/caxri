@@ -88,3 +88,21 @@ describe('network egress inventory selection', () => {
         ).not.toContain(NETWORK_EGRESS_INVENTORY);
     });
 });
+
+describe('Agent provider capability contract selection', () => {
+    const DESKTOP =
+        'apps/desktop/src/renderer/src/features/primary-sidebar/__tests__/session-rename-draft.test.ts';
+    const MOBILE = 'apps/mobile/src/features/sessions/__tests__/session-management-model.test.ts';
+
+    it('selects the Desktop and Mobile capability tables when the provider catalog changes', () => {
+        const selected = contractTestCandidates(['packages/protocol/src/agent/agents.ts'], []);
+        expect(selected).toContain(DESKTOP);
+        expect(selected).toContain(MOBILE);
+    });
+
+    it('skips them for other protocol sources', () => {
+        expect(
+            contractTestCandidates(['packages/protocol/src/agent/agent-chat.ts'], []),
+        ).not.toContain(DESKTOP);
+    });
+});
