@@ -17,7 +17,7 @@ const owner = { principal: { kind: 'human-cli', id: 'owner' } } as const;
 
 async function fixture(
     overrides: Partial<AgentDelegationServiceOptions> = {},
-    request: { surface?: 'chat' | 'pty'; provider?: 'claude' | 'grok' } = {},
+    request: { surface?: 'chat' | 'pty'; provider?: 'antigravity' | 'claude' | 'grok' } = {},
 ) {
     const directory = await mkdtemp(join(tmpdir(), 'caxri-delegation-chat-'));
     const database = new CaxriDatabase(join(directory, 'state.db'));
@@ -98,6 +98,40 @@ describe('AgentDelegationService with a Chat child', () => {
             phase: 'turnFinished',
             agentResponseDigest: digest('Answer'),
         });
+        f.setTurn({
+            status: 'finished',
+            outcome: 'completed',
+            answer: { id: 'item', text: 'Answer' },
+            isTruncated: false,
+        });
+        const result = await f.service.result(f.id, owner);
+        expect(result.receipt.status).toBe('completed');
+        expect(result.answer?.text).toBe('Answer');
+    });
+
+    it('opens an Antigravity child as a Chat and collects its answer once the turn ends', async () => {
+        const f = await fixture({}, { provider: 'antigravity' });
+        const options = f.start.mock.lastCall?.[3];
+        const pointer = options?.initialPrompt ?? '';
+        expect(options).toMatchObject({ surface: 'chat', delegationId: f.id });
+
+        f.service.bindChatLaunch(f.terminal.id, 'chat-launch', f.id);
+        // `agy acp` picks the conversation id itself; the Chat reports it before the first turn starts.
+        const signal = {
+            terminalId: f.terminal.id,
+            launchId: 'chat-launch',
+            provider: 'antigravity' as const,
+            agentSessionId: 'agy-conversation',
+        };
+        f.service.observe({ ...signal, phase: 'sessionIdentified' });
+        f.service.observe({
+            ...signal,
+            phase: 'turnStarted',
+            agentTurnId: 'turn',
+            agentPromptDigest: digest(pointer),
+        });
+        expect(f.service.status(f.id, owner).status).toBe('running');
+        f.service.observe({ ...signal, phase: 'turnFinished', agentTurnId: 'turn' });
         f.setTurn({
             status: 'finished',
             outcome: 'completed',

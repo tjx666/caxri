@@ -22,10 +22,16 @@ import type { AgentDelegationServiceOptions } from './service-options';
 
 /**
  * Providers whose Chat reports what a visible delegation needs: the prompt digest when the task's turn starts, the
- * turn's end, and (for Claude Code, which has no native completion record) the answer digest. Grok Build's Chat does
- * not, so its children keep the PTY Terminal.
+ * turn's end, and (for Claude Code, which has no native completion record) the answer digest. Antigravity's ACP Chat
+ * reports the prompt digest, and its answer is read from the Chat projection once the turn ends. Grok Build's native
+ * completion needs the answer digest its PTY Stop hook reports, which its Chat lacks, so its children keep the PTY
+ * Terminal.
  */
-const CHAT_CHILD_PROVIDERS: ReadonlySet<AgentProvider> = new Set(['claude', 'codex']);
+const CHAT_CHILD_PROVIDERS: ReadonlySet<AgentProvider> = new Set([
+    'antigravity',
+    'claude',
+    'codex',
+]);
 
 /**
  * Whether a Chat of this provider can carry a Caxri Bot task: it reports the prompt digest and turn end that correlate
@@ -49,10 +55,10 @@ export type DelegationChatTurn =
       };
 
 /**
- * Refuses a forced Chat child that cannot run: the provider's Chat does not report the task (Grok Build, Antigravity),
- * or this Server has no Agent Chat. A caller that forces `chat` waits on `transcript` and parent approval, so a silent
- * Terminal downgrade would leave it waiting on reads that can never succeed. Throws before any record exists, so no
- * failed task is stored and the closed failure enum is unchanged.
+ * Refuses a forced Chat child that cannot run: the provider's Chat does not report the task (Grok Build), or this
+ * Server has no Agent Chat. A caller that forces `chat` waits on `transcript` and parent approval, so a silent Terminal
+ * downgrade would leave it waiting on reads that can never succeed. Throws before any record exists, so no failed task
+ * is stored and the closed failure enum is unchanged.
  */
 export function assertChatChildAvailable(
     options: Pick<AgentDelegationServiceOptions, 'hasAgentChat'>,

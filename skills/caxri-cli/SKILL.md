@@ -366,7 +366,7 @@ the only Agent with native real-time X search, each on a fixed default model and
   then select `--preset <name>` or explicit `--provider` with optional `--model` and `--effort`.
   Add `--surface chat|terminal` to choose the child's surface for a new task: `chat` when you need
   `agent delegate transcript`, `approve`, or the child's questions (it works even if the user turned
-  Open Agents in Chat off, and fails with `forced_chat_unavailable` for Grok or Antigravity); `terminal` for
+  Open Agents in Chat off, and fails with `forced_chat_unavailable` for Grok); `terminal` for
   TUI-only work (no transcript, no parent approval). Omit it to follow the user's setting. The receipt's
   `surface` is what the child actually got. Not with `--follow-up`, `--resume`, or `--continue-handover`.
   The Server enforces preset exclusions and nesting depth. Follow-up and resume keep their saved
@@ -438,8 +438,8 @@ the only Agent with native real-time X search, each on a fixed default model and
   `blocked` with `startup_waiting` means the Agent is running but has not started, usually at a
   first-run prompt such as folder trust or sign-in: ask the user to answer it in that Session. The
   task continues on its own afterwards; do not resend it.
-  A child that runs in a Terminal (always for Grok; for Claude and Codex when Agents do not open
-  in Chat) needs its provider's Caxri lifecycle hooks, which are off by default. Without them the
+  A child that runs in a Terminal (always for Grok; for Claude, Codex, and Antigravity when Agents do
+  not open in Chat) needs its provider's Caxri lifecycle hooks, which are off by default. Without them the
   task fails as `hooks_required` before anything launches: ask the owner to turn them on in
   Settings, then retry. Never install global hooks or relax a Provider sandbox yourself.
   `capacity_exhausted` means Caxri already runs as many live Terminals as it supports, so nothing

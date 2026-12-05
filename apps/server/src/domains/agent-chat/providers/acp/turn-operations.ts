@@ -10,6 +10,7 @@ import { MAX_AGENT_CHAT_TEXT_LENGTH } from '@caxri/protocol';
 
 import { clip, closeDanglingItem } from '../../chat-items';
 import type { ChatLifecycleEvent } from '../../chat-provider';
+import { chatTextDigest } from '../../chat-turn-answer';
 
 /**
  * The pure pieces of an ACP turn: the content blocks a `session/prompt` carries, and the projection items and
@@ -152,6 +153,23 @@ export function refinedUsageLimitOperations(
     if (notice?.type !== 'notice' || !notice.usageLimit) return [];
     const refined = { ...notice.usageLimit, ...usageLimit };
     return [{ op: 'upsertItem', item: { ...notice, usageLimit: refined } }];
+}
+
+/**
+ * The lifecycle event a turn's start reports. It carries the digest of the exact text that started the turn, which
+ * Agent delegation matches against a delegated child's task pointer, as Claude Code's and Codex's Chats report it.
+ */
+export function startedTurnEvent(
+    agentSessionId: string,
+    agentTurnId: string,
+    prompt: string,
+): ChatLifecycleEvent {
+    return {
+        phase: 'turnStarted',
+        agentSessionId,
+        agentTurnId,
+        agentPromptDigest: chatTextDigest(prompt),
+    };
 }
 
 /**
