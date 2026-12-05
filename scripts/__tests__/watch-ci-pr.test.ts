@@ -4,9 +4,48 @@ import type { PrRun } from '../watch-ci-pr';
 import {
     didPrRunsSucceed,
     newerSameWorkflowRun,
+    nextBackoffMs,
     prStartupStep,
     resolvePrRuns,
+    retryTransient,
 } from '../watch-ci-pr';
+
+describe('retryTransient', () => {
+    it('doubles backoff up to the five-minute cap', () => {
+        expect(nextBackoffMs(20_000)).toBe(40_000);
+        expect(nextBackoffMs(160_000)).toBe(300_000);
+        expect(nextBackoffMs(300_000)).toBe(300_000);
+        // Values below the floor re-enter the ladder at the poll interval.
+        expect(nextBackoffMs(0)).toBe(40_000);
+    });
+
+    it('keeps retrying through a long offline window with capped backoff', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const waits: number[] = [];
+        const wait = (ms: number) => {
+            waits.push(ms);
+            return Promise.resolve();
+        };
+        const proxyDown = new Error('proxyconnect tcp: dial tcp: connect: connection refused');
+        const read = vi.fn<() => Promise<string>>();
+        for (let index = 0; index < 8; index += 1) read.mockRejectedValueOnce(proxyDown);
+        read.mockResolvedValue('ok');
+
+        await expect(retryTransient('run lookup', read, wait)).resolves.toBe('ok');
+        expect(read).toHaveBeenCalledTimes(9);
+        expect(waits).toEqual([
+            20_000, 40_000, 80_000, 160_000, 300_000, 300_000, 300_000, 300_000,
+        ]);
+    });
+
+    it('fails at once on an HTTP 4xx answer', async () => {
+        const read = vi.fn().mockRejectedValue(new Error('gh: Not Found (HTTP 404)'));
+        await expect(retryTransient('run lookup', read, async () => {})).rejects.toThrow(
+            'HTTP 404',
+        );
+        expect(read).toHaveBeenCalledTimes(1);
+    });
+});
 
 describe('prStartupStep', () => {
     it('waits until the same runs are seen on two polls, then watches them all', () => {
@@ -57,12 +96,21 @@ describe('resolvePrRuns', () => {
         expect(readHead).toHaveBeenCalledTimes(4);
     });
 
-    it('gives up after five consecutive failed lookups', async () => {
+    it('outlasts more than five consecutive failed lookups, but fails at once on HTTP 4xx', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
-        const readHead = vi.fn().mockRejectedValue(new Error('EOF'));
+        const readHead = vi.fn();
+        for (let index = 0; index < 7; index += 1) readHead.mockRejectedValueOnce(new Error('EOF'));
+        readHead.mockResolvedValue(settled);
 
-        await expect(resolvePrRuns('1', undefined, { readHead, wait })).rejects.toThrow('EOF');
-        expect(readHead).toHaveBeenCalledTimes(5);
+        await expect(resolvePrRuns('1', undefined, { readHead, wait })).resolves.toEqual({
+            headSha: 'abc',
+            runs: [run7],
+        });
+        const missing = vi.fn().mockRejectedValue(new Error('gh: Not Found (HTTP 404)'));
+        await expect(resolvePrRuns('1', undefined, { readHead: missing, wait })).rejects.toThrow(
+            'HTTP 404',
+        );
+        expect(missing).toHaveBeenCalledTimes(1);
     });
 });
 

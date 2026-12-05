@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 
 import { execFileAsync } from './exec';
+import { retryTransient } from './watch-ci-pr';
 
 const POLL_INTERVAL_MS = 15_000;
 /**
@@ -28,10 +29,6 @@ const RUN_START_TIMEOUT_MS = 600_000;
  * waiting for it instead of hanging.
  */
 export const DOWNSTREAM_GRACE_MS = 180_000;
-/**
- * Consecutive failed run listings tolerated before the watcher gives up, matching `watch-ci-pr.ts`.
- */
-const MAX_LIST_FAILURES = 5;
 
 const WORKFLOWS_DIRECTORY = fileURLToPath(new URL('../.github/workflows/', import.meta.url));
 
@@ -160,33 +157,9 @@ export interface ResolveDependencies {
 }
 
 /**
- * Runs one GitHub read, retrying a transport failure (`EOF`, a TLS handshake timeout) up to {@link MAX_LIST_FAILURES}
- * times at the poll cadence; an HTTP 4xx answer (an unknown SHA, missing auth) fails at once. A dropped connection
- * right after a merge used to end the watcher before it followed anything, and later one ended it while it followed the
- * run that superseded a cancelled one, so every read outside the shared run poller goes through here.
- */
-async function withTransientRetry<T>(
-    label: string,
-    read: () => Promise<T>,
-    wait: (ms: number) => Promise<unknown> = sleep,
-): Promise<T> {
-    for (let attempt = 1; ; attempt += 1) {
-        try {
-            // eslint-disable-next-line no-await-in-loop -- retry loop: each attempt waits for the previous one
-            return await read();
-        } catch (error) {
-            if (attempt >= MAX_LIST_FAILURES || /\(HTTP 4\d\d\)/u.test(String(error))) throw error;
-            console.error(`${label} failed (retrying): ${String(error)}`);
-            // eslint-disable-next-line no-await-in-loop -- retry loop: fixed cadence
-            await wait(POLL_INTERVAL_MS);
-        }
-    }
-}
-
-/**
  * Resolves a full or abbreviated commit SHA to the full SHA through the API, which also accepts short forms, so a merge
- * commit that is not fetched locally still resolves. Transport failures retry (`withTransientRetry`); a malformed SHA
- * fails at once.
+ * commit that is not fetched locally still resolves. Transport failures retry (`retryTransient`); a malformed SHA fails
+ * at once.
  */
 export async function resolveCommitSha(
     sha: string,
@@ -195,7 +168,7 @@ export async function resolveCommitSha(
         wait = sleep,
     }: ResolveDependencies = {},
 ): Promise<string> {
-    const full = await withTransientRetry('commit lookup', () => lookup(sha), wait);
+    const full = await retryTransient('commit lookup', () => lookup(sha), wait);
     if (!/^[0-9a-f]{40}$/u.test(full)) throw new Error(`could not resolve commit ${sha}`);
     return full;
 }
@@ -226,7 +199,7 @@ export interface FollowDependencies {
 /**
  * Follows every workflow run of `sha`, including `workflow_run` downstreams that appear after an upstream completes,
  * handing each run to `isRunGood` exactly once. Returns the runs that failed; empty means every run succeeded. Throws
- * when no run ever starts or run listing keeps failing.
+ * when no run ever starts or GitHub answers a run listing with HTTP 4xx; other listing failures retry indefinitely.
  */
 export async function followCommit(
     sha: string,
@@ -237,28 +210,15 @@ export async function followCommit(
     const startedAt = Date.now();
     const seen = new Map<string, CommitRun>();
     const watchers = new Map<string, Promise<boolean>>();
-    let failedReads = 0;
     for (;;) {
-        try {
-            // eslint-disable-next-line no-await-in-loop -- follow loop: each iteration observes then sleeps
-            const listed = await listRuns(sha);
-            failedReads = 0;
-            for (const run of listed) {
-                const previous = seen.get(run.id);
-                const completedAtMs =
-                    run.status === 'completed'
-                        ? (previous?.completedAtMs ?? Date.now())
-                        : undefined;
-                seen.set(run.id, { ...run, completedAtMs });
-                if (!watchers.has(run.id)) watchers.set(run.id, isRunGood(run.id));
-            }
-        } catch (error) {
-            failedReads += 1;
-            if (failedReads >= MAX_LIST_FAILURES) throw error;
-            console.error(`run lookup failed (retrying): ${String(error)}`);
-            // eslint-disable-next-line no-await-in-loop -- follow loop: fixed cadence
-            await wait(POLL_INTERVAL_MS);
-            continue;
+        // eslint-disable-next-line no-await-in-loop -- follow loop: each iteration observes then sleeps
+        const listed = await retryTransient('run lookup', () => listRuns(sha), wait);
+        for (const run of listed) {
+            const previous = seen.get(run.id);
+            const completedAtMs =
+                run.status === 'completed' ? (previous?.completedAtMs ?? Date.now()) : undefined;
+            seen.set(run.id, { ...run, completedAtMs });
+            if (!watchers.has(run.id)) watchers.set(run.id, isRunGood(run.id));
         }
         const step = nextFollowStep({
             chains: resolvedChains,
@@ -489,13 +449,12 @@ export async function followSupersedingRuns(
     }: SupersedeDependencies = {},
 ): Promise<boolean | 'unverified' | undefined> {
     const contains = (base: string, head: string) =>
-        withTransientRetry('commit comparison', () => containsOnce(base, head), wait);
+        retryTransient('commit comparison', () => containsOnce(base, head), wait);
     const listRuns = (workflowId: string, branch: string, event: string) =>
-        withTransientRetry('successor lookup', () => listRunsOnce(workflowId, branch, event), wait);
-    const readRun = (runId: string) =>
-        withTransientRetry('run lookup', () => readRunOnce(runId), wait);
+        retryTransient('successor lookup', () => listRunsOnce(workflowId, branch, event), wait);
+    const readRun = (runId: string) => retryTransient('run lookup', () => readRunOnce(runId), wait);
     const readFailedJobs = (runId: string) =>
-        withTransientRetry('job lookup', () => readFailedJobsOnce(runId), wait);
+        retryTransient('job lookup', () => readFailedJobsOnce(runId), wait);
     const findSuccessor = async (origin: RunOrigin, current: { id: string; sha: string }) => {
         for (let attempt = 0; attempt < SUPERSEDING_DISCOVERY_ATTEMPTS; attempt += 1) {
             // eslint-disable-next-line no-await-in-loop -- each listing waits for the previous one to miss

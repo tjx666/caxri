@@ -54,7 +54,7 @@ import {
     notify,
     shouldDeliverDesktopNotification,
 } from './watch-ci-notification';
-import { didPrRunsSucceed, resolvePrRuns } from './watch-ci-pr';
+import { didPrRunsSucceed, INITIAL_BACKOFF_MS, nextBackoffMs, resolvePrRuns } from './watch-ci-pr';
 import {
     followAndReport,
     formatRunnerNotAcquired,
@@ -81,8 +81,6 @@ const HEARTBEAT_STALE_MS = POLL_INTERVAL_MS * 3;
  * `fetchRun` fit inside this deadline.
  */
 const POLL_DEADLINE_MS = 150_000;
-const INITIAL_BACKOFF_MS = POLL_INTERVAL_MS;
-const MAX_BACKOFF_MS = 300_000;
 
 /**
  * User-level, worktree-independent state root: parallel agent sessions usually run in different isolated worktrees, so
@@ -151,11 +149,6 @@ export async function withDeadline<T>(work: Promise<T>, ms: number, label: strin
     } finally {
         clearTimeout(timer);
     }
-}
-
-// eslint-disable-next-line unicorn/no-exports-in-scripts -- imported by scripts/__tests__/watch-ci.test.ts
-export function nextBackoffMs(currentMs: number): number {
-    return Math.min(Math.max(currentMs, INITIAL_BACKOFF_MS) * 2, MAX_BACKOFF_MS);
 }
 
 /**

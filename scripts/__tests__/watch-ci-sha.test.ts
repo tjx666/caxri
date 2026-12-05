@@ -178,19 +178,20 @@ describe('followCommit', () => {
         ).toEqual([]);
     });
 
-    it('retries a dropped listing and gives up after repeated failures', async () => {
+    it('keeps following through a long offline window, but fails at once on HTTP 4xx', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
-        const listRuns = vi
-            .fn()
-            .mockRejectedValueOnce(new Error('EOF'))
-            .mockResolvedValue([completed('1', 'Guards', 'success')]);
+        const listRuns = vi.fn();
+        for (let index = 0; index < 7; index += 1)
+            listRuns.mockRejectedValueOnce(new Error('connect: connection refused'));
+        listRuns.mockResolvedValue([completed('1', 'Guards', 'success')]);
         expect(
             await followCommit('sha', () => Promise.resolve(true), { chains, listRuns, wait }),
         ).toEqual([]);
-        const broken = vi.fn().mockRejectedValue(new Error('offline'));
+        const missing = vi.fn().mockRejectedValue(new Error('gh: Not Found (HTTP 404)'));
         await expect(
-            followCommit('sha', () => Promise.resolve(true), { chains, listRuns: broken, wait }),
-        ).rejects.toThrow('offline');
+            followCommit('sha', () => Promise.resolve(true), { chains, listRuns: missing, wait }),
+        ).rejects.toThrow('HTTP 404');
+        expect(missing).toHaveBeenCalledTimes(1);
     });
 });
 
@@ -198,14 +199,13 @@ describe('resolveCommitSha', () => {
     const wait = async () => {};
     const full = 'a'.repeat(40);
 
-    it('retries a dropped connection, then gives up after repeated failures', async () => {
+    it('retries dropped connections until the lookup recovers', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
-        const lookup = vi.fn().mockRejectedValueOnce(new Error('EOF')).mockResolvedValue(full);
+        const lookup = vi.fn();
+        for (let index = 0; index < 6; index += 1) lookup.mockRejectedValueOnce(new Error('EOF'));
+        lookup.mockResolvedValue(full);
         expect(await resolveCommitSha('aaaa', { lookup, wait })).toBe(full);
-        expect(lookup).toHaveBeenCalledTimes(2);
-        const broken = vi.fn().mockRejectedValue(new Error('EOF'));
-        await expect(resolveCommitSha('aaaa', { lookup: broken, wait })).rejects.toThrow('EOF');
-        expect(broken).toHaveBeenCalledTimes(5);
+        expect(lookup).toHaveBeenCalledTimes(7);
     });
 
     it('fails at once on an HTTP 4xx answer or a malformed SHA', async () => {
