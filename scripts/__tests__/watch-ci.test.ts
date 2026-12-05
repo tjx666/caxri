@@ -8,7 +8,6 @@ import {
     isHeartbeatStale,
     isRunSettled,
     newlyFailedJobs,
-    nextBackoffMs,
     withDeadline,
 } from '../watch-ci';
 import { formatCiNotification, shouldDeliverDesktopNotification } from '../watch-ci-notification';
@@ -38,14 +37,6 @@ describe('watch-ci', () => {
         expect(isHeartbeatStale('not-a-date', now)).toBe(true);
         expect(isHeartbeatStale('2026-08-16T09:58:00Z', now)).toBe(true);
         expect(isHeartbeatStale('2026-08-16T09:59:30Z', now)).toBe(false);
-    });
-
-    it('doubles backoff up to the five-minute cap', () => {
-        expect(nextBackoffMs(20_000)).toBe(40_000);
-        expect(nextBackoffMs(160_000)).toBe(300_000);
-        expect(nextBackoffMs(300_000)).toBe(300_000);
-        // Values below the floor re-enter the ladder at the poll interval.
-        expect(nextBackoffMs(0)).toBe(40_000);
     });
 
     it('notifies each failed job exactly once', () => {

@@ -2,6 +2,9 @@
  * Resolves the workflow runs of a pull request's current head for `watch-ci.ts --pr`. Right after a push GitHub has not
  * created the runs yet, and a pull request that conflicts with its base gets none at all, so this waits for the runs to
  * appear and reports a conflict instead of leaving the caller to poll for run IDs by hand.
+ *
+ * It also owns the offline-tolerant retry every `watch-ci.ts` mode shares (`retryTransient`, `nextBackoffMs`); it lives
+ * here because `watch-ci-sha.ts` and `watch-ci.ts` already depend on this module and `scripts/` is at its module cap.
  */
 
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -9,15 +12,44 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { execFileAsync } from './exec';
 
 const POLL_INTERVAL_MS = 15_000;
+export const INITIAL_BACKOFF_MS = 20_000;
+const MAX_BACKOFF_MS = 300_000;
+
+export function nextBackoffMs(currentMs: number): number {
+    return Math.min(Math.max(currentMs, INITIAL_BACKOFF_MS) * 2, MAX_BACKOFF_MS);
+}
+
+/**
+ * Runs one GitHub read until it succeeds, waiting {@link INITIAL_BACKOFF_MS} after the first failure and doubling up to
+ * five minutes. The operator often tethers or runs behind a local proxy, so a read can fail for minutes and then
+ * recover; giving up during that window reported green runs as failures. An HTTP 4xx answer (missing auth, an unknown
+ * SHA or PR) is rethrown at once because waiting cannot fix it.
+ */
+export async function retryTransient<T>(
+    label: string,
+    read: () => Promise<T>,
+    wait: (ms: number) => Promise<unknown> = sleep,
+): Promise<T> {
+    let backoffMs = INITIAL_BACKOFF_MS;
+    for (;;) {
+        try {
+            // eslint-disable-next-line no-await-in-loop -- retry loop: each attempt waits for the previous one
+            return await read();
+        } catch (error) {
+            if (/\(HTTP 4\d\d\)/u.test(String(error))) throw error;
+            console.error(
+                `${label} failed (retrying in ${Math.round(backoffMs / 1_000)}s): ${String(error)}`,
+            );
+            // eslint-disable-next-line no-await-in-loop -- retry loop: capped exponential backoff
+            await wait(backoffMs);
+            backoffMs = nextBackoffMs(backoffMs);
+        }
+    }
+}
 /**
  * How long a head may go without any run before the watcher gives up; GitHub normally creates runs within a minute.
  */
 const RUN_START_TIMEOUT_MS = 600_000;
-/**
- * Consecutive failed lookups tolerated before startup gives up. A single dropped connection (`gh api ... EOF`) used to
- * end the watcher before it ever reached a run, leaving the agent to notice and restart it by hand.
- */
-const MAX_STARTUP_READ_FAILURES = 5;
 /**
  * Lookups for the run that replaced a cancelled one, POLL_INTERVAL_MS apart. A replacement is normally listed already,
  * since it is what cancelled the run, so this only covers GitHub's listing lag.
@@ -128,8 +160,8 @@ interface ResolveDependencies {
 
 /**
  * Waits for the current head of pull request `pr` to have workflow runs, only those named `workflow` when given, and
- * returns the head and its runs. Throws when the pull request conflicts with its base or no run starts in time; a few
- * consecutive failed lookups are retried.
+ * returns the head and its runs. Throws when the pull request conflicts with its base, no run starts in time, or GitHub
+ * answers HTTP 4xx; other failed lookups retry indefinitely (`retryTransient`).
  */
 export async function resolvePrRuns(
     pr: string,
@@ -138,21 +170,9 @@ export async function resolvePrRuns(
 ): Promise<{ headSha: string; runs: PrRun[] }> {
     const startedAt = Date.now();
     let previousRunIds: string[] | undefined;
-    let failedReads = 0;
     for (;;) {
-        let head: PrHead;
-        try {
-            // eslint-disable-next-line no-await-in-loop -- startup poll: each iteration observes then sleeps
-            head = await readHead(pr, workflow);
-            failedReads = 0;
-        } catch (error) {
-            failedReads += 1;
-            if (failedReads >= MAX_STARTUP_READ_FAILURES) throw error;
-            console.error(`run lookup failed (retrying): ${String(error)}`);
-            // eslint-disable-next-line no-await-in-loop -- startup poll: fixed cadence
-            await wait(POLL_INTERVAL_MS);
-            continue;
-        }
+        // eslint-disable-next-line no-await-in-loop -- startup poll: each iteration observes then sleeps
+        const head = await retryTransient('run lookup', () => readHead(pr, workflow), wait);
         const { headSha, mergeableState, runs } = head;
         const runIds = runs.map((run) => run.id);
         const step = prStartupStep({
