@@ -94,11 +94,6 @@ async function fixture() {
         await logger.flush();
         await rm(directory, { recursive: true, force: true });
     });
-    vi.spyOn(agentFunctions, 'locateAgentTranscript').mockResolvedValue({
-        baseRoot: directory,
-        root: directory,
-        path: join(directory, 'fixture.jsonl'),
-    });
     return {
         agents,
         database,
@@ -129,7 +124,7 @@ describe('Automatic Session naming while the transcript settles', () => {
         vi.useFakeTimers();
         const f = await fixture();
         const read = vi
-            .spyOn(agentFunctions, 'readAgentTitleMessages')
+            .spyOn(agentFunctions, 'readAgentTitleContext')
             .mockResolvedValueOnce(USER_ONLY)
             .mockResolvedValue({
                 opening: [
@@ -150,9 +145,7 @@ describe('Automatic Session naming while the transcript settles', () => {
     it('stops re-reading a transcript that never gains a reply', async () => {
         vi.useFakeTimers();
         const f = await fixture();
-        const read = vi
-            .spyOn(agentFunctions, 'readAgentTitleMessages')
-            .mockResolvedValue(USER_ONLY);
+        const read = vi.spyOn(agentFunctions, 'readAgentTitleContext').mockResolvedValue(USER_ONLY);
         f.finishTurn();
         await vi.advanceTimersByTimeAsync(30_000);
         expect(read).toHaveBeenCalledTimes(4);
@@ -171,7 +164,7 @@ describe('Automatic Session naming while the transcript settles', () => {
 describe('Automatic Session naming when the first turn starts', () => {
     it('names the Session from the opening request before the turn finishes', async () => {
         const f = await fixture();
-        vi.spyOn(agentFunctions, 'readAgentTitleMessages').mockResolvedValue(USER_ONLY);
+        vi.spyOn(agentFunctions, 'readAgentTitleContext').mockResolvedValue(USER_ONLY);
         const generate = vi.spyOn(f.agents, 'generateTitle').mockResolvedValue('Greeting');
         f.startTurn();
         await vi.waitFor(() => expect(f.database.getSession(f.sessionId)?.title).toBe('Greeting'));
@@ -186,7 +179,7 @@ describe('Automatic Session naming when the first turn starts', () => {
         vi.useFakeTimers();
         const f = await fixture();
         const read = vi
-            .spyOn(agentFunctions, 'readAgentTitleMessages')
+            .spyOn(agentFunctions, 'readAgentTitleContext')
             .mockResolvedValueOnce(EMPTY)
             .mockResolvedValue(USER_ONLY);
         const generate = vi.spyOn(f.agents, 'generateTitle').mockResolvedValue('Greeting');
@@ -203,7 +196,7 @@ describe('Automatic Session naming when the first turn starts', () => {
 
     it('leaves a request without a subject to the completed turn, without a cooldown', async () => {
         const f = await fixture();
-        vi.spyOn(agentFunctions, 'readAgentTitleMessages')
+        vi.spyOn(agentFunctions, 'readAgentTitleContext')
             .mockResolvedValueOnce(USER_ONLY)
             .mockResolvedValue(WITH_REPLY);
         const generate = vi
@@ -221,7 +214,7 @@ describe('Automatic Session naming when the first turn starts', () => {
 
     it('replays a turn that finishes while the opening attempt is still generating', async () => {
         const f = await fixture();
-        vi.spyOn(agentFunctions, 'readAgentTitleMessages')
+        vi.spyOn(agentFunctions, 'readAgentTitleContext')
             .mockResolvedValueOnce(USER_ONLY)
             .mockResolvedValue(WITH_REPLY);
         const opening = Promise.withResolvers<string>();
@@ -241,7 +234,7 @@ describe('Automatic Session naming when the first turn starts', () => {
         vi.useFakeTimers();
         const f = await fixture();
         const read = vi
-            .spyOn(agentFunctions, 'readAgentTitleMessages')
+            .spyOn(agentFunctions, 'readAgentTitleContext')
             .mockResolvedValueOnce(EMPTY)
             .mockResolvedValue(WITH_REPLY);
         vi.spyOn(f.agents, 'generateTitle').mockResolvedValue('Greeting');
@@ -262,7 +255,7 @@ describe('Automatic Session naming when the first turn starts', () => {
         const f = await fixture();
         const opening = Promise.withResolvers<typeof EMPTY>();
         const read = vi
-            .spyOn(agentFunctions, 'readAgentTitleMessages')
+            .spyOn(agentFunctions, 'readAgentTitleContext')
             .mockReturnValueOnce(opening.promise)
             .mockResolvedValue(USER_ONLY);
         f.startTurn();

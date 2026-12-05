@@ -5,8 +5,12 @@ import { expandLaunchArguments } from '@caxri/utils';
 
 import type { AgentProviderDescriptor } from '../../contract';
 import { isOpaqueAgentSessionId } from '../../contract';
+import { agentTitleContextFromMessages } from '../../title/context';
+import { AGENT_TITLE_SYSTEM_INSTRUCTIONS } from '../../title/generation';
+import { readAntigravityConversation } from './conversation-database';
 import { antigravityDelegationAdapter } from './delegation';
 import { antigravityHookAdapter } from './hooks';
+import { generateAntigravityLowCostText } from './low-cost-generation';
 import { antigravityConversationPath } from './paths';
 import { readAntigravityState } from './state';
 
@@ -31,6 +35,25 @@ const CONFLICTING_ARGUMENTS = new Set([
 export const antigravityProvider: AgentProviderDescriptor = {
     id: 'antigravity',
     delegation: antigravityDelegationAdapter,
+    generateTitle: (context) =>
+        generateAntigravityLowCostText(
+            context,
+            AGENT_TITLE_SYSTEM_INSTRUCTIONS,
+            'Automatic Session naming',
+        ),
+    /**
+     * The conversation is a SQLite record, not a line-oriented transcript, so its visible messages come from the same
+     * decoder the Chat history and delegation readers use.
+     */
+    readTitleContext: (agentSessionId, environment) => {
+        if (!isOpaqueAgentSessionId(agentSessionId)) return Promise.resolve(undefined);
+        const conversation = readAntigravityConversation(
+            antigravityConversationPath(environment, agentSessionId),
+        );
+        return Promise.resolve(
+            conversation && agentTitleContextFromMessages(conversation.messages),
+        );
+    },
     hooks: antigravityHookAdapter,
     readState: readAntigravityState,
     resumeArguments: (sessionId) => [...agentProviderCatalog.antigravity.resumeArgs, sessionId],

@@ -165,12 +165,7 @@ describe('Automatic Session rename synchronization', () => {
     it('reports a sandbox conflict once and retries only after a new launch', async () => {
         const f = await fixture();
         vi.useFakeTimers();
-        vi.spyOn(agentFunctions, 'locateAgentTranscript').mockResolvedValue({
-            baseRoot: f.directory,
-            root: f.directory,
-            path: join(f.directory, 'fixture.jsonl'),
-        });
-        vi.spyOn(agentFunctions, 'readAgentTitleMessages').mockResolvedValue({
+        vi.spyOn(agentFunctions, 'readAgentTitleContext').mockResolvedValue({
             opening: [
                 { role: 'user', text: 'Fixture request' },
                 { role: 'assistant', text: 'Fixture reply' },
@@ -224,12 +219,7 @@ describe('Automatic Session rename synchronization', () => {
     it('retains a useful completed turn received during the cooldown after repeated SKIP answers', async () => {
         const f = await fixture();
         vi.useFakeTimers();
-        vi.spyOn(agentFunctions, 'locateAgentTranscript').mockResolvedValue({
-            baseRoot: f.directory,
-            root: f.directory,
-            path: join(f.directory, 'fixture.jsonl'),
-        });
-        vi.spyOn(agentFunctions, 'readAgentTitleMessages').mockResolvedValue({
+        vi.spyOn(agentFunctions, 'readAgentTitleContext').mockResolvedValue({
             opening: [
                 { role: 'user', text: 'Fix title synchronization' },
                 { role: 'assistant', text: 'The native title precedence was wrong' },
@@ -294,12 +284,7 @@ describe('Automatic Session rename synchronization', () => {
 
     it('retains a newer completed turn while an older generation is being cancelled', async () => {
         const f = await fixture();
-        vi.spyOn(agentFunctions, 'locateAgentTranscript').mockResolvedValue({
-            baseRoot: f.directory,
-            root: f.directory,
-            path: join(f.directory, 'fixture.jsonl'),
-        });
-        vi.spyOn(agentFunctions, 'readAgentTitleMessages').mockResolvedValue({
+        vi.spyOn(agentFunctions, 'readAgentTitleContext').mockResolvedValue({
             opening: [
                 { role: 'user', text: 'Fix title synchronization' },
                 { role: 'assistant', text: 'The native title precedence was wrong' },
@@ -343,12 +328,7 @@ describe('Automatic Session rename synchronization', () => {
 
     it('discards a generated result when the user renames during generation', async () => {
         const f = await fixture();
-        vi.spyOn(agentFunctions, 'locateAgentTranscript').mockResolvedValue({
-            baseRoot: f.directory,
-            root: f.directory,
-            path: join(f.directory, 'fixture.jsonl'),
-        });
-        vi.spyOn(agentFunctions, 'readAgentTitleMessages').mockResolvedValue({
+        vi.spyOn(agentFunctions, 'readAgentTitleContext').mockResolvedValue({
             opening: [
                 { role: 'user', text: 'Fix title synchronization' },
                 { role: 'assistant', text: 'The native title precedence was wrong' },
@@ -395,12 +375,7 @@ describe('Automatic Session rename synchronization', () => {
         const f = await fixture();
         const second = f.addSession();
         const third = f.addSession();
-        vi.spyOn(agentFunctions, 'locateAgentTranscript').mockResolvedValue({
-            baseRoot: f.directory,
-            root: f.directory,
-            path: join(f.directory, 'fixture.jsonl'),
-        });
-        vi.spyOn(agentFunctions, 'readAgentTitleMessages').mockResolvedValue({
+        vi.spyOn(agentFunctions, 'readAgentTitleContext').mockResolvedValue({
             opening: [
                 { role: 'user', text: 'Fix title synchronization' },
                 { role: 'assistant', text: 'The native title precedence was wrong' },
@@ -627,12 +602,7 @@ describe('Automatic Session naming sandbox suppression', () => {
         isCurrentLaunch: (terminalId: string, launchId: string) => boolean = () => true,
     ) {
         const f = await fixture();
-        vi.spyOn(agentFunctions, 'locateAgentTranscript').mockResolvedValue({
-            baseRoot: f.directory,
-            root: f.directory,
-            path: join(f.directory, 'fixture.jsonl'),
-        });
-        vi.spyOn(agentFunctions, 'readAgentTitleMessages').mockResolvedValue({
+        vi.spyOn(agentFunctions, 'readAgentTitleContext').mockResolvedValue({
             opening: [
                 { role: 'user', text: 'Fixture request' },
                 { role: 'assistant', text: 'Fixture reply' },

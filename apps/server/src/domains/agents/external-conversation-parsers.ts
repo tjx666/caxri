@@ -10,7 +10,7 @@ import { resolveCodexStateDirectories } from './providers/codex/paths';
 import type { SqliteColumn } from './providers/codex/state-databases';
 import { findCodexStateDatabases } from './providers/codex/state-databases';
 import { readAntigravityCandidate } from './session-search/antigravity-candidate';
-import { extractAgentTitleMessage } from './title-generation';
+import { extractAgentTitleMessage } from './title/context';
 import type { HeadReadOutcome } from './transcript-head-reader';
 import {
     HEAD_BUDGET_BYTES,

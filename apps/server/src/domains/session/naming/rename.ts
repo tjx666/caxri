@@ -185,6 +185,64 @@ export class SessionRenameService {
     }
 
     /**
+     * The automatic write for a provider Caxri names but cannot rename (Antigravity): the title lands only in Caxri.
+     * The caller's `canApply` already fences the exact Terminal, conversation, provider, root, launch, and manual
+     * revision, and the queue orders it against a manual rename. Completing the naming state is what keeps the
+     * provider's own automatic title from replacing this one on the next metadata probe (`agent-identity.ts`).
+     */
+    private renameAutomaticallyLocally(
+        sessionId: string,
+        target: AgentRenameTarget,
+        title: string,
+        canApply: () => boolean,
+        signal: AbortSignal,
+    ): boolean {
+        if (
+            signal.aborted ||
+            !canApply() ||
+            this.database.getSession(sessionId)?.titleMode !== 'automatic'
+        )
+            return false;
+        const state = this.database.automaticSessionNaming(sessionId);
+        if (state?.status === 'complete' || state?.status === 'stopped') return false;
+        if (
+            state &&
+            (state.agentSessionId !== target.agentSessionId ||
+                state.terminalId !== target.terminalId ||
+                state.cwd !== target.cwd ||
+                state.provider !== target.provider)
+        ) {
+            this.database.setAutomaticSessionNaming(sessionId, {
+                ...state,
+                status: 'stopped',
+                updatedAt: Date.now(),
+            });
+            return false;
+        }
+        const applied = this.database.setAutomaticSessionNaming(
+            sessionId,
+            {
+                ...target,
+                title,
+                previousTitle: this.database.getSession(sessionId)?.title,
+                status: 'complete',
+                updatedAt: Date.now(),
+            },
+            title,
+        );
+        if (applied)
+            this.emit({
+                event: 'state.changed',
+                payload: {
+                    kind: 'records',
+                    sessionIds: [sessionId],
+                    terminalIds: [target.terminalId],
+                },
+            });
+        return applied;
+    }
+
+    /**
      * Retires in-memory manual ownership for a Session whose durable record is about to be deleted.
      *
      * In-flight manual provider work remains owned by the rename queue. Deletion does not cancel a user-requested
@@ -210,6 +268,12 @@ export class SessionRenameService {
         signal: AbortSignal,
         expectedNativeTitle?: string,
     ): Promise<boolean> {
+        if (!agentProviderCatalog[target.provider].capabilities.nativeRename)
+            return this.queue.run(sessionId, () =>
+                Promise.resolve(
+                    this.renameAutomaticallyLocally(sessionId, target, title, canApply, signal),
+                ),
+            );
         return this.queue.run(sessionId, async () => {
             const isEligible = async (): Promise<boolean> => {
                 if (

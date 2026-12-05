@@ -5,14 +5,17 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-    buildAgentTitlePrompt,
+    agentTitleContextFromMessages,
     extractAgentTitleMessage,
+    readAgentTitleMessages,
+} from '../title/context';
+import {
+    buildAgentTitlePrompt,
     hasTitleNamingMaterial,
     normalizeGeneratedAgentTitle,
-    readAgentTitleMessages,
     requiredAgentTitleLanguage,
     sampleAgentTitle,
-} from '../title-generation';
+} from '../title/generation';
 import type { AgentTranscriptLocation } from '../transcript-security';
 
 describe('Session title material', () => {
@@ -517,6 +520,36 @@ describe('Session title transcript reading', () => {
         expect(context.opening[0]?.text).toBe([...text].slice(0, 1600).join(''));
         expect(context.opening[0]?.text).not.toContain('�');
         await rm(location.baseRoot, { force: true, recursive: true });
+    });
+});
+
+describe('Session title material from decoded messages', () => {
+    it('splits a provider record into the opening request and the latest exchange like a transcript', () => {
+        const context = agentTitleContextFromMessages([
+            { role: 'assistant', text: 'Startup banner' },
+            { role: 'user', text: '排查状态页排序问题' },
+            { role: 'assistant', text: '' },
+            { role: 'assistant', text: '我先看排序逻辑。' },
+            ...Array.from({ length: 8 }, (_, index) => ({
+                role: index % 2 === 0 ? ('user' as const) : ('assistant' as const),
+                text: `turn ${index}`,
+            })),
+        ]);
+        expect(context.opening).toEqual([
+            { role: 'user', text: '排查状态页排序问题' },
+            { role: 'assistant', text: '我先看排序逻辑。' },
+        ]);
+        expect(context.recent.map((message) => message.text)).toEqual([
+            'turn 2',
+            'turn 3',
+            'turn 4',
+            'turn 5',
+            'turn 6',
+            'turn 7',
+        ]);
+        expect(buildAgentTitlePrompt(context)).toContain(
+            '<title_language>Chinese</title_language>',
+        );
     });
 });
 
