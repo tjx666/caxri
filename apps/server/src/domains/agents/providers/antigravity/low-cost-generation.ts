@@ -133,8 +133,11 @@ export async function generateAntigravityLowCostText(
         context.version,
         ANTIGRAVITY_LOW_COST_GENERATION_MINIMUM_VERSION,
     );
-    const environment = await agentCommandEnvironment(context.environment);
-    const isolatedDirectory = await mkdtemp(join(tmpdir(), ANTIGRAVITY_SCRATCH_FOLDER_PREFIX));
+    const scratchTemplate = join(tmpdir(), ANTIGRAVITY_SCRATCH_FOLDER_PREFIX);
+    const [environment, isolatedDirectory] = await Promise.all([
+        agentCommandEnvironment(context.environment),
+        mkdtemp(scratchTemplate),
+    ]);
     try {
         const sandbox = await prepareLowCostSandbox({
             projectDirectory: context.cwd,
