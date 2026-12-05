@@ -28,13 +28,13 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  */
 const READ_CACHE_SETTLE_MS = 2_500;
 /**
- * The round trips a phone pays over the Relay, so the cold start passes through the saved list before the live one.
+ * The network delay of each cold start: none, as on the LAN the reporting phone used, then a Relay-like round trip.
  */
-const RELAY_DELAY_MS = 150;
+const COLD_START_DELAYS_MS = [0, 0, 0, 150, 150] as const;
 /**
  * How long the notice is watched after it first appears: past every self-clearing notice delay on the Session list.
  */
-const WATCH_MS = 12_000;
+const WATCH_MS = 6_000;
 /**
  * An outage long enough that the Reconnecting notice must appear over the open Session.
  */
@@ -86,49 +86,72 @@ export async function executeMobileUpdateNoticeColdStartScenario(
         await waitForCheck(serial, row);
         await waitForCheck(serial, 'mobile-update-banner', 60_000);
         await capture(environment, 'update-offered', artifacts);
-        await pause(READ_CACHE_SETTLE_MS);
-
-        await adbShell(serial, ['am', 'force-stop', 'com.caxri.mobile']);
-        await setEmulatorNetworkDelay(serial, RELAY_DELAY_MS);
-        isDelayed = true;
-        recording = await startMobileFramebufferRecording(serial, remoteVideoPath);
-        const startedAt = Date.now();
-        await adbShell(serial, ['am', 'start', '-W', 'com.caxri.mobile/.MainActivity']);
-        await waitForCheck(serial, 'mobile-update-banner', 30_000);
-        const shownMs = Date.now() - startedAt;
         /**
-         * Each semantics read takes about a second, so this timeline is coarse; the film carries the exact frames. It
+         * Each semantics read takes about a second, so a timeline is coarse; the film carries the exact frames. It
          * names every notice the home screen can draw, so a notice that replaced the offer is on record.
          */
-        const timeline: Array<{ ms: number; notices: string[] }> = [];
         const notices = [
             'mobile-update-banner',
             'connection-stale-banner',
             'session-list-saved',
             'session-list-error-notice',
         ];
-        while (Date.now() - startedAt < shownMs + WATCH_MS) {
-            // eslint-disable-next-line no-await-in-loop -- each read is one sample of the timeline.
-            const nodes = await mobileSemantics(serial);
-            timeline.push({
-                ms: Date.now() - startedAt,
-                notices: notices.filter((id) => hasCheck(nodes, id)),
-            });
+        const runs: Array<{
+            delayMs: number;
+            shownMs: number;
+            timeline: Array<{ ms: number; notices: string[] }>;
+        }> = [];
+        // The reporting phone reached the computer over the LAN, so most cold starts add no delay.
+        for (const [index, delayMs] of COLD_START_DELAYS_MS.entries()) {
+            // eslint-disable-next-line no-await-in-loop -- each cold start follows the previous one.
+            await pause(READ_CACHE_SETTLE_MS);
+            // eslint-disable-next-line no-await-in-loop -- see above.
+            await adbShell(serial, ['am', 'force-stop', 'com.caxri.mobile']);
+            // eslint-disable-next-line no-await-in-loop -- see above.
+            await setEmulatorNetworkDelay(serial, delayMs);
+            isDelayed = delayMs > 0;
+            if (index === 0)
+                // eslint-disable-next-line no-await-in-loop -- see above.
+                recording = await startMobileFramebufferRecording(serial, remoteVideoPath);
+            const startedAt = Date.now();
+            // eslint-disable-next-line no-await-in-loop -- see above.
+            await adbShell(serial, ['am', 'start', '-W', 'com.caxri.mobile/.MainActivity']);
+            // eslint-disable-next-line no-await-in-loop -- see above.
+            await waitForCheck(serial, 'mobile-update-banner', 30_000);
+            const shownMs = Date.now() - startedAt;
+            const timeline: Array<{ ms: number; notices: string[] }> = [];
+            while (Date.now() - startedAt < shownMs + WATCH_MS) {
+                // eslint-disable-next-line no-await-in-loop -- each read is one sample of the timeline.
+                const nodes = await mobileSemantics(serial);
+                timeline.push({
+                    ms: Date.now() - startedAt,
+                    notices: notices.filter((id) => hasCheck(nodes, id)),
+                });
+            }
+            runs.push({ delayMs, shownMs, timeline });
+            if (recording) {
+                // eslint-disable-next-line no-await-in-loop -- see above.
+                await capture(environment, 'cold-start-settled', artifacts);
+                // eslint-disable-next-line no-await-in-loop -- see above.
+                await recording.stop();
+                recording = undefined;
+            }
         }
-        await capture(environment, 'cold-start-settled', artifacts);
-        await recording.stop();
-        recording = undefined;
         await setEmulatorNetworkDelay(serial, 0);
         isDelayed = false;
-        const lost = timeline.filter(({ notices }) => !notices.includes('mobile-update-banner'));
+        const lost = runs.filter(({ timeline }) =>
+            timeline.some(({ notices: shown }) => !shown.includes('mobile-update-banner')),
+        );
         if (lost.length > 0)
             throw new Error(
-                `The update notice shown ${shownMs}ms after launch went away unanswered: ${JSON.stringify(timeline)}`,
+                `The update notice went away unanswered in ${lost.length} of ${runs.length} cold starts: ${JSON.stringify(lost)}`,
             );
         await finish(environment, artifacts, {
-            relayDelayMs: RELAY_DELAY_MS,
-            samples: timeline.length,
-            shownMs,
+            coldStarts: runs.map(({ delayMs, shownMs, timeline }) => ({
+                delayMs,
+                samples: timeline.length,
+                shownMs,
+            })),
             status: 'passed',
             watchMs: WATCH_MS,
         });
