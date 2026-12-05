@@ -12,14 +12,22 @@ const branchCandidatesSchema = z.array(
         number: z.number().int().positive(),
         state: z.string(),
         isDraft: z.boolean().optional(),
+        isCrossRepository: z.boolean().optional(),
     }),
 );
 
 /**
  * Parses the `gh pr list --head=<branch>` discovery output: which pull requests a branch has, not their full state.
+ *
+ * `--head` filters by branch name only, so a contributor's fork PR from a same-named branch (an integration branch such
+ * as `canary` is the common case) matches too. Candidates GitHub reports as cross-repository are dropped, the same rule
+ * the Status panel applies in `external-status/github.ts`. Discovery always requests `isCrossRepository`, so an absent
+ * field only occurs in hand-written fixtures.
  */
 export function parseBranchCandidates(output: string): z.infer<typeof branchCandidatesSchema> {
-    return branchCandidatesSchema.parse(JSON.parse(output));
+    return branchCandidatesSchema
+        .parse(JSON.parse(output))
+        .filter((candidate) => candidate.isCrossRepository !== true);
 }
 
 /**
