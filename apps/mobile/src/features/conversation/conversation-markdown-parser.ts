@@ -1,3 +1,4 @@
+import { allowFileLinks } from '@caxri/markdown/file-reference';
 import type { ASTNode, MarkdownParser } from '@ronradtke/react-native-markdown-display';
 import { parser } from '@ronradtke/react-native-markdown-display';
 import MarkdownIt from 'markdown-it';
@@ -11,8 +12,11 @@ import { QUOTE_INDEX } from './conversation-quote-text';
  *
  * It is built on the workspace's markdown-it rather than the library's `createMarkdownIt`: that bundles markdown-it 14,
  * whose linkify links bare domains and runs a URL on into the CJK text after it (`https://example.com/a。下一句`).
+ *
+ * {@link allowFileLinks} admits an Agent's `[a.ts:12](file:///abs/a.ts#L12)` citation, which markdown-it otherwise
+ * rejects, leaving the raw brackets and URL around the linked path.
  */
-const markdownIt = new MarkdownIt({ linkify: true, typographer: true });
+const markdownIt = allowFileLinks(new MarkdownIt({ linkify: true, typographer: true }));
 
 /**
  * Markdown-it 15 types an attribute value as `string | number`, while the library's token shape says `string`. The only

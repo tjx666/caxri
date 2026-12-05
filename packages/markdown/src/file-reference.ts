@@ -132,6 +132,19 @@ export function fileLinkTarget(destination: string): string | undefined {
 }
 
 /**
+ * Lets a markdown-it instance parse `file:` link destinations. Markdown-it refuses the scheme outright, which leaves an
+ * Agent's `[a.ts](file:///abs/a.ts#L12)` citation as literal source text. Allowing it only turns the citation into a
+ * link token; the host still passes the destination through {@link fileLinkTarget} before opening anything.
+ */
+export function allowFileLinks<Engine extends { validateLink: (url: string) => boolean }>(
+    engine: Engine,
+): Engine {
+    const validateLink = engine.validateLink.bind(engine);
+    engine.validateLink = (url) => /^file:/iu.test(url.trim()) || validateLink(url);
+    return engine;
+}
+
+/**
  * A path-shaped run inside prose. `\w` is ASCII-only, so a path written flush against CJK text (`修改了 src/a.ts，`) still
  * starts and ends at the path. {@link fileReferenceTarget} still decides whether a run is a file.
  */

@@ -43,6 +43,12 @@ const CITED_FILE_LINES = [
 const TABLE_SUMMARY_LINE = 'Updated app.ts and src/app.ts#L1-L2; see the plan below.';
 
 /**
+ * The `table` reply's `file://` citation paragraph as Android reads it: only the link's label, with none of the
+ * Markdown source (`[`, `](file:///...)`) left around it.
+ */
+const FILE_URL_CITATION_LINE = 'Checked src/app.ts:1-2 first.';
+
+/**
  * Where the `app.ts` link sits on that line, in dp from its left edge: past "Updated " (about 62 dp at the reply's 16
  * dp body type) and inside the six-character name.
  */
@@ -206,6 +212,7 @@ export async function executeMobileChatFileLinkScenario(
         });
         const summary = await waitForText(serial, TABLE_SUMMARY_LINE);
         await capture(environment, 'reply', artifacts);
+        await waitForText(serial, FILE_URL_CITATION_LINE);
 
         const display = await mobileDisplayState(serial);
         const scale =
@@ -226,6 +233,7 @@ export async function executeMobileChatFileLinkScenario(
 
         await finish(environment, artifacts, {
             citedLine: 2,
+            fileUrlCitation: 'rendered-as-link-label',
             replyLink: 'opened-at-cited-line',
             status: 'passed',
         });

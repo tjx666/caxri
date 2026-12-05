@@ -1,7 +1,12 @@
 import type { Env, Token } from 'markdown-it';
 import createMarkdownIt from 'markdown-it';
 
-import { fileLinkTarget, fileReferenceTarget, proseFileReferences } from './file-reference.js';
+import {
+    allowFileLinks,
+    fileLinkTarget,
+    fileReferenceTarget,
+    proseFileReferences,
+} from './file-reference.js';
 
 /**
  * Inline content of a {@link MarkdownBlock}. Every variant carries plain text only, so a host renders it as text nodes.
@@ -80,15 +85,7 @@ export interface MarkdownBlockOptions {
  * `html: true` is deliberate: with raw HTML disabled, markdown-it re-emits `<sub>` and friends as literal text, while
  * enabling it yields `html_inline` / `html_block` tokens this converter can drop. Nothing here ever emits HTML.
  */
-const engine = createMarkdownIt({ html: true, linkify: true, typographer: false });
-
-/**
- * Markdown-it refuses `file:` destinations outright, which would leave an Agent's `[a.ts](file:///abs/a.ts)` citation
- * as literal source. Allowing the scheme only lets it become a link token; {@link fileLinkTarget} still decides whether
- * it is kept, and nothing here ever emits it as an `href`.
- */
-const validateLink = engine.validateLink.bind(engine);
-engine.validateLink = (url) => /^file:/iu.test(url.trim()) || validateLink(url);
+const engine = allowFileLinks(createMarkdownIt({ html: true, linkify: true, typographer: false }));
 
 /**
  * Markdown-it has already rejected `javascript:`-style targets and normalized the URL. The host's external-link policy
