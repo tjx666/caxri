@@ -1,6 +1,6 @@
 {
     "name": "caxri.fixture",
-    "version": "0.0.201",
+    "version": "0.0.202",
     "private": true,
     "type": "module",
     "main": "./dist/extension.js",
@@ -13,7 +13,7 @@
         "caxri": "workspace:*"
     },
     "engines": {
-        "caxri": "^0.0.201"
+        "caxri": "^0.0.202"
     },
     "caxri": {
         "capabilities": [
