@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { execFileAsync } from '@caxri/system';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { changedPathsBetween, resolveRebindHead } from '../rebind-delta';
+import { changedPathsBetween, resolveCommit, resolveRebindHead } from '../rebind-delta';
 
 const gitRoot = { path: '' };
 
@@ -89,5 +89,11 @@ describe('changedPathsBetween', () => {
             changedPaths: ['apps/desktop/ship.ts'],
             commit: after,
         });
+    });
+
+    it('resolves the short SHA an init round freezes to the full commit id', async () => {
+        const head = await commit('seed');
+
+        await expect(resolveCommit(head.slice(0, 9), gitRoot.path)).resolves.toBe(head);
     });
 });

@@ -16,7 +16,7 @@ import { verifyTerminalFixturePreflightReceipt } from './fixture-preflight';
 import { validateReportMediaEvidence } from './media-integrity';
 import { validateMobileCaseEvidence } from './mobile-report';
 import { validatePlanFixtureDeclarations } from './plan-fixtures';
-import { resolveRebindHead } from './rebind-delta';
+import { resolveOptionalCommit, resolveRebindHead } from './rebind-delta';
 import {
     BLOCKED_REASONS,
     isLifecycleReceipt,
@@ -604,7 +604,7 @@ async function main(argv: string[]): Promise<void> {
         }
         const path = await initializeReport({
             branch: option('branch'),
-            commit: option('commit'),
+            commit: await resolveOptionalCommit(option('commit')),
             directory,
             entry,
             plan: await readPlan(planPath),

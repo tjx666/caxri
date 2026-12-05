@@ -126,7 +126,6 @@ export async function executeMobileChatScrollbackScenario(
         mode: 'agent-chat',
         serial,
     });
-    let isDelayed = false;
     let recording: Awaited<ReturnType<typeof startMobileFramebufferRecording>> | undefined;
     try {
         const chat = fixture.agentChat;
@@ -151,7 +150,6 @@ export async function executeMobileChatScrollbackScenario(
         await capture(environment, 'opened', artifacts);
         recording = await startMobileFramebufferRecording(serial, remoteVideoPath);
         await setEmulatorNetworkDelay(serial, PAGE_DELAY_MS);
-        isDelayed = true;
         const band = {
             bottom: Math.floor(height * 0.55),
             left: 0,
@@ -194,7 +192,6 @@ export async function executeMobileChatScrollbackScenario(
             if (settled !== lifted || changedSamples > 0) moves.push({ changedSamples, drag });
         }
         await setEmulatorNetworkDelay(serial, 0);
-        isDelayed = false;
         await capture(environment, 'scrolled-back', artifacts);
         await recording.stop();
         recording = undefined;
@@ -219,7 +216,7 @@ export async function executeMobileChatScrollbackScenario(
             status: 'passed',
         });
     } finally {
-        if (isDelayed) await setEmulatorNetworkDelay(serial, 0);
+        await setEmulatorNetworkDelay(serial, 0);
         await recording?.stop();
         await fixture.stop();
     }

@@ -122,7 +122,6 @@ export async function executeMobileUpdateNoticeColdStartScenario(
         serial,
     });
     let recording: Awaited<ReturnType<typeof startMobileFramebufferRecording>> | undefined;
-    let isDelayed = false;
     try {
         if (!fixture.allowedSessionId) throw new Error('Chat fixture is unavailable');
         await fixture.pair();
@@ -152,10 +151,8 @@ export async function executeMobileUpdateNoticeColdStartScenario(
             // eslint-disable-next-line no-await-in-loop -- see above.
             await adbShell(serial, ['am', 'force-stop', 'com.caxri.mobile']);
 
-            // Clearing a delay that was never set fails, so only a set delay is ever cleared.
             // eslint-disable-next-line no-await-in-loop -- see above.
-            if (isDelayed || delayMs > 0) await setEmulatorNetworkDelay(serial, delayMs);
-            isDelayed = delayMs > 0;
+            await setEmulatorNetworkDelay(serial, delayMs);
             if (index === 0)
                 // eslint-disable-next-line no-await-in-loop -- see above.
                 recording = await startMobileFramebufferRecording(serial, remoteVideoPath);
@@ -183,8 +180,6 @@ export async function executeMobileUpdateNoticeColdStartScenario(
                 recording = undefined;
             }
         }
-        if (isDelayed) await setEmulatorNetworkDelay(serial, 0);
-        isDelayed = false;
         const lost = runs.filter(({ timeline }) =>
             timeline.some(({ notices: shown }) => !shown.includes('mobile-update-banner')),
         );
@@ -202,7 +197,7 @@ export async function executeMobileUpdateNoticeColdStartScenario(
             watchMs: WATCH_MS,
         });
     } finally {
-        if (isDelayed) await setEmulatorNetworkDelay(serial, 0);
+        await setEmulatorNetworkDelay(serial, 0);
         await recording?.stop();
         await fixture.stop();
         await rm(updateDirectory, { force: true, recursive: true });

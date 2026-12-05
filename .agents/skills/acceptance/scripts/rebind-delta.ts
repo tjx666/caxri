@@ -7,7 +7,15 @@ import { PROJECT_ROOT } from './report-paths';
  */
 const COMMIT_PEEL = '^{commit}';
 
-async function resolveCommit(revision: string, gitRoot: string): Promise<string> {
+/**
+ * Resolves a revision to its full object id. A frozen report commit is always stored in full, because the mobile runner
+ * compares it with `git rev-parse HEAD`: a short SHA stored as given passes `init` and then fails every case run with a
+ * commit mismatch.
+ */
+export async function resolveCommit(
+    revision: string,
+    gitRoot: string = PROJECT_ROOT,
+): Promise<string> {
     try {
         const { stdout } = await execFileAsync(
             'git',
@@ -22,6 +30,15 @@ async function resolveCommit(revision: string, gitRoot: string): Promise<string>
             cause: error,
         });
     }
+}
+
+/**
+ * `init`'s optional `--commit`, resolved to its full object id when given.
+ */
+export async function resolveOptionalCommit(
+    revision: string | undefined,
+): Promise<string | undefined> {
+    return revision === undefined ? undefined : resolveCommit(revision);
 }
 
 /**
