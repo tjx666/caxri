@@ -69,13 +69,18 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         maxWidth: '100%',
     },
+    /**
+     * `zIndex` stays above every in-screen layer, including the Session header's `zIndex: 2`. The screen's wrapper
+     * Views carry only layout, so Fabric flattens them and the header ends up a sibling of this host; with `zIndex: 1`
+     * Android drew the header (and its title) over the Reconnecting capsule.
+     */
     host: {
         alignItems: 'center',
         left: 0,
         paddingHorizontal: mobileSpace.lg,
         position: 'absolute',
         right: 0,
-        zIndex: 1,
+        zIndex: 10,
     },
 });
 
