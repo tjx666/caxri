@@ -45,6 +45,7 @@ import {
     finishedTurnOperations,
     promptBlocks,
     proposedPlanItem,
+    startedTurnEvent,
     userMessageItem,
 } from './turn-operations';
 import { AcpUpdates, stopReasonStatus } from './updates';
@@ -180,7 +181,7 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         );
     }
 
-    private beginTurn(turnId: string, isCompaction: boolean): void {
+    private beginTurn(turnId: string, isCompaction: boolean, prompt: string): void {
         const sessionId = this.requireSessionId();
         if (!this.isSessionBound) {
             this.isSessionBound = true;
@@ -197,11 +198,7 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         };
         const snapshot = this.options.read();
         this.options.apply([startedTurnOperation(snapshot, turnId)]);
-        this.options.lifecycle({
-            phase: 'turnStarted',
-            agentSessionId: sessionId,
-            agentTurnId: turnId,
-        });
+        this.options.lifecycle(startedTurnEvent(sessionId, turnId, prompt));
     }
 
     private finishTurn(
@@ -472,7 +469,7 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
     ): void {
         const connection = this.requireConnection();
         const turnId = queuedPromptUuid(options.delivery);
-        this.beginTurn(turnId, isCompaction);
+        this.beginTurn(turnId, isCompaction, text);
         if (!isHidden)
             this.options.apply([
                 {

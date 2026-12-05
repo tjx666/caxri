@@ -5,8 +5,8 @@ status: current
 
 # Visible Agent delegation
 
-Visible delegation runs a task in a managed Claude, Codex, Grok, or Antigravity Terminal (a Claude or Codex child opens as an
-Agent Chat while Open Agents in Chat is on; see [Agent Chat children](#agent-chat-children)), in a sibling pane of the caller's
+Visible delegation runs a task in a managed Claude, Codex, Grok, or Antigravity Terminal (a Claude, Codex, or Antigravity child opens
+as an Agent Chat while Open Agents in Chat is on; see [Agent Chat children](#agent-chat-children)), in a sibling pane of the caller's
 Session or in a new Session the caller creates for it (see
 [Start work in a new Session](#start-work-in-a-new-session)). Wide caller panes split right; narrow or
 tall panes split down. The existing active pane
@@ -1281,7 +1281,7 @@ active turn and input epoch are exact. A refusal carries a closed `reason`:
 
 ## Agent Chat children
 
-With `session.openAgentsInChat` on, a new Claude Code or Codex child opens as an
+With `session.openAgentsInChat` on, a new Claude Code, Codex, or Antigravity child opens as an
 [Agent Chat](agent-chat.md) instead of a PTY Terminal (`delegationChildLaunch` in
 `apps/server/src/domains/agent-delegation/chat-child.ts`). Grok Build children, and every child
 while the setting is off, keep the PTY. The setting is read when the task is admitted.
@@ -1292,7 +1292,7 @@ needs `transcript`, `approve`, or the child's questions; choose `terminal` for T
 Terminal child has no `transcript` (`not_chat`) and no parent approval, though it can still ask
 questions through the CLI. A forced `chat` works with the setting off. It is refused at admission with
 `UNAVAILABLE` and reason `forced_chat_unavailable`, never downgraded, when the provider's Chat cannot
-carry the task (Grok Build, Antigravity) or this Server has no Agent Chat; the check runs before the
+carry the task (Grok Build) or this Server has no Agent Chat; the check runs before the
 Session or worktree of `--new-session` exists. A forced `terminal` takes the unchanged PTY branch and
 still fails as `hooks_required` while the provider's hooks are off. `--surface` is a new-task option:
 `--follow-up`, `--resume`, and `--continue-handover` keep the surface of the Terminal they continue and
@@ -1309,7 +1309,7 @@ default surface.
   first starts it with that launch and dispatch joins that start. Later starts of the same Chat in
   this Server Core (restart, return from idle suspension) keep the frozen settings.
 - **Pointer and correlation.** The fixed task pointer is the Chat's first message instead of an
-  argument. A Claude Code or Codex Chat reports `turnStarted` with the SHA-256 of the exact message
+  argument. A Claude Code, Codex, or Antigravity Chat reports `turnStarted` with the SHA-256 of the exact message
   that opened the turn, digested when the turn starts, and Claude Code's `turnFinished` carries the
   digest of the turn's final assistant message. The launch, session, turn and prompt-digest checks
   are the same as for a PTY child, except that a turn Claude Code starts on its own after background

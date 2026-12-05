@@ -109,9 +109,14 @@ describe('forced child surface', () => {
         expect(resolveChildSurface(on, 'grok', 'pty')).toBe('pty');
     });
 
+    it('opens an Antigravity child as a Chat, by setting or by force', () => {
+        expect(resolveChildSurface(on, 'antigravity', undefined)).toBe('chat');
+        expect(resolveChildSurface(off, 'antigravity', 'chat')).toBe('chat');
+        expect(resolveChildSurface(off, 'antigravity', undefined)).toBe('pty');
+    });
+
     it.each([
         ['a provider whose Chat cannot carry the task', 'grok', on],
-        ['an Agent without Chat support', 'antigravity', on],
         ['a Server without Agent Chat', 'claude', noChat],
     ] as const)(
         'refuses a forced Chat for %s instead of downgrading',

@@ -87,6 +87,35 @@ describe('AgentChatService as a delegated child', () => {
         expect(delegation.humanInput).not.toHaveBeenCalled();
     });
 
+    it('correlates an Antigravity child by the digest of its pointer turn and reads the answer', async () => {
+        const delegation = hooks();
+        const { service, signals, terminal, until } = await fixture({
+            provider: 'antigravity',
+            delegation,
+        });
+        service.delegation.prepareStart(terminal.id, {
+            launch: defaultAgentProviderSettings.antigravity.launch,
+            delegationId: 'd-1',
+        });
+
+        await service.start(terminal.id);
+        const launchId = service.delegation.liveLaunchId(terminal.id);
+        expect(delegation.bindLaunch).toHaveBeenCalledWith(terminal.id, launchId, 'd-1');
+
+        await service.send(terminal.id, { text: POINTER }, 'queue', 'delegation');
+        const snapshot = await until(
+            (current) => current.turns.at(-1)?.status === 'completed' && !current.activeTurnId,
+        );
+        const started = signals.find((signal) => signal.phase === 'turnStarted');
+        expect(started).toMatchObject({ launchId, agentPromptDigest: digest(POINTER) });
+        const turn = service.delegation.turnAnswer(terminal.id, started?.agentTurnId ?? '');
+        expect(chatDelegationCompletion({} as StoredAgentDelegation, turn)).toEqual({
+            kind: 'answer',
+            text: `You said: ${POINTER} (gemini-fake-flash, high)`,
+            messageId: snapshot.items.at(-1)?.id,
+        });
+    });
+
     it('opens a Claude Code child on the conversation id the task was admitted with and digests its answer', async () => {
         const delegation = hooks();
         const { database, service, signals, terminal, until } = await fixture({
