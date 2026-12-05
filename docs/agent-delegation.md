@@ -241,7 +241,11 @@ user asks to start or hand off work in another Session or Project, tells it to r
 (`packages/protocol/src/configuration/agent-session-instructions.ts`). Two settings under
 Settings › Agents shape it. `agents.sessionInstructions.includeBuiltIn` (on by default) adds
 Caxri's built-in text and a line naming the interface language; the text lives in code, never in
-`settings.jsonc`, so every profile follows the installed version's wording.
+`settings.jsonc`, so every profile follows the installed version's wording. The built-in text
+names the `second-opinion`, `review`, and `x-search` types but not `computer-use`:
+`agents.sessionInstructions.computerUse` (off by default) adds that pointer, because an Agent
+with its own desktop tools, such as the `agent-desktop` CLI, could not tell whether they counted
+and delegated work it could do itself. An explicit ask still reaches the type either way.
 `agents.sessionInstructions.custom` is the user's own text, appended after it; turning the first
 off and leaving the second empty adds nothing. Each delivery reads the current values, so an edit
 reaches Agents started afterward. A Terminal Agent receives it as `additionalContext` from a

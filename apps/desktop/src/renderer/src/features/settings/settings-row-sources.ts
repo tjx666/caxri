@@ -354,6 +354,7 @@ export const settingRowSources: SettingRowSource[] = [
         ]),
     },
     specRow('agents.sessionInstructions.includeBuiltIn', { advanced: true }),
+    specRow('agents.sessionInstructions.computerUse', { advanced: true }),
     specRow('agents.sessionInstructions.custom', { advanced: true }),
     specRow('agents.suggestLifecycleHooks', { advanced: true }),
     specRow('agents.notifications.enabled'),

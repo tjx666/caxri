@@ -58,7 +58,11 @@ describe('Agent Chat Endpoint', () => {
         });
         const { service, terminal, threadOpens, until } = await fixture({
             endpoint: lease,
-            sessionInstructions: () => ({ includeBuiltIn: false, custom: '  Reply in haiku.\n' }),
+            sessionInstructions: () => ({
+                includeBuiltIn: false,
+                includeComputerUse: false,
+                custom: '  Reply in haiku.\n',
+            }),
             displayLocale: () => 'zh-CN',
         });
         service.read(terminal.id);
@@ -75,7 +79,11 @@ describe('Agent Chat Endpoint', () => {
         });
         const { service, terminal, threadOpens, until } = await fixture({
             endpoint: lease,
-            sessionInstructions: () => ({ includeBuiltIn: true, custom: 'Reply in haiku.' }),
+            sessionInstructions: () => ({
+                includeBuiltIn: true,
+                includeComputerUse: false,
+                custom: 'Reply in haiku.',
+            }),
             displayLocale: () => 'zh-CN',
         });
         service.read(terminal.id);
@@ -92,7 +100,11 @@ describe('Agent Chat Endpoint', () => {
         });
         const { service, terminal, threadOpens, until } = await fixture({
             endpoint: lease,
-            sessionInstructions: () => ({ includeBuiltIn: false, custom: ' \n ' }),
+            sessionInstructions: () => ({
+                includeBuiltIn: false,
+                includeComputerUse: false,
+                custom: ' \n ',
+            }),
         });
         service.read(terminal.id);
         await until((snapshot) => snapshot.status === 'ready');

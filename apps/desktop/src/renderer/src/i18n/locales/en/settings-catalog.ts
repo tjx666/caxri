@@ -399,6 +399,9 @@ export const settingsCatalog = {
     'settings.agents.sessionInstructions.includeBuiltIn.title': 'Caxri Session instructions',
     'settings.agents.sessionInstructions.includeBuiltIn.description':
         "Add Caxri's built-in instructions after each Agent's own system prompt, so it knows it runs inside Caxri and how to start work in another Session. They update with Caxri; changes apply to Agents started afterward",
+    'settings.agents.sessionInstructions.computerUse.title': 'Suggest computer-use delegation',
+    'settings.agents.sessionInstructions.computerUse.description':
+        'Tell each Agent it can ask another Agent to operate a signed-in browser or desktop app when it has no computer-use tools of its own. Off by default, since an Agent with its own desktop tools may delegate work it could do itself; changes apply to Agents started afterward',
     'settings.agents.sessionInstructions.custom.title': 'Custom Session instructions',
     'settings.agents.sessionInstructions.custom.description':
         "Your own instructions, added after Caxri's. Leave empty to add nothing; changes apply to Agents started afterward",

@@ -307,6 +307,9 @@ export const appSettingsSchema = z.object({
     'agents.sessionInstructions.includeBuiltIn': booleanField(
         spec['agents.sessionInstructions.includeBuiltIn'],
     ),
+    'agents.sessionInstructions.computerUse': booleanField(
+        spec['agents.sessionInstructions.computerUse'],
+    ),
     /**
      * Not `nullableStringField`: prose is kept verbatim so its line breaks survive, and a whitespace-only value is
      * trimmed to nothing when used instead of making the whole settings file invalid.
