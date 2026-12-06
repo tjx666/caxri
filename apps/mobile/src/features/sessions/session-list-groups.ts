@@ -151,9 +151,15 @@ export const SESSION_LIST_TAP_SLOP_DP = 10;
 
 /**
  * Whether a touch that went down at `start` and came up at `end` (page coordinates, dp) is a tap rather than a drag.
+ * Non-finite coordinates fall back to a tap so synthetic or platform events without page coordinates are not
+ * swallowed.
  */
 export const isSessionListTap = (
     start: { pageX: number; pageY: number },
     end: { pageX: number; pageY: number },
 ): boolean =>
+    !Number.isFinite(start.pageX) ||
+    !Number.isFinite(start.pageY) ||
+    !Number.isFinite(end.pageX) ||
+    !Number.isFinite(end.pageY) ||
     Math.hypot(end.pageX - start.pageX, end.pageY - start.pageY) <= SESSION_LIST_TAP_SLOP_DP;

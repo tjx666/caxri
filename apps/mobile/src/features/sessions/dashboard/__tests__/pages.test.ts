@@ -1,7 +1,13 @@
 import type { MobileDashboardParameters, MobileDashboardResult } from '@caxri/protocol';
 import { describe, expect, it } from 'vitest';
 
-import { dashboardScopeKey, dashboardWants, readDashboardPages } from '../pages';
+import {
+    dashboardFirstPageBounds,
+    dashboardScopeKey,
+    dashboardWants,
+    isSameDashboardFirstPageBounds,
+    readDashboardPages,
+} from '../pages';
 
 type Row = MobileDashboardResult['sessions'][number];
 
@@ -101,7 +107,7 @@ describe('readDashboardPages', () => {
 });
 
 describe('dashboardWants', () => {
-    it('wants only groups revealed past the first page', () => {
+    it('wants only groups revealed past the first page when first-page bounds are unknown', () => {
         expect(
             dashboardWants({
                 attention: { revealedCount: 25 },
@@ -109,6 +115,58 @@ describe('dashboardWants', () => {
                 working: { isCollapsed: true },
             }),
         ).toEqual({ attention: 25 });
+    });
+
+    it('requests pages on the first reveal when the first read was truncated below a full page', () => {
+        const bounds = {
+            held: { pinned: 0, attention: 1, working: 2, idle: 2 },
+            totals: { pinned: 0, attention: 20, working: 2, idle: 30 },
+        };
+        expect(
+            dashboardWants(
+                {
+                    attention: { revealedCount: 11 },
+                    idle: { revealedCount: 12 },
+                    working: { revealedCount: 12 },
+                },
+                bounds,
+            ),
+        ).toEqual({ attention: 11, idle: 12 });
+    });
+
+    it('skips extra reads when the first page already holds every row or covers the reveal', () => {
+        const bounds = {
+            held: { pinned: 0, attention: 8, working: 0, idle: 15 },
+            totals: { pinned: 0, attention: 8, working: 0, idle: 30 },
+        };
+        expect(
+            dashboardWants(
+                {
+                    attention: { revealedCount: 15 },
+                    idle: { revealedCount: 15 },
+                },
+                bounds,
+            ),
+        ).toEqual({});
+        expect(dashboardWants({ idle: { revealedCount: 25 } }, bounds)).toEqual({ idle: 25 });
+    });
+
+    it('computes and compares first-page bounds from a first dashboard read', () => {
+        const bounds = dashboardFirstPageBounds({
+            groupTotals: { pinned: 0, attention: 20, working: 0, idle: 30 },
+            sessions: [row('a-0', 'needs-attention'), row('i-0', 'idle'), row('i-1', 'idle')],
+        });
+        expect(bounds).toEqual({
+            held: { pinned: 0, attention: 1, working: 0, idle: 2 },
+            totals: { pinned: 0, attention: 20, working: 0, idle: 30 },
+        });
+        expect(isSameDashboardFirstPageBounds(bounds, { ...bounds })).toBe(true);
+        expect(
+            isSameDashboardFirstPageBounds(bounds, {
+                ...bounds,
+                held: { ...bounds.held, idle: 3 },
+            }),
+        ).toBe(false);
     });
 });
 

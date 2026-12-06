@@ -7,21 +7,25 @@ import type { Translate } from '../../../i18n';
 import { translate, useTranslation } from '../../../i18n';
 import { useMobileClient } from '../../connection/mobile-client-provider';
 import type {
+    DashboardFirstPageBounds,
     DashboardSubscriptionMode,
-    DashboardWants,
     MobileDashboardSnapshot,
 } from '../dashboard';
 import {
+    dashboardFirstPageBounds,
     dashboardPairingQueryKey,
     dashboardPollInterval,
     dashboardQueryKey,
     dashboardScopeKey,
+    dashboardWants,
     fetchMobileSessionDashboard,
+    isSameDashboardFirstPageBounds,
     readDashboardPages,
     readDashboardSnapshot,
     shouldObserveDashboard,
     startDashboardSubscription,
 } from '../dashboard';
+import type { SessionListGroupStates } from '../session-list-groups';
 import type {
     MobileSessionItem,
     MobileSessionListGroup,
@@ -107,14 +111,14 @@ export const projectSessionList = (
 };
 
 /**
- * What the Session home asks the Server for: the Project filter (`null` for All) and how many rows each group wants.
+ * What the Session home asks the Server for: the Project filter (`null` for All) and the reader's group reveal states.
  */
 export interface SessionPollingScope {
+    listGroups: SessionListGroupStates;
     projectId: string | null;
-    wants: DashboardWants;
 }
 
-const allProjectsScope: SessionPollingScope = { projectId: null, wants: {} };
+const allProjectsScope: SessionPollingScope = { listGroups: {}, projectId: null };
 
 /**
  * The Project filter a read asks for. A filter for a Project the device can no longer see falls back to All, as the
@@ -165,10 +169,27 @@ export const useSessionPolling = (
      * Projects the last read listed, which bound the Project filter a read may ask for.
      */
     const [listedProjectIds, setListedProjectIds] = useState<readonly string[] | null>(null);
+    /**
+     * What the first (unpaged) read returned for the current pairing and Project filter, so reveals past a byte-budget
+     * truncated first page still trigger a `page` read.
+     */
+    const [firstPage, setFirstPage] = useState<{
+        bounds: DashboardFirstPageBounds;
+        connectionScopeKey: string | null;
+        projectId: string | null;
+    } | null>(null);
     const projectId = readableProjectId(scope.projectId, listedProjectIds);
+    const activeFirstPage =
+        firstPage?.connectionScopeKey === connectionScopeKey && firstPage.projectId === projectId
+            ? firstPage.bounds
+            : undefined;
+    const wants = useMemo(
+        () => dashboardWants(scope.listGroups, activeFirstPage),
+        [activeFirstPage, scope.listGroups],
+    );
     const scopeKey = dashboardScopeKey({
         ...(projectId !== null && { projectId }),
-        wants: scope.wants,
+        wants,
     });
     /**
      * Every scope's query for this pairing. A push or refresh invalidates them by this prefix, so changing the filter
@@ -266,8 +287,16 @@ export const useSessionPolling = (
                                     (parameters) => request('mobile.dashboard', parameters),
                                     {
                                         ...(projectId !== null && { projectId }),
-                                        wants: scope.wants,
+                                        wants,
                                     },
+                                );
+                                const nextBounds = dashboardFirstPageBounds(first);
+                                setFirstPage((current) =>
+                                    current?.connectionScopeKey === connectionScopeKey &&
+                                    current.projectId === projectId &&
+                                    isSameDashboardFirstPageBounds(current.bounds, nextBounds)
+                                        ? current
+                                        : { bounds: nextBounds, connectionScopeKey, projectId },
                                 );
                                 const ids = first.projects.map(({ id }) => id);
                                 setListedProjectIds((current) =>
