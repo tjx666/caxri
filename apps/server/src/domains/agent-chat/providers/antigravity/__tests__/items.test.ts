@@ -427,6 +427,19 @@ describe('antigravityInBandError', () => {
             ]),
         ).toBeUndefined();
     });
+
+    it('promotes trailing plan model not specified errors after partial output', () => {
+        expect(
+            antigravityInBandError([
+                message(
+                    'm1',
+                    'Starting...\n⚠ failed to construct executor: plan model not specified; you must specify a valid model',
+                ),
+            ]),
+        ).toBe(
+            'failed to construct executor: plan model not specified; you must specify a valid model',
+        );
+    });
 });
 
 describe('isAntigravityUnknownModelIdError', () => {

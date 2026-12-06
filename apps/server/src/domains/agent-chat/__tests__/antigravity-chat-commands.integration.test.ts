@@ -122,4 +122,36 @@ describe('Antigravity ACP commands, in-band errors, and stale model recovery', (
             rmSync(flagDirectory, { recursive: true, force: true });
         }
     });
+
+    it('fails startup when agy acp returns no models and recovers cleanly on restart', async () => {
+        const flagDirectory = mkdtempSync(join(tmpdir(), 'caxri-agy-empty-models-'));
+        try {
+            vi.stubEnv(
+                'FAKE_ANTIGRAVITY_EMPTY_MODELS_ONCE_FILE',
+                join(flagDirectory, 'empty-models-once'),
+            );
+            const { service, terminal, until } = await fixture({
+                provider: 'antigravity',
+            });
+            const failed = await until((snapshot) => snapshot.status === 'failed');
+            expect(failed.failure).toMatchObject({
+                reason: 'handshake_failed',
+            });
+            expect(failed.models).toEqual([]);
+
+            await service.restart(terminal.id);
+            const recovered = await until((snapshot) => snapshot.status === 'ready');
+            expect(recovered.model).toBe('gemini-fake-flash');
+            expect(recovered.models?.length).toBeGreaterThan(0);
+
+            await service.send(terminal.id, { text: 'hello after recovery' });
+            const done = await until(
+                (snapshot) =>
+                    snapshot.turns.length === 1 && snapshot.turns[0].status === 'completed',
+            );
+            expect(done.turns[0].status).toBe('completed');
+        } finally {
+            rmSync(flagDirectory, { recursive: true, force: true });
+        }
+    });
 });

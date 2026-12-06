@@ -268,7 +268,7 @@ export function antigravityUsageLimitError(
 
 const SOLE_WARNING_LINE = /^⚠\u{FE0F}?\s+(\S[\s\S]*)$/u;
 const FATAL_IN_BAND_ERROR =
-    /\bNOT_FOUND\b.+\b404\b|Requested entity was not found|agent executor error:|unknown model key|model not found|Unknown model ID:|network issue connecting to the server|unavailable \(code 503\)|internal error/iu;
+    /\bNOT_FOUND\b.+\b404\b|Requested entity was not found|agent executor error:|unknown model key|model not found|Unknown model ID:|plan model not specified|network issue connecting to the server|unavailable \(code 503\)|internal error/iu;
 
 /**
  * `agy acp` (1.5.20+) converts some fatal turn errors (404, network issues, unknown model key, quota) into a plain

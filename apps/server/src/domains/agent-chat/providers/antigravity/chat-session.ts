@@ -20,6 +20,7 @@ import type {
     ChatRewindTarget,
     ChatTaskHistory,
 } from '../../chat-provider';
+import { AgentChatStartError } from '../../chat-provider';
 import { USAGE_LIMIT_CONTINUE_PROMPT } from '../../continuation/usage-limit-continue-prompt';
 import type { JsonRpcConnection, JsonRpcServerRequest } from '../../json-rpc-connection';
 import { JsonRpcRequestError } from '../../json-rpc-connection';
@@ -253,6 +254,16 @@ class AntigravityChatSession extends AcpChatSession {
      * permission names is set on every open.
      */
     protected async onOpened(outcome: 'resumed' | 'started'): Promise<void> {
+        const snapshot = this.options.read();
+        // When `agy acp` fails to fetch its model catalog during `session/new` or `session/load` (for example during
+        // a brief network outage), it still answers with empty `configOptions`, leaving the session unable to run any
+        // prompt (`plan model not specified`). Fail startup so the broken process is closed and the user can retry.
+        if (!snapshot.model && (snapshot.models?.length ?? 0) === 0) {
+            throw new AgentChatStartError(
+                'handshake_failed',
+                'Antigravity did not load any models; check your network connection and sign-in status, then retry.',
+            );
+        }
         await this.setMode({
             ...(this.launchedPermission && { permissionMode: this.launchedPermission }),
             planMode: this.launchedPlanMode,
