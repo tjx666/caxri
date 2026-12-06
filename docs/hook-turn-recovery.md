@@ -29,3 +29,7 @@ its running cue under this policy. Unknown reports insufficient evidence; it doe
 work ended. Both interruption paths also clear compaction, and an actual hook-turn interruption
 logs `agent.hook_turn_interrupted` with `escape` or `signal`. Escape without a protected turn or
 compaction does not trigger a fresh metadata scan.
+
+This recovery policy applies to PTY hook turns only. Agent Chat Terminals own their structured
+protocol stream directly and mark launch authority on `turnStarted`, so metadata probes refresh
+titles without expiring long-running or title-only (Antigravity, Grok) Chat turns.

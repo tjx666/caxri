@@ -188,4 +188,24 @@ describe('HookLaunchTracker', () => {
         tracker.markTurnInterrupted('terminal');
         expect(tracker.isAuthoritative('terminal', 'launch-1')).toBe(true);
     });
+
+    it('keeps protocol-owned Chat turns authoritative without arming expiry timers', async () => {
+        vi.useFakeTimers();
+        const expired = vi.fn();
+        const probed = vi.fn();
+        const tracker = new HookLaunchTracker(() => Date.now(), probed, expired);
+        try {
+            tracker.markTurnStarted('terminal', 'launch-1', true);
+            expect(tracker.isAuthoritative('terminal', 'launch-1')).toBe(true);
+            expect(tracker.isTurnInFlight('terminal', 'launch-1')).toBe(false);
+            expect(tracker.ownsProbe('terminal', 'launch-1', 'unknown')).toBe(true);
+            await vi.advanceTimersByTimeAsync(HOOK_TURN_PRESERVE_MS + UNKNOWN_RECOVERY_MS);
+            expect(tracker.ownsProbe('terminal', 'launch-1', 'unknown')).toBe(true);
+            expect(expired).not.toHaveBeenCalled();
+            expect(probed).not.toHaveBeenCalled();
+        } finally {
+            tracker.clear();
+            vi.useRealTimers();
+        }
+    });
 });

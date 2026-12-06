@@ -598,16 +598,11 @@ export class AgentCoordinator {
             this.lifecycleWatchdogs.clearCompaction(signal.terminalId);
         switch (signal.phase) {
             case 'turnStarted': {
-                this.hookLaunches.markTurnStarted(signal.terminalId, signal.launchId);
+                const isChat = isChatTerminal(terminal);
+                this.hookLaunches.markTurnStarted(signal.terminalId, signal.launchId, isChat);
                 this.attention.forget(signal.terminalId);
                 this.metadataActivityBaselines.set(signal.terminalId, null);
-                if (signal.provider === 'codex' && signal.agentTurnId)
-                    this.lifecycleWatchdogs.startRunningTurn(
-                        signal.terminalId,
-                        signal.launchId,
-                        signal.agentTurnId,
-                    );
-                else this.lifecycleWatchdogs.stopRunningTurn(signal.terminalId);
+                this.lifecycleWatchdogs.observeTurnStarted(signal, isChat);
                 break;
             }
             case 'attentionRequested': {

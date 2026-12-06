@@ -250,7 +250,16 @@ export class HookLaunchTracker {
         this.clearTurn(terminalId);
     }
 
-    markTurnStarted(terminalId: string, launchId: string): void {
+    /**
+     * Records a running turn. Protocol-owned Chat turns mark launch authority directly instead of arming PTY hook
+     * recovery timers (`unknownEvidence` / `hardTimeout`), because the Chat protocol delivers turn completion or
+     * process exit itself and title-only providers (Antigravity, Grok) always probe as `unknown`.
+     */
+    markTurnStarted(terminalId: string, launchId: string, isProtocolOwned = false): void {
+        if (isProtocolOwned) {
+            this.markAuthoritative(terminalId, launchId);
+            return;
+        }
         this.authorities.delete(terminalId);
         this.clearTurn(terminalId);
         const turn = {
