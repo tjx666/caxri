@@ -20,14 +20,56 @@ export interface DashboardScope {
 }
 
 /**
- * The rows each group wants beyond the first page, so a reveal that stays inside rows already held changes nothing and
- * starts no read.
+ * What the first (unpaged) read of a Project filter returned for each group: how many rows it held and how many rows
+ * the Server holds in total. Used by {@link dashboardWants} so a first read cut short by the reply byte budget still
+ * triggers a `page` read on the first reveal, while a group that already holds all its rows (or enough for the reveal)
+ * starts no extra read.
  */
-export const dashboardWants = (states: SessionListGroupStates): DashboardWants => {
+export interface DashboardFirstPageBounds {
+    held: Record<MobileSessionListGroup, number>;
+    totals: MobileDashboardResult['groupTotals'];
+}
+
+export const dashboardFirstPageBounds = (
+    first: Pick<MobileDashboardResult, 'groupTotals' | 'sessions'>,
+): DashboardFirstPageBounds => {
+    const held: Record<MobileSessionListGroup, number> = {
+        pinned: 0,
+        attention: 0,
+        working: 0,
+        idle: 0,
+    };
+    for (const session of first.sessions) held[mobileSessionListGroup(session)] += 1;
+    return { held, totals: first.groupTotals };
+};
+
+export const isSameDashboardFirstPageBounds = (
+    left: DashboardFirstPageBounds,
+    right: DashboardFirstPageBounds,
+): boolean =>
+    MOBILE_SESSION_LIST_GROUPS.every(
+        (group) =>
+            left.held[group] === right.held[group] && left.totals[group] === right.totals[group],
+    );
+
+/**
+ * The rows each group wants beyond what the first read returned, so a reveal that stays inside rows already held (or
+ * inside a group with no unloaded rows on the Server) changes nothing and starts no read. When `firstPage` is absent
+ * (before the first read answers for this filter), falls back to `MOBILE_DASHBOARD_GROUP_PAGE_SIZE`.
+ */
+export const dashboardWants = (
+    states: SessionListGroupStates,
+    firstPage?: DashboardFirstPageBounds,
+): DashboardWants => {
     const wants: DashboardWants = {};
     for (const group of MOBILE_SESSION_LIST_GROUPS) {
         const revealed = states[group]?.revealedCount ?? 0;
-        if (revealed > MOBILE_DASHBOARD_GROUP_PAGE_SIZE) wants[group] = revealed;
+        if (!firstPage) {
+            if (revealed > MOBILE_DASHBOARD_GROUP_PAGE_SIZE) wants[group] = revealed;
+            continue;
+        }
+        if (Math.min(revealed, firstPage.totals[group]) > firstPage.held[group])
+            wants[group] = revealed;
     }
     return wants;
 };

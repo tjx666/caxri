@@ -141,4 +141,9 @@ describe('isSessionListTap', () => {
         expect(isSessionListTap(start, { pageX: 360, pageY: 204 })).toBe(false);
         expect(isSessionListTap(start, { pageX: 20, pageY: 200 })).toBe(false);
     });
+
+    it('treats non-finite coordinates as a tap so synthetic activations are not dropped', () => {
+        expect(isSessionListTap(start, { pageX: NaN, pageY: NaN })).toBe(true);
+        expect(isSessionListTap({ pageX: NaN, pageY: 200 }, start)).toBe(true);
+    });
 });

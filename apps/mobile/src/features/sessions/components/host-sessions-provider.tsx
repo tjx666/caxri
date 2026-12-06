@@ -6,7 +6,7 @@ import { usePathname } from 'expo-router';
 
 import { useMobileClient } from '../../connection/mobile-client-provider';
 import { useSavedPanels } from '../../panels/use-panels';
-import { dashboardWants, isDashboardRouteVisible } from '../dashboard';
+import { isDashboardRouteVisible } from '../dashboard';
 import { useRecentSessions } from '../hooks/use-recent-sessions';
 import type { SavedAgentAvailability } from '../hooks/use-saved-agent-availability';
 import { useSavedAgentAvailability } from '../hooks/use-saved-agent-availability';
@@ -82,11 +82,10 @@ export const HostSessionsProvider = ({
     const listScrollOffsetReference = useRef(0);
     const [ui, setUi] = useState(emptyHostSessionUiState);
     const [listGroups, setListGroups] = useState<SessionListGroupStates>({});
-    const wants = useMemo(() => dashboardWants(listGroups), [listGroups]);
     // The Server filters by the chosen Project and loads each group as far as the reader revealed it.
     const sessions = useSessionPolling(isDashboardRouteVisible(pathname, hostId), {
+        listGroups,
         projectId: ui.projectId,
-        wants,
     });
     const toggleListGroup = useCallback((group: MobileSessionListGroup): void => {
         setListGroups((current) => toggleSessionListGroup(current, group));
