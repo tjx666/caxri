@@ -49,6 +49,7 @@ import {
     FAKE_ANTIGRAVITY_COMMANDS,
     fakeAntigravityCommandReply,
     maybeRejectStaleModelOnce,
+    shouldReturnEmptyModelsOnce,
 } from './fake-antigravity-commands.ts';
 import { askQuestions } from './fake-antigravity-questions.ts';
 
@@ -455,7 +456,7 @@ async function handle(message: RpcMessage): Promise<unknown> {
             persist();
             const result = {
                 sessionId: state.sessionId,
-                configOptions: configOptions(),
+                configOptions: shouldReturnEmptyModelsOnce() ? [] : configOptions(),
                 modes: {
                     currentModeId: state.mode,
                     availableModes: MODES.map((id) => ({ id, name: id })),

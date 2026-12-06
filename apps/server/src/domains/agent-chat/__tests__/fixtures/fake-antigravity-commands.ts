@@ -45,3 +45,10 @@ export function maybeRejectStaleModelOnce(configId: unknown, value: string): voi
         throw error;
     }
 }
+
+export function shouldReturnEmptyModelsOnce(): boolean {
+    const emptyFlagPath = process.env.FAKE_ANTIGRAVITY_EMPTY_MODELS_ONCE_FILE;
+    if (!emptyFlagPath || fs.existsSync(emptyFlagPath)) return false;
+    fs.writeFileSync(emptyFlagPath, 'empty-once');
+    return true;
+}
