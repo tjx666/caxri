@@ -147,6 +147,19 @@ export class AgentLifecycleWatchdogs {
         return hadOperation;
     }
 
+    /**
+     * Arms the lost-Stop running-turn watchdog only for Codex PTY turns; Chat protocols and other providers clear any
+     * prior watchdog instead.
+     */
+    observeTurnStarted(
+        signal: Pick<AgentLifecycleSignal, 'agentTurnId' | 'launchId' | 'provider' | 'terminalId'>,
+        isChat: boolean,
+    ): void {
+        if (!isChat && signal.provider === 'codex' && signal.agentTurnId)
+            this.startRunningTurn(signal.terminalId, signal.launchId, signal.agentTurnId);
+        else this.stopRunningTurn(signal.terminalId);
+    }
+
     startRunningTurn(terminalId: string, launchId: string, agentTurnId: string): void {
         this.stopRunningTurn(terminalId);
         const identity = { agentTurnId, launchId };

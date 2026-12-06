@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CaxriDatabase } from '../../db/repository';
 import { AgentCoordinator } from '../coordinator';
+import { HOOK_TURN_PRESERVE_MS, UNKNOWN_RECOVERY_MS } from '../hook-launch-tracker';
 import type { AgentAdapter } from '../service';
 import { AgentService } from '../service';
 
@@ -219,6 +220,90 @@ describe('AgentCoordinator Session Activity', () => {
         } finally {
             await coordinator.close();
             database.close();
+        }
+    });
+
+    it('keeps a running Chat turn active past unknown-evidence and hard-timeout windows while refreshing titles', async () => {
+        vi.useFakeTimers();
+        const directory = await mkdtemp(join(tmpdir(), 'caxri-agent-chat-running-'));
+        temporaryDirectories.push(directory);
+        const database = new CaxriDatabase(join(directory, 'state.db'));
+        const project = database.createProject(directory);
+        const created = database.createSession(project.id, null);
+        const terminal = database.createTerminal(
+            created.session.id,
+            'antigravity',
+            undefined,
+            'chat',
+        );
+        const terminalId = terminal.id;
+        let title = 'Initial chat title';
+        const snapshot = vi.fn<AgentAdapter['snapshot']>(() =>
+            Promise.resolve({
+                provider: 'antigravity',
+                status: 'unknown',
+                title,
+                observedAt: Date.now(),
+                available: true,
+            }),
+        );
+        const renameSession: AgentAdapter['renameSession'] = () => new Promise<never>(() => {});
+        const adapters: Record<AgentProvider, AgentAdapter> = {
+            claude: { provider: 'claude', renameSession, snapshot },
+            codex: { provider: 'codex', renameSession, snapshot },
+            grok: { provider: 'grok', renameSession, snapshot },
+            antigravity: { provider: 'antigravity', renameSession, snapshot },
+        };
+        const coordinator = new AgentCoordinator(
+            database,
+            new AgentService(undefined, adapters),
+            () => {},
+            createLogger(join(directory, 'logs')),
+        );
+
+        try {
+            coordinator.beginTerminalLaunch(terminalId, 'chat-launch-1');
+            expect(
+                coordinator.observeLifecycleSignal({
+                    agentSessionId: 'antigravity-chat-1',
+                    launchId: 'chat-launch-1',
+                    phase: 'turnStarted',
+                    provider: 'antigravity',
+                    terminalId,
+                }),
+            ).toBe('accepted');
+            expect(database.getSession(created.session.id)?.agentActivityState).toBe('running');
+
+            await coordinator.probeTerminalNow(terminalId);
+            await vi.advanceTimersByTimeAsync(UNKNOWN_RECOVERY_MS + 10_000);
+            await coordinator.probeTerminalNow(terminalId);
+            expect(database.getSession(created.session.id)).toMatchObject({
+                agentActivityState: 'running',
+                title: 'Initial chat title',
+            });
+
+            title = 'Refreshed chat title';
+            await vi.advanceTimersByTimeAsync(HOOK_TURN_PRESERVE_MS + 10_000);
+            await coordinator.probeTerminalNow(terminalId);
+            expect(database.getSession(created.session.id)).toMatchObject({
+                agentActivityState: 'running',
+                title: 'Refreshed chat title',
+            });
+
+            expect(
+                coordinator.observeLifecycleSignal({
+                    agentSessionId: 'antigravity-chat-1',
+                    launchId: 'chat-launch-1',
+                    phase: 'turnFinished',
+                    provider: 'antigravity',
+                    terminalId,
+                }),
+            ).toBe('accepted');
+            expect(database.getSession(created.session.id)?.agentActivityState).toBe('completed');
+        } finally {
+            await coordinator.close();
+            database.close();
+            vi.useRealTimers();
         }
     });
 });
