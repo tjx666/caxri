@@ -92,16 +92,15 @@ export type DelegationType = z.infer<typeof delegationTypeSchema>;
 
 /**
  * The provider, model, and effort a type runs on when neither the caller's nor the base Settings bind it. A second
- * opinion and a review are worth most from another vendor, so a Codex caller asks Claude and every other caller asks
- * Codex. Computer use runs on Codex, whose bundled Computer Use plugin drives Chrome and desktop apps. X search runs on
- * Grok, the only hosted Agent with native real-time X search.
+ * opinion and a review are worth most from another vendor, so an Antigravity caller asks Claude and every other caller
+ * asks Antigravity on `gemini-4-neon` (Codex's `gpt-5.6-sol` is no longer available to every ChatGPT plan, so a default
+ * on it failed outright). Computer use runs on Codex, whose bundled Computer Use plugin drives Chrome and desktop apps.
+ * X search runs on Grok, the only hosted Agent with native real-time X search.
  *
- * The models and efforts are the ones dianjiang's `review`, `second-opinion`, `operate-desktop`, and `search-twitter`
- * presets settled on in use, so a type works as well out of the box as the preset it replaced: a review at `high` stays
- * fast on large diffs, a second opinion is worth `xhigh` because it is asked for only on an expensive call, and
- * computer use and X search need speed more than depth. Update them when a provider's recommended model moves on.
- * Review and second opinion stay on `gpt-5.6-sol` rather than `gpt-6.1-sol`, which answered too slowly for a caller
- * that blocks on the result.
+ * The efforts follow dianjiang's `review`, `second-opinion`, `operate-desktop`, and `search-twitter` presets: a review
+ * at `high` stays fast on large diffs, a second opinion is worth `xhigh` because it is asked for only on an expensive
+ * call, and computer use and X search need speed more than depth. Update the models when a provider's recommended model
+ * moves on.
  *
  * @see https://github.com/tjx666/dianjiang
  */
@@ -119,13 +118,13 @@ export function defaultDelegationTypeBinding(
         case 'x-search':
             return { provider: 'grok', model: 'grok-4.7', effort: 'medium' };
         case 'review':
-            return caller === 'codex'
+            return caller === 'antigravity'
                 ? { provider: 'claude', model: 'sonnet', effort: 'xhigh' }
-                : { provider: 'codex', model: 'gpt-5.6-sol', effort: 'high' };
+                : { provider: 'antigravity', model: 'gemini-4-neon', effort: 'high' };
         case 'second-opinion':
-            return caller === 'codex'
+            return caller === 'antigravity'
                 ? { provider: 'claude', model: 'opus', effort: 'high' }
-                : { provider: 'codex', model: 'gpt-5.6-sol', effort: 'xhigh' };
+                : { provider: 'antigravity', model: 'gemini-4-neon', effort: 'xhigh' };
     }
 }
 
