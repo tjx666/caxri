@@ -138,6 +138,8 @@ export async function openAgentChatPathReference(
         shell.showItemInFolder(path);
         return;
     }
-    const failure = await shell.openPath(path);
+    // Open the target that was just judged a plain folder, not the link: a symlink swapped to an `.app` between the
+    // check and the open would otherwise launch it, which this click must never do.
+    const failure = await shell.openPath(target);
     if (failure) throw new Error(failure);
 }

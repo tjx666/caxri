@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import type * as FsPromises from 'node:fs/promises';
-import { mkdir, mkdtemp, open, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -38,7 +38,9 @@ beforeEach(async () => {
     electronMock.shell.openPath.mockReset().mockResolvedValue('');
     electronMock.shell.showItemInFolder.mockReset();
     statLie.path = undefined;
-    fixture.directory = await mkdtemp(join(tmpdir(), 'caxri-chat-path-picker-'));
+    const created = await mkdtemp(join(tmpdir(), 'caxri-chat-path-picker-'));
+    // macOS resolves the temp directory through `/private`; canonical paths keep `openPath` expectations exact.
+    fixture.directory = await realpath(created);
 });
 
 afterEach(async () => {
@@ -188,6 +190,15 @@ describe('openAgentChatPathReference', () => {
         await openAgentChatPathReference(service);
         expect(electronMock.shell.showItemInFolder.mock.calls).toEqual([[link], [service]]);
         expect(electronMock.shell.openPath).not.toHaveBeenCalled();
+    });
+
+    it('opens the resolved folder a symlink pointed at when it was checked, not the link', async () => {
+        const folder = join(fixture.directory, 'contracts');
+        const link = join(fixture.directory, 'tools');
+        await mkdir(folder);
+        await symlink(folder, link);
+        await openAgentChatPathReference(link);
+        expect(electronMock.shell.openPath.mock.calls).toEqual([[folder]]);
     });
 
     it('reports a path that no longer exists or that Finder cannot open', async () => {
