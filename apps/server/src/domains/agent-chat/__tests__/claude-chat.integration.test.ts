@@ -352,6 +352,38 @@ describe('AgentChatService with a fake Claude Code CLI', () => {
         expect(done.items.filter((item) => item.type === 'userMessage')).toHaveLength(2);
     });
 
+    it("takes a delegating Agent's redirect into the exact running turn, and refuses one for a turn that ended", async () => {
+        const { service, terminal, until } = await fixture({ provider: 'claude' });
+        await service.send(terminal.id, { text: 'pause first' });
+        const running = await until((snapshot) => snapshot.activeTurnId !== undefined);
+        const launchId = service.delegation.liveLaunchId(terminal.id) ?? '';
+        const turnId = running.activeTurnId ?? '';
+        await service.delegation.steerToLaunch(terminal.id, launchId, {
+            turnId,
+            inputEpoch: undefined,
+            text: 'new direction',
+        });
+        const done = await until(
+            (snapshot) =>
+                !snapshot.activeTurnId &&
+                snapshot.items.some(
+                    (item) => item.type === 'agentMessage' && item.text.includes('new direction'),
+                ),
+        );
+        expect(done.turns).toHaveLength(1);
+        expect(done.items.filter((item) => item.type === 'userMessage')).toMatchObject([
+            { text: 'pause first' },
+            { text: 'new direction', delivery: 'steered' },
+        ]);
+        await expect(
+            service.delegation.steerToLaunch(terminal.id, launchId, {
+                turnId,
+                inputEpoch: undefined,
+                text: 'too late',
+            }),
+        ).rejects.toMatchObject({ details: { steerRefusal: 'turn_changed' } });
+    });
+
     it('keeps a steered message below the reply Claude wrote before taking it in', async () => {
         const { claudeConfigDirectory, service, terminal, until } = await fixture({
             provider: 'claude',
