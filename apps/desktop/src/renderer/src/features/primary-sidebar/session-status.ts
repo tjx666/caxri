@@ -102,7 +102,9 @@ type SessionStatusSource = Pick<
  *
  * Last above the settled default sits `backgroundTasks`: a turn that ended with only background shells left settles
  * (issue #4191), so its result raises attention first; once read, a Chat whose background tasks still run shows the
- * background ring instead of reading as idle (issue #4198). It is not running, so heading counts leave it out.
+ * background ring instead of reading as idle (issue #4198). The count includes delegations the Agent waits on, so a
+ * host whose review or second opinion still runs in a hidden consult Session shows the ring too (issue #4287). It is
+ * not running, so heading counts leave it out.
  */
 export function sessionStatus(
     session: SessionStatusSource,

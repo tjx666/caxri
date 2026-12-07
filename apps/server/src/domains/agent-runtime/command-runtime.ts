@@ -1,7 +1,11 @@
 import type { AgentDelegationReceipt, AppSettings, FullStateChangeReason } from '@caxri/protocol';
 import { CaxriError, isTopLevelProject } from '@caxri/protocol';
 
-import type { DelegationPullRequestSource, WorkspacePathResolver } from '../agent-delegation';
+import type {
+    DelegationCallerWaitCounts,
+    DelegationPullRequestSource,
+    WorkspacePathResolver,
+} from '../agent-delegation';
 import {
     AgentDelegationService,
     createDelegationHandlers,
@@ -86,6 +90,11 @@ export function createAgentCommandRuntime(
             receipt: AgentDelegationReceipt,
             previous?: AgentDelegationReceipt,
         ): void;
+        /**
+         * Recounted once restart recovery has settled the stored tasks, which it does without announcing them. Optional
+         * so a unit test can construct this runtime without one.
+         */
+        delegationWaits?: Pick<DelegationCallerWaitCounts, 'refresh'>;
     },
 ) {
     const dispatchService = new AgentDispatchService({
@@ -313,6 +322,7 @@ export function createAgentCommandRuntime(
     });
     dispatchService.initialize();
     delegationService.initialize();
+    options.delegationWaits?.refresh(false);
     return {
         dispatchService,
         delegationService,
