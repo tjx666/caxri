@@ -203,7 +203,8 @@ false`) for that turn and clears it when the turn ends; `/goal clear` interrupts
 - Images are ACP `image` content blocks; the user message keeps only the Client's thumbnails.
 - A message sent while a turn runs is a second `session/prompt`: `agy acp` ends the running request
   with `end_turn` and carries on with the new message in the same turn, so the Chat ignores the
-  superseded answer and shows the message as steered.
+  superseded answer and shows the message as steered. A delegating Agent's redirect
+  (`agent delegate redirect`) takes the same path into the exact running turn.
 - `agy acp` answers `session/prompt` with `end_turn` once it moves a slow foreground command to the
   background, then reports the command finished later (agy 1.5.14: a 25 s `sleep` ended the prompt
   at about 16 s and finished 8 s after it). The Chat keeps such a turn running until every

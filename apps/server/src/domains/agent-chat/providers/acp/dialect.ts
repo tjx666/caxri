@@ -60,6 +60,12 @@ export interface AcpDialect {
      */
     images?: boolean;
     /**
+     * Whether the session's `steer` delivers a message into the running turn itself, so a strict exact-turn steer (a
+     * delegating Agent's redirect) is confirmed once sent. An agent that may queue the message behind the turn, or run
+     * it as the next one, leaves this off and refuses such a steer as not steerable; see `routeAcpMessage`.
+     */
+    exactTurnSteer?: boolean;
+    /**
      * The plan a finished tool call proposes for approval in plan mode, if it is one, such as Antigravity writing its
      * plan artifact with a feedback request. The Chat shows it as a proposed plan, which offers Start Building.
      */

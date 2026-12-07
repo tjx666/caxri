@@ -131,6 +131,8 @@ class AntigravityChatSession extends AcpChatSession {
                 // `agy acp` replays no turn ends, so every replayed turn finished.
                 settledReplayTurns: 'completed',
                 images: true,
+                // A superseding `session/prompt` is sent at once and carries on as the running turn, never queued.
+                exactTurnSteer: true,
                 proposedPlan: antigravityProposedPlan,
                 usageLimitError: (message) => antigravityUsageLimitError(message),
                 // A command `agy` started as a daemon (`IsDaemon`) or explicitly moved into its background task

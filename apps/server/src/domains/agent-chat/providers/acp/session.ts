@@ -28,7 +28,6 @@ import type {
     ChatRewindTarget,
     ChatTaskHistory,
 } from '../../chat-provider';
-import { turnNotSteerableError } from '../../chat-provider';
 import { withCacheRewriteEstimate } from '../../chat-usage';
 import type { JsonRpcConnection, JsonRpcServerRequest } from '../../json-rpc-connection';
 import { JsonRpcRequestError } from '../../json-rpc-connection';
@@ -39,6 +38,7 @@ import { trackPrompt } from './prompt-answers';
 import { AcpRequestBroker } from './requests';
 import { AcpRunningTools } from './running-tools';
 import { createAcpConnection, openAcpConversation } from './session-open';
+import { routeAcpMessage } from './steer';
 import type { AcpPromptBlock, AcpTurnDetails } from './turn-operations';
 import {
     activeGoalOperation,
@@ -518,16 +518,15 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
     ): Promise<void> {
         if (message.images && message.images.length > 0 && !this.dialect.images)
             throw new CaxriError('VALIDATION', `${this.dialect.label} Chat does not accept images`);
-        if (options?.exactTurnId !== undefined)
-            throw turnNotSteerableError(`${this.dialect.label} cannot steer an exact turn`);
         const connection = this.requireConnection();
-        const turn = this.activeTurn;
-        // A turn that ended while the message was in flight cannot take it; the message starts the next turn instead.
-        // The service queues a message the running turn cannot take, behind that turn.
-        if (turn && !this.steer)
-            throw turnNotSteerableError(`${this.dialect.label} cannot add to a running turn`);
-        if (turn && (await this.steer?.(connection, turn, message, options)) === 'steered') return;
-        this.prompt(message.text, false, options, message.images);
+        const steer = this.steer?.bind(this);
+        const route = await routeAcpMessage({
+            dialect: this.dialect,
+            turn: this.activeTurn,
+            exactTurnId: options?.exactTurnId,
+            steer: steer && ((turn) => steer(connection, turn, message, options)),
+        });
+        if (route === 'startTurn') this.prompt(message.text, false, options, message.images);
     }
 
     async runCommand(
