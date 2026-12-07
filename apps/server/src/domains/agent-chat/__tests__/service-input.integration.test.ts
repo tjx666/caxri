@@ -174,6 +174,33 @@ describe('Agent Chat images and slash commands with a fake Claude Code CLI', () 
         ).resolves.toEqual({ mediaType: 'image/png', data: 'iVBORw0KGgo=' });
     });
 
+    it('restores Antigravity image placeholders on session/load replay and reads originals from its db', async () => {
+        const { agentEnvironment, database, service, terminal, until } = await fixture({
+            provider: 'antigravity',
+        });
+        await until((snapshot) => snapshot.status === 'ready');
+        await service.send(terminal.id, {
+            text: '[Image #1] check this error',
+            images: [image('iVBORw0KGgo=')],
+        });
+        await until((snapshot) => snapshot.turns.at(-1)?.status === 'completed');
+        await service.restart(terminal.id);
+        const resumed = service.read(terminal.id);
+        const replayedUser = resumed.items.find((item) => item.type === 'userMessage');
+        expect(replayedUser).toMatchObject({
+            id: 'history:1:user',
+            type: 'userMessage',
+            text: '[Image #1] check this error',
+            images: [{}],
+        });
+        const records = { agentEnvironment, database };
+        await expect(readChatImage(records, terminal.id, 'history:1:user', 0)).resolves.toEqual({
+            mediaType: 'image/png',
+            data: 'iVBORw0KGgo=',
+        });
+        await expect(readChatImage(records, terminal.id, 'history:1:user', 1)).resolves.toBeNull();
+    });
+
     it("offers Claude Code's commands without its terminal-bound ones, and runs /compact", async () => {
         const { service, terminal, until } = await fixture({ provider: 'claude' });
         const ready = await until((snapshot) => snapshot.status === 'ready');

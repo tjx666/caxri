@@ -47,6 +47,10 @@ export { lowCostSandboxFailureReason } from './low-cost-sandbox';
 export { reconcilePrimaryTurnFailure } from './primary-turn-failure';
 export { agentProviders } from './providers';
 export {
+    readAntigravityUserImage,
+    readAntigravityUserImageCounts,
+} from './providers/antigravity/conversation/images';
+export {
     type AntigravityConversationCut,
     copyAntigravityConversation,
 } from './providers/antigravity/conversation-copy';

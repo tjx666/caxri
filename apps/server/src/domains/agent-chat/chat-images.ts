@@ -1,6 +1,8 @@
 import type { AgentChatImageInput, AgentChatImagePending, AgentProvider } from '@caxri/protocol';
 import { SingleFlight } from '@caxri/system';
 
+import { readAntigravityUserImage } from '../agents';
+import { storedChatImageSchema } from './chat-items';
 import { readChatTranscript, requireChatTerminal } from './chat-launch';
 import type { AgentChatTranscript } from './chat-provider';
 import { claudeHistoryImage } from './history/claude-history';
@@ -23,13 +25,16 @@ type HistoryImageReader = (
 ) => Omit<AgentChatImageInput, 'thumbnail'> | null | undefined;
 
 /**
- * Providers whose record keeps each sent image inline, under the item id the Chat shows: Claude Code's transcript and
- * Codex's rollout. Grok's is not read, so its images stay placeholders.
+ * Providers whose text transcript keeps each sent image inline, under the item id the Chat shows: Claude Code's
+ * transcript and Codex's rollout. Antigravity's images are read from its SQLite conversation database instead; Grok's
+ * is not read, so its images stay placeholders.
  */
 const HISTORY_IMAGE_READERS: Partial<Record<AgentProvider, HistoryImageReader>> = {
     claude: claudeHistoryImage,
     codex: codexHistoryImage,
 };
+
+const REPLAY_USER_ITEM_PATTERN = /^history:([1-9]\d*):user$/u;
 
 /**
  * The original of an image a user message carried, read straight from the provider's on-disk record, so the Client can
@@ -44,7 +49,21 @@ export async function readChatImage(
     itemId: string,
     index: number,
 ): Promise<Omit<AgentChatImageInput, 'thumbnail'> | AgentChatImagePending | null> {
-    const { provider } = requireChatTerminal(options.database, terminalId);
+    const { agentSessionId, provider } = requireChatTerminal(options.database, terminalId);
+    if (provider === 'antigravity') {
+        if (!agentSessionId) return null;
+        const match = REPLAY_USER_ITEM_PATTERN.exec(itemId);
+        if (!match) return null;
+        const image = readAntigravityUserImage(
+            options.agentEnvironment,
+            agentSessionId,
+            Number(match[1]) - 1,
+            index,
+        );
+        if (!image) return null;
+        const parsed = storedChatImageSchema.safeParse(image);
+        return parsed.success ? parsed.data : null;
+    }
     const read = HISTORY_IMAGE_READERS[provider];
     if (!read) return null;
     const tail = await readChatTranscript(options, terminalId);

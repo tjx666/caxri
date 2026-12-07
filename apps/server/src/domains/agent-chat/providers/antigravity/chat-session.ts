@@ -1,14 +1,19 @@
 import type {
     AgentChatMessageInput,
     AgentChatModelChange,
+    AgentChatPatchOperation,
     AgentChatPermission,
     AgentChatPermissionMode,
     AgentChatSnapshot,
 } from '@caxri/protocol';
 import { CaxriError } from '@caxri/protocol';
 
-import type { AntigravityConversationCut } from '../../../agents';
-import { copyAntigravityConversation, readAntigravityUsage } from '../../../agents';
+import type { AgentEnvironment, AntigravityConversationCut } from '../../../agents';
+import {
+    copyAntigravityConversation,
+    readAntigravityUsage,
+    readAntigravityUserImageCounts,
+} from '../../../agents';
 import { clip, isRecord, stringField } from '../../chat-items';
 import { chatPermissionState, supportedChatPermission } from '../../chat-permissions';
 import type {
@@ -47,6 +52,36 @@ import {
 import { AntigravityPlanLimits, antigravityUsageLimit } from './plan-limits';
 import { antigravityQuestions, mapAntigravityQuestion } from './questions';
 import { AntigravityTasks, resolveAntigravityBrainDirectory } from './tasks';
+
+const REPLAY_USER_ITEM_PATTERN = /^history:([1-9]\d*):user$/u;
+
+function annotateAntigravityReplayImages(
+    agentEnvironment: AgentEnvironment | undefined,
+    sessionId: string | undefined,
+    operations: AgentChatPatchOperation[],
+): AgentChatPatchOperation[] {
+    if (!agentEnvironment || !sessionId) return operations;
+    const imageCounts = readAntigravityUserImageCounts(agentEnvironment, sessionId);
+    if (!imageCounts || imageCounts.every((count) => count === 0)) return operations;
+    return operations.map((operation) => {
+        if (
+            operation.op !== 'upsertItem' ||
+            operation.item.type !== 'userMessage' ||
+            operation.item.images?.length
+        )
+            return operation;
+        const match = REPLAY_USER_ITEM_PATTERN.exec(operation.item.id);
+        const count = match ? (imageCounts[Number(match[1]) - 1] ?? 0) : 0;
+        if (count === 0) return operation;
+        return {
+            op: 'upsertItem',
+            item: {
+                ...operation.item,
+                images: Array.from({ length: count }, () => ({})),
+            },
+        };
+    });
+}
 
 /**
  * One live `agy acp` process: standard ACP with the model and its thinking level as config options, and session modes
@@ -112,6 +147,14 @@ class AntigravityChatSession extends AcpChatSession {
                 compactionUsageIsStale: true,
                 // `agy acp` frames some fatal turn errors as `\n⚠ <error>\n` chunks with `end_turn`.
                 inBandTurnError: antigravityInBandError,
+                // `agy acp`'s `session/load` replays only text chunks for user messages; restore image placeholders
+                // from the conversation database so `[Image #N]` pills and thumbnails resolve via `agentChat.readImage`.
+                annotateReplay: (operations, sessionId) =>
+                    annotateAntigravityReplayImages(
+                        options.agentEnvironment,
+                        sessionId,
+                        operations,
+                    ),
             },
             options.agentSessionId,
         );
