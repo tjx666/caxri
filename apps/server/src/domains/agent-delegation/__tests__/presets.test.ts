@@ -149,16 +149,16 @@ describe('delegation presets and caller admission', () => {
 
     it('binds each type through the caller, then the base Settings, then the other vendor', async () => {
         const f = await fixture();
-        // Nothing configured: a Claude caller asks Antigravity, at the efforts dianjiang's presets settled on.
+        // Nothing configured: a Claude caller asks Antigravity.
         expect(f.service.presets(f.agent, f.input).types).toEqual([
             {
                 type: 'second-opinion',
                 provider: 'antigravity',
                 model: 'gemini-4-neon',
-                effort: 'xhigh',
+                effort: 'high',
             },
-            { type: 'review', provider: 'antigravity', model: 'gemini-4-neon', effort: 'high' },
-            { type: 'computer-use', provider: 'codex', model: 'gpt-6.1-terra', effort: 'medium' },
+            { type: 'review', provider: 'antigravity', model: 'gemini-4-neon', effort: 'medium' },
+            { type: 'computer-use', provider: 'codex', model: 'gpt-6.2-sol', effort: 'medium' },
             { type: 'x-search', provider: 'grok', model: 'grok-4.7', effort: 'medium' },
         ]);
         const unbound = randomUUID();
@@ -166,7 +166,7 @@ describe('delegation presets and caller admission', () => {
         expect(f.database.agentDelegations.get(unbound)?.receipt.selection).toEqual({
             provider: 'antigravity',
             model: 'gemini-4-neon',
-            effort: 'xhigh',
+            effort: 'high',
             type: 'second-opinion',
         });
         // An Antigravity caller asks the other vendor, Claude, for a review and a second opinion.
@@ -195,7 +195,7 @@ describe('delegation presets and caller admission', () => {
                 type: 'second-opinion',
                 provider: 'antigravity',
                 model: 'gemini-4-neon',
-                effort: 'xhigh',
+                effort: 'high',
             },
             // The caller's binding replaces the base tuple whole: no effort leaks from it.
             { type: 'review', provider: 'codex', model: 'gpt-5.5' },

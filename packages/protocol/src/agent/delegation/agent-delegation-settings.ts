@@ -97,10 +97,10 @@ export type DelegationType = z.infer<typeof delegationTypeSchema>;
  * on it failed outright). Computer use runs on Codex, whose bundled Computer Use plugin drives Chrome and desktop apps.
  * X search runs on Grok, the only hosted Agent with native real-time X search.
  *
- * The efforts follow dianjiang's `review`, `second-opinion`, `operate-desktop`, and `search-twitter` presets: a review
- * at `high` stays fast on large diffs, a second opinion is worth `xhigh` because it is asked for only on an expensive
- * call, and computer use and X search need speed more than depth. Update the models when a provider's recommended model
- * moves on.
+ * A second opinion runs one effort above a review because it is asked for only on an expensive call, and computer use
+ * and X search need speed more than depth. On Antigravity both sit one level below dianjiang's Codex presets (`medium`
+ * for a review, `high` for a second opinion): `gemini-4-neon` already answers well at `medium`, and a higher level
+ * mostly slows a caller that blocks on the result. Update the models when a provider's recommended model moves on.
  *
  * @see https://github.com/tjx666/dianjiang
  */
@@ -114,17 +114,17 @@ export function defaultDelegationTypeBinding(
 } {
     switch (type) {
         case 'computer-use':
-            return { provider: 'codex', model: 'gpt-6.1-terra', effort: 'medium' };
+            return { provider: 'codex', model: 'gpt-6.2-sol', effort: 'medium' };
         case 'x-search':
             return { provider: 'grok', model: 'grok-4.7', effort: 'medium' };
         case 'review':
             return caller === 'antigravity'
                 ? { provider: 'claude', model: 'sonnet', effort: 'xhigh' }
-                : { provider: 'antigravity', model: 'gemini-4-neon', effort: 'high' };
+                : { provider: 'antigravity', model: 'gemini-4-neon', effort: 'medium' };
         case 'second-opinion':
             return caller === 'antigravity'
                 ? { provider: 'claude', model: 'opus', effort: 'high' }
-                : { provider: 'antigravity', model: 'gemini-4-neon', effort: 'xhigh' };
+                : { provider: 'antigravity', model: 'gemini-4-neon', effort: 'high' };
     }
 }
 
