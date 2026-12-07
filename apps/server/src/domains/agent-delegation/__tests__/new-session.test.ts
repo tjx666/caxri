@@ -363,13 +363,13 @@ describe('Delegation of a type', () => {
         const { directory, service, agentAuthority } = await fixture();
         const id = randomUUID();
 
-        // The fixture's caller is a Codex Session, so a review goes to Claude.
+        // The fixture's caller is a Codex Session, so a review goes to Antigravity.
         const receipt = await service.create(id, agentAuthority, typed('review'));
 
         expect(receipt.selection).toEqual({
-            provider: 'claude',
-            model: 'sonnet',
-            effort: 'xhigh',
+            provider: 'antigravity',
+            model: 'gemini-4-neon',
+            effort: 'high',
             type: 'review',
         });
         const task = await readFile(join(directory, 'delegations', id, 'task.md'), 'utf8');

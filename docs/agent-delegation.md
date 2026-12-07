@@ -646,12 +646,12 @@ Four asks are built in, so an Agent needs no preset and no dispatcher of its own
 caxri agent delegate create --type review --title "Review the retry fix" --prompt-file task.md --json
 ```
 
-| Type             | Runs on by default                        | New Session relation | Private instructions                                                        |
-| ---------------- | ----------------------------------------- | -------------------- | --------------------------------------------------------------------------- |
-| `second-opinion` | The other vendor: Codex, Claude for Codex | `consult`            | Independent evaluator: test the caller's conclusion, may disagree, no edits |
-| `review`         | The other vendor: Codex, Claude for Codex | `consult`            | Report findings by severity with file and line, no edits                    |
-| `computer-use`   | Codex (its bundled Computer Use plugin)   | `consult`            | Stop before irreversible actions, wait on sign-in, no secrets, screenshots  |
-| `x-search`       | Grok (native real-time X search)          | `consult`            | Cite each post's URL, author, and date; say when live search is unavailable |
+| Type             | Runs on by default                                    | New Session relation | Private instructions                                                        |
+| ---------------- | ----------------------------------------------------- | -------------------- | --------------------------------------------------------------------------- |
+| `second-opinion` | The other vendor: Antigravity, Claude for Antigravity | `consult`            | Independent evaluator: test the caller's conclusion, may disagree, no edits |
+| `review`         | The other vendor: Antigravity, Claude for Antigravity | `consult`            | Report findings by severity with file and line, no edits                    |
+| `computer-use`   | Codex (its bundled Computer Use plugin)               | `consult`            | Stop before irreversible actions, wait on sign-in, no secrets, screenshots  |
+| `x-search`       | Grok (native real-time X search)                      | `consult`            | Cite each post's URL, author, and date; say when live search is unavailable |
 
 - **One flag.** `--type` stands in for `--new-session` and a relation flag, and takes no `--session`,
   preset, relation flag, worktree, or continuation; the CLI and the request schema
@@ -666,9 +666,9 @@ caxri agent delegate create --type review --title "Review the retry fix" --promp
 - **Which Agent.** `agents.delegation.types.<type>` binds a type to a provider, model, and effort;
   `callers.<provider>.types.<type>` overrides it for one caller. Each step replaces the whole tuple,
   as caller preset bindings do; an unbound type runs on its default tuple
-  (`defaultDelegationTypeBinding`), the model and effort dianjiang's matching preset used: a review
-  on Codex `gpt-5.6-sol` at `high` (Claude `sonnet` at `xhigh` when Codex asks), a second opinion on
-  Codex `gpt-5.6-sol` at `xhigh` (Claude `opus` at `high` when Codex asks), computer use on Codex
+  (`defaultDelegationTypeBinding`), at the effort dianjiang's matching preset used: a review
+  on Antigravity `gemini-4-neon` at `high` (Claude `sonnet` at `xhigh` when Antigravity asks), a second
+  opinion on Antigravity `gemini-4-neon` at `xhigh` (Claude `opus` at `high` when Antigravity asks), computer use on Codex
   `gpt-6.1-terra` at `medium`, and an X search on Grok `grok-4.7` at `medium`. `agent delegate presets` returns the
   effective binding per type in `types`. `--provider` (with optional `--model` and `--effort`) runs
   the type on that Agent instead, for a user who names one.

@@ -120,5 +120,5 @@ it('starts bare when an unbound type picks an Agent other than the default', () 
 it('resolves the stored binding before the default', () => {
     const stored = { provider: 'claude', effort: 'max' } as const;
     expect(resolveTypeBinding('review', stored, undefined)).toBe(stored);
-    expect(resolveTypeBinding('review', undefined, 'codex').provider).toBe('claude');
+    expect(resolveTypeBinding('review', undefined, 'antigravity').provider).toBe('claude');
 });
