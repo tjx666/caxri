@@ -1275,7 +1275,9 @@ active turn and input epoch are exact. A refusal carries a closed `reason`:
   shows an ordinary message.
 - **Logs.** `agent_delegation.redirected` records the outcome, the closed reason, the redirect
   count, the text length, and the duration. It never carries the text or the operation ID.
-- **Providers.** Codex steers the active turn. Claude Code and Grok Build answer `not_steerable`:
+- **Providers.** Codex steers the active turn. Antigravity steers it with a superseding
+  `session/prompt`, which `agy acp` takes as steering and Caxri carries on as the same turn (see
+  [Antigravity](antigravity.md)). Claude Code and Grok Build answer `not_steerable`:
   Claude Code holds a steered prompt until its next model request and may run it as the next turn
   when the current one ends first, and its echo can arrive after the turn is over, so delivery into
   the exact turn can never be confirmed. A redirect to a Claude child is refused before anything
