@@ -34,57 +34,30 @@ import type { MobileTerminalMutationQueue } from './terminal-mutation-queue';
 
 type MobileDomainMethods = Pick<
     DomainHandlers,
-    | 'mobile.agent.availability'
     | 'mobile.agent.availabilityInternal'
-    | 'mobile.agent.submit'
     | 'mobile.agent.submitInternal'
-    | 'mobile.attention.list'
     | 'mobile.attention.listInternal'
-    | 'mobile.attention.answer'
     | 'mobile.attention.answerInternal'
-    | 'mobile.attention.autoAllowRevoke'
     | 'mobile.attention.autoAllowRevokeInternal'
-    | 'mobile.image.upload'
     | 'mobile.image.uploadInternal'
     | 'mobile.image.readInternal'
-    | 'mobile.file.upload'
     | 'mobile.file.uploadInternal'
     | 'mobile.file.pathsInternal'
-    | 'mobile.changes.list'
     | 'mobile.changes.listInternal'
-    | 'mobile.changes.diff'
     | 'mobile.changes.diffInternal'
-    | 'mobile.session.show'
     | 'mobile.session.projectRootInternal'
-    | 'mobile.timeline.read'
     | 'mobile.timeline.readInternal'
-    | 'mobile.timeline.readMessage'
     | 'mobile.timeline.readMessageInternal'
     | 'mobile.timeline.watchInternal'
     | 'mobile.timeline.unwatchInternal'
     | 'mobile.chatWatch.watchInternal'
     | 'mobile.chatWatch.unwatchInternal'
-    | 'mobile.project.browse'
     | 'mobile.project.browseInternal'
-    | 'mobile.project.add'
     | 'mobile.project.addInternal'
-    | 'mobile.project.reorder'
-    | 'mobile.computer.rename'
-    | 'mobile.computer.routes'
-    | 'mobile.panels.list'
-    | 'mobile.tree.children'
-    | 'mobile.tree.executeCommand'
-    | 'mobile.files.list'
     | 'mobile.files.listInternal'
     | 'mobile.preview.rootsInternal'
-    | 'mobile.files.read'
     | 'mobile.files.readInternal'
-    | 'mobile.files.search'
     | 'mobile.files.searchInternal'
-    | 'mobile.files.write'
-    | 'mobile.update.check'
-    | 'mobile.diagnostics.reportExit'
-    | 'mobile.update.prepare'
     | 'mobile.files.writeInternal'
 >;
 
@@ -144,18 +117,12 @@ export function createMobileDomainHandlers(options: {
         emit: options.emit,
     });
     return {
-        'mobile.attention.list': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile attention requires a paired device');
-        },
         'mobile.attention.listInternal': ({ sessionId, principal }) => {
             authorizedSession(options.database, sessionId, principal);
             return {
                 requests: attentionRequests.list(sessionId),
                 autoAllow: attentionAutoAllowStatus(sessionId),
             };
-        },
-        'mobile.attention.answer': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile attention requires a paired device');
         },
         'mobile.attention.answerInternal': ({
             sessionId,
@@ -176,9 +143,6 @@ export function createMobileDomainHandlers(options: {
             if (autoAllow && decision === 'allow') grantAutoAllow(sessionId);
             return result;
         },
-        'mobile.attention.autoAllowRevoke': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile attention requires a paired device');
-        },
         'mobile.attention.autoAllowRevokeInternal': ({ sessionId, principal }) => {
             if (principal.kind !== 'paired-device' || principal.role !== 'control')
                 throw new CaxriError(
@@ -188,21 +152,12 @@ export function createMobileDomainHandlers(options: {
             authorizedSession(options.database, sessionId, principal);
             return revokeAutoAllow(sessionId, 'user');
         },
-        'mobile.agent.availability': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile Agent availability requires a paired device');
-        },
         'mobile.agent.availabilityInternal': createMobileAgentAvailabilityHandler(options),
-        'mobile.agent.submit': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile Agent input requires a paired device');
-        },
         'mobile.agent.submitInternal': createMobileAgentSubmitHandler({
             ...options,
             images,
             uploads: files,
         }),
-        'mobile.image.upload': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile image upload requires a paired device');
-        },
         'mobile.image.uploadInternal': async ({
             sessionId,
             attachmentId,
@@ -233,9 +188,6 @@ export function createMobileDomainHandlers(options: {
                 attachmentIds,
             );
         },
-        'mobile.file.upload': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile file upload requires a paired device');
-        },
         'mobile.file.uploadInternal': async ({ principal, ...parameters }) => {
             if (principal.kind !== 'paired-device' || principal.role === 'view')
                 throw new CaxriError('FORBIDDEN', 'Device cannot attach files');
@@ -255,15 +207,9 @@ export function createMobileDomainHandlers(options: {
                 attachmentIds,
             );
         },
-        'mobile.changes.list': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile changes require a paired device');
-        },
         'mobile.changes.listInternal': ({ sessionId, refresh, mode, principal }) => {
             authorizedSession(options.database, sessionId, principal);
             return options.git.mobileChangesList(sessionId, refresh, mode);
-        },
-        'mobile.changes.diff': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile diff requires a paired device');
         },
         'mobile.changes.diffInternal': ({ sessionId, repositoryId, path, mode, principal }) => {
             authorizedSession(options.database, sessionId, principal);
@@ -272,12 +218,6 @@ export function createMobileDomainHandlers(options: {
         'mobile.session.projectRootInternal': ({ sessionId, principal }) => ({
             rootPath: authorizedSession(options.database, sessionId, principal).rootPath,
         }),
-        'mobile.session.show': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile Session view requires a paired device');
-        },
-        'mobile.timeline.read': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile timeline requires a paired device');
-        },
         'mobile.timeline.readInternal': async ({ sessionId, before, limit, principal }) => {
             const session = authorizedSession(options.database, sessionId, principal);
             const terminalId = session.primaryAgentTerminalId;
@@ -293,9 +233,6 @@ export function createMobileDomainHandlers(options: {
                     cursorExpired: false,
                 };
             return options.timeline.read(sessionId, terminalId, before, limit);
-        },
-        'mobile.timeline.readMessage': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile timeline requires a paired device');
         },
         'mobile.timeline.readMessageInternal': async ({ sessionId, itemId, offset, principal }) => {
             const session = authorizedSession(options.database, sessionId, principal);
@@ -325,47 +262,15 @@ export function createMobileDomainHandlers(options: {
             options.agentChat?.unwatchMobile(terminalId);
             return null;
         },
-        'mobile.project.browse': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile Project browsing requires a paired device');
-        },
         'mobile.project.browseInternal': ({ path, principal }) => {
             if (principal.kind !== 'paired-device' || principal.role !== 'control')
                 throw new CaxriError('FORBIDDEN', 'Adding a Project requires the control role');
             return browseProject({ path });
         },
-        'mobile.project.add': () => {
-            throw new CaxriError('FORBIDDEN', 'Adding a Project requires a paired device');
-        },
         'mobile.project.addInternal': ({ path, principal }) => {
             if (principal.kind !== 'paired-device' || principal.role !== 'control')
                 throw new CaxriError('FORBIDDEN', 'Adding a Project requires the control role');
             return addProject({ path });
-        },
-        'mobile.project.reorder': () => {
-            throw new CaxriError('FORBIDDEN', 'Reordering Projects requires a paired device');
-        },
-        'mobile.computer.rename': () => {
-            throw new CaxriError('FORBIDDEN', 'Renaming this computer requires a paired device');
-        },
-        /**
-         * The gateway that knows the listening addresses lives in the mobile access controller.
-         */
-        'mobile.computer.routes': () => {
-            throw new CaxriError('FORBIDDEN', 'Reading direct routes requires a paired device');
-        },
-        /**
-         * Panels and Conversation Tree read the Extension Host directly from the mobile access controller, which is the
-         * only layer holding a live `ExtensionService` reference; these entries only satisfy `DomainHandlers`
-         * completeness for a method that a paired device never reaches through `domainService.request`.
-         */
-        'mobile.panels.list': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile panels require a paired device');
-        },
-        'mobile.tree.children': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile Conversation Tree requires a paired device');
-        },
-        'mobile.tree.executeCommand': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile tree actions require a paired device');
         },
         'mobile.preview.rootsInternal': ({ sessionId, principal }) => {
             const session = authorizedSession(options.database, sessionId, principal);
@@ -375,9 +280,6 @@ export function createMobileDomainHandlers(options: {
                 if (terminal.agentCwd) roots.add(terminal.agentCwd);
             }
             return { roots: [...roots].slice(0, 256) };
-        },
-        'mobile.files.list': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile files require a paired device');
         },
         'mobile.files.listInternal': async ({ sessionId, directory, principal }) => {
             authorizedSession(options.database, sessionId, principal);
@@ -389,9 +291,6 @@ export function createMobileDomainHandlers(options: {
             return listing.entries.length > MOBILE_FILES_MAX_ENTRIES
                 ? { entries: listing.entries.slice(0, MOBILE_FILES_MAX_ENTRIES), truncated: true }
                 : listing;
-        },
-        'mobile.files.read': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile files require a paired device');
         },
         'mobile.files.readInternal': async ({ sessionId, path, principal }) => {
             authorizedSession(options.database, sessionId, principal);
@@ -429,24 +328,6 @@ export function createMobileDomainHandlers(options: {
                 if (isBinaryFileReadError(error)) return { status: 'binary' as const };
                 throw error;
             }
-        },
-        'mobile.files.write': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile file writes require a paired device');
-        },
-        /**
-         * The update bundle and its download tokens live with the gateway's HTTP endpoint in the access controller.
-         */
-        'mobile.update.check': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile updates require a paired device');
-        },
-        'mobile.update.prepare': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile updates require a paired device');
-        },
-        'mobile.diagnostics.reportExit': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile exit reports require a paired device');
-        },
-        'mobile.files.search': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile file search requires a paired device');
         },
         'mobile.files.searchInternal': async ({ sessionId, query, principal }) => {
             authorizedSession(options.database, sessionId, principal);

@@ -13,6 +13,7 @@ import type { StructuredLogger } from '@caxri/system';
 
 import type { AgentEndpointLifecycle } from './agent-endpoints';
 import type { AgentAdapter, AgentEnvironment } from './agents';
+import type { CoreOnlyMethod } from './core-answered-methods';
 import type { CaxriDatabase, ServerCredentialStores } from './db';
 import type { ProtocolRecoveryState } from './protocol-recovery';
 import type { TerminalExecutionPort, TerminalManagerOptions } from './terminal';
@@ -25,9 +26,11 @@ type MainAnsweredMethod = Exclude<CaxriMethod, ServerMethod | DesktopServerOpera
 /**
  * Every operation a Server domain handler may serve, derived from the protocol's owner metadata: Server-owned public
  * methods, internal methods, and the `desktopServerOperationIds` Main delegates after its native step. A new
- * Desktop-owned method therefore needs no edit here; if one still reaches the dispatcher it is rejected there.
+ * Desktop-owned method therefore needs no edit here; if one still reaches the dispatcher it is rejected there. Methods
+ * Server Core answers itself are excluded through `CoreOnlyMethod`, so they need no domain stub either; one that still
+ * reaches the dispatcher fails with `CONFLICT` the same way.
  */
-export type DomainOperation = Exclude<ServerOperation, MainAnsweredMethod>;
+export type DomainOperation = Exclude<ServerOperation, MainAnsweredMethod | CoreOnlyMethod>;
 
 export type DomainHandlers = {
     [M in DomainOperation]: (

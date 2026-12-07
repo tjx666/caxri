@@ -1,7 +1,7 @@
 import type { ServerMethod } from '@caxri/protocol';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import type { CoreForwardedMethod, CoreHandledMethod } from '../core-methods';
+import type { CoreForwardedMethod, CoreHandledMethod } from '../../domains/core-answered-methods';
 
 describe('Host dispatch exhaustiveness', () => {
     it('splits every server-owned method into exactly one of handled or forwarded', () => {

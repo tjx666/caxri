@@ -1,6 +1,6 @@
 import type { DurableCaxriMethod } from '@caxri/protocol';
 
-import type { CoreForwardedMethod } from './core-methods';
+import type { CoreForwardedMethod } from '../domains/core-answered-methods';
 
 /**
  * Pure SQLite structural commands whose handler, content-free changefeed record, and durable reply receipt can share

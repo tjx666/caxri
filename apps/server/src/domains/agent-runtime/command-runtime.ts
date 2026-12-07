@@ -28,7 +28,6 @@ import {
     readVersion,
 } from '../agents';
 import { botHandoverAccess, createBotSession, discardBotSession } from '../bot';
-import { coreRouted } from '../core-routed';
 import { resolveDelegationFolder } from '../project';
 import type { WorktreeTopologyReader } from '../session';
 import { createBackgroundSession, discardEmptySession } from '../session';
@@ -331,7 +330,6 @@ export function createAgentCommandRuntime(
             ...createAgentCommandHandlers({
                 ...options,
                 dispatch: dispatchService,
-                mainOwned: coreRouted,
             }),
         },
     };

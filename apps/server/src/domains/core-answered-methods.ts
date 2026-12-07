@@ -7,7 +7,7 @@ import type { ServerMethod } from '@caxri/protocol';
  *
  * Everything else is `CoreForwardedMethod`, derived as the complement, so adding a domain-served registry method needs
  * no name list. A new Core-local method that is missing here (and from the `server-core.ts` switch) fails compilation
- * at the `default` branch instead of falling through to a `coreRouted()` domain stub.
+ * at the `default` branch, because `DomainHandlers` has no handler for it to forward to (it is in `CoreOnlyMethod`).
  */
 export type CoreHandledMethod = Extract<
     ServerMethod,
@@ -65,3 +65,24 @@ export type CoreHandledMethod = Extract<
     | 'terminal.send'
 >;
 export type CoreForwardedMethod = Exclude<ServerMethod, CoreHandledMethod>;
+
+/**
+ * Core-handled methods whose `server-core.ts` case still hands the request (as-is or rewritten) to a domain handler of
+ * the same name, so the domain table must keep serving them.
+ */
+type CoreForwardingMethod = Extract<CoreHandledMethod, 'terminal.preview'>;
+
+/**
+ * Every Server operation Server Core answers without a domain handler: the Core-handled methods minus the ones it
+ * forwards, plus the two Desktop-delegated operations `invokeDesktopOperation` answers itself (the system-language
+ * report and the paired-device revoke). This is the single source the domain layer excludes from `DomainOperation`, so
+ * a new method in a Core-owned family (`mobile.*`, `agent.session.*`, ...) or a new name above needs no domain handler
+ * or stub.
+ *
+ * The set lives in the domain layer, not in `core/`, because the architecture boundary lets Core import domains but
+ * never the reverse, and `DomainOperation` must exclude it.
+ */
+export type CoreOnlyMethod =
+    | Exclude<CoreHandledMethod, CoreForwardingMethod>
+    | 'app.systemLanguages.update'
+    | 'mobile.device.revoke.apply';

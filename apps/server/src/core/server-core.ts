@@ -16,6 +16,7 @@ import {
 import { logEventCatalog } from '@caxri/system';
 
 import { logStoreReadFailures } from '../domains/agents';
+import type { CoreForwardedMethod } from '../domains/core-answered-methods';
 import { warmServerExecutablePath } from '../domains/executables';
 import { startServerObservability } from '../observability/server-observability';
 import {
@@ -31,7 +32,6 @@ import { AgentEndpointRegistry } from './agent-endpoints/registry';
 import { agentInboxRequest } from './agent-inbox-request';
 import { sendAgentMessage } from './agent-message-send';
 import { ControlServer } from './control-server';
-import type { CoreForwardedMethod } from './core-methods';
 import { createAgentMessaging } from './create-agent-messaging';
 import { createServerDomainService } from './create-domain-service';
 import { invokeDelegationAccess, isDelegationAccessRequest } from './delegation-access';

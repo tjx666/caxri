@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import type { ServerOperation } from '@caxri/protocol';
 import { CaxriError, desktopServerOperationIds, internalMethods, methods } from '@caxri/protocol';
 import { StructuredLogger } from '@caxri/system';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { createTestDomainServices } from '../../__tests__/support/domain-services';
+import type { CoreOnlyMethod } from '../../domains/core-answered-methods';
 import type { DomainHandlers, DomainOperation } from '../../domains/domain-services';
 import { createOperationDispatcher } from '../operation-dispatcher';
 import { runAsControlLoggedRequest } from '../request-observability';
@@ -30,20 +31,21 @@ async function temporaryDirectory(prefix: string): Promise<string> {
 const delegatedByMain = new Set<string>(desktopServerOperationIds);
 
 /**
- * Runtime mirror of `DomainOperation`: Server-owned and internal methods plus the Desktop-owned ones Main delegates.
+ * Every operation that may reach Server Core: Server-owned and internal methods plus the Desktop-owned ones Main
+ * delegates. `DomainOperation` is this set minus the type-only `CoreOnlyMethod`.
  */
-const domainOperationNames = [
+const candidateOperationNames: string[] = [
     ...Object.entries(methods)
         .filter(([method, spec]) => spec.owner === 'server' || delegatedByMain.has(method))
         .map(([method]) => method),
     ...Object.keys(internalMethods),
-].toSorted((a, b) => a.localeCompare(b)) as DomainOperation[];
+];
 
 /**
  * Handlers whose only job is to observe dispatch behaviour, independent of real domain services.
  */
 function stubHandlers(overrides: Partial<Record<ServerOperation, unknown>> = {}): DomainHandlers {
-    const table = Object.fromEntries(domainOperationNames.map((method) => [method, () => null]));
+    const table = Object.fromEntries(candidateOperationNames.map((method) => [method, () => null]));
     return { ...table, ...overrides } as unknown as DomainHandlers;
 }
 
@@ -85,12 +87,38 @@ describe('domain handler table', () => {
         });
 
         try {
-            expect(Object.keys(runtime.handlers).toSorted((a, b) => a.localeCompare(b))).toEqual(
-                domainOperationNames,
+            const served = Object.keys(runtime.handlers);
+            expect(served.filter((method) => !candidateOperationNames.includes(method))).toEqual(
+                [],
             );
-            for (const method of domainOperationNames)
-                expect(runtime.handlers[method]).toBeTypeOf('function');
+            for (const method of served)
+                expect(runtime.handlers[method as DomainOperation]).toBeTypeOf('function');
             expect(Object.hasOwn(runtime.handlers, 'external.open')).toBe(false);
+            /**
+             * Core answers its own methods, so the domain table carries no stub for them. Apart from the two
+             * Desktop-delegated operations Core applies itself, every internal method stays served: Core forwards to
+             * those.
+             */
+            const coreAnswered = candidateOperationNames.filter(
+                (method) => !Object.hasOwn(runtime.handlers, method),
+            );
+            expect(coreAnswered).toEqual(
+                expect.arrayContaining([
+                    'agent.delegation.ask',
+                    'agent.dispatch.start',
+                    'mobile.attention.list',
+                    'mobile.device.revoke.apply',
+                    'app.systemLanguages.update',
+                ]),
+            );
+            expect(
+                coreAnswered.filter(
+                    (method) =>
+                        Object.hasOwn(internalMethods, method) && !delegatedByMain.has(method),
+                ),
+            ).toEqual([]);
+            expect(Object.hasOwn(runtime.handlers, 'terminal.preview')).toBe(true);
+            expectTypeOf<Extract<keyof DomainHandlers, CoreOnlyMethod>>().toBeNever();
         } finally {
             await runtime.close();
         }

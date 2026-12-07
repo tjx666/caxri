@@ -34,9 +34,6 @@ describe('Agent command handlers', () => {
                 controlTarget: vi.fn(() => target),
                 isCurrent,
             } as unknown as AgentEndpointLifecycle,
-            mainOwned: () => {
-                throw new Error('Unexpected public handler call');
-            },
             terminals: {
                 processId: vi.fn(() => 4_242),
                 signalAgentExact,
@@ -107,9 +104,6 @@ describe('Agent command handlers', () => {
             } as unknown as CaxriDatabase,
             dispatch: {} as AgentDispatchService,
             emit: vi.fn(),
-            mainOwned: () => {
-                throw new Error('Unexpected public handler call');
-            },
             terminals: {
                 processId: vi.fn(() => 4_242),
                 write,
@@ -165,9 +159,6 @@ describe('Agent command handlers', () => {
             } as unknown as CaxriDatabase,
             dispatch: {} as AgentDispatchService,
             emit: vi.fn(),
-            mainOwned: () => {
-                throw new Error('Unexpected public handler call');
-            },
             terminals: {
                 processId: vi.fn(() => 4_242),
                 writeAgent,
@@ -212,9 +203,6 @@ describe('Agent command handlers', () => {
                 } as unknown as CaxriDatabase,
                 dispatch: {} as AgentDispatchService,
                 emit: vi.fn(),
-                mainOwned: () => {
-                    throw new Error('Unexpected public handler call');
-                },
                 terminals: {
                     processId: vi.fn(() => 4_242),
                     writeAgent: vi.fn(() =>

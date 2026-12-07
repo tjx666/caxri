@@ -20,7 +20,6 @@ import { createBugReportDeliveryHandler } from './bug-report-delivery';
 import { createAgentChatService } from './chat-service-creation';
 import { createChatTerminalCreator } from './chat-terminal-creation';
 import { createClaudeWindowService } from './claude-window-service-creation';
-import { coreRoutedHandlers } from './core-routed';
 import { createDeletionHandlers } from './deletion-handlers';
 import { DiagnosticsService } from './diagnostics';
 import type { DomainDependencies, DomainHandlers, DomainServices } from './domain-services';
@@ -410,7 +409,6 @@ export async function createDomainServices(
         mobileTerminalMutations,
     });
     const handlers: DomainHandlers = {
-        ...coreRoutedHandlers,
         ...sessionMaintenance.handlers,
         ...agentCommands.handlers,
         ...createAppHandlers({ countRunning, database, pid, presence, snapshots, startedAt }),
