@@ -74,6 +74,7 @@ export function createAgentChatHandlers(
             if (manual && turnId !== undefined)
                 throw new CaxriError('VALIDATION', 'A manual continuation names no failed turn');
             agentChat.states.usageLimitWaits?.cancel(terminalId, 'continuedElsewhere');
+            agentChat.states.networkRetries?.cancel(terminalId, 'continuedElsewhere');
             return usage().continueIn(
                 terminalId,
                 provider,

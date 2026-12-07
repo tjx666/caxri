@@ -25,6 +25,7 @@ import { ensureChatStarted } from './chat-start';
 import type { ChatState, ChatStateDelivery, ChatStopper } from './chat-states';
 import { ChatStates } from './chat-states';
 import { ChatIdleMaintenance, leaseReadStart } from './chat-suspension';
+import { attachChatContinuations } from './continuation/attach-continuations';
 import { ChatEndpointLease } from './endpoint/lease';
 import { readChatTerminalHistory } from './history/read';
 import { resetChatChoice, switchChatChoice } from './model-choice/chat-choice';
@@ -89,16 +90,13 @@ export class AgentChatService {
                 options.onAgentStateChanged?.(terminalId, state),
             usage: options.usage,
             usageLimitWaits: options.usageLimitWaits,
+            networkRetries: options.networkRetries,
         });
-        options.usage?.attach({
+        attachChatContinuations(options, {
             states: this.states,
             interrupt: (id) => this.interrupt(id, 'usageGuard'),
             start: (id) => this.start(id),
-        });
-        options.usageLimitWaits?.attach({
-            states: this.states,
             deliver: (id, deliver) => this.enqueue(id, deliver),
-            republishGuard: (id) => options.usage?.republish(id),
         });
         this.maintenance = new ChatIdleMaintenance({
             database: options.database,

@@ -20,9 +20,11 @@ import { ChatProjection } from './chat-projection';
 import type { AgentChatProviderSession } from './chat-provider';
 import { chatStateStore } from './chat-state-store';
 import { ChatSubagentSummaries } from './chat-subagent-summaries';
+import { bindProjectionUsageLimitWaits } from './continuation/attach-continuations';
+import type { ChatNetworkRetries } from './continuation/chat-network-retries';
+import { bindProjectionNetworkRetries } from './continuation/chat-network-retries';
 import type { ChatUsageContinuation } from './continuation/chat-usage-continuation';
 import type { ChatUsageLimitWaits } from './continuation/chat-usage-limit-waits';
-import type { ProjectionUsageLimitWaits } from './continuation/usage-continuation-stamp';
 import { forgetParsedTranscript } from './history/read';
 import { ChatOnePasswordRequests } from './one-password/one-password-requests';
 import { ChatFollowUpQueue } from './queue/follow-up-queue';
@@ -114,6 +116,7 @@ interface ChatStatesOptions {
      * Each Chat's automatic continuation after a used-up plan limit; see `ChatUsageLimitWaits`.
      */
     usageLimitWaits?: ChatUsageLimitWaits;
+    networkRetries?: ChatNetworkRetries;
 }
 
 /**
@@ -192,27 +195,6 @@ export class ChatStates {
         });
     }
 
-    private projectionWaits(
-        terminalId: string,
-        waits: ChatUsageLimitWaits,
-    ): ProjectionUsageLimitWaits {
-        return {
-            stateOf: (turnId) => waits.stateOf(terminalId, turnId),
-            replayNotice: () => waits.replayNotice(terminalId),
-            observeGuardStop: (turnId) => {
-                const provider = this.options.database.getTerminal(terminalId)?.provider;
-                const guard = this.options.usage?.view(terminalId);
-                // A guard that lifted before the stop landed leaves nothing to wait for.
-                if (provider && guard)
-                    waits.observeGuardStop(terminalId, provider, turnId, guard.resetsAt);
-            },
-            observeFailure: (notice) => {
-                const provider = this.options.database.getTerminal(terminalId)?.provider;
-                if (provider) waits.observeFailure(terminalId, provider, notice);
-            },
-        };
-    }
-
     /**
      * The weekly usage guard and cross-Agent continuation, when Server Core composed them.
      */
@@ -225,6 +207,10 @@ export class ChatStates {
      */
     get usageLimitWaits(): ChatUsageLimitWaits | undefined {
         return this.options.usageLimitWaits;
+    }
+
+    get networkRetries(): ChatNetworkRetries | undefined {
+        return this.options.networkRetries;
     }
 
     /**
@@ -303,7 +289,19 @@ export class ChatStates {
                 },
                 usageContinuedIn: (turnId) => this.options.usage?.continuedIn(terminalId, turnId),
                 ...(this.options.usageLimitWaits && {
-                    usageLimitWaits: this.projectionWaits(terminalId, this.options.usageLimitWaits),
+                    usageLimitWaits: bindProjectionUsageLimitWaits(
+                        this.options.database,
+                        this.options.usage,
+                        terminalId,
+                        this.options.usageLimitWaits,
+                    ),
+                }),
+                ...(this.options.networkRetries && {
+                    networkRetries: bindProjectionNetworkRetries(
+                        this.options.database,
+                        terminalId,
+                        this.options.networkRetries,
+                    ),
                 }),
                 answeredNotices: {
                     load: () =>
@@ -368,6 +366,7 @@ export class ChatStates {
             this.onePasswordRequests.forget(terminalId);
         }
         if (isClosed) {
+            this.options.networkRetries?.cancel(terminalId, 'closed');
             forgetTaskRevisions(this.taskRevisionFloors, terminalId);
             // A closed Chat never pages its history again; its parsed transcript would otherwise sit out the TTL.
             forgetParsedTranscript(terminalId);
@@ -380,6 +379,7 @@ export class ChatStates {
      * Server Core shutdown: retires every projection at once.
      */
     clear(): void {
+        this.options.networkRetries?.close();
         for (const state of this.states.values()) state.projection.retire();
         this.states.clear();
     }

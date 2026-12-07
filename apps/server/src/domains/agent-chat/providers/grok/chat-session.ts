@@ -16,6 +16,8 @@ import type {
     ChatForkTarget,
     ChatRewindTarget,
 } from '../../chat-provider';
+import type { AutoContinueReason } from '../../continuation/transient-network-error';
+import { autoContinuePrompt } from '../../continuation/transient-network-error';
 import type { JsonRpcConnection, JsonRpcServerRequest } from '../../json-rpc-connection';
 import { JsonRpcRequestError } from '../../json-rpc-connection';
 import { forkGrokSession, rewindGrokSession } from '../../rewind/grok-rewind';
@@ -197,6 +199,11 @@ class GrokChatSession extends AcpChatSession {
 
     async restoreFiles(target: ChatRewindTarget): Promise<void> {
         await rewindGrokSession(this.requireConnection(), this.requireSessionId(), target, 'files');
+    }
+
+    continueAfterUsageLimit(reason: AutoContinueReason = 'usageLimit'): Promise<void> {
+        this.prompt(autoContinuePrompt(reason), false, {}, [], true);
+        return Promise.resolve();
     }
 
     async configure({ model, effort }: AgentChatModelChange): Promise<void> {

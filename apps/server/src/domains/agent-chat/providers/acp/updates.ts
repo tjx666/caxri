@@ -7,7 +7,7 @@ import type {
 import { MAX_AGENT_CHAT_TEXT_LENGTH } from '@caxri/protocol';
 
 import { clip, closeDanglingItem, isRecord, MAX_TRACKED_TURNS } from '../../chat-items';
-import { USAGE_LIMIT_CONTINUE_PROMPT } from '../../continuation/usage-limit-continue-prompt';
+import { isHiddenContinuePrompt } from '../../continuation/transient-network-error';
 import type { AcpToolCall, AcpToolPresentation } from './items';
 import { acpCommands, acpToolCallId, mapAcpPlan, mapAcpToolCall, mergeAcpToolCall } from './items';
 
@@ -194,9 +194,9 @@ export class AcpUpdates {
             });
             return;
         }
-        // The prompt a Chat sent on its own after a usage limit reset opens its turn hidden, as it was live. It is checked
-        // before joining chunks: after a turn that failed on the limit, the last item is still that turn's user message.
-        const isHidden = text.trim() === USAGE_LIMIT_CONTINUE_PROMPT;
+        // A prompt a Chat sent on its own (usage limit reset or network error retry) opens its turn hidden, as it was
+        // live. Checked before joining chunks: after a failed turn, the last item is still that turn's user message.
+        const isHidden = isHiddenContinuePrompt(text);
         const lastItem = replay.items.values().toArray().at(-1);
         if (
             !isHidden &&

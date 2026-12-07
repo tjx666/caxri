@@ -21,7 +21,8 @@ import type {
     ChatTaskHistory,
 } from '../../chat-provider';
 import { AgentChatStartError } from '../../chat-provider';
-import { USAGE_LIMIT_CONTINUE_PROMPT } from '../../continuation/usage-limit-continue-prompt';
+import type { AutoContinueReason } from '../../continuation/transient-network-error';
+import { autoContinuePrompt } from '../../continuation/transient-network-error';
 import type { JsonRpcConnection, JsonRpcServerRequest } from '../../json-rpc-connection';
 import { JsonRpcRequestError } from '../../json-rpc-connection';
 import { antigravityChatSettings } from '../../launch-settings';
@@ -417,8 +418,8 @@ class AntigravityChatSession extends AcpChatSession {
      * Continues once a used-up quota resets, as a Claude Chat does: `agy acp` cannot start a turn without input, so it
      * takes a hidden prompt telling it to pick up where it stopped.
      */
-    continueAfterUsageLimit(): Promise<void> {
-        this.prompt(USAGE_LIMIT_CONTINUE_PROMPT, false, {}, [], true);
+    continueAfterUsageLimit(reason: AutoContinueReason = 'usageLimit'): Promise<void> {
+        this.prompt(autoContinuePrompt(reason), false, {}, [], true);
         return Promise.resolve();
     }
 

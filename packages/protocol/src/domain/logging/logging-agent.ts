@@ -112,6 +112,13 @@ export const agentChatLogEvents = {
      */
     filesRestored: 'agent_chat.files_restored',
     /**
+     * Automatic continuation of a Chat turn that failed on a transient network error (`ChatNetworkRetries`), with a
+     * closed `outcome` (`scheduled`, `continued`, `cancelled`, `exhausted`, `failed`), a closed `reason` when
+     * cancelled, the provider, the consecutive `attempt`, the `delayMs` scheduled, and the error `code` when delivery
+     * failed. Never carries error text or conversation content.
+     */
+    networkRetry: 'agent_chat.network_retry',
+    /**
      * Server Core's startup sweep of provider process groups a previous lifetime left behind (killed before it could
      * reap them): how many were `recorded`, how many it stopped (`reaped`), found already empty (`gone`), or refused
      * because the group ID now belongs to a different process group (`reused`), and the duration. Never carries paths
