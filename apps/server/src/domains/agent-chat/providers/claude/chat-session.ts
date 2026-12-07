@@ -168,6 +168,7 @@ class ClaudeChatSession implements AgentChatProviderSession {
             host: options,
             bindSession: () => this.bindSession(),
             sessionId: () => this.sessionId,
+            steers: this.steers,
             settleRequests: () => {
                 this.requests.settleAll('Turn ended');
                 this.toolClock.clear();
@@ -397,7 +398,7 @@ class ClaudeChatSession implements AgentChatProviderSession {
         });
         if (!options.isHidden) {
             const isSteered = activeTurnId !== undefined && options.delivery === 'steered';
-            const item = isSteered ? this.steers.hold(prompt.item) : prompt.item;
+            const item = isSteered ? this.steers.hold(prompt.item, options) : prompt.item;
             this.options.apply([{ op: 'upsertItem', item }]);
         }
         this.prompts.push(prompt.message);
@@ -468,10 +469,8 @@ class ClaudeChatSession implements AgentChatProviderSession {
         { text, images = [] }: Omit<AgentChatMessageInput, 'delivery'>,
         options?: ChatInputOptions,
     ): Promise<void> {
-        if (options?.exactTurnId !== undefined)
-            return Promise.reject(
-                claudeExactTurnRefusal(this.options.read().activeTurnId, options.exactTurnId),
-            );
+        const refusal = claudeExactTurnRefusal(this.options.read(), options);
+        if (refusal) return Promise.reject(refusal);
         this.submit(text, images, options);
         return Promise.resolve();
     }

@@ -1277,11 +1277,13 @@ active turn and input epoch are exact. A refusal carries a closed `reason`:
   count, the text length, and the duration. It never carries the text or the operation ID.
 - **Providers.** Codex steers the active turn. Antigravity steers it with a superseding
   `session/prompt`, which `agy acp` takes as steering and Caxri carries on as the same turn (see
-  [Antigravity](antigravity.md)). Claude Code and Grok Build answer `not_steerable`:
-  Claude Code holds a steered prompt until its next model request and may run it as the next turn
-  when the current one ends first, and its echo can arrive after the turn is over, so delivery into
-  the exact turn can never be confirmed. A redirect to a Claude child is refused before anything
-  reaches it; use a follow-up for new work.
+  [Antigravity](antigravity.md)). Claude Code takes it as an ordinary steer and folds it in at its
+  next model request; the redirect returns once it is written, without waiting for that request,
+  because a long tool would otherwise hold the Chat's send queue. When the turn's `result` comes
+  before Claude Code took the redirect in, Claude Code runs it next as a turn of its own, so
+  `ClaudeTurns` keeps the Chat turn open (and the task on it) until that turn's result, for at most
+  10 seconds while the redirect stays unechoed; a Stop never waits. Grok Build answers
+  `not_steerable`.
 
 ## Agent Chat children
 

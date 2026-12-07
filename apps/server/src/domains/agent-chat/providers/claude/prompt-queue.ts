@@ -2,7 +2,7 @@ import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentChatItem, AgentChatPatchOperation } from '@caxri/protocol';
 import { CaxriError } from '@caxri/protocol';
 
-import { turnEndedError, turnNotSteerableError } from '../../chat-provider';
+import { turnEndedError } from '../../chat-provider';
 
 /**
  * The prompt stream the SDK reads user messages from. It stays open for the whole process lifetime so one Claude Code
@@ -55,21 +55,36 @@ export class PromptQueue implements AsyncIterable<SDKUserMessage> {
 export class ClaudeSteers {
     private readonly awaiting = new Map<string, AgentChatItem>();
 
+    /**
+     * The held prompts that are a delegating Agent's redirect into an exact turn (see `ClaudeTurns`).
+     */
+    private readonly redirects = new Set<string>();
+
     constructor(private readonly apply: (operations: AgentChatPatchOperation[]) => void) {}
 
     /**
-     * The item to show for a steered prompt, marked until Claude Code takes it in.
+     * The item to show for a steered prompt, marked until Claude Code takes it in. A prompt sent into an exact turn
+     * (`exactTurnId`) is a delegating Agent's redirect.
      */
-    hold(item: AgentChatItem): AgentChatItem {
+    hold(item: AgentChatItem, { exactTurnId }: { exactTurnId?: string } = {}): AgentChatItem {
         if (item.type !== 'userMessage') return item;
         this.awaiting.set(item.id, item);
+        if (exactTurnId !== undefined) this.redirects.add(item.id);
         return { ...item, isAwaitingAgent: true };
+    }
+
+    /**
+     * Whether a redirect is still held, so Claude Code has yet to take it in.
+     */
+    get isAwaitingRedirect(): boolean {
+        return this.redirects.size > 0;
     }
 
     /**
      * Claude Code echoed a prompt it took in; a held one now stays where it is.
      */
     onReplay(uuid: string): void {
+        this.redirects.delete(uuid);
         const item = this.awaiting.get(uuid);
         if (!item) return;
         this.awaiting.delete(uuid);
@@ -81,6 +96,7 @@ export class ClaudeSteers {
      * crash), so none keeps pushing later items above it.
      */
     releaseAll(): void {
+        this.redirects.clear();
         if (this.awaiting.size === 0) return;
         const items = this.awaiting.values().toArray();
         this.awaiting.clear();
@@ -97,18 +113,14 @@ export const claudeTimeout = {
 };
 
 /**
- * Why Claude refuses an exact-turn steer (`ChatInputOptions.exactTurnId`, which a delegating Agent's redirect uses).
- *
- * Claude Code folds a `priority: 'next'` prompt in at its next model request and cannot take it back: when the turn
- * ends first it may run the held prompt as the next turn. Its echo (`--replay-user-messages`) can therefore arrive
- * after the turn is over, so "delivered into this exact turn" can never be confirmed. Nothing is sent: a finished or
- * replaced turn is `turnEnded`, a running one is `turnNotSteerable`.
+ * Why Claude refuses an exact-turn steer (`ChatInputOptions.exactTurnId`, which a delegating Agent's redirect uses), or
+ * `undefined` when the steer may go out. A finished or replaced turn is `turnEnded`, and nothing is sent. A running
+ * turn takes it as an ordinary steer: when the turn's result comes first, `ClaudeTurns` holds the turn open until
+ * Claude Code runs the redirect.
  */
 export function claudeExactTurnRefusal(
-    activeTurnId: string | undefined,
-    exactTurnId: string,
-): CaxriError {
-    return activeTurnId === exactTurnId
-        ? turnNotSteerableError('Claude cannot steer an exact turn')
-        : turnEndedError();
+    { activeTurnId }: { activeTurnId?: string },
+    { exactTurnId }: { exactTurnId?: string } = {},
+): CaxriError | undefined {
+    return exactTurnId === undefined || activeTurnId === exactTurnId ? undefined : turnEndedError();
 }

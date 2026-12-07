@@ -11,7 +11,14 @@ import { ClaudeGoals } from '../../goals/claude-goals';
 import { isClaudeCompactCommand } from './input';
 import { claudeContextWindow, finishedClaudeTurn } from './items';
 import { claudeRateLimitEvent } from './plan-limits';
+import type { ClaudeSteers } from './prompt-queue';
 import { isClaudeErrorReply, startClaudeCompacting } from './system-notices';
+
+/**
+ * How long a turn's end waits for Claude Code to run a redirect that arrived just after the turn's result. Claude Code
+ * starts the next queued send at once, so the wait only bounds a redirect it never runs.
+ */
+const CLAUDE_REDIRECT_HOLD_MS = 10_000;
 
 /**
  * Whether background work that holds the turn is still running: a subagent or workflow (both listed as `agent`). A
@@ -55,6 +62,11 @@ export class ClaudeTurns {
      */
     private endWaiters: Array<() => void> = [];
 
+    /**
+     * The end of the active turn, put off while a redirect is held (see {@link deferForRedirect}).
+     */
+    private redirectHold: NodeJS.Timeout | undefined;
+
     isInterruptRequested = false;
 
     count = 0;
@@ -73,6 +85,11 @@ export class ClaudeTurns {
             bindSession: () => string;
             sessionId: () => string;
             /**
+             * The steered prompts Claude Code has not taken in, which tell whether a delegating Agent's redirect into
+             * the active turn is still held.
+             */
+            steers: Pick<ClaudeSteers, 'isAwaitingRedirect' | 'releaseAll'>;
+            /**
              * Settles requests still pending when a turn ends.
              */
             settleRequests: () => void;
@@ -85,6 +102,8 @@ export class ClaudeTurns {
      * Ends the active turn, from its `result` or, when no result closed it, from Claude Code reporting `idle`.
      */
     private end(outcome: 'completed' | 'failed', error: string | undefined): void {
+        clearTimeout(this.redirectHold);
+        this.redirectHold = undefined;
         const { host } = this.options;
         const snapshot = host.read();
         const id = snapshot.activeTurnId;
@@ -143,6 +162,26 @@ export class ClaudeTurns {
                       }),
                   },
         );
+    }
+
+    /**
+     * Puts off the active turn's end while a delegating Agent's redirect is held. The redirect reached Claude Code
+     * after it produced this result, so it was not counted in `queued_turn_count`, and Claude Code runs it next as a
+     * turn of its own: holding the Chat turn open keeps it in the exact turn it was sent to, as a counted queued send
+     * is, so the delegated task follows it and answers with what came after it. The first deferred end wins; the hold
+     * is bounded in case Claude Code never runs the redirect, and a Stop never waits for it.
+     */
+    private deferForRedirect(end: () => void): boolean {
+        const { steers } = this.options;
+        if (this.isInterruptRequested || !steers.isAwaitingRedirect) return false;
+        this.redirectHold ??= setTimeout(() => {
+            this.redirectHold = undefined;
+            // Claude Code took the redirect in meanwhile: the result of the turn it runs ends this one.
+            if (!steers.isAwaitingRedirect) return;
+            end();
+            steers.releaseAll();
+        }, CLAUDE_REDIRECT_HOLD_MS).unref();
+        return true;
     }
 
     /**
@@ -217,7 +256,8 @@ export class ClaudeTurns {
         const isSuccess = result.subtype === 'success' && !result.is_error;
         const error =
             result.subtype === 'success' ? result.result : result.errors.filter(Boolean).join('\n');
-        this.end(isSuccess ? 'completed' : 'failed', error);
+        const end = () => this.end(isSuccess ? 'completed' : 'failed', error);
+        if (!this.deferForRedirect(end)) end();
     }
 
     /**
@@ -245,6 +285,7 @@ export class ClaudeTurns {
         }
         if (state !== 'idle' || !this.isAcknowledged) return;
         this.isAcknowledged = false;
-        this.end('completed', undefined);
+        const end = () => this.end('completed', undefined);
+        if (!this.deferForRedirect(end)) end();
     }
 }
