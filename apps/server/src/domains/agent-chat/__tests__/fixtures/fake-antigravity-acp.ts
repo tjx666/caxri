@@ -38,12 +38,7 @@ import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import readline from 'node:readline';
-import { DatabaseSync } from 'node:sqlite';
 
-import {
-    encodeMessage,
-    varint,
-} from '../../../agents/providers/antigravity/__tests__/fixtures/protobuf-encode.ts';
 import { startAntigravityBackgroundCommand } from './fake-antigravity-background.ts';
 import {
     FAKE_ANTIGRAVITY_COMMANDS,
@@ -51,6 +46,11 @@ import {
     maybeRejectStaleModelOnce,
     shouldReturnEmptyModelsOnce,
 } from './fake-antigravity-commands.ts';
+import type { FakeAntigravityPromptImage } from './fake-antigravity-conversation.ts';
+import {
+    readFakeAntigravityConversation,
+    writeFakeAntigravityConversation,
+} from './fake-antigravity-conversation.ts';
 import { askQuestions } from './fake-antigravity-questions.ts';
 
 interface RpcMessage {
@@ -73,6 +73,7 @@ const LEVELS = ['low', 'medium', 'high'];
 const state: {
     sessionId?: string;
     updates: Array<Record<string, unknown>>;
+    promptImages: FakeAntigravityPromptImage[][];
     model: string;
     level: string;
     mode: string;
@@ -88,6 +89,7 @@ const state: {
     canElicit?: boolean;
 } = {
     updates: [],
+    promptImages: [],
     model: 'gemini-fake-flash',
     level: 'high',
     mode: 'default',
@@ -143,130 +145,16 @@ function update(sessionUpdate: Record<string, unknown>, shouldRecord = true): vo
  */
 const conversationHome = process.env.FAKE_ANTIGRAVITY_HOME;
 
-function conversationPath(sessionId: string): string | undefined {
-    return conversationHome
-        ? path.join(
-              conversationHome,
-              '.gemini',
-              'antigravity-cli',
-              'conversations',
-              `${sessionId}.db`,
-          )
-        : undefined;
-}
-
-/**
- * The update list split into prompts: each `user_message_chunk` starts one, as each prompt is one user step in `agy`.
- */
-function promptsOf(
-    updates: ReadonlyArray<Record<string, unknown>>,
-): Array<{ text: string; updates: Array<Record<string, unknown>> }> {
-    const prompts: Array<{ text: string; updates: Array<Record<string, unknown>> }> = [];
-    for (const recorded of updates) {
-        if (recorded.sessionUpdate === 'user_message_chunk') {
-            const content = recorded.content as { text?: string } | undefined;
-            prompts.push({ text: content?.text ?? '', updates: [] });
-        }
-        // Updates before the first prompt have no step to belong to; `agy` records none.
-        prompts.at(-1)?.updates.push(recorded);
-    }
-    return prompts;
-}
-
-/**
- * Writes the conversation as `agy` 1.5.14's database: its tables, one user step per prompt with the prompt in
- * `gemini_coder.Step.user_input.query`, and a fake-only `fake_updates` column holding the prompt's updates, so a cut
- * copy replays exactly the prompts it kept.
- */
-function writeConversation(sessionId: string): void {
-    const target = conversationPath(sessionId);
-    if (!target) return;
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    const partial = `${target}.fake-partial`;
-    fs.rmSync(partial, { force: true });
-    const database = new DatabaseSync(partial);
-    try {
-        database.exec(`
-            CREATE TABLE trajectory_meta (trajectory_id text, cascade_id text, trajectory_type integer,
-                source integer, PRIMARY KEY (trajectory_id));
-            CREATE TABLE steps (idx integer, step_type integer NOT NULL DEFAULT 0, status integer NOT NULL DEFAULT 0,
-                has_subtrajectory numeric NOT NULL DEFAULT false, metadata blob, error_details blob,
-                permissions blob, task_details blob, render_info blob, step_payload blob,
-                step_format integer NOT NULL DEFAULT 0, fake_updates text, PRIMARY KEY (idx));
-            CREATE TABLE gen_metadata (idx integer, data blob, size integer NOT NULL DEFAULT 0, PRIMARY KEY (idx));
-            CREATE TABLE executor_metadata (idx integer, data blob, PRIMARY KEY (idx));
-        `);
-        database
-            .prepare('INSERT INTO trajectory_meta VALUES (?, ?, 4, 17)')
-            .run(crypto.randomUUID(), sessionId);
-        const step = database.prepare(
-            'INSERT INTO steps (idx, step_type, status, metadata, step_payload, fake_updates) VALUES (?, 14, 3, ?, ?, ?)',
-        );
-        const generation = database.prepare(
-            'INSERT INTO gen_metadata (idx, data, size) VALUES (?, ?, ?)',
-        );
-        // Each step's time, which dates its usage; a rewrite dates every step now, which a fake can afford.
-        const metadata = encodeMessage([[1, [[1, Math.floor(Date.now() / 1000)]]]]);
-        for (const [index, recorded] of promptsOf(state.updates).entries())
-            step.run(
-                index,
-                metadata,
-                encodeMessage([[19, [[1, recorded.text]]]]),
-                JSON.stringify(recorded.updates),
-            );
-        // Each prompt's token usage, as the `session/prompt` result reports it, so Usage and the status bar read this
-        // conversation as they read a real one.
-        for (const index of promptsOf(state.updates).keys()) {
-            const usage = encodeMessage([
-                [
-                    1,
-                    [
-                        [
-                            4,
-                            [
-                                [1, 1318],
-                                [2, 800],
-                                [3, 100],
-                            ],
-                        ],
-                        [19, state.model],
-                    ],
-                ],
-                [2, Uint8Array.from(varint(index))],
-            ]);
-            generation.run(index, usage, usage.length);
-        }
-    } finally {
-        database.close();
-    }
-    fs.renameSync(partial, target);
-}
-
-/**
- * The updates of a conversation only the database holds: one Server Core copied, which has no update list yet.
- */
-function readConversation(sessionId: string): Array<Record<string, unknown>> | undefined {
-    const source = conversationPath(sessionId);
-    if (!source || !fs.existsSync(source)) return undefined;
-    const database = new DatabaseSync(source, { readOnly: true });
-    try {
-        const rows = database
-            .prepare('SELECT fake_updates FROM steps ORDER BY idx')
-            .all() as Array<{
-            fake_updates: string;
-        }>;
-        return rows.flatMap(
-            (row) => JSON.parse(row.fake_updates) as Array<Record<string, unknown>>,
-        );
-    } finally {
-        database.close();
-    }
-}
-
 function persist(): void {
     if (!state.sessionId) return;
     fs.writeFileSync(sessionPath(state.sessionId), JSON.stringify(state.updates));
-    writeConversation(state.sessionId);
+    writeFakeAntigravityConversation({
+        conversationHome,
+        sessionId: state.sessionId,
+        model: state.model,
+        updates: state.updates,
+        promptImages: state.promptImages,
+    });
 }
 
 function recordOpen(method: string, meta: unknown): void {
@@ -345,11 +233,15 @@ function writePlan(): void {
     update({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' });
 }
 
-async function prompt(text: string, images: number): Promise<Record<string, unknown>> {
+async function prompt(
+    text: string,
+    images: ReadonlyArray<{ mimeType: string; data: string }>,
+): Promise<Record<string, unknown>> {
     state.cancelled = false;
     state.prompts += 1;
     const turn = state.prompts;
     const isSuperseded = () => state.prompts !== turn;
+    state.promptImages.push([...images]);
     update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text } });
     if (text.includes('quota')) throw new Error('You have exhausted your quota on this model.');
     if (text.includes('usage exhausted'))
@@ -360,8 +252,8 @@ async function prompt(text: string, images: number): Promise<Record<string, unkn
     let reply: string;
     if (commandReply !== undefined) {
         reply = commandReply;
-    } else if (images > 0) {
-        reply = `Saw ${images} image${images === 1 ? '' : 's'}`;
+    } else if (images.length > 0) {
+        reply = `Saw ${images.length} image${images.length === 1 ? '' : 's'}`;
     } else if (text.includes('session mode')) {
         reply = `Mode: ${state.mode}`;
     } else if (text.includes('plan') && state.mode === 'plan') {
@@ -453,6 +345,7 @@ async function handle(message: RpcMessage): Promise<unknown> {
             recordOpen('session/new', parameters._meta);
             state.sessionId = crypto.randomUUID();
             state.updates = [];
+            state.promptImages = [];
             persist();
             const result = {
                 sessionId: state.sessionId,
@@ -487,7 +380,7 @@ async function handle(message: RpcMessage): Promise<unknown> {
                 ? (JSON.parse(fs.readFileSync(sessionPath(sessionId), 'utf8')) as Array<
                       Record<string, unknown>
                   >)
-                : readConversation(sessionId);
+                : readFakeAntigravityConversation(conversationHome, sessionId);
             if (!updates) throw new Error('Conversation not found');
             state.sessionId = sessionId;
             state.updates = updates;
@@ -496,14 +389,25 @@ async function handle(message: RpcMessage): Promise<unknown> {
         }
         case 'session/prompt': {
             const blocks = Array.isArray(parameters.prompt)
-                ? (parameters.prompt as Array<{ type?: string; text?: string }>)
+                ? (parameters.prompt as Array<{
+                      type?: string;
+                      text?: string;
+                      mimeType?: string;
+                      data?: string;
+                  }>)
                 : [];
             return prompt(
                 blocks
                     .filter((block) => block.type === 'text')
                     .map((block) => block.text ?? '')
                     .join(''),
-                blocks.filter((block) => block.type === 'image').length,
+                blocks.flatMap((block) =>
+                    block.type === 'image' &&
+                    typeof block.mimeType === 'string' &&
+                    typeof block.data === 'string'
+                        ? [{ mimeType: block.mimeType, data: block.data }]
+                        : [],
+                ),
             );
         }
         case 'session/set_config_option': {

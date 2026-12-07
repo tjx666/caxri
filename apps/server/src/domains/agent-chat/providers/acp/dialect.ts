@@ -1,5 +1,6 @@
 import type {
     AgentChatItem,
+    AgentChatPatchOperation,
     AgentChatSnapshot,
     AgentChatTurn,
     AgentChatUsageLimit,
@@ -94,4 +95,12 @@ export interface AcpDialect {
      * the user reads "update the CLI" instead of a failed handshake; see `initializeAcpConnection`.
      */
     minimumVersion?: string;
+    /**
+     * Enriches the operations folded from a `session/load` replay before they replace the projection, such as attaching
+     * image placeholders that the provider's replay omitted.
+     */
+    annotateReplay?: (
+        operations: AgentChatPatchOperation[],
+        sessionId: string | undefined,
+    ) => AgentChatPatchOperation[];
 }

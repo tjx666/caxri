@@ -225,6 +225,33 @@ export class AcpUpdates {
     }
 
     /**
+     * A replayed image block in `user_message_chunk` records an image placeholder on the current turn's user message,
+     * or opens a new history turn when the image arrives ahead of (or without) text.
+     */
+    private replayUserImage(replay: Replay): void {
+        const last = replay.turns.at(-1);
+        const lastItem = replay.items.values().toArray().at(-1);
+        if (last && lastItem?.type === 'userMessage' && lastItem.id === `${last.id}:user`) {
+            replay.items.set(lastItem.id, {
+                ...lastItem,
+                images: [...(lastItem.images ?? []), {}],
+            });
+            return;
+        }
+        this.closeStreaming();
+        const turnId = `history:${replay.turns.length + 1}`;
+        replay.turns.push({ id: turnId, status: 'interrupted' });
+        replay.items.set(`${turnId}:user`, {
+            id: `${turnId}:user`,
+            turnId,
+            type: 'userMessage',
+            text: '',
+            images: [{}],
+            ...(this.eventTime !== undefined && { createdAt: this.eventTime }),
+        });
+    }
+
+    /**
      * Records when the next frame was originally emitted, for an agent that stamps its frames (Grok Build's
      * `_meta.agentTimestampMs`). A replayed frame keeps its original time, so a replayed item is dated by the frame
      * that first created it (#1657). Live items are stamped by the projection instead.
@@ -323,8 +350,10 @@ export class AcpUpdates {
             }
             case 'user_message_chunk': {
                 // Live user messages are Caxri's own echo; only a replayed one carries history.
-                if (text && this.replay)
+                if (!this.replay) return;
+                if (text)
                     this.replayUserMessage(this.replay, text, this.host.displayText?.(content));
+                else if (content?.type === 'image') this.replayUserImage(this.replay);
                 return;
             }
             case 'tool_call':

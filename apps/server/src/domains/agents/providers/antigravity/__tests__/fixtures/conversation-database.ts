@@ -15,8 +15,15 @@ import { encodeMessage, varint } from './protobuf-encode';
 
 type Field = ProtobufField;
 
+interface SyntheticMedia {
+    mimeType: string;
+    inlineData?: Uint8Array;
+    uri?: string;
+}
+
 interface SyntheticTurn {
     prompt: string;
+    media?: SyntheticMedia[];
     reply?: string;
     /**
      * Seconds since the epoch the user's step was created; the reply follows a second later.
@@ -72,6 +79,17 @@ export async function writeAntigravityConversation(
         let generationIndex = 0;
         for (const turn of conversation.turns) {
             const userMetadata: Field[] = [[1, timestamp(turn.at)]];
+            const userInputFields: Field[] = [
+                [1, turn.prompt],
+                ...(turn.media ?? []).map((media): Field => [
+                    9,
+                    [
+                        [1, media.mimeType],
+                        ...(media.inlineData ? [[2, media.inlineData] as Field] : []),
+                        ...(media.uri ? [[5, media.uri] as Field] : []),
+                    ],
+                ]),
+            ];
             step.run(
                 index,
                 14,
@@ -79,7 +97,7 @@ export async function writeAntigravityConversation(
                 encodeMessage([
                     [1, 14],
                     [5, userMetadata],
-                    [19, [[1, turn.prompt]]],
+                    [19, userInputFields],
                 ]),
             );
             index++;

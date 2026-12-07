@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,6 +6,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { readAntigravityUserImage, readAntigravityUserImageCounts } from '../conversation/images';
 import {
     antigravityConversationId,
     antigravityConversationStamp,
@@ -217,5 +219,44 @@ describe('Antigravity conversation database', () => {
             [20, 'answer'],
         ]);
         expect(decodeWireFields(message.subarray(0, -2))).toEqual([{ number: 1, varint: 15 }]);
+    });
+
+    it('counts and reads inline raster images from USER_INPUT media fields only', async () => {
+        const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+        const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]);
+        await writeAntigravityConversation(home, {
+            id: ID,
+            turns: [
+                {
+                    prompt: '[Image #1] [Image #2] compare these',
+                    at: 1_700_000_000,
+                    media: [
+                        { mimeType: 'image/png', inlineData: png },
+                        // Unsupported MIME and path-only media are ignored.
+                        { mimeType: 'application/pdf', inlineData: Uint8Array.from([1, 2, 3]) },
+                        { mimeType: 'image/png', uri: '/etc/passwd' },
+                        { mimeType: 'image/jpeg', inlineData: jpeg },
+                    ],
+                },
+                {
+                    prompt: 'no images here',
+                    at: 1_700_000_010,
+                },
+            ],
+        });
+        const environment = { homeDirectory: home, variables: {} };
+        expect(readAntigravityUserImageCounts(environment, ID)).toEqual([2, 0]);
+        expect(readAntigravityUserImage(environment, ID, 0, 0)).toEqual({
+            mediaType: 'image/png',
+            data: Buffer.from(png).toString('base64'),
+        });
+        expect(readAntigravityUserImage(environment, ID, 0, 1)).toEqual({
+            mediaType: 'image/jpeg',
+            data: Buffer.from(jpeg).toString('base64'),
+        });
+        expect(readAntigravityUserImage(environment, ID, 0, 2)).toBeNull();
+        expect(readAntigravityUserImage(environment, ID, 1, 0)).toBeNull();
+        expect(readAntigravityUserImage(environment, ID, 2, 0)).toBeUndefined();
+        expect(readAntigravityUserImageCounts(environment, 'missing')).toBeUndefined();
     });
 });

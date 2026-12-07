@@ -140,8 +140,9 @@ async function newAcpSession(
  */
 async function loadAcpSession(
     connection: JsonRpcConnection,
-    dialect: Pick<AcpDialect, 'label' | 'settledReplayTurns'>,
+    dialect: Pick<AcpDialect, 'annotateReplay' | 'label' | 'settledReplayTurns'>,
     parameters: Json,
+    sessionId: string | undefined,
     updates: AcpUpdates,
     apply: (operations: AgentChatPatchOperation[]) => void,
 ): Promise<unknown> {
@@ -159,7 +160,8 @@ async function loadAcpSession(
             ),
         );
     }
-    apply(updates.endReplay(true, dialect.settledReplayTurns));
+    const operations = updates.endReplay(true, dialect.settledReplayTurns);
+    apply(dialect.annotateReplay ? dialect.annotateReplay(operations, sessionId) : operations);
     return result;
 }
 
@@ -204,7 +206,12 @@ export async function openAcpConversation(options: {
     connection: JsonRpcConnection;
     dialect: Pick<
         AcpDialect,
-        'clientCapabilities' | 'label' | 'minimumVersion' | 'provider' | 'settledReplayTurns'
+        | 'annotateReplay'
+        | 'clientCapabilities'
+        | 'label'
+        | 'minimumVersion'
+        | 'provider'
+        | 'settledReplayTurns'
     >;
     host: Pick<
         AgentChatSessionHost,
@@ -230,6 +237,7 @@ export async function openAcpConversation(options: {
             options.connection,
             options.dialect,
             { ...options.sessionParameters(), sessionId: options.sessionId },
+            options.sessionId,
             options.updates,
             (operations) => options.host.apply(operations),
         );

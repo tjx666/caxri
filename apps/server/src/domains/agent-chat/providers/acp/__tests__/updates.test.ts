@@ -133,4 +133,35 @@ describe('AcpUpdates replay for Grok Build', () => {
             ['second', 'queued', turns[1].id],
         ]);
     });
+
+    it('records image placeholders when user_message_chunk replays image content blocks', () => {
+        const updates = grokUpdates();
+        updates.beginReplay();
+        updates.onSessionUpdate({
+            sessionUpdate: 'user_message_chunk',
+            ...text('[Image #1] [Image #2] look'),
+        });
+        updates.onSessionUpdate({
+            sessionUpdate: 'user_message_chunk',
+            content: { type: 'image', mimeType: 'image/png', data: 'AA==' },
+        });
+        updates.onSessionUpdate({
+            sessionUpdate: 'user_message_chunk',
+            content: { type: 'image', mimeType: 'image/jpeg', data: 'BB==' },
+        });
+        updates.onSessionUpdate({ sessionUpdate: 'agent_message_chunk', ...text('Seen.') });
+        const operations = updates.endReplay(true, 'completed');
+        const userMessages = operations.flatMap((operation) =>
+            operation.op === 'upsertItem' && operation.item.type === 'userMessage'
+                ? [operation.item]
+                : [],
+        );
+        expect(userMessages).toEqual([
+            expect.objectContaining({
+                id: 'history:1:user',
+                text: '[Image #1] [Image #2] look',
+                images: [{}, {}],
+            }),
+        ]);
+    });
 });
