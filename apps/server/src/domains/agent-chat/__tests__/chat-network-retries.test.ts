@@ -258,6 +258,21 @@ describe('ChatNetworkRetries', () => {
         expect(harness.continueAfterUsageLimit).not.toHaveBeenCalled();
     });
 
+    it('forgets every per-Terminal record once the Terminal closes', () => {
+        const harness = createHarness();
+        const notice = errorNotice('turn-1', 'API Error: Connection dropped (ECONNRESET).');
+
+        harness.retries.observeFailure('terminal-1', 'claude', notice);
+        harness.retries.cancel('terminal-1', 'closed');
+        expect(harness.retries.isWaiting('terminal-1')).toBe(false);
+
+        // The duplicate-turn record went with the Terminal, so the same notice is judged afresh instead of being
+        // remembered for the rest of the Server Core lifetime.
+        harness.retries.observeFailure('terminal-1', 'claude', notice);
+        expect(harness.retries.isWaiting('terminal-1')).toBe(true);
+        harness.retries.close();
+    });
+
     it('skips non-retryable, usage-limit, duplicate, and busy-chat retries', async () => {
         const harness = createHarness({ snapshot: { activeTurnId: 'turn-active' } });
         harness.retries.observeFailure(

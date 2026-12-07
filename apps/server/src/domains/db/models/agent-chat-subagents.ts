@@ -1,9 +1,9 @@
 import type { TerminalSubagentSummary } from '@caxri/protocol';
 import { MAX_TERMINAL_SUBAGENT_SUMMARIES } from '@caxri/protocol';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 
 import type { CaxriDrizzleDatabase } from '../connection';
-import { agentChatSubagents } from '../schema';
+import { agentChatSubagents, sessions, terminals } from '../schema';
 
 /**
  * A subagent as the Chat task list reports it; `startedAt` is optional because a provider may not report it, in which
@@ -40,17 +40,24 @@ export class AgentChatSubagentsModel {
     }
 
     /**
-     * Every Chat's summaries in one query, keyed by Terminal, in the same order {@link list} returns them. A full
-     * Workbench snapshot reads this once instead of calling {@link list} per Terminal: with a few thousand Chats the
-     * per-Terminal queries blocked Server Core's event loop for hundreds of milliseconds per `app.bootstrap`.
+     * The summaries of every Chat in an unarchived Session in one query, keyed by Terminal, in the same order
+     * {@link list} returns them. A full Workbench snapshot reads this once instead of calling {@link list} per Terminal:
+     * with a few thousand Chats the per-Terminal queries blocked Server Core's event loop for hundreds of milliseconds
+     * per `app.bootstrap`. Archived Sessions are skipped because the snapshot sends them only a slim Terminal summary,
+     * so their rows (kept until the Terminal is deleted) would otherwise make every bootstrap scale with archive
+     * history.
      */
-    listByTerminal(): Map<string, TerminalSubagentSummary[]> {
+    listUnarchivedByTerminal(): Map<string, TerminalSubagentSummary[]> {
         const byTerminal = new Map<string, TerminalSubagentSummary[]>();
         const rows = this.database
-            .select()
+            .select({ subagent: agentChatSubagents })
             .from(agentChatSubagents)
+            .innerJoin(terminals, eq(terminals.id, agentChatSubagents.terminalId))
+            .innerJoin(sessions, eq(sessions.id, terminals.sessionId))
+            .where(isNull(sessions.archivedAt))
             .orderBy(asc(agentChatSubagents.terminalId), asc(agentChatSubagents.startedAt))
-            .all();
+            .all()
+            .map(({ subagent }) => subagent);
         for (const row of rows) {
             const summaries = byTerminal.get(row.terminalId);
             if (summaries) summaries.push(toSummary(row));
