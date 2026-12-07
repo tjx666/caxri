@@ -101,10 +101,12 @@ export const terminalRecordSchema = z.object({
      */
     usageLimitWaitAt: z.number().optional(),
     /**
-     * Live Runtime-only: how many background tasks (shells or subagents) the Chat's Agent started are still running,
-     * present only when at least one is. A turn that ended with only background shells left already settled (issue
+     * Live Runtime-only: how many background tasks the Chat's Agent started are still running, present only when at
+     * least one is. It counts the Chat's own background shells and subagents plus the delegations it waits on (whose
+     * settlement notice will wake it, issue #4287). A turn that ended with only such work left already settled (issue
      * #4191), so this is what lets a list show that work continues after its reply was read. Projected from the Chat's
-     * task list when the Terminal is read and never stored on the Terminal row; PTY Terminals never carry it.
+     * task list and the active delegations when the Terminal is read and never stored on the Terminal row; PTY
+     * Terminals never carry it.
      */
     backgroundTaskCount: z.number().int().positive().optional(),
     /**

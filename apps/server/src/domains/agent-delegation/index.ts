@@ -13,4 +13,6 @@ export { delegationResumeLaunch } from './launch';
 export { laterResetTime } from './receipt-timing';
 export { AgentDelegationService } from './service';
 export type { DelegationWorktree } from './service-options';
+export type { DelegationCallerWaitCounts } from './settlement-notice/caller-wait-counts';
+export { createDelegationCallerWaitCounts } from './settlement-notice/caller-wait-counts';
 export { delegatedDescendants } from './tree';

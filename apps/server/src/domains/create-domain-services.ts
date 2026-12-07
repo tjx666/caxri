@@ -7,6 +7,7 @@ import {
     createAgentChatHandlers,
 } from './agent-chat';
 import type { AgentDelegationService } from './agent-delegation';
+import { createDelegationCallerWaitCounts } from './agent-delegation';
 import { createAgentLifecycleFanOut } from './agent-lifecycle-fan-out';
 import { createAgentCommandRuntime, createAgentRuntime } from './agent-runtime';
 import { AgentSecretService, createAgentSecretHandlers } from './agent-secrets';
@@ -102,6 +103,7 @@ export async function createDomainServices(
     const suspensionState: { service?: TerminalSuspensionService } = {};
     const delegationState: { service?: AgentDelegationService } = {};
     const botHooks = new BotTerminalHooks(database, logger);
+    const delegationWaits = createDelegationCallerWaitCounts(database, send);
     const settlementWiring = new PullRequestSettlementWiring(botHooks.sessionActivityChanged);
     const compactionReadiness = new CompactionReadiness();
     const agentRuntime = await createAgentRuntime({
@@ -222,7 +224,7 @@ export async function createDomainServices(
         chatStateStore(database).subagents,
         { waitingAt: (id) => agentChat.states.usageLimitWaits?.waitingAt(id) },
         agentRuntime.usageGuards,
-        agentChat.states.backgroundTasks,
+        delegationWaits.addedTo(agentChat.states.backgroundTasks),
         agentChat.states.onePasswordRequests,
     );
     const introspection = createIntrospectionServices(
@@ -338,7 +340,11 @@ export async function createDomainServices(
         terminals,
         userDataPath,
         agentEnvironment,
-        onDelegationReceiptChanged: botHooks.receiptChanged,
+        onDelegationReceiptChanged: (receipt, previous) => {
+            botHooks.receiptChanged(receipt, previous);
+            delegationWaits.receiptChanged(receipt);
+        },
+        delegationWaits,
         approvals: {
             raiseAttention: agentRuntime.raiseChatAttention,
             resolveWorkspacePath: (sessionId, path) =>
