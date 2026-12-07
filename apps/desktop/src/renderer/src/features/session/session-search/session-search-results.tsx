@@ -10,6 +10,7 @@ import {
     COPY_FEEDBACK_RESET_MS,
     writeToClipboardWithFeedback,
 } from '../../../components/copy-feedback';
+import { FOCUS_RING_CLASS_NAME } from '../../../components/ui/button';
 import { Tooltip } from '../../../components/ui/tooltip';
 import { useRelativeTimes } from '../../../hooks/use-relative-time';
 import type { Translate } from '../../../i18n';
@@ -124,7 +125,7 @@ function CopyIdButton({ id }: { id: string }) {
         <Tooltip content={label}>
             <button
                 aria-label={label}
-                className="grid size-6 cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted hover:bg-elevated hover:text-foreground"
+                className={`grid size-6 cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted hover:bg-elevated hover:text-foreground ${FOCUS_RING_CLASS_NAME}`}
                 type="button"
                 onClick={async (event) => {
                     event.stopPropagation();

@@ -6,7 +6,7 @@ import { ChevronDown, ChevronRight, FileSymlink } from 'lucide-react';
 
 import { GitFileStatusLetter } from '../../../components/git-file-status-letter';
 import { LoadingSkeleton } from '../../../components/loading-skeleton';
-import { Button } from '../../../components/ui/button';
+import { Button, FOCUS_RING_CLASS_NAME } from '../../../components/ui/button';
 import { Tooltip } from '../../../components/ui/tooltip';
 import { useTranslation } from '../../../i18n';
 import { FileTypeIcon } from '../../../icons/files/file-type-icon';
@@ -193,7 +193,7 @@ function GitChangesDiffItem({
                 <Tooltip content={label}>
                     <button
                         type="button"
-                        className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-[11px] font-semibold text-foreground"
+                        className={`flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-[11px] font-semibold text-foreground ${FOCUS_RING_CLASS_NAME}`}
                         aria-expanded={expanded}
                         onClick={() => setExpanded((value) => !value)}
                     >

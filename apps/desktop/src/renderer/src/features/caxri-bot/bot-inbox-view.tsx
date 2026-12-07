@@ -4,7 +4,7 @@ import type { BotInboxItem } from '@caxri/protocol';
 import { X } from 'lucide-react';
 
 import { LoadingSkeleton } from '../../components/loading-skeleton';
-import { Button } from '../../components/ui/button';
+import { Button, FOCUS_RING_CLASS_NAME } from '../../components/ui/button';
 import { Tooltip } from '../../components/ui/tooltip';
 import { useTranslation } from '../../i18n';
 import { describeFailure } from '../../stores/toasts';
@@ -34,7 +34,7 @@ export function BotInboxView() {
                     <button
                         type="button"
                         aria-label={t('caxriBot.window.hideNeedsYou')}
-                        className="ml-auto flex size-5 cursor-pointer items-center justify-center rounded-md text-muted hover:text-foreground"
+                        className={`ml-auto flex size-5 cursor-pointer items-center justify-center rounded-md text-muted hover:text-foreground ${FOCUS_RING_CLASS_NAME}`}
                         onClick={() => setBotInboxVisible(false)}
                     >
                         <X size={13} />

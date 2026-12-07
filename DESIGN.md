@@ -279,10 +279,18 @@ shared component when every usage shows changing digits (`StatusItem`, `StatTile
   border plus a 3px `--accent` glow at 50%, shown only for `:focus-visible`, so a pointer click
   draws nothing. A feature-local icon button uses the shared `Button` (`size="icon"`, `ghost`) to
   inherit it instead of hand-rolling a borderless `<button>` with no focus state. A link-style text
-  button uses `Button variant="link" size="inline"`, never `border-0 bg-transparent p-0`.
+  button uses `Button variant="link" size="inline"`, never `border-0 bg-transparent p-0`. A raw
+  `<button>` that cannot be the shared `Button` (an absolute overlay, a flex-fill row, chrome with a
+  fixed size) composes `FOCUS_RING_CLASS_NAME` from `components/ui/button.tsx`, the same string
+  `Button` uses, so the treatment has one source of truth. The Primary Sidebar composes
+  `NEUTRAL_FOCUS_RING_CLASS_NAME` instead (see its neutral rule). A button whose container owns focus
+  (a roving-tabindex row, `aria-activedescendant`, `tabIndex={-1}`) is the only other exception.
 
 `apps/desktop/src/renderer/__tests__/renderer-design-contract.test.ts` enforces the numeric
-arbitrary-class allowlist above and rejects feature-local raw text inputs and raw checkboxes.
+arbitrary-class allowlist above, rejects feature-local raw text inputs and raw checkboxes, and fails
+any `.tsx` under `components/` or `features/` that renders a raw `<button>` with neither a
+`focus-visible:` utility nor one of the shared focus constants, outside an exact allowlist of
+container-owned buttons that may only shrink.
 Boolean controls use the shared shadcn primitives: instant preferences render Switch, deliberate
 pre-submit opt-ins render Checkbox, and label/description/control rows compose Field.
 `input[type=color]` is the one remaining native input (the OS color picker has no shadcn

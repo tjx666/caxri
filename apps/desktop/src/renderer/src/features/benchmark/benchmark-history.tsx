@@ -1,7 +1,7 @@
 import type { BenchmarkRunSummary } from '@caxri/protocol';
 import { Plus } from 'lucide-react';
 
-import { Button } from '../../components/ui/button';
+import { Button, FOCUS_RING_CLASS_NAME } from '../../components/ui/button';
 import { Spinner } from '../../components/ui/spinner';
 import { useTranslation } from '../../i18n';
 import { AgentIdentityIcon } from '../../icons/agents/agent-identity-icon';
@@ -65,6 +65,7 @@ export function BenchmarkHistory({
                             aria-current={run.id === selectedRunId ? 'page' : undefined}
                             className={cn(
                                 'flex w-full cursor-pointer flex-col gap-0.5 border-0 bg-transparent px-3 py-1.5 text-left text-inherit hover:bg-list-hover-background',
+                                FOCUS_RING_CLASS_NAME,
                                 run.id === selectedRunId && 'bg-list-inactive-selection-background',
                             )}
                             data-benchmark-history-row={run.id}

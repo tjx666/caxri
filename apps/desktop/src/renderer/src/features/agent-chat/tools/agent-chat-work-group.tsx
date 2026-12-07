@@ -26,6 +26,7 @@ import { ChevronRight } from 'lucide-react';
 
 import { DiffStat } from '../../../components/diff-stat';
 import { DisclosureMotion } from '../../../components/disclosure-motion';
+import { FOCUS_RING_CLASS_NAME } from '../../../components/ui/button';
 import { useHasLasted } from '../../../hooks/use-has-lasted';
 import { useScrollEdges } from '../../../hooks/use-scroll-edges';
 import { useTranslation } from '../../../i18n';
@@ -172,7 +173,7 @@ function DisclosureRow({
                 aria-controls={detailId}
                 aria-expanded={isExpanded}
                 aria-labelledby={`${titleId} ${trailingId}`}
-                className="absolute inset-0 cursor-pointer rounded border-0 bg-transparent outline-none"
+                className={`absolute inset-0 cursor-pointer rounded border-0 bg-transparent ${FOCUS_RING_CLASS_NAME}`}
                 type="button"
                 onClick={(event) => toggle(event.currentTarget)}
             />

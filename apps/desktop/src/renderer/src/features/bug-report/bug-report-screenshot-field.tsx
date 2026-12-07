@@ -1,7 +1,7 @@
 import { Camera } from 'lucide-react';
 
 import { Alert } from '../../components/ui/alert';
-import { Button } from '../../components/ui/button';
+import { Button, FOCUS_RING_CLASS_NAME } from '../../components/ui/button';
 import { FieldTitle } from '../../components/ui/field';
 import type { TranslationKey } from '../../i18n';
 import { useTranslation } from '../../i18n';
@@ -47,7 +47,7 @@ export function BugReportScreenshotField({
                     <button
                         type="button"
                         aria-label={t('bugReport.screenshot.annotateCaptured')}
-                        className="relative block w-full cursor-pointer overflow-hidden rounded border border-border bg-background p-0"
+                        className={`relative block w-full cursor-pointer overflow-hidden rounded border border-border bg-background p-0 ${FOCUS_RING_CLASS_NAME}`}
                         id="bug-report-screenshot-thumbnail"
                         onClick={onAnnotate}
                     >

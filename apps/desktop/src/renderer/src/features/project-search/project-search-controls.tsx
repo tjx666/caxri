@@ -2,6 +2,7 @@ import type { KeyboardEvent, RefObject } from 'react';
 
 import { EyeOff, ListFilter, Search, X } from 'lucide-react';
 
+import { FOCUS_RING_CLASS_NAME } from '../../components/ui/button';
 import { Input, InputGroup } from '../../components/ui/input';
 import { Spinner } from '../../components/ui/spinner';
 import { Tooltip } from '../../components/ui/tooltip';
@@ -9,8 +10,7 @@ import { useTranslation } from '../../i18n';
 import { cn } from '../../lib/utilities';
 import type { ProjectSearchModel } from './use-project-search';
 
-const searchOptionClassName =
-    'grid size-6 shrink-0 place-items-center rounded border-0 bg-transparent p-0 text-muted text-[11px] cursor-pointer hover:bg-elevated hover:text-foreground aria-pressed:bg-elevated aria-pressed:text-foreground';
+const searchOptionClassName = `grid size-6 shrink-0 place-items-center rounded border-0 bg-transparent p-0 text-muted text-[11px] cursor-pointer hover:bg-elevated hover:text-foreground aria-pressed:bg-elevated aria-pressed:text-foreground ${FOCUS_RING_CLASS_NAME}`;
 
 interface ProjectSearchControlsProperties {
     /**
@@ -178,6 +178,7 @@ export function ProjectSearchControls({
                             type="button"
                             className={cn(
                                 'h-6 cursor-pointer rounded border-0 bg-transparent text-[12px] font-medium text-muted hover:text-foreground',
+                                FOCUS_RING_CLASS_NAME,
                                 mode === value && 'bg-surface text-foreground shadow-sm',
                             )}
                             aria-pressed={mode === value}

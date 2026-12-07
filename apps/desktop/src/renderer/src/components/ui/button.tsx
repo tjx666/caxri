@@ -6,6 +6,22 @@ import { cva } from 'class-variance-authority';
 import { cn } from '@/lib/utilities';
 
 /**
+ * The one keyboard-focus treatment for a shared control (DESIGN.md "Spacing and radius"): an `--accent` border plus a
+ * 3px glow, drawn only for `:focus-visible` so a pointer click leaves nothing behind. `Button`, and any feature-local
+ * raw `<button>` that cannot be the shared `Button` (absolute overlays, flex-fill rows), compose this constant so the
+ * treatment has a single source of truth. `outline-none` is part of it: the glow replaces Chromium's default outline.
+ */
+export const FOCUS_RING_CLASS_NAME =
+    'outline-none focus-visible:border-accent focus-visible:shadow-[0_0_0_3px_var(--state-focus-ring)]';
+
+/**
+ * The Primary Sidebar's documented exception: a neutral `--foreground` ring instead of the accent glow, so a focused
+ * sidebar row does not compete with the accent-colored selection (DESIGN.md "Primary Sidebar").
+ */
+export const NEUTRAL_FOCUS_RING_CLASS_NAME =
+    'outline-none focus-visible:ring-1 focus-visible:ring-foreground';
+
+/**
  * Radius 8 for controls, as the Codex app rounds its buttons, transitions only the background and the focus ring
  * (DESIGN.md "Spacing and radius"). Variants map 1:1 to the pre-Tailwind `.button-*` classes so behavior is unchanged.
  *
@@ -21,7 +37,7 @@ import { cn } from '@/lib/utilities';
  * never match such a button, so the dimming and the hover gate are mirrored onto the attribute.
  */
 const buttonVariants = cva(
-    'inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-transparent transition-[background,border-color,box-shadow] outline-none focus-visible:border-accent focus-visible:shadow-[0_0_0_3px_var(--state-focus-ring)] disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45',
+    `inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-transparent transition-[background,border-color,box-shadow] ${FOCUS_RING_CLASS_NAME} disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45`,
     {
         variants: {
             variant: {

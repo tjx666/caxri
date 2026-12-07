@@ -2,7 +2,7 @@ import type { KeyboardEventHandler, RefObject } from 'react';
 
 import { ChevronLeft, CornerDownLeft, FilePlus, FolderPlus } from 'lucide-react';
 
-import { Button } from '../../components/ui/button';
+import { Button, FOCUS_RING_CLASS_NAME } from '../../components/ui/button';
 import { Dialog, DialogTitle, PickerDialogContent } from '../../components/ui/dialog';
 import { Input, InputGroup } from '../../components/ui/input';
 import { FOCUSABLE_TOOLTIP_TRIGGER_CLASS, Tooltip } from '../../components/ui/tooltip';
@@ -336,8 +336,10 @@ function PathBrowserResults({
  * exactly when the two are different rows, and painting both would make both look current.
  */
 function rowStateClassName(isSelected: boolean): string {
-    if (isSelected) return 'bg-list-focus-background text-list-focus-foreground';
-    return 'hover:bg-list-hover-background hover:text-list-hover-foreground';
+    if (isSelected) {
+        return `bg-list-focus-background text-list-focus-foreground ${FOCUS_RING_CLASS_NAME}`;
+    }
+    return `hover:bg-list-hover-background hover:text-list-hover-foreground ${FOCUS_RING_CLASS_NAME}`;
 }
 
 /**

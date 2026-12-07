@@ -5,7 +5,7 @@ import { errorMessage } from '@caxri/protocol';
 import { ArrowUp, ChevronRight, Folder, House } from 'lucide-react';
 
 import { LoadingSkeleton } from '../../components/loading-skeleton';
-import { Button } from '../../components/ui/button';
+import { Button, FOCUS_RING_CLASS_NAME } from '../../components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { Input } from '../../components/ui/input';
 import { useTranslation } from '../../i18n';
@@ -17,8 +17,7 @@ import { useFolderBrowser } from './use-folder-browser';
 
 type FolderEntry = MethodResult<'project.browseFolders'>['entries'][number];
 
-const toolbarButtonClassName =
-    'grid size-7 flex-none cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted enabled:hover:bg-elevated enabled:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40';
+const toolbarButtonClassName = `grid size-7 flex-none cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted enabled:hover:bg-elevated enabled:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING_CLASS_NAME}`;
 
 /**
  * Chooses a Project folder on the SSH Host in place of the native folder picker, which can only see this Mac's disk.
@@ -106,7 +105,10 @@ function FolderPickerBody({
                                     aria-current={
                                         index === crumbs.length - 1 ? 'location' : undefined
                                     }
-                                    className="cursor-pointer truncate rounded border-0 bg-transparent px-1 text-muted hover:bg-elevated hover:text-foreground aria-[current=location]:text-foreground"
+                                    className={cn(
+                                        'cursor-pointer truncate rounded border-0 bg-transparent px-1 text-muted hover:bg-elevated hover:text-foreground aria-[current=location]:text-foreground',
+                                        FOCUS_RING_CLASS_NAME,
+                                    )}
                                     type="button"
                                     onClick={() => browser.navigate(crumb.path)}
                                 >

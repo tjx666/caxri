@@ -5,7 +5,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { Trash2, X } from 'lucide-react';
 
 import { LoadingSkeleton } from '../../../../components/loading-skeleton';
-import { Button } from '../../../../components/ui/button';
+import { Button, FOCUS_RING_CLASS_NAME } from '../../../../components/ui/button';
 import { Input } from '../../../../components/ui/input';
 import {
     Select,
@@ -75,7 +75,10 @@ function LogRow({
         <button
             type="button"
             aria-expanded={expanded}
-            className="block w-full cursor-pointer border-0 border-b border-b-border/50 bg-transparent px-2 py-0.5 text-left font-mono text-[11px] leading-4 text-inherit hover:bg-elevated"
+            className={cn(
+                'block w-full cursor-pointer border-0 border-b border-b-border/50 bg-transparent px-2 py-0.5 text-left font-mono text-[11px] leading-4 text-inherit hover:bg-elevated',
+                FOCUS_RING_CLASS_NAME,
+            )}
             onClick={onToggle}
         >
             <div className={cn('flex gap-1.5', !expanded && 'overflow-hidden')}>
