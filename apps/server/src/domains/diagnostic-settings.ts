@@ -222,6 +222,7 @@ const settingsProjection: SettingsProjection = {
     'agents.delegation': projectDelegation,
     'agents.sessionInstructions.includeBuiltIn': exportAsIs,
     'agents.sessionInstructions.computerUse': exportAsIs,
+    'agents.sessionInstructions.xSearch': exportAsIs,
     /**
      * Free text written for an Agent: support learns only whether and how much the user added, never the wording.
      */

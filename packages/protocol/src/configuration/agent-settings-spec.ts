@@ -71,6 +71,16 @@ export const agentSettingsSpec = [
         default: false,
     },
     {
+        kind: 'boolean',
+        key: 'agents.sessionInstructions.xSearch',
+        title: 'Suggest X search delegation',
+        description:
+            'Tell each Agent it can ask Grok for a live X (Twitter) search. Off by default, since an Agent told about it reaches for X even when its own web search would answer; changes apply to Agents started afterward',
+        category: 'agents',
+        keywords: [...SESSION_INSTRUCTION_KEYWORDS, 'x search', 'twitter', 'grok', 'delegation'],
+        default: false,
+    },
+    {
         kind: 'string',
         key: 'agents.sessionInstructions.custom',
         title: 'Custom Session instructions',

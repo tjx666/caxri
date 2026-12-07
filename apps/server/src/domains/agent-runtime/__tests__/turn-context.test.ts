@@ -42,6 +42,7 @@ function signal(overrides: Partial<AgentLifecycleSignal> = {}): AgentLifecycleSi
 const builtIn = (): AgentSessionInstructionSettings => ({
     includeBuiltIn: true,
     includeComputerUse: false,
+    includeXSearch: false,
     custom: null,
 });
 
@@ -50,6 +51,7 @@ describe('AgentTurnContext', () => {
         let settings: AgentSessionInstructionSettings = {
             includeBuiltIn: true,
             includeComputerUse: false,
+            includeXSearch: false,
             custom: 'Reply in haiku.',
         };
         const context = new AgentTurnContext(database(), () => settings);
@@ -60,6 +62,7 @@ describe('AgentTurnContext', () => {
         settings = {
             includeBuiltIn: false,
             includeComputerUse: false,
+            includeXSearch: false,
             custom: '  Answer in French.\n',
         };
         expect(context.for(signal({ launchId: 'launch-2' }))).toBe('Answer in French.');
@@ -73,7 +76,12 @@ describe('AgentTurnContext', () => {
         expect(
             new AgentTurnContext(
                 database(),
-                () => ({ includeBuiltIn: false, includeComputerUse: false, custom: ' \n ' }),
+                () => ({
+                    includeBuiltIn: false,
+                    includeComputerUse: false,
+                    includeXSearch: false,
+                    custom: ' \n ',
+                }),
                 () => 'zh-CN',
             ).for(signal()),
         ).toBeUndefined();

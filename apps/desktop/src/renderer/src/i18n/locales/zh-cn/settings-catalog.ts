@@ -375,6 +375,9 @@ export const settingsCatalog: TranslatedNamespace<typeof source> = {
     'settings.agents.sessionInstructions.computerUse.title': '提示委派电脑操作',
     'settings.agents.sessionInstructions.computerUse.description':
         '告诉每个 Agent：自己没有电脑操作工具时，可以请另一个 Agent 操作已登录的浏览器或桌面应用。默认关闭，因为自带桌面工具的 Agent 可能会把自己能做的事委派出去；修改只对之后启动的 Agent 生效',
+    'settings.agents.sessionInstructions.xSearch.title': '提示委派 X 搜索',
+    'settings.agents.sessionInstructions.xSearch.description':
+        '告诉每个 Agent：可以请 Grok 实时搜索 X（Twitter）。默认关闭，因为知道这个能力的 Agent 即使用自己的网页搜索就能回答也会去搜 X；修改只对之后启动的 Agent 生效',
     'settings.agents.sessionInstructions.custom.title': '自定义会话说明',
     'settings.agents.sessionInstructions.custom.description':
         '你自己的说明，追加在 Caxri 内置说明之后。留空则不追加；修改只对之后启动的 Agent 生效',

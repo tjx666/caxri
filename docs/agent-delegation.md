@@ -238,14 +238,16 @@ An Agent learns this without the `caxri-cli` skill installed. Caxri adds one sho
 context of every ordinary Claude and Codex Agent and every Antigravity Agent Chat: it says the Agent runs inside Caxri and, when the
 user asks to start or hand off work in another Session or Project, tells it to read
 `"$CAXRI_CLI" skills get caxri-cli --full` and follow this flow
-(`packages/protocol/src/configuration/agent-session-instructions.ts`). Two settings under
+(`packages/protocol/src/configuration/agent-session-instructions.ts`). Settings under
 Settings › Agents shape it. `agents.sessionInstructions.includeBuiltIn` (on by default) adds
 Caxri's built-in text and a line naming the interface language; the text lives in code, never in
 `settings.jsonc`, so every profile follows the installed version's wording. The built-in text
-names the `second-opinion`, `review`, and `x-search` types but not `computer-use`:
-`agents.sessionInstructions.computerUse` (off by default) adds that pointer, because an Agent
-with its own desktop tools, such as the `agent-desktop` CLI, could not tell whether they counted
-and delegated work it could do itself. An explicit ask still reaches the type either way.
+names the `second-opinion` and `review` types but not `computer-use` or `x-search`:
+`agents.sessionInstructions.computerUse` (off by default) adds the computer-use pointer, because
+an Agent with its own desktop tools, such as the `agent-desktop` CLI, could not tell whether they
+counted and delegated work it could do itself. `agents.sessionInstructions.xSearch` (off by
+default) adds the X search pointer, because an Agent told about it reached for X even when its
+own web search would answer. An explicit ask still reaches either type.
 `agents.sessionInstructions.custom` is the user's own text, appended after it; turning the first
 off and leaving the second empty adds nothing. Each delivery reads the current values, so an edit
 reaches Agents started afterward. A Terminal Agent receives it as `additionalContext` from a
@@ -667,9 +669,9 @@ caxri agent delegate create --type review --title "Review the retry fix" --promp
   `callers.<provider>.types.<type>` overrides it for one caller. Each step replaces the whole tuple,
   as caller preset bindings do; an unbound type runs on its default tuple
   (`defaultDelegationTypeBinding`), at the effort dianjiang's matching preset used: a review
-  on Antigravity `gemini-4-neon` at `high` (Claude `sonnet` at `xhigh` when Antigravity asks), a second
-  opinion on Antigravity `gemini-4-neon` at `xhigh` (Claude `opus` at `high` when Antigravity asks), computer use on Codex
-  `gpt-6.1-terra` at `medium`, and an X search on Grok `grok-4.7` at `medium`. `agent delegate presets` returns the
+  on Antigravity `gemini-4-neon` at `medium` (Claude `sonnet` at `xhigh` when Antigravity asks), a second
+  opinion on Antigravity `gemini-4-neon` at `high` (Claude `opus` at `high` when Antigravity asks), computer use on Codex
+  `gpt-6.2-sol` at `medium`, and an X search on Grok `grok-4.7` at `medium`. `agent delegate presets` returns the
   effective binding per type in `types`. `--provider` (with optional `--model` and `--effort`) runs
   the type on that Agent instead, for a user who names one.
 - **No computer use on yourself.** When `computer-use` resolves to the caller's own provider
