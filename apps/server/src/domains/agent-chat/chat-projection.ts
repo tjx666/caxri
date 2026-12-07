@@ -23,6 +23,8 @@ import { logEventCatalog } from '@caxri/system';
 import type { DelegatedRedirect, DelegatedTaskDetails } from './chat-delegated-task';
 import { stampDelegatedTasks } from './chat-delegated-task';
 import { isCompactionFailureNotice } from './chat-items';
+import type { ProjectionNetworkRetries } from './continuation/chat-network-retries';
+import { observeNetworkRetries } from './continuation/chat-network-retries';
 import type { ProjectionUsageLimitWaits } from './continuation/usage-continuation-stamp';
 import {
     observeGuardStops,
@@ -88,6 +90,7 @@ interface ChatProjectionOptions {
      * The Chat's automatic continuation after a used-up plan limit; see {@link observeUsageLimitWaits}.
      */
     usageLimitWaits?: ProjectionUsageLimitWaits;
+    networkRetries?: ProjectionNetworkRetries;
     /**
      * Runs when the task list changed, with the new list (`undefined` once a `reset` cleared it). The sidebar's durable
      * subagent summaries follow it; see `ChatSubagentSummaries`.
@@ -446,6 +449,7 @@ export class ChatProjection {
     apply(operations: readonly AgentChatPatchOperation[]): void {
         if (operations.length === 0) return;
         const previousTasks = this.snapshot.tasks;
+        const previousTurns = this.snapshot.turns;
         const isHistoryReplay = operations.some((operation) => operation.op === 'reset');
         const carried = observeUsageLimitWaits(
             isHistoryReplay ? this.carryNotices(operations) : this.persistNewNotices(operations),
@@ -509,6 +513,8 @@ export class ChatProjection {
             this.options.onTasksChanged?.(this.snapshot.tasks);
         }
         this.options.onApplied?.(applied, this.snapshot);
+        if (!isHistoryReplay)
+            observeNetworkRetries(applied, previousTurns, this.options.networkRetries);
         this.queued.push(...this.withoutEvictedItems(applied, evictedInBatch));
         this.scheduleFlush();
         this.options.onChange();

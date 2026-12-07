@@ -161,6 +161,7 @@ export class ChatUsageContinuation {
             const view = this.view(terminalId);
             chat.states.apply(terminalId, [{ op: 'state', state: { usageGuard: view ?? null } }]);
             if (view) {
+                chat.states.networkRetries?.cancel(terminalId, 'usageGuard');
                 state.followUps.pause('usageGuard');
                 if (state.projection.snapshot.activeTurnId)
                     void chat.interrupt(terminalId, 'usageGuard').catch(() => {});

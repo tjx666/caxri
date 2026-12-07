@@ -291,8 +291,15 @@ export function antigravityInBandError(turnItems: readonly AgentChatItem[]): str
 
     const trimmed = last.text.trim();
     const soleMatch = SOLE_WARNING_LINE.exec(trimmed);
-    if (messages.length === 1 && soleMatch?.[1]) {
-        return soleMatch[1].trim();
+    if (soleMatch?.[1]) {
+        const errorText = soleMatch[1].trim();
+        if (
+            messages.length === 1 ||
+            (!trimmed.includes('\n') &&
+                (FATAL_IN_BAND_ERROR.test(errorText) || antigravityUsageLimitError(errorText)))
+        ) {
+            return errorText;
+        }
     }
     const lastNewline = trimmed.lastIndexOf('\n');
     if (lastNewline !== -1) {

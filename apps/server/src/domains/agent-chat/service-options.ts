@@ -15,6 +15,7 @@ import type { CaxriDatabase } from '../db';
 import type { TerminalManagerOptions } from '../terminal';
 import type { ChatDelegationHooks } from './chat-delegation';
 import type { SpawnChatProcess } from './chat-provider';
+import type { ChatNetworkRetries } from './continuation/chat-network-retries';
 import type { ChatUsageContinuation } from './continuation/chat-usage-continuation';
 import type { ChatUsageLimitWaits } from './continuation/chat-usage-limit-waits';
 import type { AgentChatDefaultsService } from './model-choice/chat-defaults';
@@ -109,6 +110,10 @@ export interface AgentChatServiceOptions {
      * service without it.
      */
     usageLimitWaits?: ChatUsageLimitWaits;
+    /**
+     * Continuing a Chat on its own after a transient network error (issue #4274). Optional so a test can omit it.
+     */
+    networkRetries?: ChatNetworkRetries;
     /**
      * Each Agent's global model default, which the picker's reset goes back to, and the cache of the models a Chat
      * listed for Settings. Optional so a test can omit it; a reset then goes back to the provider's own default.

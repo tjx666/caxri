@@ -9,6 +9,7 @@ export type {
 } from './chat-provider';
 export { AgentChatStartError } from './chat-provider';
 export { chatStateStore } from './chat-state-store';
+export { ChatNetworkRetries } from './continuation/chat-network-retries';
 export { ChatUsageContinuation } from './continuation/chat-usage-continuation';
 export { ChatUsageLimitWaits } from './continuation/chat-usage-limit-waits';
 export { agentChatEndpoint } from './endpoint/agent-endpoint';

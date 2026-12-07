@@ -33,7 +33,8 @@ import type {
     ChatSideExchange,
     ChatTaskHistory,
 } from '../../chat-provider';
-import { USAGE_LIMIT_CONTINUE_PROMPT } from '../../continuation/usage-limit-continue-prompt';
+import type { AutoContinueReason } from '../../continuation/transient-network-error';
+import { autoContinuePrompt } from '../../continuation/transient-network-error';
 import { isClaudeGoalClearDuringTurn } from '../../goals/claude-goals';
 import { claudeHistoryOperations } from '../../history/claude-history';
 import { didClaudeInterruptTimeout, stopClaudeTurn } from '../../interrupt/claude-interrupt';
@@ -494,8 +495,8 @@ class ClaudeChatSession implements AgentChatProviderSession {
         this.submit(prompt, [], { ...options, isHidden: isClaudeCompactCommand(prompt) });
     }
 
-    continueAfterUsageLimit(): Promise<void> {
-        this.submit(USAGE_LIMIT_CONTINUE_PROMPT, [], {
+    continueAfterUsageLimit(reason: AutoContinueReason = 'usageLimit'): Promise<void> {
+        this.submit(autoContinuePrompt(reason), [], {
             isHidden: true,
             uuid: claudeUsageLimitContinueUuid(),
         });

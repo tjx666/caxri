@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { NETWORK_ERROR_CONTINUE_PROMPT } from '../../../continuation/transient-network-error';
 import { USAGE_LIMIT_CONTINUE_PROMPT } from '../../../continuation/usage-limit-continue-prompt';
 import type { AcpToolCall } from '../../acp/items';
 import { mapAcpPermission, mapAcpToolCall, mergeAcpToolCall } from '../../acp/items';
@@ -292,6 +293,11 @@ describe('AcpUpdates replay for Antigravity', () => {
             ...text(USAGE_LIMIT_CONTINUE_PROMPT),
         });
         updates.onSessionUpdate({ sessionUpdate: 'agent_message_chunk', ...text('Two.') });
+        updates.onSessionUpdate({
+            sessionUpdate: 'user_message_chunk',
+            ...text(NETWORK_ERROR_CONTINUE_PROMPT),
+        });
+        updates.onSessionUpdate({ sessionUpdate: 'agent_message_chunk', ...text('Three.') });
         const operations = updates.endReplay(true, 'completed');
         const items = operations.flatMap((operation) =>
             operation.op === 'state' ? [] : operation.op === 'upsertItem' ? [operation.item] : [],
@@ -299,13 +305,13 @@ describe('AcpUpdates replay for Antigravity', () => {
         const turns = operations.flatMap((operation) =>
             operation.op === 'state' ? (operation.state.turns ?? []) : [],
         );
-        expect(turns).toHaveLength(2);
+        expect(turns).toHaveLength(3);
         expect(
             items.filter((item) => item.type === 'userMessage').map((item) => item.text),
         ).toEqual(['first']);
         expect(
             items.filter((item) => item.type === 'agentMessage').map((item) => item.turnId),
-        ).toEqual([turns[0].id, turns[1].id]);
+        ).toEqual([turns[0].id, turns[1].id, turns[2].id]);
     });
 });
 
@@ -415,6 +421,37 @@ describe('antigravityInBandError', () => {
         expect(
             antigravityInBandError([
                 message('m1', 'Summary:\n⚠ Be sure to review the migration before running it.\n'),
+            ]),
+        ).toBeUndefined();
+    });
+
+    it('promotes a standalone fatal or quota warning message after earlier messages and tool calls', () => {
+        expect(
+            antigravityInBandError([
+                message('m1', 'Starting work and reading skills.'),
+                {
+                    id: 'tool-1',
+                    turnId: 't1',
+                    type: 'fileChange',
+                    status: 'completed',
+                    changes: [{ path: 'src/app.ts', kind: 'update', diff: '' }],
+                },
+                message(
+                    'm2',
+                    '\n⚠ There was a network issue connecting to the server, please try again.\n',
+                ),
+            ]),
+        ).toBe('There was a network issue connecting to the server, please try again.');
+        expect(
+            antigravityInBandError([
+                message('m1', 'Starting work.'),
+                message('m2', '\n⚠ You have exhausted your quota on this model.\n'),
+            ]),
+        ).toBe('You have exhausted your quota on this model.');
+        expect(
+            antigravityInBandError([
+                message('m1', 'Starting work.'),
+                message('m2', '\n⚠ Remember to review the migration before running it.\n'),
             ]),
         ).toBeUndefined();
     });

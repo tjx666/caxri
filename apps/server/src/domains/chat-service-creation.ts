@@ -9,6 +9,7 @@ import {
     AgentChatDefaultsService,
     agentChatEndpoint,
     AgentChatService,
+    ChatNetworkRetries,
     chatStateStore,
     ChatUsageContinuation,
     ChatUsageLimitWaits,
@@ -118,6 +119,11 @@ export function createAgentChatService({
                 payload: { kind: 'records', sessionIds: [], terminalIds: [terminalId] },
             }),
     });
+    const networkRetries = new ChatNetworkRetries({
+        database,
+        logger,
+        isUsageGuarded: (terminalId) => usage.isBlocked(terminalId),
+    });
     const service = new AgentChatService({
         database,
         logger,
@@ -135,6 +141,7 @@ export function createAgentChatService({
         defaults,
         usage,
         usageLimitWaits,
+        networkRetries,
         isStartFenced: () => isAirplaneModeHolding(database.getAppState('airplaneMode')),
         sessionInstructions: () =>
             agentSessionInstructionSettings(configuration.getSettings().value),
@@ -150,6 +157,7 @@ export function createAgentChatService({
                 delegationState.service?.interruptTerminal(terminalId, false, launchId),
             humanInput: (terminalId) => {
                 usageLimitWaits.cancel(terminalId, 'userInput');
+                networkRetries.cancel(terminalId, 'userInput');
                 botHooks.chatInput(terminalId);
                 delegationState.service?.interruptTerminal(terminalId, true);
             },
