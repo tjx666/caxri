@@ -26,10 +26,10 @@ const FAILURE_REASON_KEYS = {
 } as const satisfies Record<NonNullable<RelayStatus['lastFailure']>, TranslationKey>;
 
 /**
- * Maps the Server's Relay registration to the words under the Relay server row. A recorded failure wins over
- * `connecting`: between retries the Server flips between `offline` and `connecting`, and showing the failure through
- * both keeps the row from flickering between a spinner and an error. Absent `relay` means no Relay is configured or
- * Mobile access is off, so no status row.
+ * Maps the Server's Relay registration to the words under the Relay row. A recorded failure wins over `connecting`:
+ * between retries the Server flips between `offline` and `connecting`, and showing the failure through both keeps the
+ * row from flickering between a spinner and an error. Absent `relay` means no Relay is configured or Mobile access is
+ * off, so no status row.
  */
 export function presentRelayConnection(
     relay: MobileAccessStatus['relay'],

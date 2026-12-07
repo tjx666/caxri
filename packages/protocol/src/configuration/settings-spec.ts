@@ -257,7 +257,7 @@ export const settingsSpec = [
     {
         kind: 'string',
         key: 'mobile.relayUrl',
-        title: 'Relay server',
+        title: 'Relay',
         description:
             'ws:// or wss:// address of a Caxri Relay. Paired phones fall back to it when no local network address answers; traffic stays end-to-end encrypted. Leave empty to use local networks only.',
         category: 'mobile',

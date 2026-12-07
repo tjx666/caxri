@@ -11,9 +11,9 @@ Maintained per `.agents/skills/audit-architecture-debt/references/debt-ledger.md
 | Field                    | Value                                                                                                  |
 | ------------------------ | ------------------------------------------------------------------------------------------------------ |
 | **First audit**          | 2026-08-11 @ `eb9becbee1f9c77d914fa6d113fa6084dba587b5` (`main`)                                       |
-| **Last full audit**      | 2026-11-29 @ `f51adedd7` (`main`)                                                                      |
+| **Last full audit**      | 2026-12-07 @ `70bc71ca2` (`main`)                                                                      |
 | **Targeted review base** | 2026-08-24 @ `87b613a` ([issue caxri#165](https://github.com/tjx666/caxri/issues/165))                 |
-| **Full-audit scope**     | Every prior OPEN entry plus all dimensions over the complete tracked tree at `f51adedd7`               |
+| **Full-audit scope**     | Every prior OPEN entry plus all dimensions over the complete tracked tree at `70bc71ca2`               |
 | **Maintenance**          | Revalidate after ownership/path refactors and at least quarterly; refresh semantic evidence, not paths |
 
 Targeted maintenance corrects affected evidence and records reviewed tradeoffs; it does not move
@@ -50,9 +50,75 @@ Full audit 2026-11-24 @ `2e20304a2` found no prior OPEN entry; the batch of [iss
 
 Full audit 2026-11-29 @ `f51adedd7` found no prior OPEN entry; the batch of [issue caxri#4212](https://github.com/tjx666/caxri/issues/4212) fixed its three confirmed defects and three gaps below. Hook bridge provider literals stay `IT-provider-literal-comparisons`; Mobile watch counts reset when a Terminal is forgotten is not debt, because Terminal ids are never reused. Unprobed this run: the Main dispatch table against the IPC schema per method, the CSP definition, Mobile private JSON stores, Terminal Host buffer caps, Renderer store races on Session switch, and the egress-scan roots excluding `apps/cli`, `apps/relay`, and `extensions`.
 
+Full audit 2026-12-07 @ `70bc71ca2` found no prior OPEN entry; the batch of [issue caxri#4278](https://github.com/tjx666/caxri/issues/4278) fixed its four findings and four gaps below. The Renderer's grant-free `project.add` is recorded as `IT-renderer-project-add`. Provider literal branches stay `IT-provider-literal-comparisons`; Antigravity treating a single warning reply as a failed turn is documented behavior (`docs/antigravity.md`); Knip entry-export exemptions were rechecked and remain intended.
+
 ---
 
 ## RESOLVED
+
+### AD-ext-core-only-method-set: [RESOLVED · Architecture debt · M]
+
+- **Summary:** A method Server Core answers itself had to be registered three times: in `CoreHandledMethod`, in a hand-written domain stub list, and as a `FORBIDDEN` or `coreRouted` stub in the owning domain (about fifty stubs, mostly `mobile.*` and `agent.delegation.*`).
+- **Evidence:** `apps/server/src/domains/core-answered-methods.ts` (moved from `core/core-methods.ts` so the domain layer may import it) derives `CoreOnlyMethod` from `CoreHandledMethod` (minus `terminal.preview`, which Core still forwards) plus the two Desktop operations Core applies; `apps/server/src/domains/domain-services.ts` excludes it from `DomainOperation`. `core-routed.ts` and every stub are gone; a non-paired caller still gets `FORBIDDEN` from Core's paired principal guard. `operation-dispatcher.test.ts` asserts the table carries no Core-only key, at runtime and by type.
+- **First seen:** 2026-12-07 @ 70bc71ca2 · **Last verified:** 2026-12-07 with the fix batch
+- **Resolved:** 2026-12-07 via [issue caxri#4278](https://github.com/tjx666/caxri/issues/4278).
+- **Remediation target / Acceptance:** Adding a Core-answered method needs no domain handler or stub, and one inside a Core-owned family needs no edit to the method set either.
+
+### AD-sec-chat-path-open-resolved: [RESOLVED · Confirmed defect · S]
+
+- **Summary:** Clicking a folder chip in a sent Chat message judged the symlink's resolved target but opened the link, so a link swapped to an `.app` between the check and the open would launch it.
+- **Evidence:** `apps/desktop/src/main/agent-chat/path-picker.ts` now opens the realpath it judged; `path-picker.test.ts` covers a symlinked folder.
+- **First seen:** 2026-12-07 @ 70bc71ca2 · **Last verified:** 2026-12-07 with the fix batch
+- **Resolved:** 2026-12-07 via [issue caxri#4278](https://github.com/tjx666/caxri/issues/4278).
+- **Remediation target / Acceptance:** `shell.openPath` only ever receives the resolved, checked folder.
+
+### AD-ui-icon-button-focus: [RESOLVED · Contract drift · M]
+
+- **Summary:** About twenty raw icon and link buttons (find bar, Project Search toggles, Source Control header, delegation links, dialogs) drew Chromium's default outline or nothing on keyboard focus instead of the one accent treatment DESIGN.md promises.
+- **Evidence:** `apps/desktop/src/renderer/src/components/ui/button.tsx` exports `FOCUS_RING_CLASS_NAME` (and the Primary Sidebar's `NEUTRAL_FOCUS_RING_CLASS_NAME`), which `Button` and every raw button compose; `renderer-design-contract.test.ts` now scans `components/` and `features/` and fails a raw `<button>` with no focus treatment outside an exact allowlist of container-owned focus. Verified over CDP on the find bar and Project Search toggles.
+- **First seen:** 2026-12-07 @ 70bc71ca2 · **Last verified:** 2026-12-07 with the fix batch
+- **Resolved:** 2026-12-07 via [issue caxri#4278](https://github.com/tjx666/caxri/issues/4278).
+- **Remediation target / Acceptance:** A new raw button without the shared focus treatment fails the design contract.
+
+### AD-lifecycle-network-retry-observed-turn: [RESOLVED · Confirmed defect · S]
+
+- **Summary:** The automatic network retry kept one duplicate-turn record per closed Chat for the rest of the Server Core lifetime.
+- **Evidence:** `ChatNetworkRetries.cancel` in `apps/server/src/domains/agent-chat/continuation/chat-network-retries.ts` drops `observedTurn` on `closed` (archive keeps it); `chat-network-retries.test.ts` covers it.
+- **First seen:** 2026-12-07 @ 70bc71ca2 · **Last verified:** 2026-12-07 with the fix batch
+- **Resolved:** 2026-12-07 via [issue caxri#4278](https://github.com/tjx666/caxri/issues/4278).
+- **Remediation target / Acceptance:** Closing a Chat leaves no per-Terminal retry state behind.
+
+### AD-perf-bootstrap-archived-subagents: [RESOLVED · Architecture debt · S]
+
+- **Summary:** Every `app.bootstrap` read the subagent rows of archived Sessions, which the snapshot never shows, so its cost grew with archive history.
+- **Evidence:** `AgentChatSubagentsModel.listUnarchivedByTerminal` in `apps/server/src/domains/db/models/agent-chat-subagents.ts` joins Sessions and skips archived ones; `live-terminal-record.test.ts` covers it.
+- **First seen:** 2026-12-07 @ 70bc71ca2 · **Last verified:** 2026-12-07 with the fix batch
+- **Resolved:** 2026-12-07 via [issue caxri#4278](https://github.com/tjx666/caxri/issues/4278).
+- **Remediation target / Acceptance:** The batched bootstrap read excludes archived Sessions while their rows stay for unarchive.
+
+### AD-docs-avatar-egress: [RESOLVED · Contract drift · S]
+
+- **Summary:** The security reference listed every outbound request except the Renderer's GitHub avatar images, which carry a commit author's email when `git.fetchGitHubAvatars` is on.
+- **Evidence:** `.agents/skills/project-architecture/references/security.md` documents the request; `packages/protocol/src/domain/views.ts` pins `avatarUrl` to `avatars.githubusercontent.com`, covered by `views.test.ts`.
+- **First seen:** 2026-12-07 @ 70bc71ca2 · **Last verified:** 2026-12-07 with the fix batch
+- **Resolved:** 2026-12-07 via [issue caxri#4278](https://github.com/tjx666/caxri/issues/4278).
+- **Remediation target / Acceptance:** The avatar egress is documented and an Extension cannot point it at another host.
+
+### AD-docs-handler-placement: [RESOLVED · Contract drift · S]
+
+- **Summary:** Nothing said when a domain handler file may sit at the `domains/` root, so single-domain handlers drifted there beside the cross-domain ones.
+- **Evidence:** `.agents/skills/project-architecture/references/packages.md` now reserves root handler files for cross-domain composition.
+- **First seen:** 2026-12-07 @ 70bc71ca2 · **Last verified:** 2026-12-07 with the fix batch
+- **Resolved:** 2026-12-07 via [issue caxri#4278](https://github.com/tjx666/caxri/issues/4278).
+- **Remediation target / Acceptance:** A handler whose namespace maps to one domain lives in that domain's directory.
+
+### AD-contract-glossary-relay-copy: [RESOLVED · Contract drift · S]
+
+- **Summary:** The Mobile settings row and the setting title called the Relay a "Relay server", an alias GLOSSARY.md lists to avoid.
+- **Evidence:** `settings-catalog.ts` and `packages/protocol/src/configuration/settings-spec.ts` say "Relay"; `scripts/__tests__/relay-vocabulary.test.ts` denylists the alias in English product copy and CLI help.
+- **First seen:** 2026-12-07 @ 70bc71ca2 · **Last verified:** 2026-12-07 with the fix batch
+- **Resolved:** 2026-12-07 via [issue caxri#4278](https://github.com/tjx666/caxri/issues/4278).
+- **Remediation target / Acceptance:** English product copy never says "relay server".
 
 ### AD-sec-open-in-browser-symlink: [RESOLVED · Confirmed defect · S]
 
@@ -696,7 +762,7 @@ Full audit 2026-11-29 @ `f51adedd7` found no prior OPEN entry; the batch of [iss
 ### AD-dup-core-method-lists: [RESOLVED · Architecture debt · S]
 
 - **Summary:** Core-handled and forwarded method names were hand-maintained in parallel lists, so a new method needed several coordinated edits.
-- **Evidence:** `core-methods.ts` derives `CoreForwardedMethod` as `Exclude<ServerMethod, CoreHandledMethod>`; `service-handlers.ts` uses `satisfies Partial<DomainHandlers>`; `dispatch-types.test.ts` checks it at the type level.
+- **Evidence:** `core-answered-methods.ts` derives `CoreForwardedMethod` as `Exclude<ServerMethod, CoreHandledMethod>`; `service-handlers.ts` uses `satisfies Partial<DomainHandlers>`; `dispatch-types.test.ts` checks it at the type level.
 - **First seen:** 2026-10-31 @ b1226a6dc · **Last verified:** 2026-10-31 @ b1226a6dc
 - **Resolved:** 2026-10-31 via [issue caxri#3176](https://github.com/tjx666/caxri/issues/3176).
 - **Remediation target / Acceptance:** One method list; the compiler rejects an unrouted method.
@@ -1357,7 +1423,7 @@ Full audit 2026-11-29 @ `f51adedd7` found no prior OPEN entry; the batch of [iss
 ### AD-ext-main-owned-domain-stubs: [RESOLVED · Architecture debt · S]
 
 - **Summary:** Every new Desktop-owned method forced a stub in `apps/server/src/domains`, and most stubs claimed Electron Main owned methods that Server Core handles itself.
-- **Evidence:** `apps/server/src/domains/domain-services.ts` types `DomainHandlers` over `DomainOperation`, derived from protocol owner metadata and `desktopServerOperationIds`; `resolveDomainHandler` in `apps/server/src/core/operation-dispatcher.ts` rejects an unowned method with `CONFLICT`; `core-routed.ts` keeps only the Core-handled entries. Covered by `operation-dispatcher.test.ts`.
+- **Evidence:** `apps/server/src/domains/domain-services.ts` types `DomainHandlers` over `DomainOperation`, derived from protocol owner metadata and `desktopServerOperationIds`; `resolveDomainHandler` in `apps/server/src/core/operation-dispatcher.ts` rejects an unowned method with `CONFLICT`; `AD-ext-core-only-method-set` later removed the remaining Core-handled stubs. Covered by `operation-dispatcher.test.ts`.
 - **First seen:** 2026-10-11 @ 0497d1310 · **Last verified:** 2026-10-11 with the fix batch
 - **Resolved:** 2026-10-11 via [issue caxri#1667](https://github.com/tjx666/caxri/issues/1667).
 - **Remediation target / Acceptance:** Adding a Desktop-owned method typechecks with no edit under `apps/server/src/domains`.
@@ -1828,6 +1894,7 @@ Recorded so repeat audits do not reclassify them as findings.
 | IT-delegation-history-text-retention | `delegation_history` keeps a deleted delegation's title and summary so its cost history stays readable                                                                                                                                                                                                                                                                                                                                                                                                                        | `docs/agent-delegation.md` (delegation history retention)                                                                                                                                              |
 | IT-html-preview-open-network         | HTML Preview page scripts may reach the network and read every file under the page's grant (including `.env` and `.git`); no CSP or network block, under the single-user local security bar                                                                                                                                                                                                                                                                                                                                   | `apps/desktop/src/main/html-preview/protocol.ts`, `docs/file-preview.md`, security reference                                                                                                           |
 | IT-bot-legacy-workspace-shim         | Caxri Bot keeps the legacy-workspace agent-commander shim                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `docs/caxri-bot.md`                                                                                                                                                                                    |
+| IT-renderer-project-add              | The owner's Desktop Renderer may send `project.add` without a folder-picker grant; the grant binds identity only for `project.create`, and a Renderer able to forge the request already holds every other owner authority                                                                                                                                                                                                                                                                                                     | `.agents/skills/project-architecture/references/security.md`, `apps/server/src/domains/service-handlers.ts`                                                                                            |
 
 ---
 
