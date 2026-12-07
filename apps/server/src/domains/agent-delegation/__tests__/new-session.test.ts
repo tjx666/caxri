@@ -369,7 +369,7 @@ describe('Delegation of a type', () => {
         expect(receipt.selection).toEqual({
             provider: 'antigravity',
             model: 'gemini-4-neon',
-            effort: 'high',
+            effort: 'medium',
             type: 'review',
         });
         const task = await readFile(join(directory, 'delegations', id, 'task.md'), 'utf8');

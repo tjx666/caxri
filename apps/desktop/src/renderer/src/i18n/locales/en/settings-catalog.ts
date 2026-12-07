@@ -402,6 +402,9 @@ export const settingsCatalog = {
     'settings.agents.sessionInstructions.computerUse.title': 'Suggest computer-use delegation',
     'settings.agents.sessionInstructions.computerUse.description':
         'Tell each Agent it can ask another Agent to operate a signed-in browser or desktop app when it has no computer-use tools of its own. Off by default, since an Agent with its own desktop tools may delegate work it could do itself; changes apply to Agents started afterward',
+    'settings.agents.sessionInstructions.xSearch.title': 'Suggest X search delegation',
+    'settings.agents.sessionInstructions.xSearch.description':
+        'Tell each Agent it can ask Grok for a live X (Twitter) search. Off by default, since an Agent told about it reaches for X even when its own web search would answer; changes apply to Agents started afterward',
     'settings.agents.sessionInstructions.custom.title': 'Custom Session instructions',
     'settings.agents.sessionInstructions.custom.description':
         "Your own instructions, added after Caxri's. Leave empty to add nothing; changes apply to Agents started afterward",

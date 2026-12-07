@@ -523,6 +523,7 @@ describe('AgentChatService with a fake Antigravity ACP agent', () => {
             sessionInstructions: () => ({
                 includeBuiltIn: false,
                 includeComputerUse: false,
+                includeXSearch: false,
                 custom: 'Reply in haiku.',
             }),
         });

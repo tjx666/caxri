@@ -9,6 +9,7 @@ import {
     BUILT_IN_AGENT_SESSION_INSTRUCTIONS,
     COMPUTER_USE_DELEGATION_INSTRUCTION,
     MAX_AGENT_SESSION_INSTRUCTIONS_LENGTH,
+    X_SEARCH_DELEGATION_INSTRUCTION,
 } from '../agent-session-instructions.js';
 import {
     appSettingsFileSchema,
@@ -35,11 +36,21 @@ describe('settings spec and schema agreement', () => {
     it("adds Caxri's built-in Session instructions by default and appends a user's text after them", () => {
         // The built-in text is never stored, so a profile keeps following a newer Caxri's text.
         const defaults = agentSessionInstructionSettings(appSettingsFileSchema.parse({}));
-        expect(defaults).toEqual({ includeBuiltIn: true, includeComputerUse: false, custom: null });
+        expect(defaults).toEqual({
+            includeBuiltIn: true,
+            includeComputerUse: false,
+            includeXSearch: false,
+            custom: null,
+        });
         expect(agentSessionInstructions(defaults)).toBe(BUILT_IN_AGENT_SESSION_INSTRUCTIONS);
         expect(
             agentSessionInstructions(
-                { includeBuiltIn: true, includeComputerUse: false, custom: ' Mine. ' },
+                {
+                    includeBuiltIn: true,
+                    includeComputerUse: false,
+                    includeXSearch: false,
+                    custom: ' Mine. ',
+                },
                 'zh-CN',
             ),
         ).toBe(
@@ -48,13 +59,23 @@ describe('settings spec and schema agreement', () => {
         // The language line only matters next to the built-in text.
         expect(
             agentSessionInstructions(
-                { includeBuiltIn: false, includeComputerUse: false, custom: ' Mine. ' },
+                {
+                    includeBuiltIn: false,
+                    includeComputerUse: false,
+                    includeXSearch: false,
+                    custom: ' Mine. ',
+                },
                 'zh-CN',
             ),
         ).toBe('Mine.');
         expect(
             agentSessionInstructions(
-                { includeBuiltIn: false, includeComputerUse: false, custom: ' \n ' },
+                {
+                    includeBuiltIn: false,
+                    includeComputerUse: false,
+                    includeXSearch: false,
+                    custom: ' \n ',
+                },
                 'zh-CN',
             ),
         ).toBeUndefined();
@@ -86,27 +107,41 @@ describe('settings spec and schema agreement', () => {
         );
     });
 
-    it('points an Agent at the computer-use delegate only when the user opts in', () => {
-        expect(BUILT_IN_AGENT_SESSION_INSTRUCTIONS).toContain(
-            '--type second-opinion|review|x-search',
-        );
+    it('points an Agent at the computer-use and X search delegates only when the user opts in', () => {
+        expect(BUILT_IN_AGENT_SESSION_INSTRUCTIONS).toContain('--type second-opinion|review`');
         expect(BUILT_IN_AGENT_SESSION_INSTRUCTIONS).not.toContain('computer-use');
+        expect(BUILT_IN_AGENT_SESSION_INSTRUCTIONS).not.toContain('x-search');
+        expect(appSettingsFileSchema.parse({})['agents.sessionInstructions.xSearch']).toBe(false);
         expect(
             agentSessionInstructions(
-                { includeBuiltIn: true, includeComputerUse: true, custom: ' Mine. ' },
+                {
+                    includeBuiltIn: true,
+                    includeComputerUse: true,
+                    includeXSearch: true,
+                    custom: ' Mine. ',
+                },
                 'zh-CN',
             ),
         ).toBe(
-            `${BUILT_IN_AGENT_SESSION_INSTRUCTIONS}\n\n${agentDisplayLanguageInstruction('zh-CN')}\n\n${COMPUTER_USE_DELEGATION_INSTRUCTION}\n\nMine.`,
+            `${BUILT_IN_AGENT_SESSION_INSTRUCTIONS}\n\n${agentDisplayLanguageInstruction('zh-CN')}\n\n${COMPUTER_USE_DELEGATION_INSTRUCTION}\n\n${X_SEARCH_DELEGATION_INSTRUCTION}\n\nMine.`,
         );
-        // The pointer is self-contained, so it stands alone with the built-in text off.
+        // Each pointer is self-contained, so it stands alone with the built-in text off.
         expect(
             agentSessionInstructions({
                 includeBuiltIn: false,
                 includeComputerUse: true,
+                includeXSearch: false,
                 custom: null,
             }),
         ).toBe(COMPUTER_USE_DELEGATION_INSTRUCTION);
+        expect(
+            agentSessionInstructions({
+                includeBuiltIn: false,
+                includeComputerUse: false,
+                includeXSearch: true,
+                custom: null,
+            }),
+        ).toBe(X_SEARCH_DELEGATION_INSTRUCTION);
     });
 
     it('shows every Git diff by default and keeps opted-in exclusions independent of the file tree', () => {

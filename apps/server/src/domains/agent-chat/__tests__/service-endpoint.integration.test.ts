@@ -61,6 +61,7 @@ describe('Agent Chat Endpoint', () => {
             sessionInstructions: () => ({
                 includeBuiltIn: false,
                 includeComputerUse: false,
+                includeXSearch: false,
                 custom: '  Reply in haiku.\n',
             }),
             displayLocale: () => 'zh-CN',
@@ -82,6 +83,7 @@ describe('Agent Chat Endpoint', () => {
             sessionInstructions: () => ({
                 includeBuiltIn: true,
                 includeComputerUse: false,
+                includeXSearch: false,
                 custom: 'Reply in haiku.',
             }),
             displayLocale: () => 'zh-CN',
@@ -103,6 +105,7 @@ describe('Agent Chat Endpoint', () => {
             sessionInstructions: () => ({
                 includeBuiltIn: false,
                 includeComputerUse: false,
+                includeXSearch: false,
                 custom: ' \n ',
             }),
         });

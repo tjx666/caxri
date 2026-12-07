@@ -4,10 +4,10 @@ export const settingsDelegation = {
         'Which Agent, model and effort a second opinion, a review, computer use, or an X search runs on, with optional overrides for the Agent that asks, and your own named presets. Presets can be imported from dianjiang, a file of ready-made presets, which adds them here or replaces your current ones.',
     'settings.delegationTypes.title': 'Delegation types',
     'settings.delegationTypes.default.second-opinion':
-        'The other vendor: Antigravity · gemini-4-neon · xhigh, or Claude · opus · high when Antigravity asks',
+        'The other vendor: Antigravity · gemini-4-neon · high, or Claude · opus · high when Antigravity asks',
     'settings.delegationTypes.default.review':
-        'The other vendor: Antigravity · gemini-4-neon · high, or Claude · sonnet · xhigh when Antigravity asks',
-    'settings.delegationTypes.default.computer-use': 'Codex · gpt-6.1-terra · medium',
+        'The other vendor: Antigravity · gemini-4-neon · medium, or Claude · sonnet · xhigh when Antigravity asks',
+    'settings.delegationTypes.default.computer-use': 'Codex · gpt-6.2-sol · medium',
     'settings.delegationTypes.default.x-search': 'Grok · grok-4.7 · medium',
     'settings.delegationTypes.cliFlag': 'CLI flag: --type {{type}}',
     'settings.delegationTypes.byCaller': 'By calling Agent',
