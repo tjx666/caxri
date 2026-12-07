@@ -5,6 +5,7 @@ import { snippetSegments } from '@caxri/protocol';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
 import { LoadingSkeleton } from '../../../components/loading-skeleton';
+import { FOCUS_RING_CLASS_NAME } from '../../../components/ui/button';
 import { Tooltip } from '../../../components/ui/tooltip';
 import type { Translate } from '../../../i18n';
 import { useTranslation } from '../../../i18n';
@@ -33,7 +34,7 @@ function MatchStepButton({
         <Tooltip content={label} shortcut={direction === 'next' ? 'Alt+Down' : 'Alt+Up'}>
             <button
                 aria-label={label}
-                className="grid size-6 cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted hover:bg-elevated hover:text-foreground"
+                className={`grid size-6 cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted hover:bg-elevated hover:text-foreground ${FOCUS_RING_CLASS_NAME}`}
                 type="button"
                 // Keep focus in the search input so arrow keys keep moving the result selection.
                 onMouseDown={(event) => event.preventDefault()}

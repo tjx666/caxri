@@ -112,9 +112,6 @@ const rejections: Array<[string, (f: Fixture) => unknown]> = [
                 database: f.database,
                 dispatch: {} as AgentDispatchService,
                 emit: vi.fn(),
-                mainOwned: () => {
-                    throw new Error('Unexpected public handler call');
-                },
                 terminals: f.terminals,
             });
             return handlers['terminal.sendInternal']({
@@ -197,9 +194,6 @@ describe('Chat Terminal PTY guards', () => {
             database: f.database,
             dispatch: {} as AgentDispatchService,
             emit: vi.fn(),
-            mainOwned: () => {
-                throw new Error('Unexpected public handler call');
-            },
             terminals: f.terminals,
         });
         const before = f.database.getSession(f.session.id);

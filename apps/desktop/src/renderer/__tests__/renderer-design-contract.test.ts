@@ -368,7 +368,9 @@ describe('Renderer design contract', () => {
         // focus-visible glow, must stay borderless and padding-free, and must gate its hover underline like every
         // other variant so a disabled link advertises nothing.
         const source = await readFile(join(rendererRoot, 'components/ui/button.tsx'), 'utf8');
-        expect(source).toContain('focus-visible:shadow-[0_0_0_3px_var(--state-focus-ring)]');
+        const focusRing = await readFile(join(rendererRoot, 'components/ui/button.tsx'), 'utf8');
+        expect(focusRing).toContain('focus-visible:shadow-[0_0_0_3px_var(--state-focus-ring)]');
+        expect(source).toContain('${FOCUS_RING_CLASS_NAME}');
         expect(source).toMatch(/link:\s*'[^']*border-0[^']*bg-transparent[^']*'/);
         expect(source).toMatch(/link:\s*'[^']*enabled:not-aria-disabled:hover:underline[^']*'/);
         expect(source).not.toMatch(/link:\s*'[^']*focus-visible:/);
@@ -430,6 +432,69 @@ describe('Renderer design contract', () => {
         expect(
             matching,
             'use `<Button variant="link" size="inline">` for link-style text buttons; the allowlist must match exactly',
+        ).toEqual(Object.keys(allowlist).toSorted((left, right) => left.localeCompare(right)));
+    });
+
+    it('gives every raw button in components and features a focus treatment outside an exact allowlist', async () => {
+        // A raw `<button>` with no `focus-visible:` utility falls back to Chromium's default outline, a fourth focus
+        // look next to the shared accent glow and the Primary Sidebar's neutral ring. A file passes when it composes
+        // the shared constant, carries its own `focus-visible:` utility, or uses a class constant that owns the
+        // treatment (registered below). The allowlist holds buttons whose focus a container owns. It is exact: it may
+        // only shrink, so a file that gains a treatment must be removed from it.
+        const focusOwningConstants: Record<string, string> = {
+            DELEGATION_LINK_CLASS_NAME: 'features/delegation/delegation-link-class-name.ts',
+            SELECTION_TOOLBAR_BUTTON_CLASS_NAME: 'components/selection-toolbar.tsx',
+            sessionRowActionButton: 'features/primary-sidebar/session-row-actions.tsx',
+            statusItemClassName: 'features/status-bar/status-item.tsx',
+        };
+        await Promise.all(
+            Object.values(focusOwningConstants).map(async (definingFile) => {
+                const source = await readFile(join(rendererRoot, definingFile), 'utf8');
+                expect(
+                    /focus-visible:|FOCUS_RING_CLASS_NAME/.test(source),
+                    `${definingFile} must carry a focus treatment`,
+                ).toBe(true);
+            }),
+        );
+        const allowlist: Record<string, string> = {
+            'features/editor/editor-breadcrumb-picker.tsx':
+                'option rows with tabIndex -1: the picker owns focus and paints aria-selected',
+            'features/project-search/project-search-results.tsx':
+                'treeitems that never take focus: the search input owns it via aria-activedescendant',
+            'features/view-containers/extension-tree/extension-tree-row-content.tsx':
+                'tabIndex -1 disclosure inside a tree row that owns the roving focus',
+        };
+        const withoutComments = (source: string) =>
+            source.replaceAll(/\/\*[\s\S]*?\*\//g, '').replaceAll(/^\s*\/\/.*$/gm, '');
+        const hasFocusTreatment = (source: string) =>
+            source.includes('focus-visible:') ||
+            /\b(?:NEUTRAL_)?FOCUS_RING_CLASS_NAME\b/.test(source) ||
+            Object.keys(focusOwningConstants).some((name) =>
+                new RegExp(String.raw`\b${name}\b`).test(source),
+            );
+        const paths = (
+            await Promise.all(
+                ['components', 'features'].map((root) =>
+                    listProductionSources(join(rendererRoot, root)),
+                ),
+            )
+        )
+            .flat()
+            .filter((path) => path.endsWith('.tsx'));
+        const offenders = (
+            await Promise.all(
+                paths.map(async (path) => {
+                    const source = withoutComments(await readFile(path, 'utf8'));
+                    return /<button\b/.test(source) && !hasFocusTreatment(source)
+                        ? relative(rendererRoot, path).split(sep).join('/')
+                        : undefined;
+                }),
+            )
+        ).filter((path): path is string => path !== undefined);
+
+        expect(
+            offenders.toSorted((left, right) => left.localeCompare(right)),
+            'compose FOCUS_RING_CLASS_NAME (components/ui/button.tsx) or use the shared Button; the allowlist must match exactly',
         ).toEqual(Object.keys(allowlist).toSorted((left, right) => left.localeCompare(right)));
     });
 });

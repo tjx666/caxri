@@ -2,7 +2,6 @@ import type { AgentDelegationPullRequest, SessionPullRequest } from '@caxri/prot
 import { isDelegationActive } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 
-import { coreRouted } from '../core-routed';
 import type { CaxriDatabase } from '../db';
 import type { DomainHandlers } from '../domain-services';
 import type { ApprovalMethod } from './approvals/handlers';
@@ -16,11 +15,8 @@ import type { DelegationTranscriptSource } from './transcript';
 import { readDelegationChatPage } from './transcript';
 
 type DelegationMethod =
-    | 'agent.delegation.presets'
     | 'agent.delegation.presetsInternal'
-    | 'agent.delegation.stop'
     | 'agent.delegation.stopInternal'
-    | 'agent.delegation.redirect'
     | 'agent.delegation.redirectInternal'
     | 'agent.delegation.sessions'
     | 'agent.delegation.statuses'
@@ -29,19 +25,12 @@ type DelegationMethod =
     | 'agent.delegation.retry'
     | 'agent.delegation.cancelScheduledRetry'
     | 'agent.delegation.handBack'
-    | 'agent.delegation.create'
-    | 'agent.delegation.status'
-    | 'agent.delegation.result'
-    | 'agent.delegation.list'
     | 'agent.delegation.listInternal'
-    | 'agent.delegation.wait'
     | 'agent.delegation.waitInternal'
     | 'agent.delegation.createInternal'
     | 'agent.delegation.statusInternal'
     | 'agent.delegation.resultInternal'
-    | 'agent.delegation.transcript'
     | 'agent.delegation.transcriptInternal'
-    | 'agent.delegation.history'
     | 'agent.delegation.historyInternal'
     | ApprovalMethod
     | QuestionMethod;
@@ -143,26 +132,18 @@ export function createDelegationHandlers(
         'agent.delegation.cancelScheduledRetry': ({ delegationId }) =>
             service.retries.cancelScheduled(delegationId),
         'agent.delegation.handBack': ({ delegationId }) => service.handBacks.handBack(delegationId),
-        'agent.delegation.presets': () => coreRouted('agent.delegation.presets'),
         'agent.delegation.presetsInternal': ({
             projectId,
             sessionId,
             callerProvider,
             ...authority
         }) => service.presets(authority, { projectId, sessionId, callerProvider }),
-        'agent.delegation.stop': () => coreRouted('agent.delegation.stop'),
         'agent.delegation.stopInternal': ({ delegationId, ...authority }) =>
             service.stop(delegationId, authority),
-        'agent.delegation.redirect': () => coreRouted('agent.delegation.redirect'),
         'agent.delegation.redirectInternal': ({ delegationId, operationId, text, ...authority }) =>
             service.redirects.redirect(authority, { delegationId, operationId, text }),
-        'agent.delegation.create': () => coreRouted('agent.delegation.create'),
-        'agent.delegation.status': () => coreRouted('agent.delegation.status'),
-        'agent.delegation.result': () => coreRouted('agent.delegation.result'),
-        'agent.delegation.list': () => coreRouted('agent.delegation.list'),
         'agent.delegation.listInternal': ({ active, limit, ...authority }) =>
             service.list(authority, { active, limit }),
-        'agent.delegation.wait': () => coreRouted('agent.delegation.wait'),
         'agent.delegation.waitInternal': async (
             { delegationId, otherDelegationIds = [], timeoutMs, ignoreQuestions, ...authority },
             signal,
@@ -189,13 +170,11 @@ export function createDelegationHandlers(
             service.notices.readOutcome(read, authority);
             return withPullRequest(pullRequests, claimed(database, read));
         },
-        'agent.delegation.history': () => coreRouted('agent.delegation.history'),
         /**
          * Reads settled-task rows only, never an answer, so it is never `claimed`.
          */
         'agent.delegation.historyInternal': ({ query, outcome, limit, after, ...authority }) =>
             readHistory(database, authority, { query, outcome, limit, after }, logger),
-        'agent.delegation.transcript': () => coreRouted('agent.delegation.transcript'),
         /**
          * Under the same ownership rule as `result`, but never `claimed`: reading the conversation is not reading the
          * answer, which must stay unread until the delegating Agent asks for it.

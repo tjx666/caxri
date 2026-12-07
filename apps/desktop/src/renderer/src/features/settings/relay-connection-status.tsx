@@ -10,8 +10,8 @@ import { presentRelayConnection } from './relay-connection-presentation';
 const RELAY_STATUS_POLL_MS = 2_000;
 
 /**
- * The live caption under the Relay server row: whether this computer is registered with the Relay and, when it is not,
- * the closed reason of the last failure. Renders nothing while no Relay is configured or Mobile access is off.
+ * The live caption under the Relay row: whether this computer is registered with the Relay and, when it is not, the
+ * closed reason of the last failure. Renders nothing while no Relay is configured or Mobile access is off.
  */
 export function RelayConnectionStatus() {
     const { t } = useTranslation();

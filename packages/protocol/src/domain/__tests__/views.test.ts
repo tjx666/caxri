@@ -297,6 +297,39 @@ describe('extension view contracts', () => {
         ).toBe(false);
     });
 
+    it('accepts history avatars only from GitHub avatar host', () => {
+        const page = (avatarUrl: string) => ({
+            revision: '7',
+            items: [
+                {
+                    id: 'commit-1',
+                    label: 'Update README',
+                    description: 'abc1234',
+                    timestamp: 1,
+                    tooltipTimestamp: 'January 1, 1970',
+                    author: 'Fixture Author',
+                    authorFallback: 'FA',
+                    avatarUrl,
+                    decorations: [],
+                },
+            ],
+        });
+        expect(
+            sourceControlHistoryPageSchema.safeParse(
+                page('https://avatars.githubusercontent.com/u/1?s=32&v=4'),
+            ).success,
+        ).toBe(true);
+        // Downgraded at runtime: a lint autofix rewrites a plain-HTTP literal to HTTPS.
+        const plainHttp = new URL('https://avatars.githubusercontent.com/u/1');
+        plainHttp.protocol = 'http:';
+        for (const url of [
+            'https://tracker.example.com/pixel.png',
+            'https://avatars.githubusercontent.com.example.com/u/1',
+            plainHttp.href,
+        ])
+            expect(sourceControlHistoryPageSchema.safeParse(page(url)).success).toBe(false);
+    });
+
     it('carries a source control provider root path independently of its tooltip', () => {
         const provider = {
             id: 'repository-1',

@@ -79,9 +79,6 @@ function chatHandlers(f: Awaited<ReturnType<typeof stoppedChat>>) {
             }),
             isCurrent: () => true,
         } as unknown as AgentEndpointLifecycle,
-        mainOwned: () => {
-            throw new Error('Unexpected public handler call');
-        },
         terminals: { signalAgentExact, write } as unknown as TerminalManager,
     });
     return { handlers, observeInterrupt, signalAgentExact, write };

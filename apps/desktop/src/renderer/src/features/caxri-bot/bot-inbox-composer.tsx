@@ -4,7 +4,7 @@ import type { BotInboxItem } from '@caxri/protocol';
 import { CornerDownLeft, X } from 'lucide-react';
 
 import { SuggestionList } from '../../components/suggestion-list';
-import { Button } from '../../components/ui/button';
+import { Button, FOCUS_RING_CLASS_NAME } from '../../components/ui/button';
 import { Textarea } from '../../components/ui/textarea';
 import { Tooltip } from '../../components/ui/tooltip';
 import { useTranslation } from '../../i18n';
@@ -48,7 +48,7 @@ export function BotInboxComposer({ items }: { items: readonly BotInboxItem[] }) 
                             <button
                                 type="button"
                                 aria-label={t('caxriBot.composer.clearTarget')}
-                                className="flex size-4 flex-none cursor-pointer items-center justify-center rounded-md hover:text-foreground"
+                                className={`flex size-4 flex-none cursor-pointer items-center justify-center rounded-md hover:text-foreground ${FOCUS_RING_CLASS_NAME}`}
                                 onClick={composer.clearTarget}
                             >
                                 <X size={12} />

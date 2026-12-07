@@ -324,7 +324,8 @@ export class ChatNetworkRetries {
 
     /**
      * Cancels any pending retry for `terminalId`, optionally resetting the consecutive attempt count (for human input,
-     * close, or continuation elsewhere).
+     * close, or continuation elsewhere). `closed` also drops the duplicate-turn record, so a closed Terminal leaves no
+     * entry behind for the rest of the Server Core lifetime; archive does not close, and keeps it.
      */
     cancel(
         terminalId: string,
@@ -334,6 +335,7 @@ export class ChatNetworkRetries {
         ),
     ): void {
         if (shouldResetAttempts) this.consecutiveAttempts.delete(terminalId);
+        if (reason === 'closed') this.observedTurn.delete(terminalId);
         const existing = this.pending.get(terminalId);
         if (!existing) return;
         clearTimeout(existing.timer);

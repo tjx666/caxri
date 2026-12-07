@@ -1,8 +1,9 @@
 import type { ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
-export const SELECTION_TOOLBAR_BUTTON_CLASS_NAME =
-    'flex h-6 cursor-pointer items-center gap-1.5 rounded border-0 bg-transparent px-2 text-[12px] text-foreground hover:bg-[var(--selection)] focus-visible:outline focus-visible:outline-accent';
+import { FOCUS_RING_CLASS_NAME } from './ui/button';
+
+export const SELECTION_TOOLBAR_BUTTON_CLASS_NAME = `flex h-6 cursor-pointer items-center gap-1.5 rounded border-0 bg-transparent px-2 text-[12px] text-foreground hover:bg-[var(--selection)] ${FOCUS_RING_CLASS_NAME}`;
 
 /**
  * The floating pill of actions over selected text (a Chat transcript's Copy and Add to message, an editor's Add to

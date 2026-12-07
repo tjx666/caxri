@@ -2,6 +2,7 @@ import type { SessionRecord } from '@caxri/protocol';
 import { isPinnedSession } from '@caxri/protocol';
 import { Archive, Pin, PinOff } from 'lucide-react';
 
+import { NEUTRAL_FOCUS_RING_CLASS_NAME } from '../../components/ui/button';
 import { Tooltip } from '../../components/ui/tooltip';
 import { useTranslation } from '../../i18n';
 import { archiveSession } from '../session/session-archive-commands';
@@ -13,8 +14,7 @@ import { sessionTitleForDisplay } from '../session/session-title';
  * the same in either body of the Primary Side Bar. At rest it is a bare glyph on the hovered row, as in Codex's
  * sidebar; an opaque tile beside the title's fade read as a block covering the text. Only the pointed button fills.
  */
-export const sessionRowActionButton =
-    'grid size-5 cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted hover:bg-elevated hover:text-foreground';
+export const sessionRowActionButton = `grid size-5 cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted hover:bg-elevated hover:text-foreground ${NEUTRAL_FOCUS_RING_CLASS_NAME}`;
 
 /**
  * The Session row's hover actions. Both buttons are `tabIndex={-1}`: the tree has one roving Tab stop, and the keyboard

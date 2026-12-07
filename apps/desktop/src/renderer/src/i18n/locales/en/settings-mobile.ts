@@ -1,7 +1,7 @@
 export const settingsMobile = {
     // Form shell
     'settings.mobileAccess.loading': 'Loading mobile access…',
-    // Relay server row
+    // Relay row
     'settings.mobile.relayStatus.connected': 'Connected to the Relay',
     'settings.mobile.relayStatus.connecting': 'Connecting to the Relay…',
     'settings.mobile.relayStatus.failed': 'Cannot reach the Relay.',

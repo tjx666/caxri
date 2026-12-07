@@ -192,10 +192,7 @@ export function createSessionCreator(dependencies: {
 export function createSessionCreationHandlers(
     database: CaxriDatabase,
     createSessionForProject: ReturnType<typeof createSessionCreator>,
-): Pick<
-    DomainHandlers,
-    'mobile.session.create' | 'mobile.session.createForPrincipal' | 'session.create'
-> {
+): Pick<DomainHandlers, 'mobile.session.createForPrincipal' | 'session.create'> {
     return {
         'session.create': ({ projectId, defaultAgent, surface, windowKey }) =>
             createSessionForProject(
@@ -205,9 +202,6 @@ export function createSessionCreationHandlers(
                 undefined,
                 surface,
             ),
-        'mobile.session.create': () => {
-            throw new CaxriError('FORBIDDEN', 'Mobile Session creation requires a paired device');
-        },
         'mobile.session.createForPrincipal': createMobileSessionHandler(
             database,
             createSessionForProject,

@@ -88,7 +88,7 @@ describe('createLiveTerminalRecord', () => {
             { count: () => {} },
             { command: () => {} },
         );
-        const subagentsByTerminal = store.listByTerminal();
+        const subagentsByTerminal = store.listUnarchivedByTerminal();
         const batched = chats.map((chat) => live(chat, { subagentsByTerminal }));
         expect(perChatReads).toBe(0);
         expect(batched.map((record) => record.subagents)).toEqual(
@@ -96,5 +96,29 @@ describe('createLiveTerminalRecord', () => {
         );
         expect(batched[0].subagents?.map(({ taskId }) => taskId)).toEqual(['early', 'late']);
         expect(batched[2]).not.toHaveProperty('subagents');
+    });
+
+    it('leaves archived Sessions out of the batched subagent read', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'caxri-live-terminal-'));
+        const database = new CaxriDatabase(join(directory, 'state.db'));
+        onTestFinished(async () => {
+            database.close();
+            await rm(directory, { recursive: true, force: true });
+        });
+        const project = database.createProject(join(directory, 'project'));
+        const { session: live } = database.createSession(project.id, null);
+        const { session: archived } = database.createSession(project.id, null);
+        const liveChat = database.createTerminal(live.id, 'claude', undefined, 'chat');
+        const archivedChat = database.createTerminal(archived.id, 'claude', undefined, 'chat');
+        const store = chatStateStore(database).subagents;
+        for (const chat of [liveChat, archivedChat])
+            store.sync(chat.id, [
+                { taskId: 'task', title: 'Explore', status: 'running', startedAt: 1 },
+            ]);
+        database.archiveSession(archived.id);
+
+        expect(store.listUnarchivedByTerminal().keys().toArray()).toEqual([liveChat.id]);
+        // Archiving keeps the rows, so unarchiving brings the summaries back.
+        expect(store.list(archivedChat.id)).toHaveLength(1);
     });
 });

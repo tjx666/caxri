@@ -13,13 +13,6 @@ import { sendToChat, signalChat } from './chat-target';
 import type { AgentDispatchService } from './service';
 
 type AgentCommandMethod =
-    | 'agent.dispatch.start'
-    | 'agent.dispatch.resume'
-    | 'agent.dispatch.status'
-    | 'agent.dispatch.wait'
-    | 'agent.control.interrupt'
-    | 'agent.control.stop'
-    | 'terminal.send'
     | 'agent.dispatch.startInternal'
     | 'agent.dispatch.resumeInternal'
     | 'agent.dispatch.wakeInternal'
@@ -36,7 +29,6 @@ export interface AgentCommandHandlerOptions {
     database: CaxriDatabase;
     dispatch: AgentDispatchService;
     endpoints?: AgentEndpointLifecycle;
-    mainOwned(method: AgentCommandMethod): never;
     emit(event: ServerEvent): void;
     terminals: TerminalManager;
 }
@@ -79,13 +71,6 @@ export function createAgentCommandHandlers(
     };
 
     return {
-        'agent.dispatch.start': () => options.mainOwned('agent.dispatch.start'),
-        'agent.dispatch.resume': () => options.mainOwned('agent.dispatch.resume'),
-        'agent.dispatch.status': () => options.mainOwned('agent.dispatch.status'),
-        'agent.dispatch.wait': () => options.mainOwned('agent.dispatch.wait'),
-        'agent.control.interrupt': () => options.mainOwned('agent.control.interrupt'),
-        'agent.control.stop': () => options.mainOwned('agent.control.stop'),
-        'terminal.send': () => options.mainOwned('terminal.send'),
         'agent.dispatch.startInternal': ({ dispatchId, input, principal }) =>
             options.dispatch.start(dispatchId, principal, input),
         'agent.dispatch.resumeInternal': ({ dispatchId, input, principal }) =>

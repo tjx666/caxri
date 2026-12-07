@@ -46,8 +46,16 @@ Server Core entrypoint therefore owns composition and transport only, while the 
 exercisable in-process without Electron. One dispatcher validates each request, invokes its handler,
 records the request boundary, and classifies failures. The table covers `DomainOperation`, derived from
 protocol owner metadata: Server-owned and internal methods plus the `desktopServerOperationIds` Main
-delegates. A Desktop-owned method Main answers itself needs no Server stub; if one reaches the dispatcher
-it fails with `CONFLICT`.
+delegates, minus `CoreOnlyMethod` (`apps/server/src/domains/core-answered-methods.ts`), the methods Server Core
+answers itself. A Desktop-owned method Main answers itself, or a Core-answered method, needs no domain
+stub; if one reaches the dispatcher it fails with `CONFLICT`. Adding a Core-answered method edits only
+`core-answered-methods.ts` (nothing for a method inside a Core-owned family such as `mobile.*`) and its Core router, never a domain handler or stub. Core keeps its own rejections
+(for example the `FORBIDDEN` a non-paired caller of a public `mobile.*` method gets from the paired
+principal guard); do not reproduce them as domain handlers.
+
+A handler file at the `domains/` root is reserved for composition that spans several domains (Session
+maintenance, deletion, ordering, parking). A handler whose method namespace maps to one domain lives in
+that domain's directory, beside the service it calls.
 
 Server domain placement follows one scale rule: a domain may remain flat while it has at most two
 production modules; at three or more cohesive modules it owns `apps/server/src/domains/<domain>/`,

@@ -1,5 +1,5 @@
 import { PanelHeader } from '../../../components/panel-header';
-import { Button } from '../../../components/ui/button';
+import { Button, FOCUS_RING_CLASS_NAME } from '../../../components/ui/button';
 import { Tooltip } from '../../../components/ui/tooltip';
 import { useTranslation } from '../../../i18n';
 import { cn } from '../../../lib/utilities';
@@ -64,6 +64,7 @@ export function SourceControlHeader({ controller }: { controller: SourceControlC
                                     type="button"
                                     className={cn(
                                         'grid size-6 cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted not-aria-disabled:hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-45',
+                                        FOCUS_RING_CLASS_NAME,
                                         model.selectedModeId === mode.id &&
                                             'bg-surface text-foreground',
                                     )}

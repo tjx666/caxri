@@ -486,7 +486,18 @@ const sourceControlHistoryItemSchema = z.object({
     tooltipTimestamp: z.string().min(1).max(1_024),
     author: z.string().max(1_024),
     authorFallback: z.string().min(1).max(16),
-    avatarUrl: z.url().max(8_192).optional(),
+    /**
+     * The Renderer loads this image directly (CSP `img-src https:`), so it is pinned to GitHub's avatar host: the only
+     * source `git.fetchGitHubAvatars` opts into. An Extension cannot turn a history row into a request to another
+     * host.
+     */
+    avatarUrl: z
+        .url()
+        .max(8_192)
+        .refine((url) => url.startsWith('https://avatars.githubusercontent.com/'), {
+            message: 'Avatar URLs must come from avatars.githubusercontent.com',
+        })
+        .optional(),
     decorations: z.array(z.string().max(1_024)).max(50),
     body: z.string().max(16_384).optional(),
     action: sourceControlActionSchema.optional(),

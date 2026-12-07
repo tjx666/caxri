@@ -170,7 +170,7 @@ export const settingsCatalog = {
         'The name paired phones show for this computer. Leave empty to use the system host name.',
     'settings.mobile.computerName.placeholder': 'System host name',
 
-    'settings.mobile.relayUrl.title': 'Relay server',
+    'settings.mobile.relayUrl.title': 'Relay',
     'settings.mobile.relayUrl.description':
         'ws:// or wss:// address of a Caxri Relay. Paired phones fall back to it when no local network address answers; traffic stays end-to-end encrypted. Leave empty to use local networks only.',
 

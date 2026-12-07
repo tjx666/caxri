@@ -8,11 +8,11 @@ import { useFocusOnRevision } from '@/hooks/use-focus-on-revision';
 import { useTranslation } from '../i18n';
 import { isImeComposing } from '../lib/ime';
 import { cn } from '../lib/utilities';
+import { FOCUS_RING_CLASS_NAME } from './ui/button';
 import { Input, InputGroup } from './ui/input';
 import { Tooltip } from './ui/tooltip';
 
-const ACTION_CLASS_NAME =
-    'grid size-6 shrink-0 place-items-center rounded border-0 bg-transparent p-0 text-muted cursor-pointer hover:bg-elevated hover:text-foreground disabled:cursor-default disabled:opacity-45';
+const ACTION_CLASS_NAME = `grid size-6 shrink-0 place-items-center rounded border-0 bg-transparent p-0 text-muted cursor-pointer hover:bg-elevated hover:text-foreground disabled:cursor-default disabled:opacity-45 ${FOCUS_RING_CLASS_NAME}`;
 
 interface FindBarProperties {
     /**

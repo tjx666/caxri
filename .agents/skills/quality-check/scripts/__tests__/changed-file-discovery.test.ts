@@ -64,7 +64,7 @@ describe('server domain contract selection', () => {
             ]),
         ).resolves.toContain(contract);
         await expect(
-            selectedTestCandidates(process.cwd(), ['apps/server/src/core/core-methods.ts']),
+            selectedTestCandidates(process.cwd(), ['apps/server/src/core/server-core.ts']),
         ).resolves.not.toContain(contract);
     });
 });
@@ -290,7 +290,7 @@ describe('GitHub config reader test selection', () => {
             selectedTestCandidates(process.cwd(), ['.github/actions/setup-caxri-job/action.yml']),
         ).resolves.toContain('scripts/__tests__/release-workflow-contract.test.ts');
         await expect(
-            selectedTestCandidates(process.cwd(), ['apps/server/src/core/core-methods.ts']),
+            selectedTestCandidates(process.cwd(), ['apps/server/src/core/server-core.ts']),
         ).resolves.not.toContain('scripts/__tests__/ci-workflow-contract.test.ts');
     });
 });
