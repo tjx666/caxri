@@ -5,10 +5,10 @@ import {
     relayedSessionMessage,
 } from '@caxri/protocol';
 
-import type { AgentChatService } from './agent-chat';
-import type { CaxriDatabase } from './db';
-import type { DomainHandlers } from './domain-services';
-import type { TerminalManager } from './terminal';
+import type { AgentChatService } from '../agent-chat';
+import type { CaxriDatabase } from '../db';
+import type { DomainHandlers } from '../domain-services';
+import type { TerminalManager } from '../terminal';
 
 interface AgentSessionSendOptions {
     agentChat: Pick<AgentChatService, 'send'>;

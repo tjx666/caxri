@@ -11,7 +11,10 @@ import { createDelegationCallerWaitCounts } from './agent-delegation';
 import { createAgentLifecycleFanOut } from './agent-lifecycle-fan-out';
 import { createAgentCommandRuntime, createAgentRuntime } from './agent-runtime';
 import { AgentSecretService, createAgentSecretHandlers } from './agent-secrets';
-import { createAgentSessionSendHandler } from './agent-session-send';
+import {
+    createAgentSessionSendHandler,
+    createAgentSessionTranscriptHandler,
+} from './agent-session';
 import { AgentAttentionRequests, CompactionReadiness, createLongPasteService } from './agents';
 import { createAppHandlers } from './app-handlers';
 import { createBenchmarkService } from './benchmark-service-creation';
@@ -443,6 +446,11 @@ export async function createDomainServices(
         'bugReport.context': () => diagnostics.reportContext(),
         ...createBugReportDeliveryHandler({ agentChat, database, terminals }),
         ...createAgentSessionSendHandler({ agentChat, database, terminals }),
+        ...createAgentSessionTranscriptHandler({
+            database,
+            snapshot: (terminalId) => agentChat.delegation.snapshot(terminalId),
+            logger,
+        }),
         'project.list': () => ({ view: 'desktop', projects: database.listVisibleProjects() }),
         'project.queryForPrincipal': ({ principal, query }) =>
             introspection.records.project(query, principal),

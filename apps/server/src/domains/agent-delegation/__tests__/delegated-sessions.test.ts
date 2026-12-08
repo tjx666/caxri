@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { DELEGATION_SUMMARY_INSTRUCTION } from '../task-body';
+import { creatorSessionPreface, DELEGATION_SUMMARY_INSTRUCTION } from '../task-body';
 import { delegatedFixture, digest } from './delegated-sessions.fixture';
 
 describe('the task file of a delegated Session', () => {
@@ -27,6 +27,14 @@ describe('the task file of a delegated Session', () => {
         );
     };
 
+    /**
+     * The line naming the creating Session that opens a task of a Session another Session started (not a consult).
+     */
+    const preface = (f: Awaited<ReturnType<typeof delegatedFixture>>, sessionId: string) => {
+        const creatorId = f.database.getSession(sessionId)!.createdBySessionId!;
+        return `${creatorSessionPreface(f.database.getSession(creatorId)?.title, creatorId)}\n\n`;
+    };
+
     it.each([{}, { consult: true as const }])(
         'ends the first task of a new Session another Session created with the Summary instruction (%o)',
         async (flags) => {
@@ -34,7 +42,7 @@ describe('the task file of a delegated Session', () => {
             const task = await f.delegate(flags);
 
             expect(await taskFile(f, task.id)).toBe(
-                `Synthetic private task\n\n${DELEGATION_SUMMARY_INSTRUCTION}`,
+                `${flags.consult ? '' : preface(f, task.receipt.sessionId)}Synthetic private task\n\n${DELEGATION_SUMMARY_INSTRUCTION}`,
             );
         },
     );
@@ -63,7 +71,7 @@ describe('the task file of a delegated Session', () => {
             expect(receipt.status).not.toBe('failed');
             expect(f.database.agentDelegations.get(id)?.input[flag]).toBe(first.id);
             expect(await taskFile(f, id)).toBe(
-                `Synthetic follow-up task\n\n${DELEGATION_SUMMARY_INSTRUCTION}`,
+                `${preface(f, first.receipt.sessionId)}Synthetic follow-up task\n\n${DELEGATION_SUMMARY_INSTRUCTION}`,
             );
         },
     );
@@ -72,7 +80,9 @@ describe('the task file of a delegated Session', () => {
         const f = await delegatedFixture();
         const task = await f.delegate({ handoff: true });
 
-        expect(await taskFile(f, task.id)).toBe('Synthetic private task');
+        expect(await taskFile(f, task.id)).toBe(
+            `${preface(f, task.receipt.sessionId)}Synthetic private task`,
+        );
     });
 
     it('leaves it out of an ordinary Session and of a new Session the owner created', async () => {

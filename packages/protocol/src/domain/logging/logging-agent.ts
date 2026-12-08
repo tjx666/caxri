@@ -267,6 +267,13 @@ export const agentDelegationLogEvents = {
      */
     transcriptRead: 'agent_delegation.transcript_read',
     /**
+     * An Agent read a page of the discussion of the Session that created its own (`agent.session.transcript`).
+     * `fields.outcome` is `available` or `unavailable` (with `fields.reason`, an `AgentSessionTranscriptUnavailable`),
+     * plus whether it resumed from a cursor, the page's row count and text length, whether any row was clipped, whether
+     * more rows remain, and the read's duration. Counts and enums only, never row text, Session IDs, or the cursor.
+     */
+    creatorTranscriptRead: 'agent_delegation.creator_transcript_read',
+    /**
      * A caller read a page of its settled tasks (`agent.delegation.history`). Fields: `principalKind` (closed),
      * `outcomeFilter` (an outcome or `none`), `hasQuery`, `queryLength` (a bucket: `0`, `1-8`, `9-32`, `33+`),
      * `entryCount`, `hasMore`, `durationMs`, and `result` (`ok` or `cursor_invalid`). Never the query, the cursor, a

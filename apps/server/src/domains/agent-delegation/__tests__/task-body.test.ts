@@ -2,6 +2,7 @@ import type { SessionRelation } from '@caxri/protocol';
 import { describe, expect, it } from 'vitest';
 
 import {
+    creatorSessionPreface,
     DELEGATION_SUMMARY_INSTRUCTION,
     delegationTaskBody,
     RETRY_PREFACE,
@@ -69,6 +70,56 @@ describe('delegationTaskBody', () => {
                 receipt: { retryOf: 'failed', resumeFrom: 'failed' },
             }),
         ).toBe(`${RETRY_RESUME_PREFACE}\n\nBe brief.\n\nCheck the retry design.`);
+    });
+
+    describe('creator preface', () => {
+        const withCreator = (relation: SessionRelation | undefined, creatorTitle?: string) =>
+            ({
+                getSession: (id: string) =>
+                    id === 'creator'
+                        ? { id: 'creator', title: creatorTitle }
+                        : { id, createdBySessionId: 'creator', createdByRelation: relation },
+            }) as unknown as Parameters<typeof delegationTaskBody>[0];
+
+        it.each(['delegated', 'handoff', 'independent'] as const)(
+            'opens a task of a %s Session with the creator and the command that reads it',
+            (relation) => {
+                const body = delegationTaskBody(withCreator(relation, 'Login page'), record());
+
+                expect(body.split('\n\n', 1)[0]).toBe(
+                    creatorSessionPreface('Login page', 'creator'),
+                );
+                expect(body.split('\n\n', 1)[0]).toBe(
+                    'This task was started from Session "Login page" (id: creator). If the task is unclear, read the discussion there first: `caxri agent session transcript creator`.',
+                );
+            },
+        );
+
+        it('names "another Session" when the creator has no title', () => {
+            expect(delegationTaskBody(withCreator('independent'), record())).toContain(
+                'started from another Session (id: creator)',
+            );
+        });
+
+        it('leaves a consult and a relation-less (Caxri Bot) Session without it', () => {
+            expect(delegationTaskBody(withCreator('consult'), record())).not.toContain(
+                'agent session transcript',
+            );
+            expect(delegationTaskBody(withCreator(undefined), record())).toBe(
+                'Check the retry design.',
+            );
+        });
+
+        it('goes after a retry preface and before the frozen instructions', () => {
+            expect(
+                delegationTaskBody(withCreator('handoff', 'T'), {
+                    ...record('Be brief.'),
+                    receipt: { retryOf: 'failed' },
+                }),
+            ).toBe(
+                `${RETRY_PREFACE}\n\n${creatorSessionPreface('T', 'creator')}\n\nBe brief.\n\nCheck the retry design.`,
+            );
+        });
     });
 
     it('adds no preface to a task that is not a retry', () => {

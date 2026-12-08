@@ -18,10 +18,10 @@ import { chooseContextMenuItem } from './support/native-context-menu.ts';
  */
 test('an Agent manages the Session it created, and the Workbench opens the creator', async () => {
     /**
-     * The Agent's attempt to archive its own Session is refused on purpose.
+     * The Agent's attempts to archive its own Session and to read it as a creator are refused on purpose.
      */
     allowE2EErrors([
-        { source: 'server-core', event: 'ipc.request_failed', code: 'NOT_FOUND', count: 1 },
+        { source: 'server-core', event: 'ipc.request_failed', code: 'NOT_FOUND', count: 2 },
     ]);
     const directory = await mkdtemp(join(tmpdir(), 'caxri-agent-session-e2e-'));
     const userData = join(directory, 'profile');
@@ -57,9 +57,10 @@ process.stdin.on('data', chunk => {
   const waited = cli(['agent','delegate','wait',receipt.delegationId,'--timeout','20000']);
   const renamed = cli(['agent','session','rename',receipt.sessionId,'--title','Reviewed README']);
   const own = cli(['agent','session','archive',context.endpoint.sessionId]);
+  const read = cli(['agent','session','transcript',context.endpoint.sessionId]);
   const archived = cli(['agent','session','archive',receipt.sessionId]);
   const unarchived = cli(['agent','session','unarchive',receipt.sessionId]);
-  fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify({created:0,sessionId:receipt.sessionId,waited:waited.status,renamed:renamed.status,ownRefused:own.status!==0,archived:archived.status,unarchived:unarchived.status}));
+  fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify({created:0,sessionId:receipt.sessionId,waited:waited.status,renamed:renamed.status,ownRefused:own.status!==0,transcriptRefused:read.status!==0&&(read.stdout+read.stderr).includes('NOT_FOUND'),delegationId:receipt.delegationId,archived:archived.status,unarchived:unarchived.status}));
 });
 process.stdin.resume();
 process.stdout.write('Synthetic caller ready\r\n');
@@ -105,12 +106,22 @@ process.stdout.write('Synthetic caller ready\r\n');
                 waited: 0,
                 renamed: 0,
                 ownRefused: true,
+                transcriptRefused: true,
                 archived: 0,
                 unarchived: 0,
             });
-        const { sessionId } = JSON.parse(await readFile(resultPath, 'utf8')) as {
+        const { sessionId, delegationId } = JSON.parse(await readFile(resultPath, 'utf8')) as {
             sessionId: string;
+            delegationId: string;
         };
+        // The new Session's task file names its creator and the command that reads the creator's discussion.
+        const taskFile = await readFile(
+            join(userData, 'delegations', delegationId, 'task.md'),
+            'utf8',
+        );
+        expect(taskFile).toMatch(/^This task was started from Session "Coordinator" \(id: /u);
+        expect(taskFile).toContain(`(id: ${callerSessionId})`);
+        expect(taskFile).toContain(`caxri agent session transcript ${callerSessionId}`);
         const state = await pageRequest<BootstrapState>(running.page, 'app.bootstrap');
         expect(state.sessions.find((session) => session.id === sessionId)).toMatchObject({
             title: 'Reviewed README',

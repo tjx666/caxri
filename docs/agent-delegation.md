@@ -150,7 +150,7 @@ caxri agent delegate create --project <project-id> --new-session --title "Fix lo
   to its current launch. The text arrives after a `[Caxri] Relayed from Session "<title>"` line and
   counts as `delegation` input, so relaying into a delegated child does not take its task over.
   The caller's own Session, archived Sessions, hidden Projects, and Sessions without an Agent are
-  refused (`apps/server/src/domains/agent-session-send.ts`).
+  refused (`apps/server/src/domains/agent-session/send.ts`).
 - Delegation admission also accepts an earlier task's Session created by any Agent in the caller's
   Session, so a sibling Terminal can send it the next task.
 - `--worktree <new-branch>` (only with `--new-session`, not for Caxri Bot) creates a linked Git worktree
@@ -472,6 +472,36 @@ answer carries a closed `reason`:
 | `cursor_invalid`    | `--after` came from another task or an earlier version of the conversation; read again without it.                                    |
 
 A task Caxri already pruned reads as `NOT_FOUND`, like `result`.
+
+### Reading the creating Session
+
+The reverse read: an Agent whose Session another Session started can read the discussion that led
+to its task, so a brief that leaves something out ("follow the mobile app") is checked against
+what the user and the creating Agent actually said instead of guessed at.
+
+- **Task file.** When the target Session's `createdByRelation` is `delegated`, `handoff`, or
+  `independent`, the task file body (`delegationTaskBody`) opens with a fixed line naming the
+  creator's title and ID and the command below. A `consult` Session gets none, so a second opinion
+  or review judges the evidence it was handed rather than the creator's reasoning; Caxri Bot's
+  Sessions, which record no relation, get none either. The line is in the task file only: the task
+  bubble the user sees shows the prompt as before.
+- **Command.** `agent session transcript <session-id> [--after <cursor>]`
+  (`agent.session.transcript`, `agents.delegate`) reads that Session's primary Agent Chat. Only the
+  caller Session's `createdBySessionId` is readable; every other Session, the caller's own
+  included, is `NOT_FOUND`
+  (`apps/server/src/domains/agent-session/transcript.ts`).
+- **Rows.** User messages (`role: user`) and Agent messages (`role: agent`), oldest first from the
+  earliest item the Chat still holds. Commands, reasoning, file changes, and tool calls are left
+  out: the reader wants the discussion, and the Agent's messages report what those steps found. A
+  steered message the Agent has not taken in yet is skipped until it settles in place. Paging, the
+  100-row and 64K-character caps, 8K head clipping with `truncated`, and the `streaming` re-read
+  rule match [Reading a delegated Chat](#reading-a-delegated-chat); the cursor is bound to the
+  Session and its Chat history.
+- **Unavailable.** The read uses the Chat already loaded in Server Core and never starts its Agent:
+  `not_chat` when the creator's Agent runs in a Terminal, `projection_lost` when its Chat is not
+  loaded, `cursor_invalid` for a cursor from another Session or history.
+- **Log.** `agent_delegation.creator_transcript_read` records the outcome, closed reason, row
+  count, text length, clipping, `hasMore`, and duration; never text, IDs, or the cursor.
 
 ### Questions from a delegated task
 

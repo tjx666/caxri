@@ -24,12 +24,37 @@ export const RETRY_RESUME_PREFACE =
     'The previous attempt at this task stopped before finishing. Continue it from where it stopped.';
 
 /**
- * The task file's body: the frozen instructions, the caller's prompt, and, when the target Session reports a result
- * ({@link shouldReportDelegationResult}: another Session delegated to it or consulted it),
- * {@link DELEGATION_SUMMARY_INSTRUCTION}. The Session already exists when its first task is created, so a new Session's
- * first task, a follow-up, and a resume all follow the same condition as the stored result; a hand-off, an ordinary
- * Session, and Caxri Bot's tasks, whose result is never stored, carry no instruction. Only the body changes; the
- * pointer the Agent receives and its prompt digest are computed from the file path and stay as they were.
+ * Opens the task file of a Session another Session started (`delegated`, `handoff`, or `independent`), so its Agent can
+ * read the discussion that led to the task instead of guessing when the brief is unclear. Fixed text around the
+ * creator's title and ID, never the caller's prompt. A `consult` Session gets none: a second opinion or review is meant
+ * to judge the evidence it was given, not the creator's reasoning.
+ */
+export function creatorSessionPreface(title: string | undefined, sessionId: string): string {
+    const name = title?.trim() ? `Session "${title.trim()}"` : 'another Session';
+    return `This task was started from ${name} (id: ${sessionId}). If the task is unclear, read the discussion there first: \`caxri agent session transcript ${sessionId}\`.`;
+}
+
+const CREATOR_PREFACE_RELATIONS = new Set(['delegated', 'handoff', 'independent']);
+
+function creatorPreface(
+    database: Pick<CaxriDatabase, 'getSession'>,
+    sessionId: string,
+): string | undefined {
+    const session = database.getSession(sessionId);
+    const creatorId = session?.createdBySessionId;
+    if (!creatorId || !session.createdByRelation) return undefined;
+    if (!CREATOR_PREFACE_RELATIONS.has(session.createdByRelation)) return undefined;
+    return creatorSessionPreface(database.getSession(creatorId)?.title, creatorId);
+}
+
+/**
+ * The task file's body: the creator preface ({@link creatorSessionPreface}), the frozen instructions, the caller's
+ * prompt, and, when the target Session reports a result ({@link shouldReportDelegationResult}: another Session delegated
+ * to it or consulted it), {@link DELEGATION_SUMMARY_INSTRUCTION}. The Session already exists when its first task is
+ * created, so a new Session's first task, a follow-up, and a resume all follow the same condition as the stored result;
+ * a hand-off, an ordinary Session, and Caxri Bot's tasks, whose result is never stored, carry no instruction. Only the
+ * body changes; the pointer the Agent receives and its prompt digest are computed from the file path and stay as they
+ * were.
  */
 export function delegationTaskBody(
     database: Pick<CaxriDatabase, 'getSession'>,
@@ -40,6 +65,7 @@ export function delegationTaskBody(
     const { receipt } = record;
     return [
         receipt?.retryOf ? (receipt.resumeFrom ? RETRY_RESUME_PREFACE : RETRY_PREFACE) : undefined,
+        creatorPreface(database, record.input.sessionId),
         record.frozenInstructions,
         record.input.prompt,
         shouldReportDelegationResult(database, record.input.sessionId)

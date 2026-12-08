@@ -38,6 +38,25 @@ describe('agent session commands', () => {
     });
 });
 
+describe('agent session transcript', () => {
+    it('reads one Session, optionally after a cursor', () => {
+        expect(parse(['agent', 'session', 'transcript'], ['s1'])).toEqual({ sessionId: 's1' });
+        expect(parse(['agent', 'session', 'transcript'], ['s1', '--after', '1.0.x'])).toEqual({
+            sessionId: 's1',
+            after: '1.0.x',
+        });
+    });
+
+    it.each([[[]], [['--after', 'c']], [['s1', '--after']], [['s1', 's2']]])(
+        'refuses %j',
+        (tokens) => {
+            expect(() => parse(['agent', 'session', 'transcript'], tokens)).toThrow(
+                expect.objectContaining({ code: 'VALIDATION' }),
+            );
+        },
+    );
+});
+
 describe('agent session send', () => {
     it('parses a relay with inline text in either position', async () => {
         await expect(

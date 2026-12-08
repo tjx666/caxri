@@ -1,8 +1,8 @@
 import type { ProjectRecord, SessionRecord, TerminalRecord } from '@caxri/protocol';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createAgentSessionSendHandler } from '../agent-session-send';
-import type { CaxriDatabase } from '../db';
+import type { CaxriDatabase } from '../../db';
+import { createAgentSessionSendHandler } from '../send';
 
 const principal = {
     kind: 'agent' as const,

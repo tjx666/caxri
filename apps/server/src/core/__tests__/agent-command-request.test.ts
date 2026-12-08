@@ -139,6 +139,12 @@ describe('agentCommandRequest for the questions of a delegated Agent', () => {
             method: 'agent.session.manageInternal',
             params: { ...authority, sessionId: 'session-2', operation: { action: 'archive' } },
         });
+        expect(
+            route('agent.session.transcript', { sessionId: 'session-2', after: 'cursor' }),
+        ).toEqual({
+            method: 'agent.session.transcriptInternal',
+            params: { ...authority, sessionId: 'session-2', after: 'cursor' },
+        });
     });
 
     it('refuses an agent session command from anyone but an Agent', () => {
