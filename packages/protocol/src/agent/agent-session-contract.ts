@@ -5,6 +5,10 @@ import { sessionRenameTitleSchema } from '../domain/session.js';
 import type { MethodSpec } from '../transport/method-spec.js';
 import { commandPolicy } from '../transport/method-spec.js';
 import { principalSchema } from '../transport/principal.js';
+import {
+    MAX_DELEGATION_TRANSCRIPT_ROW_TEXT,
+    MAX_DELEGATION_TRANSCRIPT_ROWS,
+} from './delegation/agent-delegation-transcript.js';
 
 const sessionTargetSchema = z.strictObject({ sessionId: identifierSchema });
 const sessionResultSchema = z.strictObject({ sessionId: identifierSchema });
@@ -58,6 +62,85 @@ export function parseRelayedSessionMessage(
 }
 
 /**
+ * Why the creating Session's discussion cannot be read, as a closed set the reader acts on:
+ *
+ * - `not_chat`: the creating Session's Agent runs in a Terminal, whose output is not a typed conversation.
+ * - `projection_lost`: its Chat is not loaded in this Server Core (closed, or Server Core restarted). The read never
+ *   starts that Agent to rebuild it.
+ * - `cursor_invalid`: `after` came from another Session or an earlier version of the conversation; read again without it.
+ */
+const agentSessionTranscriptUnavailableSchema = z.enum([
+    'not_chat',
+    'projection_lost',
+    'cursor_invalid',
+]);
+type AgentSessionTranscriptUnavailable = z.infer<typeof agentSessionTranscriptUnavailableSchema>;
+
+/**
+ * One message of the creating Session's discussion: what the user wrote (`user`) or what its Agent answered (`agent`).
+ * Commands, reasoning, and file changes are left out; the reader wants the discussion, and the Agent's messages already
+ * report what those steps found. Text is clipped to `MAX_DELEGATION_TRANSCRIPT_ROW_TEXT`, keeping its head.
+ */
+const agentSessionTranscriptRowSchema = z.strictObject({
+    id: z.string().min(1).max(200),
+    role: z.enum(['user', 'agent']),
+    text: z.string().max(MAX_DELEGATION_TRANSCRIPT_ROW_TEXT * 2),
+    /**
+     * True while the Agent is still writing this message; a later read returns it again in full.
+     */
+    streaming: z.literal(true).optional(),
+    truncated: z.literal(true).optional(),
+});
+export type AgentSessionTranscriptRow = z.infer<typeof agentSessionTranscriptRowSchema>;
+
+/**
+ * A page of the creating Session's discussion, oldest first, from the earliest message its Chat still holds.
+ *
+ * - `next` resumes after this page's rows; pass it as `after` to read only newer rows. A message still being written and
+ *   every row after it are returned again by the next read.
+ * - `hasMore` is true when rows beyond this page already exist; read on with `next` now.
+ */
+export type AgentSessionTranscript =
+    | {
+          status: 'available';
+          sessionId: string;
+          title?: string;
+          rows: AgentSessionTranscriptRow[];
+          hasMore: boolean;
+          next?: string;
+      }
+    | { status: 'unavailable'; reason: AgentSessionTranscriptUnavailable };
+
+/**
+ * Annotated rather than inferred, like the delegation transcript, so the method registry's inferred type stays within
+ * the compiler's serialization limit.
+ */
+const agentSessionTranscriptSchema: z.ZodType<AgentSessionTranscript> = z.discriminatedUnion(
+    'status',
+    [
+        z.strictObject({
+            status: z.literal('available'),
+            sessionId: identifierSchema,
+            title: z.string().max(1_000).optional(),
+            rows: z.array(agentSessionTranscriptRowSchema).max(MAX_DELEGATION_TRANSCRIPT_ROWS),
+            hasMore: z.boolean(),
+            next: z.string().min(1).max(512).optional(),
+        }),
+        z.strictObject({
+            status: z.literal('unavailable'),
+            reason: agentSessionTranscriptUnavailableSchema,
+        }),
+    ],
+);
+
+const agentSessionTranscriptParametersSchema = sessionTargetSchema.extend({
+    /**
+     * The `next` of the previous page; rows after it are returned.
+     */
+    after: z.string().min(1).max(512).optional(),
+});
+
+/**
  * One management step on a Session an Agent created. Archive and restore are the sidebar's own reversible operations;
  * restore puts the Session back at the top of its Project, where the user sees it again.
  */
@@ -100,6 +183,16 @@ export const agentSessionMethods = {
         params: sessionTargetSchema.extend({ text: agentSessionSendTextSchema }),
         result: agentSessionSendResultSchema,
     },
+    /**
+     * Reads the discussion of the Session that created the caller's Session, a page at a time, so an Agent whose task
+     * brief is unclear can check what the user and the creating Agent said instead of guessing. Only that one Session
+     * is readable; every other Session, including the caller's own, is `NOT_FOUND`. See `AgentSessionTranscript`.
+     */
+    'agent.session.transcript': {
+        ...commandPolicy('server', 'read', ['agents.delegate']),
+        params: agentSessionTranscriptParametersSchema,
+        result: agentSessionTranscriptSchema,
+    },
 } as const satisfies Record<string, MethodSpec>;
 
 /**
@@ -125,6 +218,14 @@ export const agentSessionInternalMethods = {
             text: agentSessionSendTextSchema,
         }),
         result: agentSessionSendResultSchema,
+    },
+    'agent.session.transcriptInternal': {
+        ...commandPolicy('server', 'read'),
+        params: agentSessionTranscriptParametersSchema.extend({
+            principal: principalSchema,
+            callerTerminalId: identifierSchema,
+        }),
+        result: agentSessionTranscriptSchema,
     },
 } as const satisfies Record<string, MethodSpec>;
 

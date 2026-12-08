@@ -39,6 +39,19 @@ function renameParameters(tokens: readonly string[]) {
 }
 
 /**
+ * Reads `<session-id> [--after <cursor>]` for a page of the creating Session's discussion.
+ */
+function transcriptParameters(tokens: readonly string[]) {
+    const [sessionId, ...rest] = tokens;
+    if (!sessionId || sessionId.startsWith('-'))
+        throw new CaxriError('VALIDATION', 'agent session transcript requires one <session-id>');
+    if (rest.length === 0) return { sessionId };
+    if (rest[0] !== '--after' || rest.length !== 2 || !rest[1] || rest[1].startsWith('-'))
+        throw new CaxriError('VALIDATION', 'Expected --after <cursor> after the Session ID');
+    return { sessionId, after: rest[1] };
+}
+
+/**
  * Reads `<session-id> (--text <text> | --prompt-file <path>)` for a relay into another Session.
  */
 async function sendParameters(tokens: readonly string[]) {
@@ -122,6 +135,16 @@ export const AGENT_SESSION_COMMANDS: RemoteCommandDefinition[] = [
         usage: '<session-id> (--text <text> | --prompt-file <path>)',
         parseParams: sendParameters,
         quietIdKey: 'sessionId',
+        requiresAgentEndpoint: true,
+    },
+    {
+        kind: 'remote',
+        path: ['agent', 'session', 'transcript'],
+        method: 'agent.session.transcript',
+        summary:
+            'Read the discussion of the Session that created yours, a page at a time, when your task brief leaves something unclear.',
+        usage: '<session-id> [--after <cursor>]',
+        parseParams: transcriptParameters,
         requiresAgentEndpoint: true,
     },
 ];

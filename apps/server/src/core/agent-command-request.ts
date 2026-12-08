@@ -243,7 +243,8 @@ type AgentSessionRequest = Extract<
             | 'agent.session.rename'
             | 'agent.session.archive'
             | 'agent.session.unarchive'
-            | 'agent.session.send';
+            | 'agent.session.send'
+            | 'agent.session.transcript';
     }
 >;
 
@@ -268,6 +269,14 @@ function agentSessionRequest(
         callerTerminalId: endpoints.context(context).endpoint.terminalId,
         sessionId: request.params.sessionId,
     };
+    if (request.method === 'agent.session.transcript')
+        return {
+            method: 'agent.session.transcriptInternal',
+            params: {
+                ...authority,
+                ...(request.params.after !== undefined && { after: request.params.after }),
+            },
+        };
     if (request.method === 'agent.session.send')
         return {
             method: 'agent.session.sendInternal',

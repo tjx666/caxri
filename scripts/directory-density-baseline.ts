@@ -108,7 +108,7 @@ export const DIRECTORY_DENSITY_OWNERS: readonly DirectoryDensityOwner[] = [
     { cap: 42, directory: 'apps/server/src/core/mobile' },
     { cap: 32, directory: 'apps/server/src/core/mobile/gateway' },
     { cap: 17, directory: 'apps/server/src/core/terminal-host' },
-    { cap: 46, directory: 'apps/server/src/domains' },
+    { cap: 45, directory: 'apps/server/src/domains' },
     { cap: 37, directory: 'apps/server/src/domains/agent-delegation' },
     { cap: 12, directory: 'apps/server/src/domains/agent-dispatch' },
     { cap: 62, directory: 'apps/server/src/domains/agents' },
