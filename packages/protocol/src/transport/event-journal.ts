@@ -35,6 +35,7 @@ export type TransientServerEvent = Extract<
             | 'command.execute'
             | 'botInbox.changed'
             | 'desktop.openRequested'
+            | 'desktop.sessionLinkUnavailable'
             | 'desktop.shareReceived'
             | 'editor.unsavedRequest'
             | 'environment.changed'
@@ -138,6 +139,10 @@ const TRANSIENT_SERVER_EVENT_NAMES = new Set<ServerEvent['event']>([
      */
     'botInbox.changed',
     'desktop.openRequested',
+    /**
+     * One-shot notice about a link the user already clicked; replaying it after a reconnect would repeat a stale toast.
+     */
+    'desktop.sessionLinkUnavailable',
     /**
      * One-shot: replaying a Share menu hand-off after a reconnect would ask again for a Session the user already chose.
      */

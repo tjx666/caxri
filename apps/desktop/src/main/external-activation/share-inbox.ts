@@ -203,7 +203,7 @@ export interface ShareInboxOptions {
      */
     deliver: (request: ShareRequest) => Promise<void>;
     /**
-     * Subscribes to the documents macOS asked Caxri to open (`open-file-requests.ts`).
+     * Subscribes to the documents macOS asked Caxri to open (`macos-open-requests.ts`).
      */
     onOpenFile: (listener: (path: string) => void) => void;
 }

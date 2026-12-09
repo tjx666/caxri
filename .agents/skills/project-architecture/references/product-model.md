@@ -55,6 +55,16 @@ reconnect. Failures and persistent data-loss notices bypass reminder suppression
 See [Notifications](../../../../docs/notifications.md) for the user flow, retention boundaries,
 producer ownership, and troubleshooting.
 
+Every request from outside the Workbench to show one Session (a notification click, the menu bar,
+or a clicked `caxri://open/session/<id>` link) goes through Main's `activateSession`
+(`apps/desktop/src/main/external-activation/session-activation.ts`): it focuses Caxri first, then
+selects only a Session the current Host confirms is still active, redirecting a consult to its
+asking Chat. The packaged app registers the `caxri` URL scheme (`protocols` in the root
+`package.json`); unpackaged builds never register it, so a click always reaches the installed app.
+Main holds `open-url` from `bootstrap.ts` so a cold launch keeps the link. A link to an archived
+or deleted Session only focuses Caxri and sends the one-shot `desktop.sessionLinkUnavailable`
+toast; the Session row's Copy submenu produces the link.
+
 Pending Attention is projected across Projects by the Activity view, the Primary Side Bar body
 that replaces the Project tree and groups every visible Project's Sessions by whether they need the
 user. The Server owns it as a third generation beside the attention and acknowledged ones

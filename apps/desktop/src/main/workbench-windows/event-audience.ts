@@ -77,6 +77,7 @@ export const EVENT_AUDIENCE = {
     'gpu.recoveryRequested': 'focused',
     'desktop.openRequested': 'focused',
     'desktop.shareReceived': 'focused',
+    'desktop.sessionLinkUnavailable': 'focused',
     'command.execute': 'focused',
     'settings.openRequested': 'focused',
     /**

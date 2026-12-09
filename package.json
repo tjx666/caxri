@@ -387,6 +387,14 @@
             "output": "release.noindex"
         },
         "asar": true,
+        "protocols": [
+            {
+                "name": "Caxri Link",
+                "schemes": [
+                    "caxri"
+                ]
+            }
+        ],
         "extraResources": [
             {
                 "from": "apps/cli/dist/caxri.cjs",

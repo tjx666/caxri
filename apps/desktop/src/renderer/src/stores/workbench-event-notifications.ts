@@ -64,6 +64,7 @@ export function recordNotificationEvent(
         {
             event:
                 | 'agent.notification'
+                | 'desktop.sessionLinkUnavailable'
                 | 'notifications.helperUnavailable'
                 | 'projectStatus.alert'
                 | 'session.autoArchived';
@@ -80,6 +81,9 @@ export function recordNotificationEvent(
             return;
         case 'notifications.helperUnavailable':
             reportNotificationHelperUnavailable();
+            return;
+        case 'desktop.sessionLinkUnavailable':
+            pushToast('info', translate(`session.link.${event.payload.reason}`));
             return;
         case 'session.autoArchived':
             reportSessionAutoArchived(event.payload, bootstrap);

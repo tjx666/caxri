@@ -1,11 +1,11 @@
-import type { ServerEvent, SessionRecord } from '@caxri/protocol';
+import type { ServerEvent } from '@caxri/protocol';
 import { isCaxriError } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 import { logEventCatalog } from '@caxri/system';
 import { BrowserWindow } from 'electron';
 
 import type { DesktopServerConnection } from '../connection/server-connection';
-import { PRIMARY_WINDOW_KEY } from '../window-presence-registry';
+import { activateSession } from '../external-activation/session-activation';
 import type { AgentNotificationDelivery } from './agent-notification-delivery';
 import type { AgentNotificationCoordinator } from './agent-notifications';
 import { createAgentNotificationCoordinator } from './agent-notifications';
@@ -23,64 +23,6 @@ interface DesktopAgentNotificationOptions {
     logger: () => StructuredLogger | undefined;
     supervisor: DesktopServerConnection;
     sendEvent: (event: ServerEvent) => void;
-}
-
-/**
- * The longest consult chain the redirect follows; real chains are one or two deep, the cap only stops a corrupt cycle.
- */
-const MAX_CONSULT_CREATOR_WALK = 16;
-
-/**
- * The Session a notification click selects: the Session itself, or for a `consult` its nearest active creator that is
- * not itself a consult. A consult takes no Project tree row while its creator is active; the asking Chat's Delegated
- * Sessions strip is its entry. Selecting the consult would make it appear in the sidebar only until the user moved on
- * (`placeDelegatedSessions` nests the selected consult so the selection stays visible). A consult whose creator is
- * archived or deleted keeps its own selection, as the command palette does.
- */
-function notificationTargetSession(
-    sessions: readonly SessionRecord[],
-    session: SessionRecord,
-): SessionRecord {
-    const activeById = new Map(
-        sessions
-            .filter((candidate) => candidate.archivedAt === undefined)
-            .map((candidate) => [candidate.id, candidate]),
-    );
-    let target = session;
-    for (let depth = 0; depth < MAX_CONSULT_CREATOR_WALK; depth += 1) {
-        if (target.createdByRelation !== 'consult') return target;
-        const creator = activeById.get(target.createdBySessionId ?? '');
-        if (creator === undefined) return target;
-        target = creator;
-    }
-    return session;
-}
-
-/**
- * Focuses Caxri even when a delivered notification has gone stale, then changes selection only after the current Host
- * confirms that the exact Session still exists and remains active. A consult's notification selects the Chat that asked
- * for it instead (see `notificationTargetSession`).
- */
-export async function activateAgentNotificationSession(
-    {
-        focusMainWindow,
-        supervisor,
-    }: Pick<DesktopAgentNotificationOptions, 'focusMainWindow' | 'supervisor'>,
-    sessionId: string,
-): Promise<void> {
-    await focusMainWindow();
-    const bootstrap = await supervisor.request('app.bootstrap');
-    const session = bootstrap.sessions.find(
-        (candidate) => candidate.id === sessionId && candidate.archivedAt === undefined,
-    );
-    if (session) {
-        const { ownerWindowKey } = await supervisor.request('session.select', {
-            sessionId: notificationTargetSession(bootstrap.sessions, session).id,
-            windowKey: PRIMARY_WINDOW_KEY,
-        });
-        // A Session owned by a torn-off window is shown there; raise that window instead of the primary one.
-        if (ownerWindowKey) await focusMainWindow(ownerWindowKey);
-    }
 }
 
 /**
@@ -104,8 +46,9 @@ export function createDesktopAgentNotifications({
     sendEvent,
 }: DesktopAgentNotificationOptions): AgentNotificationCoordinator {
     return createAgentNotificationCoordinator({
-        activateSession: (sessionId) =>
-            activateAgentNotificationSession({ focusMainWindow, supervisor }, sessionId),
+        activateSession: async (sessionId) => {
+            await activateSession({ focusMainWindow, supervisor }, sessionId);
+        },
         isAppFocused: isCaxriWindowFocused,
         isSessionVisible: isSessionShown,
         loadBootstrap: () => supervisor.request('app.bootstrap'),

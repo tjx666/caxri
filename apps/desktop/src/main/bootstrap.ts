@@ -4,9 +4,9 @@ import process from 'node:process';
 
 import { app } from 'electron';
 
-import { holdOpenFileRequests } from './external-activation/open-file-requests';
+import { holdMacosOpenRequests } from './external-activation/macos-open-requests';
 
-holdOpenFileRequests(app);
+holdMacosOpenRequests(app);
 
 /**
  * Main's build entry. ESM compiles every static import before any module body runs, so the Node compile cache must be

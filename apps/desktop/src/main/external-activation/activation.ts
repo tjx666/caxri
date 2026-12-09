@@ -2,26 +2,34 @@ import type { ServerEvent } from '@caxri/protocol';
 import { logEventCatalog } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 import { errorLogFields } from '@caxri/system';
-import type { App } from 'electron';
+import type { App, BrowserWindow } from 'electron';
 
+import type { DesktopServerConnection } from '../connection/server-connection';
 import { installSecondInstanceFocus } from '../desktop-profile';
-import { consumeOpenFileRequests } from './open-file-requests';
+import { openCaxriLink } from './caxri-links';
+import { consumeOpenFileRequests, consumeOpenUrlRequests } from './macos-open-requests';
 import { installShareInbox } from './share-inbox';
 
 export interface ExternalActivationOptions {
     app: App;
-    focusMainWindow: () => Promise<unknown>;
+    focusMainWindow: (windowKey?: string) => Promise<BrowserWindow>;
     logger: () => StructuredLogger | undefined;
     profileId: string;
     sendEvent: (event: ServerEvent) => void;
 }
 
 /**
- * Requests from outside Caxri to bring its Workbench forward: a second launch of the same profile, and a document macOS
+ * Requests from outside Caxri to bring its Workbench forward: a second launch of the same profile, a document macOS
  * asks Caxri to open, which is how the bundled share extension hands over what the Share menu gave it
- * (`share-inbox.ts`). Both are held until `ready()`, once the primary window's Renderer can receive them.
+ * (`share-inbox.ts`), and a clicked `caxri://` link (`caxri-links.ts`). All are held until `ready()`, once the primary
+ * window's Renderer can receive them.
  */
-export function installExternalActivation(options: ExternalActivationOptions): { ready(): void } {
+export function installExternalActivation(options: ExternalActivationOptions): {
+    /**
+     * Called once the Workbench can receive requests, with the Server connection a `caxri://` link selects through.
+     */
+    ready(supervisor: Pick<DesktopServerConnection, 'request'>): void;
+} {
     const { app, focusMainWindow, logger } = options;
     const secondInstanceFocus = installSecondInstanceFocus(
         app,
@@ -38,7 +46,7 @@ export function installExternalActivation(options: ExternalActivationOptions): {
     );
     let isReady = false;
     return {
-        ready: () => {
+        ready: (supervisor) => {
             secondInstanceFocus.ready();
             const readyLogger = logger();
             if (isReady || !readyLogger) return;
@@ -52,6 +60,18 @@ export function installExternalActivation(options: ExternalActivationOptions): {
                     await focusMainWindow();
                     options.sendEvent({ event: 'desktop.shareReceived', payload });
                 },
+            });
+            consumeOpenUrlRequests((url) => {
+                // `openCaxriLink` catches and logs its own failures; the Electron listener cannot await it.
+                void openCaxriLink(
+                    {
+                        focusMainWindow,
+                        logger: readyLogger,
+                        sendEvent: options.sendEvent,
+                        supervisor,
+                    },
+                    url,
+                );
             });
         },
     };

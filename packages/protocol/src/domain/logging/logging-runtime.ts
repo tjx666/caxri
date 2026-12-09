@@ -115,6 +115,12 @@ export const desktopLogEvents = {
      * The one-time `pluginkit` election that turns the bundled share extension on, with its outcome.
      */
     shareExtensionElection: 'desktop.share_extension_election',
+    /**
+     * A clicked `caxri://` link (`apps/desktop/src/main/external-activation/caxri-links.ts`) with its closed `outcome`
+     * (`selected`, `archived`, `missing`, `failed`, or a parse rejection such as `unsupported`), `durationMs`, and the
+     * `sessionId` it named when it parsed. The URL itself is never logged.
+     */
+    linkOpened: 'desktop.link_opened',
 } as const;
 
 export const gpuLogEvents = {

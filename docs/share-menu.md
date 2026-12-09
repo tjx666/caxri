@@ -24,7 +24,7 @@ its own.
    scheme, so the hand-off is an ordinary "open document" request for a document type Caxri owns
    (`com.caxri.share-request`, declared in the root `package.json` build settings).
 3. Main holds every `open-file` request from the start of launch
-   (`apps/desktop/src/main/external-activation/open-file-requests.ts`), so a share that cold-starts
+   (`apps/desktop/src/main/external-activation/macos-open-requests.ts`), so a share that cold-starts
    Caxri is not lost. Once the Workbench can receive it, Main validates the manifest
    (`apps/desktop/src/main/external-activation/share-inbox.ts`), raises the window, and sends the
    `desktop.shareReceived` event.
