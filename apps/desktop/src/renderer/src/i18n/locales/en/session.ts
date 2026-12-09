@@ -186,6 +186,9 @@ export const session = {
     'session.detach.confirm': 'Stop and Detach',
     'session.detach.outcome':
         'Detaching stops the current turn so another client can resume this conversation.',
+    'session.link.copied': 'Session link copied',
+    'session.link.archived': 'This Session is archived',
+    'session.link.missing': 'This Session no longer exists',
     'session.agent.conversationIdCopied': 'Conversation ID copied',
     'session.agent.noTranscript': 'This Agent keeps no on-disk transcript',
     'session.rename.noConversation': 'This Session has no Agent conversation to name it from.',
@@ -277,6 +280,7 @@ export const session = {
     'session.errors.selectFolderFailed': 'Project folder selection failed',
     'session.errors.detachFailed': 'Session detach failed',
     'session.errors.resumeFailed': 'Session resume failed',
+    'session.errors.copySessionLinkFailed': 'Unable to copy the Session link',
     'session.errors.copyConversationIdFailed': 'Unable to copy the conversation ID',
     'session.errors.copyTranscriptPathFailed': 'Unable to copy the transcript path',
     'session.errors.deleteProjectFailed': 'Project deletion failed',

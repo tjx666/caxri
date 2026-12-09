@@ -24,6 +24,7 @@ type NoticeEvent = Extract<
         event:
             | 'agent.automaticNamingUnavailable'
             | 'agent.notification'
+            | 'desktop.sessionLinkUnavailable'
             | 'notifications.helperUnavailable'
             | 'projectStatus.alert'
             | 'session.autoArchived'
@@ -38,6 +39,7 @@ type NoticeEvent = Extract<
 const NOTICE_EVENTS: ReadonlySet<string> = new Set<NoticeEvent['event']>([
     'agent.automaticNamingUnavailable',
     'agent.notification',
+    'desktop.sessionLinkUnavailable',
     'notifications.helperUnavailable',
     'projectStatus.alert',
     'session.autoArchived',

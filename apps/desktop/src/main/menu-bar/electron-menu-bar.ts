@@ -6,9 +6,9 @@ import type { NativeImage } from 'electron';
 import { app, BrowserWindow, Menu, nativeImage, Tray } from 'electron';
 
 import type { DesktopServerConnection } from '../connection/server-connection';
+import { activateSession } from '../external-activation/session-activation';
 import { translateMain as t } from '../locale';
 import type { AgentNotificationDelivery } from '../notifications/agent-notification-delivery';
-import { activateAgentNotificationSession } from '../notifications/agent-notification-runtime';
 import { MENU_BAR_GLYPH_POINTS, renderMenuBarGlyph } from './menu-bar-glyph';
 import type { MenuBarMode, MenuBarTray } from './menu-bar-mode';
 import { createMenuBarMode } from './menu-bar-mode';
@@ -72,7 +72,7 @@ export function createElectronMenuBarMode(options: {
         actions: {
             openSession: async (sessionId) => {
                 try {
-                    await activateAgentNotificationSession(
+                    await activateSession(
                         { focusMainWindow: options.focusMainWindow, supervisor },
                         sessionId,
                     );

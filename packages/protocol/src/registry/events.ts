@@ -519,6 +519,13 @@ export const serverEventPayloads = {
         text: z.string().max(100_000).optional(),
     }),
     /**
+     * Main-originated after a clicked `caxri://open/session/<id>` link named a Session that is archived or no longer
+     * exists; Main already raised the Workbench without changing selection, and the Renderer explains why.
+     */
+    'desktop.sessionLinkUnavailable': z.object({
+        reason: z.enum(['archived', 'missing']),
+    }),
+    /**
      * `viaAccelerator` distinguishes a native menu item fired by its keyboard accelerator from one fired by an actual
      * mouse/touch click, so the Renderer can apply the editable-focus shortcut policy only to the accelerator path (see
      * `commands/execute.ts#runCommand`).

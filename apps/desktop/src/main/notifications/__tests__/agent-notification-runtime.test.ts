@@ -13,10 +13,7 @@ vi.mock(import('../agent-notifications'), async (importOriginal) => {
 });
 
 import type { DesktopServerConnection } from '../../connection/server-connection';
-import {
-    activateAgentNotificationSession,
-    createDesktopAgentNotifications,
-} from '../agent-notification-runtime';
+import { createDesktopAgentNotifications } from '../agent-notification-runtime';
 import { createAgentNotificationCoordinator } from '../agent-notifications';
 
 function harness(
@@ -77,75 +74,5 @@ describe('Agent notification activation', () => {
             payload: { sessionId: 'session-1', attentionKind: 'waiting' },
         });
         coordinator.dispose();
-    });
-
-    it('focuses Caxri before selecting the exact active Session', async () => {
-        const test = harness([{ id: 'session-1' }]);
-
-        await activateAgentNotificationSession(test.options, 'session-1');
-
-        expect(test.calls).toEqual(['focus', 'app.bootstrap', 'session.select']);
-        expect(test.request).toHaveBeenLastCalledWith('session.select', {
-            sessionId: 'session-1',
-            windowKey: 'main',
-        });
-    });
-
-    it.each([
-        ['deleted', []],
-        ['archived', [{ id: 'session-1', archivedAt: 10 }]],
-    ])('focuses Caxri without changing selection for a %s Session', async (_state, sessions) => {
-        const test = harness(sessions);
-
-        await activateAgentNotificationSession(test.options, 'session-1');
-
-        expect(test.calls).toEqual(['focus', 'app.bootstrap']);
-        expect(test.request).not.toHaveBeenCalledWith('session.select', expect.anything());
-    });
-
-    it('selects the asking Chat when a consult notification is clicked', async () => {
-        const test = harness([
-            { id: 'parent' },
-            { id: 'review', createdByRelation: 'consult', createdBySessionId: 'parent' },
-            { id: 'nested', createdByRelation: 'consult', createdBySessionId: 'review' },
-        ]);
-
-        await activateAgentNotificationSession(test.options, 'nested');
-
-        expect(test.request).toHaveBeenLastCalledWith('session.select', {
-            sessionId: 'parent',
-            windowKey: 'main',
-        });
-    });
-
-    it.each([
-        ['archived', [{ id: 'parent', archivedAt: 10 }]],
-        ['deleted', []],
-    ])('selects the consult itself when its creator is %s', async (_state, creators) => {
-        const test = harness([
-            ...creators,
-            { id: 'review', createdByRelation: 'consult', createdBySessionId: 'parent' },
-        ]);
-
-        await activateAgentNotificationSession(test.options, 'review');
-
-        expect(test.request).toHaveBeenLastCalledWith('session.select', {
-            sessionId: 'review',
-            windowKey: 'main',
-        });
-    });
-
-    it('selects a delegated Session itself', async () => {
-        const test = harness([
-            { id: 'parent' },
-            { id: 'task', createdByRelation: 'delegated', createdBySessionId: 'parent' },
-        ]);
-
-        await activateAgentNotificationSession(test.options, 'task');
-
-        expect(test.request).toHaveBeenLastCalledWith('session.select', {
-            sessionId: 'task',
-            windowKey: 'main',
-        });
     });
 });

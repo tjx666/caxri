@@ -124,6 +124,7 @@ export const primarySidebar = {
     'primarySidebar.sessionMenu.openPullRequest': 'Open Pull Request #{{number}}',
     'primarySidebar.sessionMenu.goToCreatingSession': 'Go to Creating Session',
     'primarySidebar.sessionMenu.copy': 'Copy',
+    'primarySidebar.sessionMenu.copySessionLink': 'Session Link',
     'primarySidebar.sessionMenu.copyConversationId': 'Conversation ID',
     'primarySidebar.sessionMenu.copyTranscriptPath': 'Transcript Path',
     'primarySidebar.sessionMenu.copyResumeCommand': 'Resume Command',

@@ -1,5 +1,5 @@
 import type { SessionRecord, TerminalRecord } from '@caxri/protocol';
-import { agentProviderCatalog, isChatTerminal } from '@caxri/protocol';
+import { agentProviderCatalog, isChatTerminal, sessionLink } from '@caxri/protocol';
 
 import { translate } from '../../i18n';
 import { caxri } from '../../lib/caxri';
@@ -129,6 +129,18 @@ export function copyAgentSessionId(agentSessionId: string): void {
     void tryCommand(translate('session.errors.copyConversationIdFailed'), async () => {
         await writeClipboardText(agentSessionId);
         pushToast('success', translate('session.agent.conversationIdCopied'));
+    });
+}
+
+/**
+ * Caxri's own link to the Session (`caxri://open/session/<id>`), which brings Caxri forward on it from a note, a pull
+ * request, or a chat message.
+ */
+export function copySessionLink(sessionId: string): void {
+    // Fire-and-forget: `tryCommand` funnels the failure into a toast internally.
+    void tryCommand(translate('session.errors.copySessionLinkFailed'), async () => {
+        await writeClipboardText(sessionLink(sessionId));
+        pushToast('success', translate('session.link.copied'));
     });
 }
 

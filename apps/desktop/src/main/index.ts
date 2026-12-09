@@ -586,7 +586,7 @@ if (ownsProfileInstance) {
             // Fire-and-forget: it reads a Server setting, which must not delay reopening windows or second-instance focus.
             void startupFailure.announceReplacement(supervisor);
             await reopenAuxiliaryWindowsAtStartup(caxriBot, processExplorer);
-            externalActivation.ready();
+            externalActivation.ready(supervisor);
         })
         // eslint-disable-next-line unicorn/prefer-await -- see comment above
         .catch(() => {});

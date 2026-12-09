@@ -28,6 +28,7 @@ import type { SessionForkBlocker } from '../session/session-agent-commands';
 import {
     copyAgentSessionId,
     copyAgentTranscriptPath,
+    copySessionLink,
     detachSession,
     hasDetachedAgentTerminal,
     hasLiveAgentTerminal,
@@ -436,21 +437,27 @@ async function sessionRowMenu({
             onSelect: () => openSessionPullRequest(pullRequest),
         },
         /**
-         * Every Copy entry reads the Agent's conversation, so without one the whole submenu is disabled with the reason
-         * instead of opening onto three disabled rows.
+         * Session Link always works; the entries after it read the Agent's conversation, so without one each is
+         * disabled with the reason.
          */
         copy: {
             type: 'submenu',
             label: translate('primarySidebar.sessionMenu.copy'),
-            disabled: !agentSessionId,
-            disabledReason: missingConversationReason,
             entries: [
                 {
+                    label: translate('primarySidebar.sessionMenu.copySessionLink'),
+                    onSelect: () => copySessionLink(session.id),
+                },
+                {
                     label: translate('primarySidebar.sessionMenu.copyConversationId'),
+                    disabled: !agentSessionId,
+                    disabledReason: missingConversationReason,
                     onSelect: () => agentSessionId && copyAgentSessionId(agentSessionId),
                 },
                 {
                     label: translate('primarySidebar.sessionMenu.copyTranscriptPath'),
+                    disabled: !agentSessionId,
+                    disabledReason: missingConversationReason,
                     onSelect: () =>
                         primaryTerminal &&
                         agentSessionId &&
