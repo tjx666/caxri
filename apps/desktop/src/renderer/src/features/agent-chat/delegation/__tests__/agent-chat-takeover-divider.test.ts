@@ -34,46 +34,33 @@ function folded(id: string, createdAt?: number): AgentChatTimelineEntry {
 describe('takeoverDividerPlacement', () => {
     it('goes before the first entry that arrived at or after the takeover', () => {
         const timeline = [message('a', 100), message('b', 200), message('c', 300)];
-        expect(takeoverDividerPlacement(timeline, 200, true)).toEqual({
-            entryKey: 'b',
-            kind: 'before',
-        });
-        expect(takeoverDividerPlacement(timeline, 201, true)).toEqual({
-            entryKey: 'c',
-            kind: 'before',
-        });
+        expect(takeoverDividerPlacement(timeline, 200, true)).toEqual('b');
+        expect(takeoverDividerPlacement(timeline, 201, true)).toEqual('c');
     });
 
     it('dates a folded turn by its first child', () => {
-        expect(takeoverDividerPlacement([message('a', 100), folded('b', 300)], 250, true)).toEqual({
-            entryKey: 'turn:b',
-            kind: 'before',
-        });
+        expect(takeoverDividerPlacement([message('a', 100), folded('b', 300)], 250, true)).toEqual(
+            'turn:b',
+        );
     });
 
-    it('is a standalone marker when nothing arrived since the takeover', () => {
-        expect(takeoverDividerPlacement([message('a', 100)], 500, true)).toEqual({
-            kind: 'standalone',
-        });
-        expect(takeoverDividerPlacement([], 500, true)).toEqual({ kind: 'standalone' });
+    it('shows no divider when nothing arrived since the takeover', () => {
+        expect(takeoverDividerPlacement([message('a', 100)], 500, true)).toBeUndefined();
+        expect(takeoverDividerPlacement([], 500, true)).toBeUndefined();
     });
 
     it('does not guess when an earlier entry has no time, as in a replayed history', () => {
-        expect(takeoverDividerPlacement([message('a'), message('b', 900)], 500, true)).toEqual({
-            kind: 'standalone',
-        });
-        expect(takeoverDividerPlacement([message('a'), message('b')], 500, true)).toEqual({
-            kind: 'standalone',
-        });
+        expect(
+            takeoverDividerPlacement([message('a'), message('b', 900)], 500, true),
+        ).toBeUndefined();
+        expect(takeoverDividerPlacement([message('a'), message('b')], 500, true)).toBeUndefined();
     });
 
     it('does not place it at the first entry when older history was not read back', () => {
-        expect(takeoverDividerPlacement([message('a', 900)], 500, false)).toEqual({
-            kind: 'standalone',
-        });
+        expect(takeoverDividerPlacement([message('a', 900)], 500, false)).toBeUndefined();
         expect(
             takeoverDividerPlacement([message('a', 100), message('b', 900)], 500, false),
-        ).toEqual({ entryKey: 'b', kind: 'before' });
+        ).toEqual('b');
     });
 
     it('skips an empty stopped-turn row and artifacts, which carry no time', () => {
@@ -85,7 +72,7 @@ describe('takeoverDividerPlacement', () => {
         };
         expect(
             takeoverDividerPlacement([message('a', 100), stopped, message('b', 900)], 500, true),
-        ).toEqual({ entryKey: 'b', kind: 'before' });
+        ).toEqual('b');
     });
 });
 
@@ -106,12 +93,11 @@ describe('controlDividerPlacements', () => {
             [takenOver, handedBack, takenAgain],
             true,
         );
-        expect(Object.fromEntries(placements.before)).toEqual({
+        expect(Object.fromEntries(placements)).toEqual({
             b: [takenOver],
             c: [handedBack],
             d: [takenAgain],
         });
-        expect(placements.standalone).toBeUndefined();
     });
 
     it('keeps changes that share an entry in order', () => {
@@ -120,16 +106,15 @@ describe('controlDividerPlacements', () => {
             [takenOver, handedBack],
             true,
         );
-        expect(placements.before.get('b')).toEqual([takenOver, handedBack]);
+        expect(placements.get('b')).toEqual([takenOver, handedBack]);
     });
 
-    it('shows only the newest unplaceable change above the composer', () => {
+    it('leaves out a change no entry follows, instead of pinning it under the newest entry', () => {
         const placements = controlDividerPlacements(
             [message('a', 100), message('b', 200)],
             [handedBack, takenAgain],
             true,
         );
-        expect(placements.before.size).toBe(0);
-        expect(placements.standalone).toEqual(takenAgain);
+        expect(Object.fromEntries(placements)).toEqual({});
     });
 });

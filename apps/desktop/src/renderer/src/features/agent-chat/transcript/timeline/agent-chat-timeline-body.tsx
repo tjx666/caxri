@@ -67,7 +67,7 @@ function LiveTimelineEntries({
         const view = <AgentChatTimelineEntryView entry={entry} onOpenFile={onOpenFile} />;
         return (
             <Fragment key={key}>
-                {controlDividers.placements.before.get(key)?.map((change) => (
+                {controlDividers.placements.get(key)?.map((change) => (
                     <AgentChatTakeoverDividerRow
                         change={change}
                         key={`${change.kind}:${change.at}`}
@@ -172,12 +172,6 @@ export function AgentChatTimelineBody({
                                         timeline={timeline}
                                         onOpenFile={onOpenFile}
                                     />
-                                    {controlDividers.placements.standalone && (
-                                        <AgentChatTakeoverDividerRow
-                                            change={controlDividers.placements.standalone}
-                                            parentTitle={controlDividers.parentTitle}
-                                        />
-                                    )}
                                 </AgentChatVersionsContext>
                                 {isAwaitingReply && !isViewingEarlier && (
                                     <AgentChatReplyPlaceholder turnId={snapshot?.activeTurnId} />

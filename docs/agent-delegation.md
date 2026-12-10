@@ -1657,8 +1657,10 @@ to <parent> · waiting for it to continue` (`Automatically handed back to <paren
   after its time: `You took over`, `Handed back to <parent>`, or `Automatically handed back to
 <parent> after you left`, so a user returning to a Session handed back while they were away sees
   where it happened. When the position is uncertain (an earlier entry has no time, earlier history is
-  not loaded, or nothing arrived since the change), only the newest change is shown, as a standalone
-  marker above the composer instead of a guessed position; an older change is left out.
+  not loaded, or nothing arrived since the change), the change has no divider rather than a guessed
+  position; the origin row already says who holds the Session now. A fallback marker under the
+  newest entry was removed because, in a Session reopened long after the takeover, it sat below
+  every new message and read as a takeover that had just happened.
   While a request waits, the origin row says `Waiting for <parent> to approve` (muted) or, once
   the request is the user's, `Waiting for your approval` (amber), and the request card carries
   the reason line.
