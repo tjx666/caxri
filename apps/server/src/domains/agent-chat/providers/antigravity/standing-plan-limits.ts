@@ -15,9 +15,9 @@ type StandingOptions = Pick<
 
 /**
  * Antigravity's plan windows for an Antigravity Terminal with no running Chat: a PTY `agy`, or a Chat that stopped or
- * never started. `agy -p /usage` answers without a conversation and spends no quota, so the status bar keeps showing
- * the account's limits instead of only while a Chat runs. One reader serves every such Terminal, since the windows
- * belong to the account; it reuses a reading as {@link AntigravityPlanLimits} does and runs nothing but that command.
+ * never started. `agy usage` answers without a conversation and spends no quota, so the status bar keeps showing the
+ * account's limits instead of only while a Chat runs. One reader serves every such Terminal, since the windows belong
+ * to the account; it reuses a reading as {@link AntigravityPlanLimits} does and runs nothing but that command.
  */
 class AntigravityStandingPlanLimits {
     /**

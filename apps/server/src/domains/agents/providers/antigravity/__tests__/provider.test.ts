@@ -63,7 +63,18 @@ describe('Antigravity launch contract', () => {
     it('rejects launch settings that pick another conversation or leave the interactive terminal', async () => {
         const { environment } = await home();
         await Promise.all(
-            ['--conversation=x', '-c', '--print', '-p', '-i', '--output-format', '--'].map((flag) =>
+            [
+                '--conversation=x',
+                '-r',
+                '--resume=x',
+                '--remote-agent',
+                '-c',
+                '--print',
+                '-p',
+                '-i',
+                '--output-format',
+                '--',
+            ].map((flag) =>
                 expect(
                     antigravityProvider.prepareLaunch!({
                         args: [flag],

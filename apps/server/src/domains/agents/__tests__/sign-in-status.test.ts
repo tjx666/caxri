@@ -44,6 +44,16 @@ describe('sign-in status parsing', () => {
 });
 
 describe('parseAntigravityUsageStatus', () => {
+    it('reads a signed-out agy usage from its stderr', () => {
+        expect(
+            parseAntigravityUsageStatus({
+                exitCode: 1,
+                stderr: 'Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.',
+                stdout: '',
+            }),
+        ).toBe('signedOut');
+    });
+
     it('reads the /usage answer: success is signed in, an authentication error signed out', () => {
         expect(
             parseAntigravityUsageStatus({

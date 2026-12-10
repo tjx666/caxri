@@ -224,11 +224,11 @@ export function agentReadinessHint(
 
 /**
  * The command that signs each Agent in, for the menus' "Sign in…" action. Only the Agents whose CLI reports a sign-in
- * status (`sign-in-status.ts` on the Server) can be shown signed out, so only they need one. `agy` has no sign-in
- * subcommand: started interactively while signed out, it opens its own browser sign-in.
+ * status (`sign-in-status.ts` on the Server) can be shown signed out, so only they need one. `agy login` (added in
+ * `agy` 1.5.28) opens the browser sign-in and exits, instead of leaving the TUI running in the Terminal.
  */
 const AGENT_SIGN_IN_COMMANDS: Partial<Record<TerminalKind, string>> = {
-    antigravity: 'agy',
+    antigravity: 'agy login',
     claude: 'claude auth login',
     codex: 'codex login',
 };

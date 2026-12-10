@@ -18,6 +18,10 @@ interface CommandOutcome {
      * The exit code, or `undefined` when the command did not exit on its own (spawn failure, timeout, kill).
      */
     exitCode: number | undefined;
+    /**
+     * Read only by parsers whose CLI reports a status on stderr, such as a signed-out `agy usage`.
+     */
+    stderr?: string;
     stdout: string;
 }
 
@@ -55,12 +59,12 @@ export function parseCodexLoginStatus({ exitCode, stdout }: CommandOutcome): Age
 }
 
 /**
- * `agy -p /usage --output-format json` answers from the account without a model call: a `SUCCESS` envelope when signed
- * in, an authentication error when not (it prints a sign-in URL on stderr and exits nonzero, without waiting for input
- * because stdin is closed). Any other answer is unknown.
+ * `agy usage --json` answers from the account without a model call: a `SUCCESS` envelope when signed in, a sign-in
+ * error on stderr and exit 1 when not (without waiting for input, because stdin is closed). Any other answer is
+ * unknown.
  */
-export function parseAntigravityUsageStatus({ stdout }: CommandOutcome): AgentSignInStatus {
-    const answer = parseAntigravityUsage(stdout, Date.now());
+export function parseAntigravityUsageStatus({ stderr, stdout }: CommandOutcome): AgentSignInStatus {
+    const answer = parseAntigravityUsage(stdout, Date.now(), stderr);
     return answer.status;
 }
 
@@ -98,18 +102,24 @@ async function runStatusCommand(
     timeoutMs: number,
 ): Promise<CommandOutcome> {
     try {
-        const { stdout } = await runExternalCommand(executable, arguments_, {
+        const { stderr, stdout } = await runExternalCommand(executable, arguments_, {
             maxBuffer: 256 * 1024,
             timeout: timeoutMs,
         });
-        return { exitCode: 0, stdout };
+        return { exitCode: 0, stderr, stdout };
     } catch (error) {
-        const failure = error as { code?: unknown; killed?: unknown; stdout?: unknown };
+        const failure = error as {
+            code?: unknown;
+            killed?: unknown;
+            stderr?: unknown;
+            stdout?: unknown;
+        };
         return {
             exitCode:
                 failure.killed !== true && typeof failure.code === 'number'
                     ? failure.code
                     : undefined,
+            stderr: typeof failure.stderr === 'string' ? failure.stderr : '',
             stdout: typeof failure.stdout === 'string' ? failure.stdout : '',
         };
     }

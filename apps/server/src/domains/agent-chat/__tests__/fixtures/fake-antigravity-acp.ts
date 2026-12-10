@@ -18,8 +18,8 @@
  * - Anything else: a thought and a reply quoting the message, naming the current model and thinking level.
  *
  * Every finished prompt reports its context with a `usage_update`. Run as `models` instead, it prints the model list
- * `agy models` does and exits; run as `-p /usage`, it prints a signed-in `/usage` answer with Gemini's 5-hour window
- * 40% used and exits.
+ * `agy models` does and exits; run as `usage`, it prints a signed-in `agy usage` answer with Gemini's 5-hour window 40%
+ * used and exits.
  *
  * The agent picks the session id in `session/new`, as Antigravity does, and reports its model and thinking level only
  * through `configOptions`, which `session/set_config_option` changes. Sessions persist to `FAKE_ANTIGRAVITY_STATE_DIR`
@@ -440,7 +440,7 @@ function printModels(): void {
 }
 
 /**
- * `agy -p /usage --output-format json`: the shape `agy` 1.5.14 prints for a signed-in account.
+ * `agy usage --json`: the shape `agy` 1.5.28 prints for a signed-in account.
  */
 function printUsage(): void {
     const resetTime = new Date(Date.now() + 3 * 3_600_000).toISOString();
@@ -451,7 +451,7 @@ function printUsage(): void {
 }
 
 if (process.argv[2] === 'models') printModels();
-else if (process.argv[2] === '-p' && process.argv[3] === '/usage') printUsage();
+else if (process.argv[2] === 'usage') printUsage();
 else serve();
 
 function serve(): void {

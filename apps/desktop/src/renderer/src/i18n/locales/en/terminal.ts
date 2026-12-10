@@ -278,7 +278,7 @@ export const terminal = {
         'Claude Code is signed out. Run "claude auth login" in a Terminal, or start it and use /login.',
     'terminal.new.signInHint.codex': 'Codex is signed out. Run "codex login" in a Terminal.',
     'terminal.new.signInHint.antigravity':
-        'Antigravity is signed out. Run "agy" in a Terminal and follow its sign-in prompt.',
+        'Antigravity is signed out. Run "agy login" in a Terminal.',
     'terminal.new.installHint.claude':
         'Claude Code was not found. Install it from claude.com/claude-code, or set its location in Settings > Agents.',
     'terminal.new.installHint.codex':

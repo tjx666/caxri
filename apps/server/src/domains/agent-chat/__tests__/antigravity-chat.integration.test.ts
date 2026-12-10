@@ -4,7 +4,7 @@ import type { AntigravityUsageAnswer } from '../../agents/providers/antigravity/
 import { fixture } from './chat-service-fixture';
 
 /**
- * The `agy -p /usage` reading a used-up turn asks for. It answers unknown, as a fixture with no real CLI does, unless a
+ * The `agy usage` reading a used-up turn asks for. It answers unknown, as a fixture with no real CLI does, unless a
  * test holds it to answer later.
  */
 const usageReading = vi.hoisted(() => ({
@@ -398,7 +398,7 @@ describe('AgentChatService with a fake Antigravity ACP agent', () => {
         expect(done.items.at(-1)).toMatchObject({
             type: 'notice',
             kind: 'error',
-            // The test spawns no real `agy -p /usage`, so the window that ran out is unknown here; reading it is
+            // The test spawns no real `agy usage`, so the window that ran out is unknown here; reading it is
             // `antigravityUsageLimit`'s unit test.
             usageLimit: { window: 'unknown' },
         });

@@ -14,8 +14,10 @@ authentication; Caxri does not install `agy` or call a Gemini API. The verified 
 
 The default argument is `--dangerously-skip-permissions`. Caxri owns conversation identity and the
 interactive terminal, so Initial arguments that pick a conversation or leave the TUI (`--`,
-`--conversation`, `--continue`/`-c`, `--print`/`-p`, `--prompt`, `--prompt-interactive`/`-i`,
-`--output-format`, `--input-format`) are rejected before spawning. An initial prompt is passed as
+`--conversation` and its 1.5.16 aliases `--resume`/`-r`, `--continue`/`-c`, `--print`/`-p`,
+`--prompt`, `--prompt-interactive`/`-i`, `--output-format`, `--input-format`) are rejected before
+spawning, and so is `--remote-agent`, whose conversation runs remotely and leaves no local
+conversation database to restore. An initial prompt is passed as
 `-i <prompt>`, which keeps the TUI open.
 
 Unlike Claude Code and Grok Build, `agy` accepts no client-chosen conversation id: a new Terminal
@@ -238,8 +240,12 @@ model.`, the subscription's `Individual quota reached. ... Resets in 2h21m53s.`,
 
 ## Plan limits
 
-`agy -p /usage --output-format json` runs the built-in `/usage` command without a model turn
-(`num_turns: 0`, zero tokens), so reading it spends no quota. Its answer groups models that share
+`agy usage --json` (`agy` 1.5.22 or later) reads the account's quota without a model turn
+(`num_turns: 0`, zero tokens), so reading it spends no quota. Caxri does not use the older
+`agy -p /usage --output-format json`, which prints the same JSON through print mode: with
+`disableSlashCommands` in the user's `settings.json`, print mode sends `/usage` to the model as a
+prompt, so every reading would start a billed turn and save a `/usage` conversation (verified on
+1.5.28). Its answer groups models that share
 a quota (`Gemini Models`, `Claude and GPT models`), each with `5h`, `weekly`, or `monthly`
 buckets and the fraction left. `providers/antigravity/usage-command.ts` maps each enabled bucket to
 a usage-limit window with its `group` (`Gemini`, `Claude & GPT`); the status bar names the group
@@ -249,11 +255,12 @@ account as limited only while every group is used up.
 A running Chat reads it at most once a minute when the status bar asks (`AntigravityPlanLimits`),
 and afresh after a turn fails on the quota. An Antigravity Terminal without a running Chat (a PTY
 `agy`, or a stopped Chat) still shows the limits: one shared reader runs the same command at most
-once a minute, without starting a Chat (`providers/antigravity/standing-plan-limits.ts`). The same command answers the sign-in marker: a signed-out
-CLI prints `status: ERROR` with `authentication failed or timed out` and exits, rather than waiting
-for a pasted code, because the command runs with stdin closed. A signed-out Antigravity row in the
-new-Agent menus offers "Sign in…", which types `agy` into a new Shell Terminal: `agy` has no sign-in
-subcommand, and started interactively while signed out it runs its own browser sign-in.
+once a minute, without starting a Chat (`providers/antigravity/standing-plan-limits.ts`). The same
+command answers the sign-in marker: a signed-out CLI prints no JSON, only
+`Error: Please sign in to view account usage.` on stderr, and exits 1 rather than waiting for a
+pasted code, because the command runs with stdin closed. A signed-out Antigravity row in the
+new-Agent menus offers "Sign in…", which types `agy login` (`agy` 1.5.28 or later) into a new Shell
+Terminal; it opens the browser sign-in and exits.
 
 ## Verification boundaries
 
