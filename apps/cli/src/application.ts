@@ -18,10 +18,13 @@ import {
     assertCommandTimeout,
     assertMethodOffered,
     CLI_GROUPS,
+    continueUntilOutcome,
     findCliCommand,
+    longPollTimeout,
     parseCliArguments,
     resolveGenericRequest,
     validateRequestParameters,
+    waitExitCode,
     withCommandTimeout,
 } from './commands';
 import { assertAgentDelegationCredential, withDelegationDefaults } from './delegation-environment';
@@ -472,7 +475,7 @@ export async function runCli(
         const parameters = withCommandTimeout(
             command.method,
             generic ? generic.parameters : await command.parseParams(commandTokens),
-            parsed.timeoutMs,
+            longPollTimeout(command, parsed.isTimeoutExplicit, parsed.timeoutMs),
         );
         if (generic) validateRequestParameters(command.method, parameters);
         if (endpointCredential?.kind !== 'agent' && command.requiresAgentEndpoint)
@@ -558,9 +561,17 @@ export async function runCli(
         }
         let result: unknown;
         try {
-            result = await (parsed.requestId
-                ? client.requestWithId(parsed.requestId, command.method, parameters)
-                : client.request(command.method, parameters));
+            const connected = client;
+            result = await continueUntilOutcome({
+                command,
+                first: await (parsed.requestId
+                    ? client.requestWithId(parsed.requestId, command.method, parameters)
+                    : client.request(command.method, parameters)),
+                isTimeoutExplicit: parsed.isTimeoutExplicit,
+                parameters,
+                request: (method, methodParameters) => connected.request(method, methodParameters),
+                ...(options.signal && { signal: options.signal }),
+            });
         } catch (error) {
             throw command.describeError?.(error) ?? error;
         }
@@ -572,7 +583,7 @@ export async function runCli(
             humanRemote(command, result),
             command.quietIdKey,
         );
-        return 0;
+        return waitExitCode(command, result);
     } catch (error) {
         if (options.signal?.aborted) return 130;
         const wire = withNextStep(

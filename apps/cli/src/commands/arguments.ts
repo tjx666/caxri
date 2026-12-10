@@ -14,6 +14,11 @@ export interface ParsedCliArguments {
     quiet: boolean;
     requestId?: string;
     timeoutMs: number;
+    /**
+     * Whether `--timeout` was given. A long poll that waits for an outcome (`RemoteCommandDefinition.waitsUntil`) keeps
+     * waiting without one, and bounds the wait only when the caller chose a deadline.
+     */
+    isTimeoutExplicit: boolean;
     tokens: string[];
     version: boolean;
     yes: boolean;
@@ -162,6 +167,7 @@ function applyArgument(
                 isConnectTimeoutExplicit = true;
             } else {
                 parsed.timeoutMs = timeoutMs;
+                parsed.isTimeoutExplicit = true;
                 /**
                  * Preserve `--timeout` as the legacy transport/request deadline unless split.
                  */
@@ -186,6 +192,7 @@ export function parseCliArguments(argv: readonly string[]): ParsedCliArguments {
     const parsed: ParsedCliArguments = {
         connectTimeoutMs: DEFAULT_TIMEOUT_MS,
         help: false,
+        isTimeoutExplicit: false,
         json: false,
         quiet: false,
         timeoutMs: DEFAULT_TIMEOUT_MS,

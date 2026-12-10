@@ -81,7 +81,7 @@ credentials are already in the environment, and output is JSON.
   a Session you created.
 - \`agent delegate status <id>\` and \`agent delegate result <id>\` read one task. \`agent delegate wait <id> [<id>...]
   --timeout 120000\` waits on up to 32 tasks at once and returns the first that finished or blocked, or
-  \`outcome: timeout\` when none did yet; check its \`receipt.delegationId\`.
+  \`outcome: timeout\` with exit code 7 when none did yet; check its \`receipt.delegationId\`.
   \`agent delegate create ... --follow-up <id>\` continues the same task; \`agent delegate stop <id>\` interrupts it.
   A follow-up reaches only an Agent that is still running and has finished its turn. Do not send one while the task
   is \`running\`: it comes back \`failed\` with \`target_busy\`; wait for its notice instead, or stop it first. After

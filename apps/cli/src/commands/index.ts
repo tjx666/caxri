@@ -14,6 +14,11 @@ export {
 } from './catalog.js';
 export { renderDelegationHistory } from './delegation/history.js';
 export {
+    continueUntilOutcome,
+    longPollTimeout,
+    waitExitCode,
+} from './delegation/wait-until-outcome.js';
+export {
     assertMethodOffered,
     resolveGenericRequest,
     validateRequestParameters,

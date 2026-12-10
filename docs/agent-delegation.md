@@ -28,7 +28,7 @@ The CLI accepts task text from a file, so the task body never appears in its pro
 caxri agent delegate create --project <project-id> --session <session-id> \
   --provider claude --prompt-file ./task.md --request-id <stable-request-id> --json
 caxri agent delegate status <delegation-id> --json
-caxri agent delegate wait <delegation-id> [<delegation-id>...] --timeout 30000 --json
+caxri agent delegate wait <delegation-id> [<delegation-id>...] [--timeout 30000] --json
 caxri agent delegate result <delegation-id> --json
 caxri agent delegate transcript <delegation-id> [--after <cursor>] --json
 caxri agent delegate ask --text <question> --json   # more under "Questions from a delegated task"
@@ -271,7 +271,15 @@ input returns the existing task; different input conflicts. Wait timeout reports
 without interrupting, restarting, or resubmitting the task. A disconnected caller can later fetch
 the saved answer using the same authorized identity. `wait` accepts up to 32 of the caller's own task
 IDs and returns the first one, in argument order, that has settled or blocked. On timeout it reports
-the first ID's receipt. `--timeout` accepts 100 to 300000 milliseconds here
+the first ID's receipt.
+
+Without `--timeout`, the CLI's `wait` and `ask-wait` repeat the long poll at the method's ceiling
+until an outcome other than `timeout` arrives, so an Agent that runs `wait` and then reads the
+answer never reads a task that is still running. Before this, the CLI's general 15-second default
+reached the long poll, and Agents reported that they "exited early" on nearly every second opinion.
+With an explicit `--timeout` the CLI polls once; a `timeout` outcome still prints the receipt on
+stdout but exits 7 (`TIMEOUT`), so `wait && result` and `until wait` scripts can tell it apart.
+`caxri request agent.delegation.wait` stays a single request. `--timeout` accepts 100 to 300000 milliseconds here
 (`MAX_DELEGATION_WAIT_TIMEOUT_MS`), above the 120000 ceiling of other CLI commands, and the CLI
 validates it against that same schema constant. The wait's own `timeoutMs` is its deadline: the client arms no transport timer
 of its own, which would fire first and turn that timeout result into an error. Server Core stops the
@@ -512,7 +520,7 @@ work and without guessing. The exchange is flat CLI commands over five methods, 
 ```sh
 # the delegated Agent
 caxri agent delegate ask --text <question> [--option <choice>...] [--request-id <id>] --json
-caxri agent delegate ask-wait <question-id> [--timeout 30000] --json
+caxri agent delegate ask-wait <question-id> [--timeout 30000] --json   # waits until closed without --timeout
 caxri agent delegate ask-cancel <question-id> --json
 # the delegating Agent
 caxri agent delegate wait <delegation-id>... [--ignore-questions] --json
@@ -547,7 +555,8 @@ a pending question does not make the task blocked:
   at most 10 questions in its lifetime; the next `ask` fails with `CAPACITY`.
 - **Wait for the answer.** `ask-wait` is a long poll of up to 300000 milliseconds returning
   `answered` (with `answer` and `answeredBy`), `cancelled` (with `cancelReason`), or `timeout`.
-  A `timeout` means the question is still open: wait again, never ask it again. The question is
+  The CLI repeats it until the question closes unless `--timeout` is given; a `timeout` (exit 7)
+  means the question is still open: wait again, never ask it again. The question is
   bound to the asking child launch and generation, so `ask-wait` and `ask-cancel` re-verify it on
   every poll; an Agent restarted in the same Terminal cannot read an old answer.
 - **Notice the question.** `wait` returns the outcome `question` with a `questionId` (never text)
