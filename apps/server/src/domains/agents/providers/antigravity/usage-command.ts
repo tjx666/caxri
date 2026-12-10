@@ -4,16 +4,26 @@ import { runExternalCommand } from '../../../executables';
 import { clearStoreReadFailure, reportStoreReadFailure } from './diagnostics/store-read-failures';
 
 /**
- * Antigravity's own quota answer: `agy -p /usage --output-format json` runs the built-in `/usage` command without a
- * model turn (its answer reports `num_turns: 0` and zero tokens, verified on `agy` 1.5.14), so reading it spends no
- * quota. It needs no credential from Caxri: the CLI signs in with its own stored login, and a signed-out CLI answers
- * `status: ERROR` with an authentication error instead of waiting, because the command runs without a stdin to paste a
- * code into.
+ * Antigravity's own quota answer: `agy usage --json` (added in `agy` 1.5.22) reads the account's quota without a model
+ * turn (its answer reports `num_turns: 0` and zero tokens, verified on `agy` 1.5.28), so reading it spends no quota. It
+ * needs no credential from Caxri: the CLI signs in with its own stored login, and a signed-out CLI prints a sign-in
+ * error on stderr and exits 1 instead of waiting, because the command runs without a stdin to paste a code into.
+ *
+ * It replaces `agy -p /usage --output-format json`, which prints the same JSON but goes through print mode: with
+ * `disableSlashCommands` in the user's `settings.json`, `/usage` is sent to the model as a prompt, so every reading
+ * would start a billed turn and save a `/usage` conversation into the user's history (verified on `agy` 1.5.28). T3
+ * Code reads quota through the same subcommand.
  *
  * The answer groups models that share a quota ("Gemini Models", "Claude and GPT models"), each with buckets named by
  * their window (`5h`, `weekly`, `monthly`) and the fraction still left.
  */
-export const ANTIGRAVITY_USAGE_ARGUMENTS = ['-p', '/usage', '--output-format', 'json'] as const;
+export const ANTIGRAVITY_USAGE_ARGUMENTS = ['usage', '--json'] as const;
+
+/**
+ * What `agy usage` prints on stderr when signed out (`Error: Please sign in to view account usage. ...` on 1.5.28), or
+ * the authentication error an older answer carried in its JSON `error`.
+ */
+const SIGNED_OUT_PATTERN = /authenticat|log ?in|sign ?in/iu;
 
 const USAGE_TIMEOUT_MS = 20_000;
 
@@ -97,14 +107,19 @@ function bucketWindow(
 }
 
 /**
- * Parses what `agy -p /usage --output-format json` printed (untrusted). An answer that is not JSON, or an error other
- * than authentication, is `unknown`.
+ * Parses what `agy usage --json` printed (untrusted). A signed-out CLI prints no JSON, only a sign-in error on stderr.
+ * Any other answer that is not JSON, or an error other than authentication, is `unknown`.
  */
-export function parseAntigravityUsage(stdout: string, now: number): AntigravityUsageAnswer {
+export function parseAntigravityUsage(
+    stdout: string,
+    now: number,
+    stderr = '',
+): AntigravityUsageAnswer {
     let answer: unknown;
     try {
         answer = JSON.parse(stdout);
     } catch {
+        if (SIGNED_OUT_PATTERN.test(stderr)) return { status: 'signedOut' };
         reportStoreReadFailure('usageCommand', 'parse');
         return { status: 'unknown' };
     }
@@ -113,7 +128,7 @@ export function parseAntigravityUsage(stdout: string, now: number): AntigravityU
         return { status: 'unknown' };
     }
     if (answer.status !== 'SUCCESS') {
-        if (/authenticat|log ?in|sign ?in/iu.test(stringField(answer.error) ?? ''))
+        if (SIGNED_OUT_PATTERN.test(stringField(answer.error) ?? ''))
             return { status: 'signedOut' };
         reportStoreReadFailure('usageCommand', 'shape');
         return { status: 'unknown' };
@@ -134,8 +149,8 @@ export interface AntigravityUsageCommandOptions {
 }
 
 /**
- * Runs `/usage` once. A command that exits non-zero still printed its JSON answer (a signed-out CLI exits 1), so the
- * failure's stdout is parsed too; a spawn failure or timeout is `unknown`.
+ * Runs `agy usage` once. A command that exits non-zero still printed its answer (a signed-out CLI exits 1 with the
+ * reason on stderr), so the failure's output is parsed too; a spawn failure or timeout is `unknown`.
  */
 export async function readAntigravityUsage(
     options: AntigravityUsageCommandOptions,
@@ -143,20 +158,22 @@ export async function readAntigravityUsage(
     const run = options.run ?? runExternalCommand;
     const now = options.now ?? Date.now;
     let stdout: string;
+    let stderr = '';
     try {
-        ({ stdout } = await run(options.executable, ANTIGRAVITY_USAGE_ARGUMENTS, {
+        ({ stdout, stderr } = await run(options.executable, ANTIGRAVITY_USAGE_ARGUMENTS, {
             ...(options.cwd !== undefined && { cwd: options.cwd }),
             ...(options.env && { env: options.env }),
             maxBuffer: 256 * 1024,
             timeout: USAGE_TIMEOUT_MS,
         }));
     } catch (error) {
-        const failure = error as { killed?: unknown; stdout?: unknown };
+        const failure = error as { killed?: unknown; stderr?: unknown; stdout?: unknown };
         if (failure.killed === true || typeof failure.stdout !== 'string') {
             reportStoreReadFailure('usageCommand', failure.killed === true ? 'timeout' : 'spawn');
             return { status: 'unknown' };
         }
         stdout = failure.stdout;
+        if (typeof failure.stderr === 'string') stderr = failure.stderr;
     }
-    return parseAntigravityUsage(stdout, now());
+    return parseAntigravityUsage(stdout, now(), stderr);
 }

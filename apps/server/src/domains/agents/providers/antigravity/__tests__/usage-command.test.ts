@@ -12,7 +12,8 @@ import {
 const NOW = Date.parse('2026-11-22T09:00:00Z');
 
 /**
- * The shape `agy -p /usage --output-format json` printed on `agy` 1.5.14, with invented values.
+ * The shape `agy usage --json` prints (the same as `agy -p /usage --output-format json` on 1.5.14), with invented
+ * values.
  */
 const SIGNED_IN = JSON.stringify({
     status: 'SUCCESS',
@@ -118,6 +119,31 @@ describe('readAntigravityUsage', () => {
             ANTIGRAVITY_USAGE_ARGUMENTS,
             expect.objectContaining({ timeout: 20_000 }),
         );
+    });
+
+    it('runs the agy usage subcommand rather than /usage through print mode', () => {
+        // Print mode sends `/usage` to the model when the user's settings disable slash commands.
+        expect(ANTIGRAVITY_USAGE_ARGUMENTS).toEqual(['usage', '--json']);
+    });
+
+    it('reads a signed-out answer from stderr when stdout is empty', async () => {
+        const run = vi.fn(() =>
+            Promise.reject(
+                Object.assign(new Error('exit 1'), {
+                    stderr: 'Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.\n',
+                    stdout: '',
+                }),
+            ),
+        );
+        await expect(
+            readAntigravityUsage({ executable: '/bin/agy', run, now: () => NOW }),
+        ).resolves.toEqual({ status: 'signedOut' });
+    });
+
+    it('answers unknown for an empty answer whose stderr names no sign-in', () => {
+        expect(parseAntigravityUsage('', NOW, 'flag provided but not defined: -json')).toEqual({
+            status: 'unknown',
+        });
     });
 
     it('answers unknown for a command that timed out', async () => {

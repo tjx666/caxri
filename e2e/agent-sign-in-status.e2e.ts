@@ -44,10 +44,9 @@ test('a signed-out Agent reads Signed out in the New Terminal menu and offers to
         ]);
         await terminalMenu.getByRole('menuitem', { name: /^Antigravity/u }).hover();
         await expect(
-            page.getByText(
-                'Antigravity is signed out. Run "agy" in a Terminal and follow its sign-in prompt.',
-                { exact: true },
-            ),
+            page.getByText('Antigravity is signed out. Run "agy login" in a Terminal.', {
+                exact: true,
+            }),
         ).toBeVisible();
         await page.screenshot({
             path: testInfo.outputPath('antigravity-sign-in-required-menu.png'),

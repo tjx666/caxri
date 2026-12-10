@@ -179,6 +179,7 @@ Seeded on 2026-10-13 from an evidence sweep of docs, code comments, and commit h
 - **Native thread name follows the app title**: The app's thread title, including a delegated child's caller-given title, is written to the Codex thread with `thread/name/set` so the Codex app and `codex resume` list it by name, as T3 Code's `applyThreadName` does; Caxri writes a manual Session title once per conversation and keeps a name the provider already reports. Evidence: `apps/server/src/domains/session/naming/manual-sync.ts`.
 - **Workflow progress merge**: Parse `workflow_progress` into phases and members and never let a settled member regress to running. Evidence: `apps/server/src/domains/agent-chat/providers/claude/workflow/record.ts`.
 - **One Project heading per repository across machines**: Projects whose `origin` names the same repository on different machines share one side bar heading, while two checkouts on one machine stay apart (with Paseo and Superset). Evidence: `apps/desktop/src/renderer/src/features/primary-sidebar/project-merge.ts`; `docs/adr/0022-multi-environment-window.md`.
+- **Antigravity quota from the `agy usage` subcommand**: Read quota with `agy usage --json` instead of `/usage` through print mode, as T3 Code's `antigravityUsageLimits.ts` does (with agent-sessions); Caxri also reads a signed-out answer from stderr for the sign-in marker. Evidence: `apps/server/src/domains/agents/providers/antigravity/usage-command.ts`; `docs/antigravity.md` (Plan limits).
 
 ## PandaCode (MIT with fork attribution)
 
