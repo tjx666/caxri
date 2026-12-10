@@ -4,13 +4,6 @@ import type { AgentChatTimelineEntry } from '../transcript/agent-chat-timeline';
 import { agentChatTimelineEntryKey } from '../transcript/agent-chat-timeline';
 
 /**
- * Where the "You took over" divider goes in the child's timeline: before the entry with this key, or as a standalone
- * marker after the last entry (just above the composer) when the timeline cannot place it.
- */
-export type TakeoverDividerPlacement =
-    { entryKey: string; kind: 'before' } | { kind: 'standalone' };
-
-/**
  * When an entry's first item arrived, or `undefined` when it has none to tell. A folded turn answers for its first
  * child; a stopped turn's empty fold row and the artifacts after a reply carry no time of their own and are skipped.
  */
@@ -44,49 +37,40 @@ function isUndated(entry: AgentChatTimelineEntry): boolean {
 }
 
 /**
- * Places the divider at the first entry that arrived at or after the takeover. It never guesses: when an entry before
- * that point has no time (a replayed history carries none), when the only earlier items were never read back
- * (`isHistoryComplete` false and the first entry is already after the takeover, so the takeover may sit in the part not
- * loaded), or when nothing arrived since (Stop or Rewind with no output yet), the divider is a standalone marker above
- * the composer instead.
+ * The key of the entry the "You took over" divider goes before: the first entry that arrived at or after the takeover.
+ * It never guesses: when an entry before that point has no time (a replayed history carries none), when the only
+ * earlier items were never read back (`isHistoryComplete` false and the first entry is already after the takeover, so
+ * the takeover may sit in the part not loaded), or when nothing arrived since (Stop or Rewind with no output yet), it
+ * is `undefined` and no divider shows. The composer's origin row already says who holds the Session now, so a marker
+ * pinned below the newest entry would only restate it, and read as a takeover that just happened.
  */
 export function takeoverDividerPlacement(
     timeline: readonly AgentChatTimelineEntry[],
     takenOverAt: number,
     isHistoryComplete: boolean,
-): TakeoverDividerPlacement {
+): string | undefined {
     let isFirst = true;
     for (const entry of timeline) {
         if (isUndated(entry)) continue;
         const time = entryTime(entry);
-        if (time === undefined) return { kind: 'standalone' };
+        if (time === undefined) return undefined;
         if (time >= takenOverAt)
-            return isFirst && !isHistoryComplete
-                ? { kind: 'standalone' }
-                : { entryKey: agentChatTimelineEntryKey(entry), kind: 'before' };
+            return isFirst && !isHistoryComplete ? undefined : agentChatTimelineEntryKey(entry);
         isFirst = false;
     }
-    return { kind: 'standalone' };
+    return undefined;
 }
 
 /**
- * Where each control-change divider goes: the changes before each entry key, oldest first, and the one change that has
- * no entry to precede and sits above the composer instead.
+ * The control-change dividers each entry is preceded by, oldest first, keyed by entry key.
  */
-export interface ControlDividerPlacements {
-    before: ReadonlyMap<string, readonly DelegationControlChange[]>;
-    standalone: DelegationControlChange | undefined;
-}
+export type ControlDividerPlacements = ReadonlyMap<string, readonly DelegationControlChange[]>;
 
-export const NO_CONTROL_DIVIDERS: ControlDividerPlacements = {
-    before: new Map(),
-    standalone: undefined,
-};
+export const NO_CONTROL_DIVIDERS: ControlDividerPlacements = new Map();
 
 /**
- * Places a divider for every time the Session changed hands (see {@link takeoverDividerPlacement} for one). Only the
- * newest change may fall back to the standalone marker above the composer, since it says who holds the Session now; an
- * older change the timeline cannot place is left out rather than stacked there out of order.
+ * Places a divider for every time the Session changed hands (see {@link takeoverDividerPlacement} for one); a change the
+ * timeline cannot place is left out.
  */
 export function controlDividerPlacements(
     timeline: readonly AgentChatTimelineEntry[],
@@ -94,14 +78,12 @@ export function controlDividerPlacements(
     isHistoryComplete: boolean,
 ): ControlDividerPlacements {
     const before = new Map<string, DelegationControlChange[]>();
-    let standalone: DelegationControlChange | undefined;
-    for (const [index, change] of changes.entries()) {
-        const placement = takeoverDividerPlacement(timeline, change.at, isHistoryComplete);
-        if (placement.kind === 'before') {
-            const list = before.get(placement.entryKey) ?? [];
-            list.push(change);
-            before.set(placement.entryKey, list);
-        } else if (index === changes.length - 1) standalone = change;
+    for (const change of changes) {
+        const entryKey = takeoverDividerPlacement(timeline, change.at, isHistoryComplete);
+        if (entryKey === undefined) continue;
+        const list = before.get(entryKey) ?? [];
+        list.push(change);
+        before.set(entryKey, list);
     }
-    return { before, standalone };
+    return before;
 }
