@@ -106,3 +106,99 @@ describe('CLI --timeout ceilings', () => {
         expect(output.stderr()).toContain('--timeout must be 100-120000 milliseconds');
     });
 });
+
+describe('CLI waits that run until an outcome', () => {
+    const environment = {
+        CAXRI_USER_DATA_DIR: '/profiles/external',
+        CAXRI_DELEGATION_CLIENT_ID: 'd1decb80-7644-44fd-b821-a7d6678fb0eb',
+        CAXRI_DELEGATION_GENERATION: '1',
+        CAXRI_DELEGATION_TOKEN: 'ab'.repeat(32),
+        CODEX_THREAD_ID: 'thread-1',
+    };
+
+    /**
+     * Answers each request with the next result, repeating the last one once the list runs out.
+     */
+    function sequence(method: string, results: readonly unknown[]): CliServerClient {
+        const client = server(undefined, method);
+        const queue = [...results];
+        const next = () => Promise.resolve(queue.length > 1 ? queue.shift() : queue[0]);
+        client.request = vi.fn(next);
+        client.requestWithId = vi.fn(next);
+        return client;
+    }
+
+    it('keeps polling delegate wait at the ceiling until a task settles when --timeout is omitted', async () => {
+        const settled = { outcome: 'settled', receipt: { delegationId: 'task-1' } };
+        const client = sequence('agent.delegation.wait', [
+            { outcome: 'timeout' },
+            { outcome: 'timeout' },
+            settled,
+        ]);
+        const output = io();
+
+        const code = await runCli(['agent', 'delegate', 'wait', 'task-1', '--json'], {
+            connect: () => Promise.resolve(client),
+            environment,
+            io: output.io,
+        });
+
+        expect(code).toBe(0);
+        expect(client.request).toHaveBeenCalledTimes(3);
+        expect(client.request).toHaveBeenLastCalledWith('agent.delegation.wait', {
+            delegationId: 'task-1',
+            timeoutMs: MAX_DELEGATION_WAIT_TIMEOUT_MS,
+        });
+        expect(JSON.parse(output.stdout())).toEqual(settled);
+    });
+
+    it('keeps polling ask-wait until the question is answered when --timeout is omitted', async () => {
+        const client = sequence('agent.delegation.askWait', [
+            { outcome: 'timeout' },
+            { outcome: 'answered', answer: 'yes' },
+        ]);
+        const output = io();
+
+        const code = await runCli(['agent', 'delegate', 'ask-wait', 'question-1', '--json'], {
+            connect: () => Promise.resolve(client),
+            environment,
+            io: output.io,
+        });
+
+        expect(code).toBe(0);
+        expect(client.request).toHaveBeenCalledTimes(2);
+        expect(JSON.parse(output.stdout())).toMatchObject({ outcome: 'answered' });
+    });
+
+    it('polls once with an explicit --timeout and exits TIMEOUT after printing the receipt', async () => {
+        const client = sequence('agent.delegation.wait', [{ outcome: 'timeout' }]);
+        const output = io();
+
+        const code = await runCli(
+            ['agent', 'delegate', 'wait', 'task-1', '--timeout', '1000', '--json'],
+            { connect: () => Promise.resolve(client), environment, io: output.io },
+        );
+
+        expect(code).toBe(7);
+        expect(client.request).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(output.stdout())).toEqual({ outcome: 'timeout' });
+        expect(output.stderr()).toBe('');
+    });
+
+    it('keeps caxri request agent.delegation.wait a single request', async () => {
+        const client = sequence('agent.delegation.wait', [
+            { outcome: 'timeout' },
+            { outcome: 'settled' },
+        ]);
+        const output = io();
+
+        const code = await runCli(
+            ['request', 'agent.delegation.wait', '--params', '{"delegationId":"task-1"}', '--json'],
+            { connect: () => Promise.resolve(client), environment, io: output.io },
+        );
+
+        expect(code).toBe(0);
+        expect(client.request).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(output.stdout())).toEqual({ outcome: 'timeout' });
+    });
+});

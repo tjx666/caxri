@@ -373,7 +373,9 @@ the only Agent with native real-time X search, each on a fixed default model and
   as a hypothesis to test. Caxri adds instructions to examine the strongest counterarguments and to
   disagree plainly; treat its answer as evidence and make the final call yourself.
 - Collect it like any delegated task: `agent delegate wait <id>` (run it in the background when your
-  harness supports that, and keep working), then `agent delegate result <id>`. Use `--follow-up <id>`
+  harness supports that, and keep working). Without `--timeout` it blocks until the task settles,
+  blocks, asks a question, or asks for an approval, and a settled outcome already carries the answer;
+  `agent delegate result <id>` reads it again later. Use `--follow-up <id>`
   for a follow-up question to the same Agent, and `agent delegate transcript <id>` to see where a
   running computer-use task is.
 
@@ -402,8 +404,9 @@ the only Agent with native real-time X search, each on a fixed default model and
   again, so keep the latest copy of each row `id`, and once `settled` is true read again without
   `--after` to see every step's final state. It never marks the answer read; an `unavailable`
   `reason` such as `not_chat` means read the answer with `result` instead. With several tasks running, `agent delegate wait <id> <id>...`
-  returns the first one that settled, blocked, or asked a question. Its `--timeout` accepts up to 300000 milliseconds;
-  other commands cap `--timeout` at 120000. A wait timeout never authorizes resubmitting the task.
+  returns the first one that settled, blocked, or asked a question. Without `--timeout`, `wait` keeps
+  waiting until one does. Pass `--timeout` (up to 300000 milliseconds; other commands cap it at 120000) only when your harness kills long foreground commands: when it runs out first, `wait` prints
+  `outcome: timeout` and exits 7, which means nothing is ready yet. A wait timeout never authorizes resubmitting the task.
   A wait outcome `question` carries a `questionId` and repeats on every wait until that question
   closes; read it with `agent delegate questions [<id>]` and answer it with
   `agent delegate answer <id> <question-id> --text <text>` (or `--file <path>` for a long answer),
@@ -424,10 +427,10 @@ the only Agent with native real-time X search, each on a fixed default model and
   When you are the delegated task and need a decision only the delegating Agent can make, ask it
   instead of guessing or stopping:
   `agent delegate ask --text <question> [--option <choice>]... --request-id <id> --json` (at most
-  6 options), then `agent delegate ask-wait <question-id> --timeout 300000 --json`. You may have one
-  open question at a time and 10 per task; `already_open` returns the open one's ID instead of
-  replacing it. An `ask-wait` `timeout` means the question is still open: run `ask-wait` again and
-  never ask it twice. `answered` carries the answer and `answeredBy` (`parent` or `user`: when the
+  6 options), then `agent delegate ask-wait <question-id> --json`, which blocks until the question
+  closes. You may have one open question at a time and 10 per task; `already_open` returns the open
+  one's ID instead of replacing it. With `--timeout`, an `ask-wait` `timeout` (exit 7) means the
+  question is still open: run `ask-wait` again and never ask it twice. `answered` carries the answer and `answeredBy` (`parent` or `user`: when the
   delegating Agent does not answer within 10 minutes, the user is asked). `cancelled` means the
   question closed unanswered, for example because the user took over your Session; continue
   without it. `agent delegate ask-cancel <question-id>` withdraws a question you no longer need.

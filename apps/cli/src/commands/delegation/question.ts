@@ -120,9 +120,10 @@ export const DELEGATION_QUESTION_COMMANDS: RemoteCommandDefinition[] = [
         path: ['agent', 'delegate', 'ask-wait'],
         method: 'agent.delegation.askWait',
         summary:
-            'Wait for the answer to your question; a timeout means it is still open, never ask it again.',
+            'Wait until your question is answered or cancelled; with --timeout, a timeout (exit 7) means it is still open, never ask it again.',
         usage: '<question-id> [--timeout <milliseconds>]',
         parseParams: questionIdentity,
+        waitsUntil: 'outcome',
     },
     {
         kind: 'remote',

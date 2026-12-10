@@ -141,6 +141,7 @@ describe('parseCliArguments happy paths', () => {
         expect(parsed).toEqual({
             connectTimeoutMs: 15_000,
             help: false,
+            isTimeoutExplicit: false,
             json: false,
             quiet: false,
             timeoutMs: 15_000,
@@ -165,6 +166,7 @@ describe('parseCliArguments happy paths', () => {
         expect(parsed).toEqual({
             connectTimeoutMs: 2_000,
             help: false,
+            isTimeoutExplicit: true,
             json: true,
             profile: '/profiles/one',
             quiet: false,

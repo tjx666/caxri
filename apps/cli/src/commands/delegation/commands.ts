@@ -272,9 +272,10 @@ export const DELEGATION_COMMANDS: RemoteCommandDefinition[] = [
         path: ['agent', 'delegate', 'wait'],
         method: 'agent.delegation.wait',
         summary:
-            'Wait for the first of your tasks to settle, block, ask a question, or ask for an approval, without resending or stopping any of them.',
+            'Wait for the first of your tasks to settle, block, ask a question, or ask for an approval, without resending or stopping any of them; with --timeout, a timeout prints the receipt and exits 7.',
         usage: '<delegation-id> [<delegation-id>...] [--ignore-questions] [--timeout <milliseconds>]',
         parseParams: waitIdentities,
+        waitsUntil: 'outcome',
     },
     {
         kind: 'remote',

@@ -70,6 +70,13 @@ export interface RemoteCommandDefinition {
      * credential it issued) before the connection closes. The command owns every signal it needs to react to.
      */
     settlesBeforeClose?: boolean;
+    /**
+     * Marks a long poll whose `outcome: 'timeout'` only means "nothing yet". Without `--timeout` the CLI repeats the
+     * poll at the method's ceiling until another outcome arrives, so `wait` followed by `result` never reads a task
+     * that is still running. With `--timeout` it polls once and exits `TIMEOUT` (7) after printing the receipt, so
+     * `wait && result` and `until wait` scripts see the difference. `caxri request <method>` stays a single request.
+     */
+    waitsUntil?: 'outcome';
     usage?: string;
 }
 
