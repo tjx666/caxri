@@ -144,7 +144,10 @@ async function isMergedDespiteFailure(
             target.cwd,
         );
         const view = mergedStateSchema.parse(JSON.parse(output));
-        return view.state === 'MERGED' && view.headRefOid === target.headSha;
+        return (
+            view.state === 'MERGED' &&
+            (target.headSha === undefined || view.headRefOid === target.headSha)
+        );
     } catch {
         return false;
     }
@@ -195,12 +198,12 @@ function mergeFailure(error: unknown, step: MergeStep): CaxriError {
 }
 
 /**
- * A GitHub pull request named by its repository slug rather than a local checkout, plus the head it must still have.
- * `cwd` only gives `gh` a working directory; `--repo` decides which repository is merged.
+ * A GitHub pull request named by its repository slug rather than a local checkout, plus an optional head it must still
+ * have. `cwd` only gives `gh` a working directory; `--repo` decides which repository is merged.
  */
 export interface GitHubPullRequestMergeTarget {
     cwd: string;
-    headSha: string;
+    headSha?: string;
     number: number;
     owner: string;
     repo: string;
@@ -233,21 +236,18 @@ export async function mergeGitHubPullRequestAt(
         if (!method) throw new NoMergeMethodError();
         step = 'pr.merge';
         try {
-            await dependencies.run(
-                'gh',
-                [
-                    'pr',
-                    'merge',
-                    String(target.number),
-                    '--repo',
-                    slug,
-                    `--${method}`,
-                    '--match-head-commit',
-                    target.headSha,
-                ],
-                target.cwd,
-                { timeoutMs: MERGE_TIMEOUT_MS },
-            );
+            const mergeArguments = [
+                'pr',
+                'merge',
+                String(target.number),
+                '--repo',
+                slug,
+                `--${method}`,
+                ...(target.headSha !== undefined ? ['--match-head-commit', target.headSha] : []),
+            ];
+            await dependencies.run('gh', mergeArguments, target.cwd, {
+                timeoutMs: MERGE_TIMEOUT_MS,
+            });
         } catch (error) {
             if (!(await isMergedDespiteFailure(target, slug, dependencies.run))) throw error;
             recoveredFrom = mergeFailureReason(error);

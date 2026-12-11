@@ -14,6 +14,16 @@ import { isQueryMethod } from './client';
  */
 export const PULL_REQUESTS_QUERY_KEY: readonly [CaxriMethod] = ['session.pullRequests'];
 
+const TERMINAL_REFERENCE_PREVIEW_QUERY_KEY: readonly [CaxriMethod] = ['terminal.reference.preview'];
+
+/**
+ * Refreshes mounted `terminal.reference.preview` readers (transcript pull-request links and tracker cards) after a
+ * merge or external state change.
+ */
+export function invalidateTerminalReferencePreview(queryClient: QueryClient): Promise<void> {
+    return queryClient.invalidateQueries({ queryKey: TERMINAL_REFERENCE_PREVIEW_QUERY_KEY });
+}
+
 /**
  * Invalidates both Project Status reads for one Session after `projectStatus.changed`: the Status panel's
  * `projectStatus.summary` and the status bar's `projectStatus.overview`. The two reads are computed independently, but
@@ -53,9 +63,7 @@ export function invalidateSessionPullRequestDependentQueries(
     // A pull request changing state (merged in Caxri or elsewhere) also moves the icon and text of every transcript link
     // and tracker card that previews it; only mounted readers refetch, and the Server's reference cache is short for an
     // open pull request.
-    void queryClient.invalidateQueries({
-        queryKey: ['terminal.reference.preview' satisfies CaxriMethod],
-    });
+    void invalidateTerminalReferencePreview(queryClient);
     const sessionIdSet = new Set(sessionIds);
     void queryClient.invalidateQueries({
         predicate: (query) => {

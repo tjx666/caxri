@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ExternalStatusRunner } from '../../external-status';
 import { ExternalStatusCliError } from '../../external-status';
 import { chooseMergeMethod } from '../../external-status/merge-method';
-import { mergeGitHubPullRequest } from '../pull-request-merge';
+import { mergeGitHubPullRequest, mergeGitHubPullRequestAt } from '../pull-request-merge';
 
 const HEAD = 'a'.repeat(40);
 const repo = { rootPath: '/workspace/widget' } as GitRepositorySummary;
@@ -385,5 +385,58 @@ describe('mergeGitHubPullRequest', () => {
             }),
         );
         expect(JSON.stringify(write.mock.calls)).not.toContain('acme/widget');
+    });
+});
+
+describe('mergeGitHubPullRequestAt without headSha', () => {
+    it('omits --match-head-commit when merging a pull request link without a pinned head SHA', async () => {
+        const forget = vi.fn();
+        const write = vi.fn<StructuredLogger['write']>();
+        const run = vi.fn<ExternalStatusRunner>((_source, arguments_) => {
+            if (arguments_[0] === 'repo')
+                return Promise.resolve(JSON.stringify({ squashMergeAllowed: true }));
+            return Promise.resolve('');
+        });
+
+        await expect(
+            mergeGitHubPullRequestAt(
+                { cwd: '/workspace/widget', number: 77, owner: 'acme', repo: 'other' },
+                { forget, logger: { write } as unknown as StructuredLogger, run },
+            ),
+        ).resolves.toEqual({
+            method: 'squash',
+            url: 'https://github.com/acme/other/pull/77',
+        });
+
+        expect(run).toHaveBeenLastCalledWith(
+            'gh',
+            ['pr', 'merge', '77', '--repo', 'acme/other', '--squash'],
+            '/workspace/widget',
+            { timeoutMs: 60_000 },
+        );
+        expect(forget).toHaveBeenCalledWith('acme', 'other', 77);
+    });
+
+    it('recovers from a timed-out merge when GitHub reports MERGED and headSha was omitted', async () => {
+        const forget = vi.fn();
+        const write = vi.fn<StructuredLogger['write']>();
+        const run = vi.fn<ExternalStatusRunner>((_source, arguments_) => {
+            if (arguments_[0] === 'repo')
+                return Promise.resolve(JSON.stringify({ squashMergeAllowed: true }));
+            if (arguments_[1] === 'view')
+                return Promise.resolve(JSON.stringify({ headRefOid: HEAD, state: 'MERGED' }));
+            return Promise.reject(new ExternalStatusCliError('gh', 'timeout', 'timed out'));
+        });
+
+        await expect(
+            mergeGitHubPullRequestAt(
+                { cwd: '/workspace/widget', number: 77, owner: 'acme', repo: 'other' },
+                { forget, logger: { write } as unknown as StructuredLogger, run },
+            ),
+        ).resolves.toEqual({
+            method: 'squash',
+            url: 'https://github.com/acme/other/pull/77',
+        });
+        expect(forget).toHaveBeenCalledWith('acme', 'other', 77);
     });
 });

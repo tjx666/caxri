@@ -30,6 +30,7 @@ const nonExpiringServerOperations: ReadonlySet<string> = new Set<ServerOperation
     'files.restoreTrashed',
     'files.write',
     'git.discard.apply',
+    'git.mergeGitHubPullRequest',
     'mobile.deviceAction.exec',
     'mobile.deviceAction.openUrl',
     'terminal.input',

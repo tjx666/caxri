@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import process from 'node:process';
 
 import { CaxriError, currentAgentChatAwayRecap } from '@caxri/protocol';
@@ -32,7 +33,7 @@ import type { DomainDependencies, DomainHandlers } from './domain-services';
 import type { ExternalStatusHub } from './external-status';
 import type { FileService } from './files';
 import type { GitService } from './git';
-import { withGitRequestSignal } from './git';
+import { mergeGitHubPullRequestAt, withGitRequestSignal } from './git';
 import type { createIntrospectionServices } from './introspection';
 import { createAgentAvailabilityHandler } from './mobile';
 import {
@@ -416,6 +417,30 @@ export function createServiceHandlers(services: {
             void noticeMergedPullRequest(parameters.sessionId, result.url, { origin: 'caxri' });
             // Fire-and-forget: the refresh logs its own failure, and the merge already succeeded.
             void refreshAfterMerge(sessionPullRequests, parameters.sessionId, parameters.number);
+            return result;
+        },
+        'git.mergeGitHubPullRequest': async ({ number, owner, repo, terminalId }) => {
+            const terminal = terminalId ? database.getTerminal(terminalId) : undefined;
+            const result = await mergeGitHubPullRequestAt(
+                { cwd: terminal?.cwd ?? homedir(), number, owner, repo },
+                {
+                    forget: (mergedOwner, mergedRepo, mergedNumber) =>
+                        externalStatus.forgetPullRequest(mergedOwner, mergedRepo, mergedNumber),
+                    logger,
+                    run: externalStatus.run,
+                },
+            );
+            const matchingSessions = Object.entries(sessionPullRequests.snapshot().pullRequests)
+                .filter(([, pullRequest]) => pullRequest.url === result.url)
+                .map(([sessionId]) => sessionId);
+            for (const sessionId of matchingSessions) {
+                // Fire-and-forget: the notice logs its own outcome.
+                void noticeMergedPullRequest(sessionId, result.url, { origin: 'caxri' });
+            }
+            if (matchingSessions.length > 0) {
+                // Fire-and-forget: the refresh logs its own failure, and the merge already succeeded.
+                void sessionPullRequests.refreshSession(...matchingSessions);
+            }
             return result;
         },
         'git.diffDocument': ({ sessionId, repositoryId, path }) =>

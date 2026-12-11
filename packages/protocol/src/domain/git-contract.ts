@@ -16,6 +16,7 @@ import {
     gitSummaryWireRequesterSchema,
 } from './domain.js';
 import { identifierSchema, pathSchema } from './identifiers.js';
+import { gitHubNameSchema } from './terminal-reference.js';
 
 const serverRead = commandPolicy('server', 'read');
 const serverWrite = commandPolicy('server', 'write');
@@ -117,6 +118,25 @@ export const gitMethods = {
             repositoryId: identifierSchema,
             number: z.number().int().positive(),
             headSha: z.string().regex(/^[0-9a-f]{40}$/),
+        }),
+        /**
+         * `url` is the merged pull request's GitHub page.
+         */
+        result: z.object({ method: z.enum(['squash', 'merge', 'rebase']), url: z.url() }),
+    },
+    /**
+     * Merges a github.com pull request addressed by `owner`/`repo`/`number` (such as a link in an Agent Chat
+     * transcript, which may point to a repository outside the active Session's local checkout). Reuses the same `gh pr
+     * merge` method selection as `git.mergePullRequest`, without `--match-head-commit` because a transcript link
+     * carries no verified head SHA.
+     */
+    'git.mergeGitHubPullRequest': {
+        ...serverWrite,
+        params: z.strictObject({
+            owner: gitHubNameSchema,
+            repo: gitHubNameSchema,
+            number: z.number().int().positive().max(10_000_000),
+            terminalId: identifierSchema.optional(),
         }),
         /**
          * `url` is the merged pull request's GitHub page.

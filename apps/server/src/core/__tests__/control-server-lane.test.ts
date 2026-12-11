@@ -383,6 +383,7 @@ const expectedLanes: Record<string, ControlLane> = {
     'window.tearOffSession': 'ordered',
     // repository
     'git.discard.apply': 'repository',
+    'git.mergeGitHubPullRequest': 'repository',
     'git.mergePullRequest': 'repository',
     'git.switchBranch': 'repository',
     'git.sync': 'repository',

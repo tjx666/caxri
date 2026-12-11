@@ -12,7 +12,7 @@ export function isGitHubName(value: string): boolean {
     return value.length <= 100 && /^[\w.-]+$/u.test(value) && value !== '.' && value !== '..';
 }
 
-const gitHubNameSchema = z
+export const gitHubNameSchema = z
     .string()
     .min(1)
     .refine(isGitHubName, 'Not a GitHub owner or repository name');

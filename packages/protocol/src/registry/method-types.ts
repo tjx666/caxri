@@ -405,6 +405,7 @@ export const effectfulCommandRecovery = {
     'git.sync': 'durable',
     'git.discard': 'durable',
     'git.mergePullRequest': 'durable',
+    'git.mergeGitHubPullRequest': 'durable',
     'gitReview.add': 'memory',
     'gitReview.edit': 'memory',
     'gitReview.remove': 'memory',
