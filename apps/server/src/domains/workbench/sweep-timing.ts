@@ -40,8 +40,12 @@ export class SweepTimer {
         this.bindingCount = bindingCount;
     }
 
-    topology(projectId: string, sessions: number, startedAt: number): void {
-        const elapsed = this.now() - startedAt;
+    /**
+     * Owners read their topology concurrently, so a read reports its own start and end; `topologyMs` is then the sum of
+     * read durations, which exceeds the sweep's wall time whenever reads overlap.
+     */
+    topology(projectId: string, sessions: number, startedAt: number, endedAt = this.now()): void {
+        const elapsed = endedAt - startedAt;
         this.ownerCount += 1;
         this.topologyMs += elapsed;
         if (!this.slowestOwner || elapsed > this.slowestOwner.topologyMs)

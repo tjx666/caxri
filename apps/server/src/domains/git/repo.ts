@@ -13,6 +13,7 @@ import { fileIdentity, mapWithConcurrency, SingleFlight } from '@caxri/system';
 
 import { isOutsideRoot } from '../path-security';
 import type { ProjectRootResolver } from '../project';
+import { ApprovedRootRealpaths } from '../project/approved-root-realpaths';
 import type { GitChangeTracker } from './change-tracker';
 import { describeGitSummaryFailure } from './errors';
 import type { GitMetadataWatcher } from './metadata-watcher';
@@ -185,6 +186,7 @@ export class GitRepoService {
     private readonly refreshNonces = new Map<string, number>();
     private readonly sessionGenerations = new Map<string, number>();
     private readonly missingRepositoryRoots = new MissingRepoRootCache();
+    private readonly approvedRootRealpaths = new ApprovedRootRealpaths();
     private readonly telemetry: GitSummaryTelemetry;
     private nextSessionGeneration = 0;
     private metadataWatcher?: GitMetadataWatcher;
@@ -432,17 +434,10 @@ export class GitRepoService {
         if (cachedFailure !== undefined)
             return { isRepository: false, repositories: [], error: cachedFailure };
         try {
-            const approvedRoots = (
-                await Promise.all(
-                    this.paths.listApprovedProjectRoots().map(async (path) => {
-                        try {
-                            return await realpath(path);
-                        } catch {
-                            return;
-                        }
-                    }),
-                )
-            ).filter((path): path is string => Boolean(path));
+            const approvedRoots = await this.approvedRootRealpaths.resolve(
+                this.paths.listApprovedProjectRoots(),
+                { force: options.force },
+            );
             /**
              * The shared topology registry replaces the per-summary `worktree list` plus per-worktree `rev-parse`
              * chain: a cached topology at the current generation costs zero Git spawns regardless of how many linked

@@ -48,15 +48,26 @@ function projectRecord(row: typeof projects.$inferSelect): ProjectRecord {
  * `../session-policy.ts`, not here.
  */
 export class ProjectsModel {
+    private listStatement?: ReturnType<ProjectsModel['prepareList']>;
+
     constructor(private readonly database: CaxriDrizzleDatabase) {}
 
-    list(): ProjectRecord[] {
+    private prepareList() {
         return this.database
             .select()
             .from(projects)
             .orderBy(asc(projects.orderIndex), asc(projects.createdAt), asc(projects.id))
-            .all()
-            .map(projectRecord);
+            .prepare();
+    }
+
+    /**
+     * Every Project, in running order. The statement is prepared once: this is read on each Git summary, Workbench Root
+     * resolution, and work summary, and rebuilding the Drizzle query tree on every call (about 2,000 Projects, several
+     * calls a second) was a leading source of short-lived allocation in production Server Core.
+     */
+    list(): ProjectRecord[] {
+        this.listStatement ??= this.prepareList();
+        return this.listStatement.all().map(projectRecord);
     }
 
     get(id: string): ProjectRecord | undefined {

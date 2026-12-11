@@ -209,7 +209,7 @@ describe('AntigravityTasks', () => {
         });
         expect(harness.taskItems.get(childId)).toEqual([
             expect.objectContaining({ type: 'reasoning', text: 'Checking layout.' }),
-            expect.objectContaining({ type: 'toolCall', name: 'Read', subject: 'index.ts' }),
+            expect.objectContaining({ type: 'toolCall', name: 'Read', summary: 'index.ts' }),
         ]);
 
         // Child replies to parent and finishes its turn.

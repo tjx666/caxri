@@ -4,6 +4,7 @@ import type {
     ProjectStatusRepository,
     ProjectStatusSummary,
 } from '@caxri/protocol';
+import { serverEventSchema } from '@caxri/protocol';
 import { describe, expect, it } from 'vitest';
 
 import { ProjectStatusAlertTracker } from '../alerts';
@@ -249,5 +250,52 @@ describe('ProjectStatusAlertTracker', () => {
         });
         expect(tracker.observe(production('main'))).toHaveLength(1);
         expect(tracker.observe(production('feat/merged'))).toEqual([]);
+    });
+
+    describe('alert link', () => {
+        function deploymentAlerts(deployment: Partial<ProjectStatusDeployment>) {
+            const tracker = new ProjectStatusAlertTracker();
+            tracker.observe(previewSnapshot({ state: 'success', ...deployment }));
+            return tracker.observe(previewSnapshot({ state: 'failure', ...deployment }));
+        }
+
+        function expectDeliverable(
+            alert: ReturnType<ProjectStatusAlertTracker['observe']>[number] | undefined,
+        ): void {
+            expect(
+                serverEventSchema.safeParse({
+                    event: 'projectStatus.alert',
+                    payload: { sessionId: 'session-1', ...alert },
+                }).success,
+            ).toBe(true);
+        }
+
+        it('adds https:// to a bare deployment host', () => {
+            const [alert] = deploymentAlerts({
+                inspectorUrl: undefined,
+                url: 'app-abc.example.vercel.app',
+            });
+            expect(alert.url).toBe('https://app-abc.example.vercel.app');
+            expectDeliverable(alert);
+        });
+
+        it('omits an unusable link so the alert still reaches the event schema', () => {
+            for (const url of ['', ' '.repeat(3), 'not a url', 'ftp://example.com/log']) {
+                const [alert] = deploymentAlerts({ inspectorUrl: url, url });
+                expect(alert).toBeDefined();
+                expect(alert).not.toHaveProperty('url');
+                expectDeliverable(alert);
+            }
+        });
+
+        it('falls back to the pull request URL when the check URL is empty', () => {
+            const tracker = new ProjectStatusAlertTracker();
+            tracker.observe(checksSnapshot({ name: 'build', state: 'success', url: '' }));
+            const [alert] = tracker.observe(
+                checksSnapshot({ name: 'build', state: 'failure', url: '' }),
+            );
+            expect(alert.url).toBe('https://github.com/tjx666/caxri/pull/7');
+            expectDeliverable(alert);
+        });
     });
 });

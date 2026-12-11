@@ -44,6 +44,33 @@ const MAX_WATCHED_ITEMS = 512;
  */
 const FIRST_SEEN_FAILURE_WINDOW_MS = 30 * 60_000;
 
+const BARE_HOST = /^[a-z\d](?:[a-z\d-]*[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]*[a-z\d])?)+(?:[/?#].*)?$/i;
+
+/**
+ * Returns the first candidate that is usable as the alert's link: an http(s) URL, or a bare host a deployment source
+ * returned without its scheme (a Vercel deployment's hostname), which gets `https://`. An empty or otherwise malformed
+ * value is skipped rather than passed on: the `projectStatus.alert` event schema requires a valid URL and Server Core
+ * drops the whole event when one is not, so a bad link would silently swallow the notification itself.
+ */
+function alertUrl(...candidates: ReadonlyArray<string | null | undefined>): string | undefined {
+    for (const candidate of candidates) {
+        const trimmed = candidate?.trim();
+        if (!trimmed) continue;
+        const withScheme = BARE_HOST.test(trimmed) ? `https://${trimmed}` : trimmed;
+        try {
+            const { protocol } = new URL(withScheme);
+            if (protocol === 'https:' || protocol === 'http:') return withScheme;
+        } catch {
+            // Not a URL: try the next candidate.
+        }
+    }
+    return undefined;
+}
+
+function withUrl(url: string | undefined): { url?: string } {
+    return url === undefined ? {} : { url };
+}
+
 function repoKey(repo: ProjectStatusRepo): string {
     return repo.githubUrl ?? repo.rootPath;
 }
@@ -71,7 +98,7 @@ function watchedItems(
                     repository: repo.name,
                     branch: repo.branch,
                     name: check.name,
-                    url: check.url ?? pullRequest.url,
+                    ...withUrl(alertUrl(check.url, pullRequest.url)),
                 },
             });
         }
@@ -99,7 +126,7 @@ function watchedItems(
                 repository: repo.name,
                 branch: repo.branch,
                 name: deployment.environment,
-                url: deployment.inspectorUrl ?? deployment.url,
+                ...withUrl(alertUrl(deployment.inspectorUrl, deployment.url)),
             },
         });
     }

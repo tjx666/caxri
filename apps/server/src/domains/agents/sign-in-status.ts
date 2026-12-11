@@ -85,10 +85,22 @@ const SIGN_IN_COMMANDS: Partial<Record<AgentProvider, SignInCommand>> = {
 
 const SIGN_IN_TIMEOUT_MS = 8_000;
 /**
- * How long an answer is reused. A user who signs in from a Terminal sees the marker go within this window; the menus
- * ask only when they open, so the status commands run at most this often per provider.
+ * How long a definite answer (`signedIn` or `signedOut`) is served without a background refresh. Past it the last
+ * answer is still returned at once and a refresh starts behind it (stale-while-revalidate), so the menus never wait on
+ * a status command after the first one. A user who signs in from a Terminal sees the marker go on the open after the
+ * refresh lands, or at once through an explicit `refresh` read.
  */
-const SIGN_IN_CACHE_MS = 30_000;
+const SIGN_IN_FRESH_MS = 120_000;
+/**
+ * An `unknown` answer (timeout, failure) is retried sooner, because it carries no evidence worth holding on to.
+ */
+const SIGN_IN_UNKNOWN_FRESH_MS = 30_000;
+/**
+ * How long a read with nothing cached waits for the status command before answering `unknown` and letting the command
+ * finish in the background. `agy usage --json` is a remote account round trip that measured 5 to 7 seconds; the menus
+ * show "unknown" (no marker) for that first open rather than hold every Agent's availability behind it.
+ */
+const SIGN_IN_FIRST_READ_BUDGET_MS = 1_500;
 
 type RunCommand = (
     executable: string,
@@ -149,16 +161,50 @@ async function readStatus(
     );
 }
 
+interface AgentSignInReadOptions {
+    /**
+     * Ignore any cached answer and wait (within the first-read budget) for a fresh command.
+     */
+    refresh?: boolean;
+}
+
 export interface AgentSignInProbe {
-    read(provider: AgentProvider, executable: string): Promise<AgentSignInStatus>;
+    read(
+        provider: AgentProvider,
+        executable: string,
+        options?: AgentSignInReadOptions,
+    ): Promise<AgentSignInStatus>;
+}
+
+interface CachedSignIn {
+    at: number;
+    /**
+     * True while the command runs, so a stale read does not start a second one.
+     */
+    inFlight: boolean;
+    /**
+     * Started by an explicit `refresh` read, so a later refresh may join it instead of starting another command.
+     */
+    isRefresh: boolean;
+    /**
+     * The command in flight or finished; never rejects.
+     */
+    pending: Promise<AgentSignInStatus>;
+    /**
+     * The last definite or unknown answer once the command finished, kept so a stale read can return it immediately.
+     */
+    settled?: AgentSignInStatus;
 }
 
 /**
- * Reads each provider's sign-in status from its CLI on demand, never on the startup path. Concurrent and repeated asks
- * for the same executable within {@link SIGN_IN_CACHE_MS} share one command.
+ * Reads each provider's sign-in status from its CLI on demand, never on the startup path, and never makes a repeat
+ * caller wait for it: a cached answer is returned at once, a stale one is refreshed in the background, and only the
+ * very first read (or an explicit `refresh`) waits, for at most {@link SIGN_IN_FIRST_READ_BUDGET_MS}. Concurrent asks
+ * for the same executable share one command.
  */
 export function createAgentSignInProbe(
     options: {
+        firstReadBudgetMs?: number;
         isFakeAgents?: () => boolean;
         now?: () => number;
         run?: RunCommand;
@@ -167,18 +213,74 @@ export function createAgentSignInProbe(
     const isFakeAgents = options.isFakeAgents ?? (() => readE2EAgentPolicy()?.mode === 'fake');
     const now = options.now ?? Date.now;
     const run = options.run ?? runStatusCommand;
-    const answers = new Map<string, { at: number; status: Promise<AgentSignInStatus> }>();
+    const budgetMs = options.firstReadBudgetMs ?? SIGN_IN_FIRST_READ_BUDGET_MS;
+    const answers = new Map<string, CachedSignIn>();
+
+    /**
+     * Starts a command for the key, carrying the previous answer along so reads during a refresh still answer at once.
+     */
+    function start(
+        key: string,
+        executable: string,
+        command: SignInCommand,
+        isRefresh: boolean,
+    ): CachedSignIn {
+        const entry: CachedSignIn = {
+            at: now(),
+            inFlight: true,
+            isRefresh,
+            pending: Promise.resolve('unknown'),
+            settled: answers.get(key)?.settled,
+        };
+        entry.pending = (async () => {
+            let status: AgentSignInStatus;
+            try {
+                status = await readStatus(run, executable, command);
+            } catch {
+                status = 'unknown';
+            }
+            entry.settled = status;
+            entry.inFlight = false;
+            return status;
+        })();
+        answers.set(key, entry);
+        return entry;
+    }
+
+    function withinBudget(pending: Promise<AgentSignInStatus>): Promise<AgentSignInStatus> {
+        return new Promise((resolve) => {
+            const timer = setTimeout(() => resolve('unknown'), budgetMs);
+            void pending.then((status) => {
+                clearTimeout(timer);
+                resolve(status);
+            });
+        });
+    }
+
     return {
-        read(provider, executable) {
+        read(provider, executable, readOptions) {
             const command = SIGN_IN_COMMANDS[provider];
             if (!command) return Promise.resolve('unknown');
             if (isFakeAgents()) return readE2ESignInStatus(executable);
             const key = `${provider}:${executable}`;
             const cached = answers.get(key);
-            if (cached && now() - cached.at < SIGN_IN_CACHE_MS) return cached.status;
-            const status = readStatus(run, executable, command);
-            answers.set(key, { at: now(), status });
-            return status;
+            if (!cached) return withinBudget(start(key, executable, command, false).pending);
+            if (readOptions?.refresh === true) {
+                // Join only a command an earlier explicit refresh started: a background revalidation may predate the
+                // sign-in the user just finished, and its answer would hide it until the next stale read.
+                const entry =
+                    cached.inFlight && cached.isRefresh
+                        ? cached
+                        : start(key, executable, command, true);
+                return withinBudget(entry.pending);
+            }
+            // Nothing to answer from yet: the very first command is still running.
+            if (cached.settled === undefined) return withinBudget(cached.pending);
+            const freshMs =
+                cached.settled === 'unknown' ? SIGN_IN_UNKNOWN_FRESH_MS : SIGN_IN_FRESH_MS;
+            if (!cached.inFlight && now() - cached.at >= freshMs)
+                start(key, executable, command, false);
+            return Promise.resolve(cached.settled);
         },
     };
 }

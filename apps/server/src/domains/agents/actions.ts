@@ -3,7 +3,7 @@ import { CaxriError, MAX_AGENT_ACTIONS, mergeAgentActions } from '@caxri/protoco
 
 import type { ConfigService } from '../config';
 import type { CaxriDatabase } from '../db';
-import { discoverAgentActions, readActionFile } from './action-discovery';
+import { ActionDiscoveryCache, discoverAgentActions, readActionFile } from './action-discovery';
 import type { AgentEnvironment, ReportedAgentSkill } from './contract';
 import { agentProviders } from './providers';
 import { mergeReportedSkills } from './reported-skills';
@@ -21,6 +21,25 @@ function actionTerminal(database: CaxriDatabase, terminalId: string) {
     return { terminal, provider: terminal.provider, projectRoot: project.rootPath };
 }
 
+type DiscoveredActions = Awaited<ReturnType<typeof discoverAgentActions>>;
+
+/**
+ * Filesystem discovery shared by every menu open and action read. Reported skills are merged after the lookup, so a
+ * cached scan never hides a skill the running provider reports.
+ */
+export const agentActionDiscoveryCache = new ActionDiscoveryCache<DiscoveredActions>();
+
+async function readReportedSafely(
+    terminalId: string,
+    readReportedSkills: ReportedSkillsReader | undefined,
+): Promise<readonly ReportedAgentSkill[] | undefined> {
+    try {
+        return await readReportedSkills?.(terminalId);
+    } catch {
+        return undefined;
+    }
+}
+
 async function discoverTerminalActions(
     database: CaxriDatabase,
     environment: AgentEnvironment,
@@ -32,23 +51,25 @@ async function discoverTerminalActions(
     if (requireRunning && terminal.lastProcessState !== 'running')
         throw new CaxriError('UNAVAILABLE', 'The selected Agent is no longer running');
     const adapter = agentProviders[provider].actions;
-    const discovered = adapter
-        ? await discoverAgentActions(adapter, [
-              ...adapter.roots({ cwd: terminal.cwd, projectRoot }, environment),
-              ...((await adapter.extraRoots?.({ cwd: terminal.cwd, projectRoot }, environment)) ??
-                  []),
-          ])
-        : { actions: [], referenceOnly: [], files: new Map<string, string>(), partial: false };
     /**
      * Only a Chat whose provider process is already running answers, so listing never starts one. A failed read leaves
-     * the scan as the whole answer.
+     * the scan as the whole answer. Started before the scan so the two run side by side instead of adding up.
      */
-    let reported: readonly ReportedAgentSkill[] | undefined;
-    try {
-        reported = await readReportedSkills?.(terminalId);
-    } catch {
-        reported = undefined;
-    }
+    const reportedRead = readReportedSafely(terminalId, readReportedSkills);
+    const discovered = adapter
+        ? await agentActionDiscoveryCache.get(
+              JSON.stringify([provider, terminal.cwd, projectRoot]),
+              async () =>
+                  discoverAgentActions(adapter, [
+                      ...adapter.roots({ cwd: terminal.cwd, projectRoot }, environment),
+                      ...((await adapter.extraRoots?.(
+                          { cwd: terminal.cwd, projectRoot },
+                          environment,
+                      )) ?? []),
+                  ]),
+          )
+        : { actions: [], referenceOnly: [], files: new Map<string, string>(), partial: false };
+    const reported = await reportedRead;
     return {
         provider,
         discovered:

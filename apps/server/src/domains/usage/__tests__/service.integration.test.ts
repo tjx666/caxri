@@ -9,6 +9,8 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { agentProviders } from '../../agents';
 import { CaxriDatabase } from '../../db';
 import { LEDGER_READ_MIN_INTERVAL_MS } from '../ledger-read-throttle';
+import { DORMANT_RECHECK_MS } from '../ledger-sync/dormant-rows';
+import { UsageTranscriptLocator } from '../scanner';
 import { UsageService } from '../service';
 
 const T0 = Date.parse('2026-03-01T10:00:00.000Z');
@@ -199,7 +201,8 @@ describe('UsageService', () => {
                 'syncLedger',
             ).mockImplementation(() => new Promise<void>(() => {}));
             // The hung pass never settles, so the report is left pending on purpose.
-            void service.report({ timeZone: 'UTC', range: 'all', scope: 'caxri' });
+            // The report resumes after its one-second budget; by then a later test may have closed the database.
+            void service.report({ timeZone: 'UTC', range: 'all', scope: 'caxri' }).catch(() => {});
 
             const startedAt = performance.now();
             const cost = await service.sessionCost(sessionId);
@@ -250,6 +253,73 @@ describe('UsageService', () => {
             await service.report({ timeZone: 'UTC', range: 'all', scope: 'caxri' });
 
             expect(spy).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    /**
+     * Production: 155 full passes over ~3,700 rows took p50 6.5 s and up to 85 s although a typical pass rescanned 15
+     * rows; every row was still located and stat-ed.
+     */
+    describe('full ledger pass over dormant history', () => {
+        const ROWS = 100;
+        const MISSING = 20;
+        const DAY = 24 * 3_600_000;
+        const id = (index: number) =>
+            `${index.toString(16).padStart(8, '0')}-2c3d-4e5f-8a9b-1c2d3e4f5a6b`;
+
+        async function seedHistory() {
+            const context = await setup();
+            const { writeTranscript, bind, clock } = context;
+            // The filesystem stamped the transcripts "now"; the service's clock runs three days later.
+            clock.now = Date.now() + 3 * DAY;
+            for (let index = 0; index < ROWS; index++) {
+                // eslint-disable-next-line no-await-in-loop -- seeding order is irrelevant
+                await writeTranscript(id(index), claudeLine(`m${index}`, 10));
+                bind(id(index));
+            }
+            for (let index = ROWS; index < ROWS + MISSING; index++) bind(id(index));
+            const sync = () =>
+                (context.service as unknown as { syncLedger(): Promise<void> }).syncLedger();
+            const locate = vi.spyOn(UsageTranscriptLocator.prototype, 'locate');
+            return { ...context, sync, locate };
+        }
+
+        it('locates each row on the first two passes, then skips dormant and missing ones', async () => {
+            const { sync, locate } = await seedHistory();
+
+            await sync();
+            expect(locate).toHaveBeenCalledTimes(ROWS + MISSING);
+            // The first pass scanned every transcript, so the second confirms them unchanged; the rows with no
+            // transcript were already settled as unavailable.
+            locate.mockClear();
+            await sync();
+            expect(locate).toHaveBeenCalledTimes(ROWS);
+
+            locate.mockClear();
+            await sync();
+            expect(locate).toHaveBeenCalledTimes(0);
+        });
+
+        it('checks every row again after the recheck window and finds a conversation resumed meanwhile', async () => {
+            const { sync, locate, clock, writeTranscript, service } = await seedHistory();
+            await sync();
+            await sync();
+            await delay(20);
+            await writeTranscript(id(7), claudeLine('m7', 10) + claudeLine('extra', 500));
+
+            locate.mockClear();
+            await sync();
+            expect(locate).toHaveBeenCalledTimes(0);
+
+            clock.now += DORMANT_RECHECK_MS;
+            await sync();
+            expect(locate).toHaveBeenCalledTimes(ROWS + MISSING);
+            // Only the rescanned row is unsettled; the rest are skipped again.
+            locate.mockClear();
+            await sync();
+            expect(locate).toHaveBeenCalledTimes(1);
+            const report = await service.report({ timeZone: 'UTC', range: 'all', scope: 'caxri' });
+            expect(report.totals.tokens.output).toBe(ROWS * 10 + 500);
         });
     });
 });

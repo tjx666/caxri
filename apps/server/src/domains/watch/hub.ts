@@ -6,7 +6,8 @@ import parcelWatcher from '@parcel/watcher';
 
 import { isMustRescanAdvisory, watchFailureFields, WatchLimitAlerts } from './failures';
 import { withInotifyStartProbe } from './inotify-probe';
-import { NATIVE_WATCHER_BACKEND } from './native-backend';
+import type { NativeListener } from './native-channels';
+import { NativeChannelPool } from './native-channels';
 import { NativeWatchOperations } from './native-operations';
 import type { WatchHubSnapshot } from './snapshot';
 import { summarizeWatchRegistrations } from './snapshot';
@@ -14,7 +15,10 @@ import { summarizeWatchRegistrations } from './snapshot';
 /**
  * Hard cap on concurrently active native subscriptions. Native watcher capacity (FSEvents streams, file descriptors) is
  * a process-wide resource; a registration beyond the cap degrades to its polling fallback instead of consuming another
- * OS watcher. Existing consumers stay far below this (config 1, hooks ≤4, files 1, git ≤16).
+ * OS watcher. The cap counts distinct subscriptions, not registrations: those over one root and ignore list share one
+ * (see {@link NativeChannelPool}), so Agent Terminals sharing a transcript directory cost one slot. Per-Terminal
+ * subscriptions once filled the cap and evicted the Files root to polling. Consumers: config 1, hooks ≤4, files 1, git
+ * ≤16, one per distinct transcript directory.
  */
 const DEFAULT_MAX_NATIVE_SUBSCRIPTIONS = 64;
 /**
@@ -191,6 +195,7 @@ export class WatchHub {
     private nativePressureWarned = false;
     private gateTrips = 0;
     private readonly registrations = new Set<Registration>();
+    private readonly nativeChannels: NativeChannelPool;
     private readonly nativeOperations = new NativeWatchOperations();
     private readonly fallbackGroups = new Map<string, FallbackGroup>();
     private readonly logger?: StructuredLogger;
@@ -203,6 +208,10 @@ export class WatchHub {
         this.maxNativeSubscriptions =
             options.maxNativeSubscriptions ?? DEFAULT_MAX_NATIVE_SUBSCRIPTIONS;
         this.subscribeOverride = options.subscribe;
+        this.nativeChannels = new NativeChannelPool(
+            () => this.nativeSubscribe(),
+            this.nativeOperations,
+        );
         if (options.onLimitAlert) this.limitAlerts = new WatchLimitAlerts(options.onLimitAlert);
     }
 
@@ -211,16 +220,9 @@ export class WatchHub {
      * registration regardless of when the hub was constructed.
      */
     private nativeSubscribe(): typeof parcelWatcher.subscribe {
-        return withInotifyStartProbe(
-            this.subscribeOverride ?? parcelWatcher.subscribe,
-            () => this.nativeCount() > 0,
+        return withInotifyStartProbe(this.subscribeOverride ?? parcelWatcher.subscribe, () =>
+            [...this.registrations].some((entry) => entry.mode === 'native'),
         );
-    }
-
-    private nativeCount(): number {
-        let count = 0;
-        for (const entry of this.registrations) if (entry.mode === 'native') count += 1;
-        return count;
     }
 
     private recordWatcherCount(): void {
@@ -232,7 +234,7 @@ export class WatchHub {
     }
 
     private warnOnNativePressure(): void {
-        const count = this.nativeCount();
+        const count = this.nativeChannels.size;
         if (count < this.maxNativeSubscriptions * NATIVE_PRESSURE_WARN_RATIO) {
             this.nativePressureWarned = false;
             return;
@@ -326,7 +328,7 @@ export class WatchHub {
         if (entry.isDisposed() || this.closed || entry.mode !== 'polling' || !entry.registerOptions)
             return;
         const options = entry.registerOptions;
-        if (this.nativeCount() >= this.maxNativeSubscriptions) {
+        if (this.nativeChannels.isFull(options, this.maxNativeSubscriptions)) {
             this.scheduleNativeRetry(entry);
             return;
         }
@@ -367,44 +369,35 @@ export class WatchHub {
         entry: Registration,
         options: WatchRegistrationOptions,
     ): Promise<parcelWatcher.AsyncSubscription> {
-        const subscribe = this.nativeSubscribe();
-        return this.nativeOperations.track(
-            subscribe(
-                options.root,
-                (error, events) => {
-                    if (entry.mode === 'disposed') return;
-                    if (error) {
-                        if (isMustRescanAdvisory(error)) {
-                            // FSEventsBackend.cc pairs this advisory with whatever events it still captured in the same
-                            // batch (see `Watcher::triggerCallbacks` in @parcel/watcher's Watcher.cc), so forward them
-                            // before treating the batch as a rescan trigger instead of silently discarding real events.
-                            if (events.length > 0) {
-                                entry.eventBatches += 1;
-                                entry.lastEventAt = Date.now();
-                                options.onEvents(events);
-                            }
-                            this.handleRescanAdvisory(entry, options, error);
-                            return;
-                        }
-                        this.logger?.write('warn', logEventCatalog.watchHub.watcherError, {
-                            fields: {
-                                label: entry.label,
-                                ...errorLogFields(error),
-                            },
-                        });
-                        options.onError?.(error, entry);
-                        return;
+        const listener: NativeListener = (error, events) => {
+            if (entry.mode === 'disposed') return;
+            if (error) {
+                if (isMustRescanAdvisory(error)) {
+                    // FSEventsBackend.cc pairs this advisory with whatever events it still captured in the same
+                    // batch (see `Watcher::triggerCallbacks` in @parcel/watcher's Watcher.cc), so forward them
+                    // before treating the batch as a rescan trigger instead of silently discarding real events.
+                    if (events.length > 0) {
+                        entry.eventBatches += 1;
+                        entry.lastEventAt = Date.now();
+                        options.onEvents(events);
                     }
-                    entry.eventBatches += 1;
-                    entry.lastEventAt = Date.now();
-                    options.onEvents(events);
-                },
-                {
-                    backend: NATIVE_WATCHER_BACKEND,
-                    ...(options.ignore && { ignore: [...options.ignore] }),
-                },
-            ),
-        );
+                    this.handleRescanAdvisory(entry, options, error);
+                    return;
+                }
+                this.logger?.write('warn', logEventCatalog.watchHub.watcherError, {
+                    fields: {
+                        label: entry.label,
+                        ...errorLogFields(error),
+                    },
+                });
+                options.onError?.(error, entry);
+                return;
+            }
+            entry.eventBatches += 1;
+            entry.lastEventAt = Date.now();
+            options.onEvents(events);
+        };
+        return this.nativeChannels.join(options, listener);
     }
 
     /**
@@ -489,7 +482,7 @@ export class WatchHub {
         entry.registerOptions = options;
         this.registrations.add(entry);
         this.recordWatcherCount();
-        if (this.nativeCount() >= this.maxNativeSubscriptions) {
+        if (this.nativeChannels.isFull(options, this.maxNativeSubscriptions)) {
             this.gateTrips += 1;
             this.logger?.write('warn', logEventCatalog.watchHub.nativeGate, {
                 fields: { label: entry.label, maximum: this.maxNativeSubscriptions },

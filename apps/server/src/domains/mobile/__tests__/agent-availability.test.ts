@@ -121,4 +121,42 @@ describe('desktop Agent availability', () => {
         // A missing CLI is never asked about its sign-in.
         expect(signIn.mock.calls.map(([provider]) => provider)).not.toContain('grok');
     });
+
+    it('reads only installation, with no sign-in probe, when the caller asks for installedOnly', async () => {
+        const signIn = vi.fn(() => Promise.resolve('signedOut' as const));
+        const handler = createAgentAvailabilityHandler({
+            configuration: {
+                getSettings: () => ({ value: defaultAppSettings }),
+            } as unknown as ConfigService,
+            discover: (provider: string) =>
+                Promise.resolve(provider === 'codex' ? '/fixture/bin/codex' : undefined),
+            signIn: { read: signIn },
+        });
+        await expect(handler({ installedOnly: true })).resolves.toEqual({
+            providers: [
+                { kind: 'claude', available: false },
+                { kind: 'codex', available: true },
+                { kind: 'grok', available: false },
+                { kind: 'antigravity', available: false },
+            ],
+        });
+        expect(signIn).not.toHaveBeenCalled();
+    });
+
+    it('forwards an explicit refresh to the sign-in probe', async () => {
+        const signIn = vi.fn(() => Promise.resolve('signedIn' as const));
+        const handler = createAgentAvailabilityHandler({
+            configuration: {
+                getSettings: () => ({ value: defaultAppSettings }),
+            } as unknown as ConfigService,
+            discover: () => Promise.resolve('/fixture/bin/agent'),
+            signIn: { read: signIn },
+        });
+        await handler({ refresh: true });
+        expect(signIn).toHaveBeenCalledWith('claude', '/fixture/bin/agent', { refresh: true });
+        await handler();
+        expect(signIn).toHaveBeenLastCalledWith('antigravity', '/fixture/bin/agent', {
+            refresh: false,
+        });
+    });
 });

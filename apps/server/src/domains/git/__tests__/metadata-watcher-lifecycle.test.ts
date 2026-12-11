@@ -24,25 +24,24 @@ function createWatcher(
 }
 
 describe('GitMetadataWatcher close/subscribe race', () => {
-    it('releases an old subscription when the same repository is registered again', async () => {
+    it('lets a re-registered repository reuse the in-flight subscription of the disposed one', async () => {
         const first = Promise.withResolvers<parcelWatcher.AsyncSubscription>();
-        const oldUnsubscribe = vi.fn(() => Promise.resolve());
-        const currentUnsubscribe = vi.fn(() => Promise.resolve());
+        const unsubscribe = vi.fn(() => Promise.resolve());
         const subscribe = vi
             .fn<typeof parcelWatcher.subscribe>()
-            .mockReturnValueOnce(first.promise)
-            .mockResolvedValueOnce({ unsubscribe: currentUnsubscribe });
+            .mockReturnValueOnce(first.promise);
         const hub = new WatchHub({ subscribe });
         const { watcher } = createWatcher(subscribe, { watchHub: hub });
         const oldWatch = watcher.watch('/repo/.git', '/repo', ['/repo']);
         await watcher.unwatch('/repo/.git');
-        await watcher.watch('/repo/.git', '/repo', ['/repo']);
-        first.resolve({ unsubscribe: oldUnsubscribe });
-        await oldWatch;
-        expect(oldUnsubscribe).toHaveBeenCalledOnce();
-        expect(currentUnsubscribe).not.toHaveBeenCalled();
+        const currentWatch = watcher.watch('/repo/.git', '/repo', ['/repo']);
+        first.resolve({ unsubscribe });
+        await Promise.all([oldWatch, currentWatch]);
+        // The hub shares one OS watcher per root: the disposed registration detaches without releasing it.
+        expect(subscribe).toHaveBeenCalledOnce();
+        expect(unsubscribe).not.toHaveBeenCalled();
         await watcher.close();
-        expect(currentUnsubscribe).toHaveBeenCalledOnce();
+        expect(unsubscribe).toHaveBeenCalledOnce();
         expect(hub.snapshot().entries).toHaveLength(0);
         await hub.close();
     });

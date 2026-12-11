@@ -41,7 +41,7 @@ interface TerminalRow {
     chatPlanMode: number | null;
 }
 
-function mapTerminal(row: TerminalRow): TerminalRecord {
+export function mapTerminal(row: TerminalRow): TerminalRecord {
     return {
         id: row.id,
         sessionId: row.sessionId,

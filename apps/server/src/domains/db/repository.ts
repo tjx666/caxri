@@ -52,6 +52,7 @@ import {
     isRestorableProjectRoot,
     listVisibleProjects,
     listVisibleSessions,
+    listWorkSummaryRows,
     reconcileWindowsAfterRemoval,
 } from './project-visibility';
 import { archiveOneSession, restoreArchivedSessions } from './session-archive';
@@ -102,6 +103,8 @@ export class CaxriDatabase {
     readonly terminalSurfaces: TerminalSurfaces;
     readonly windowOpenSessions: WindowOpenSessionsStore;
     readonly attentionMarks: SessionAttentionMarks;
+    readonly listActiveWorktreeBindings = () => listActiveWorktreeBindings(this.db.db);
+    readonly listWorkSummaryRows = () => listWorkSummaryRows(this.db);
 
     constructor(path: string, options?: CaxriDatabaseOptions) {
         this.db = new CaxriDatabase_(path, options);
@@ -288,10 +291,6 @@ export class CaxriDatabase {
 
     getSessionWorkbenchBinding(id: string): SessionWorkbenchBinding | undefined {
         return this.db.sessions.getWorkbenchBinding(id);
-    }
-
-    listActiveWorktreeBindings() {
-        return listActiveWorktreeBindings(this.db.db);
     }
 
     /**

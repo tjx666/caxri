@@ -94,6 +94,31 @@ describe('summarizeSessionWork', () => {
         ]);
     });
 
+    it('treats a creator the caller left out as archived, so its consult Session has no row', () => {
+        const child = session('child', {
+            hasPendingAttention: true,
+            lastAttentionKind: 'completed',
+            createdByRelation: 'consult',
+            createdBySessionId: 'gone',
+        });
+        const withoutHint = summarizeSessionWork({ projects, sessions: [child], terminals: [] });
+        const withHint = summarizeSessionWork({
+            projects,
+            sessions: [child],
+            terminals: [],
+            archivedSessionIds: new Set(['gone']),
+        });
+        // Mirrors passing the archived creator inside `sessions`.
+        const full = summarizeSessionWork({
+            projects,
+            sessions: [child, session('gone', { archivedAt: 1 })],
+            terminals: [],
+        });
+        expect(withHint).toEqual(full);
+        expect(withHint.attentionCount).toBe(0);
+        expect(withoutHint.attentionCount).toBe(1);
+    });
+
     it('lists a Session blocked on a Keychain dialog first, even with no recorded attention', () => {
         const summary = summarizeSessionWork({
             projects,

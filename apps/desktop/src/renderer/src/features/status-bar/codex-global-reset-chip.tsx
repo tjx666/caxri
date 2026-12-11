@@ -20,10 +20,12 @@ const CODEX_GLOBAL_RESET_POLL_MS = 5 * 60_000;
  */
 export function CodexGlobalResetChip() {
     const { t } = useTranslation();
-    // False until the availability answer arrives, so a machine without Codex never asks the tracker at all.
+    // False until the availability answer arrives, so a machine without Codex never asks the tracker at all. Asks for
+    // installation only: this chip is always mounted, and a sign-in probe (a remote account call for Antigravity) must
+    // not run in the background just to learn whether Codex exists.
     const { data: isCodexInstalled = false } = useCaxriQuery(
         'agentAvailability.get',
-        {},
+        { installedOnly: true },
         { retry: false, select: isCodexAvailable, staleTime: CODEX_GLOBAL_RESET_POLL_MS },
     );
     const { data } = usePolledQuery(
