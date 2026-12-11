@@ -45,6 +45,43 @@ describe('recovery observability', () => {
         expect(JSON.stringify(write.mock.calls)).not.toContain('/private/source-');
     });
 
+    it('names the unrecognized keys of a rejected strict object without logging values', () => {
+        const { logger, write } = createLogger();
+        const event = {
+            event: 'agentChat.taskPatch',
+            payload: {
+                terminalId: 'terminal-1',
+                taskId: 'task-1',
+                baseRevision: 0,
+                revision: 1,
+                operations: [
+                    {
+                        op: 'upsertItem',
+                        item: {
+                            'id': 'item-1',
+                            'type': 'toolCall',
+                            'name': 'Read',
+                            'status': 'completed',
+                            'subject': '/private/source.txt',
+                            'bad key/with spaces': 1,
+                        },
+                    },
+                ],
+            },
+        };
+
+        prepareServerEventForDelivery(logger, event as unknown as ServerEvent);
+        expect(write).toHaveBeenCalledWith('error', 'server_core.event_rejected', {
+            fields: {
+                eventName: 'agentChat.taskPatch',
+                issueCount: 1,
+                issues: 'payload.operations.*.item:unrecognized_keys',
+                unrecognizedKeys: 'subject,<key>',
+            },
+        });
+        expect(JSON.stringify(write.mock.calls)).not.toContain('/private/source.txt');
+    });
+
     it('keeps a rejected event non-fatal when the diagnostic sink fails', () => {
         const write = vi.fn(() => {
             throw new Error('log unavailable');

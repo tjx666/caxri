@@ -10,13 +10,15 @@ const MAX_REPORTED_EVENT_ISSUES = 5;
 const MAX_EVENT_ISSUE_PATH_SEGMENTS = 8;
 const MAX_EVENT_VALIDATION_FIELD_LENGTH = 512;
 
+const SAFE_KEY_NAME = /^[A-Z][\w-]{0,63}$/i;
+
 function safeIssuePath(path: readonly PropertyKey[]): string {
     return path
         .slice(0, MAX_EVENT_ISSUE_PATH_SEGMENTS)
         .map((segment) => {
             if (typeof segment === 'number') return '*';
             const value = String(segment);
-            return /^[A-Z][\w-]{0,63}$/i.test(value) ? value : '<key>';
+            return SAFE_KEY_NAME.test(value) ? value : '<key>';
         })
         .join('.');
 }
@@ -65,6 +67,21 @@ function validateServerEventForDelivery(
         .filter((item): item is string => item !== undefined)
         .join(',')
         .slice(0, MAX_EVENT_VALIDATION_FIELD_LENGTH);
+    /**
+     * A strict schema rejects a producer that sets a field the contract does not declare; the key names are the
+     * diagnosis (a payload cannot be logged), so they are kept when they look like identifiers and masked otherwise.
+     */
+    const unrecognizedKeys = [
+        ...new Set(
+            issues.flatMap((issue) =>
+                issue.code === 'unrecognized_keys'
+                    ? issue.keys.map((key) => (SAFE_KEY_NAME.test(key) ? key : '<key>'))
+                    : [],
+            ),
+        ),
+    ]
+        .join(',')
+        .slice(0, MAX_EVENT_VALIDATION_FIELD_LENGTH);
     try {
         logger.write('error', logEventCatalog.serverCore.eventRejected, {
             fields: {
@@ -72,6 +89,7 @@ function validateServerEventForDelivery(
                 issueCount: result.error.issues.length,
                 issues: issueSummary,
                 ...(arraySizes && { arraySizes }),
+                ...(unrecognizedKeys && { unrecognizedKeys }),
             },
         });
     } catch {

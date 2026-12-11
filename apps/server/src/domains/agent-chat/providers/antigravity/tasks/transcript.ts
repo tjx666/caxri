@@ -289,7 +289,8 @@ function mapChildToolCall(
             id,
             type: 'toolCall',
             name: clip(mappedName, 200),
-            ...(subject && { subject: clip(subject, 500) }),
+            // The contract names this field `summary`; a `subject` key fails the strict item schema and drops the patch.
+            ...(subject && { summary: clip(subject, 500) }),
             status: 'completed',
         },
     };
