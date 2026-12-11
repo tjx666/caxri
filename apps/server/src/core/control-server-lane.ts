@@ -39,6 +39,7 @@ const SELF_SERIALIZED_OPERATIONS = new Set([
  */
 const REPO_GIT_WRITES = new Set([
     'git.discard.apply',
+    'git.mergeGitHubPullRequest',
     'git.mergePullRequest',
     'git.switchBranch',
     'git.sync',

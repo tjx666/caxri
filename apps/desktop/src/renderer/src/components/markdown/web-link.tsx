@@ -1,7 +1,15 @@
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 
-import { BookMarked, CircleDot, ExternalLink, GitPullRequest, MessagesSquare } from 'lucide-react';
+import {
+    BookMarked,
+    CircleDot,
+    ExternalLink,
+    GitMerge,
+    GitPullRequest,
+    Loader2,
+    MessagesSquare,
+} from 'lucide-react';
 
 import { useTranslation } from '../../i18n';
 import { LinearStatusIcon } from '../../icons/linear/linear-status-icon';
@@ -17,7 +25,11 @@ import { InlineButton } from './inline-button';
 import { useLinkContextMenu } from './link-context-menu';
 import { LinkFavicon } from './link-favicon';
 import { PULL_REQUEST_ICONS } from './pull-request-icons';
-import { useReferencePreview } from './reference-preview-query';
+import {
+    mergePullRequestLink,
+    useIsPullRequestMergePending,
+    useReferencePreview,
+} from './reference-preview-query';
 
 const GITHUB_KIND_ICONS = {
     pull: GitPullRequest,
@@ -62,12 +74,12 @@ export function WebLink({
     const { t } = useTranslation();
     const origin = new URL(href).origin;
     const onContextMenu = useLinkContextMenu(href, onOpen);
+    const pullRequest = summary.kind === 'pull' ? summary.reference : undefined;
     // Shares the icon's query, so the text and the glyph read one state and cost one request.
-    const preview = useReferencePreview(
-        referenceTerminalId,
-        summary.kind === 'pull' ? summary.reference : undefined,
-    );
+    const preview = useReferencePreview(referenceTerminalId, pullRequest);
     const pullState = pullRequestLinkState(preview.data);
+    const isMerging = useIsPullRequestMergePending(pullRequest);
+    const canMerge = pullRequest !== undefined && pullState === 'open';
     return (
         <SharedHoverCard
             closeDelay={120}
@@ -88,6 +100,30 @@ export function WebLink({
                             copy={() => writeToClipboardWithFeedback(textClipboard, href)}
                             label={t('agentChat.link.copy')}
                         />
+                        {canMerge && (
+                            <button
+                                aria-label={t('agentChat.link.mergeAriaLabel', {
+                                    number: pullRequest.number,
+                                })}
+                                className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[12px] text-success transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-accent disabled:cursor-default disabled:opacity-60"
+                                disabled={isMerging}
+                                type="button"
+                                onClick={() => {
+                                    // Fire-and-forget: mergePullRequestLink reports its own success and failure toasts.
+                                    void mergePullRequestLink(pullRequest, referenceTerminalId);
+                                }}
+                            >
+                                {isMerging ? (
+                                    <Loader2
+                                        aria-hidden
+                                        className="size-3.5 motion-safe:animate-spin"
+                                    />
+                                ) : (
+                                    <GitMerge aria-hidden className="size-3.5" />
+                                )}
+                                {t(isMerging ? 'agentChat.link.merging' : 'agentChat.link.merge')}
+                            </button>
+                        )}
                         <button
                             className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[12px] text-foreground transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-accent"
                             type="button"
