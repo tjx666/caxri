@@ -16,9 +16,11 @@ import {
 /**
  * Production evidence (#1182): with ~160 Sessions and ~90 Projects, one `started` plus one `success` record per
  * external command made `project_status.cli` 62% of `server-core.jsonl` and rotated a 20MB generation every ~40
- * minutes. One aggregate per command operation per minute keeps volume and latency measurable at a bounded cost.
+ * minutes. One aggregate per command operation per window keeps volume and latency measurable at a bounded cost. A
+ * minute still wrote ~640 records per 73 minutes (about 9 a minute across ~14 operations, each mostly a few calls), so
+ * the window is five minutes; `maxDurationMs` and the failure counts still name a slow or failing minute.
  */
-const EXTERNAL_STATUS_WINDOW_MS = 60_000;
+const EXTERNAL_STATUS_WINDOW_MS = 5 * 60_000;
 
 const SUMMARY_EVENTS = {
     'project_status.cli': 'project_status.cli_summary',

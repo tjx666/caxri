@@ -1,7 +1,11 @@
 import type { RendererJankDiagnostic } from '@caxri/protocol';
 import { describe, expect, it } from 'vitest';
 
-import { rendererJankLogFields, rendererJankLogLevel } from '../renderer-jank-log';
+import {
+    rendererJankLogFields,
+    RendererJankLogGate,
+    rendererJankLogLevel,
+} from '../renderer-jank-log';
 
 const diagnostic: RendererJankDiagnostic = {
     kind: 'renderer-jank',
@@ -69,5 +73,57 @@ describe('Renderer jank log', () => {
                 switches: [{ ...diagnostic.switches[0], totalMs: 1_000 }],
             }),
         ).toBe('warn');
+    });
+});
+
+describe('RendererJankLogGate', () => {
+    const batch = (totalMs: number): RendererJankDiagnostic => ({
+        ...diagnostic,
+        frames: [],
+        omittedFrameCount: 0,
+        switches: [{ totalMs, requestMs: 10, convergeMs: 10, paintMs: 10, endedAgoMs: 5 }],
+    });
+
+    it('counts ordinary batches and writes one aggregate per window', () => {
+        let now = 0;
+        const gate = new RendererJankLogGate(60_000, () => now);
+        expect(gate.admit(batch(300), 'workbench')).toEqual([]);
+        now += 1_000;
+        expect(gate.admit(batch(450), 'workbench')).toEqual([]);
+        now += 60_000;
+        const records = gate.admit(batch(200), 'workbench');
+        expect(records).toHaveLength(1);
+        expect(records[0]).toMatchObject({
+            level: 'info',
+            fields: {
+                code: 'RENDERER_JANK_WINDOW',
+                batches: 2,
+                switches: 2,
+                totalSwitchMs: 750,
+                maxSwitchMs: 450,
+                window: 'workbench',
+            },
+        });
+    });
+
+    it('keeps a notable batch whole, in order after an elapsed aggregate', () => {
+        let now = 0;
+        const gate = new RendererJankLogGate(60_000, () => now);
+        gate.admit(batch(300), 'workbench');
+        now += 60_000;
+        const records = gate.admit(batch(700), 'workbench');
+        expect(records.map((record) => record.fields.code)).toEqual([
+            'RENDERER_JANK_WINDOW',
+            'RENDERER_JANK',
+        ]);
+        expect(gate.admit(batch(1_200), 'workbench')[0]?.level).toBe('warn');
+    });
+
+    it('windows each Renderer separately', () => {
+        let now = 0;
+        const gate = new RendererJankLogGate(60_000, () => now);
+        gate.admit(batch(300), 'workbench');
+        now += 60_000;
+        expect(gate.admit(batch(300), 'bot')).toEqual([]);
     });
 });

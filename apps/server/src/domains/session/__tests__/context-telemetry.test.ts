@@ -65,10 +65,10 @@ describe('SessionContextTelemetry', () => {
 
     it('publishes one aggregate per elapsed window with scan count, duration, bytes, and failure breakdown', () => {
         const { advance, telemetry, writesOf } = createTelemetry(60_000);
-        telemetry.recordScan('session-a', 10, 512);
+        telemetry.recordScan('session-a', 300, 512);
         telemetry.recordFailure('session-a', 'missing');
         advance(20_000);
-        telemetry.recordScan('session-a', 35, 2_048);
+        telemetry.recordScan('session-a', 350, 2_048);
         telemetry.recordReset('session-a');
         expect(writesOf('session_context.scan_window')).toHaveLength(0);
 
@@ -83,8 +83,8 @@ describe('SessionContextTelemetry', () => {
                 sessionId: 'session-a',
                 scans: 2,
                 resets: 1,
-                totalDurationMs: 45,
-                maxDurationMs: 35,
+                totalDurationMs: 650,
+                maxDurationMs: 350,
                 bytesScanned: 2_560,
                 failureMissing: 1,
             },
@@ -93,8 +93,8 @@ describe('SessionContextTelemetry', () => {
 
     it('keeps windows independent per Session', () => {
         const { telemetry, writesOf } = createTelemetry();
-        telemetry.recordScan('session-a', 10, 100);
-        telemetry.recordScan('session-b', 20, 200);
+        telemetry.recordScan('session-a', 300, 100);
+        telemetry.recordScan('session-b', 400, 200);
         telemetry.flush();
         expect(
             writesOf('session_context.scan_window').map((record) => record.fields.sessionId),
@@ -103,7 +103,7 @@ describe('SessionContextTelemetry', () => {
 
     it('flushes open windows on eviction without double-publishing on a later flush', () => {
         const { telemetry, writesOf } = createTelemetry();
-        telemetry.recordScan('session-a', 10, 100);
+        telemetry.recordScan('session-a', 300, 100);
         telemetry.flush(['session-a']);
         expect(writesOf('session_context.scan_window')).toHaveLength(1);
         telemetry.flush(['session-a']);
@@ -112,14 +112,40 @@ describe('SessionContextTelemetry', () => {
 
     it('reports a burst followed by idling as the burst, not as the idle time', () => {
         const { advance, telemetry, writesOf } = createTelemetry(60_000);
-        telemetry.recordScan('session-a', 10, 100);
+        telemetry.recordScan('session-a', 300, 100);
         advance(5_000);
-        telemetry.recordScan('session-a', 10, 100);
+        telemetry.recordScan('session-a', 300, 100);
         advance(7_200_000);
         telemetry.flush();
         expect(writesOf('session_context.scan_window')[0]).toMatchObject({
             durationMs: 5_000,
             fields: { scans: 2 },
+        });
+    });
+
+    it('folds fast windows of many Sessions into one roll-up and keeps slow ones per Session', () => {
+        const { advance, telemetry, writesOf } = createTelemetry(60_000);
+        telemetry.recordScan('session-a', 10, 100);
+        telemetry.recordFailure('session-a', 'missing');
+        telemetry.recordScan('session-b', 20, 200);
+        telemetry.recordScan('session-c', 900, 300);
+        advance(120_000);
+        telemetry.flush();
+
+        const records = writesOf('session_context.scan_window');
+        expect(records).toHaveLength(2);
+        expect(records.find((record) => record.fields.sessionId === 'session-c')).toMatchObject({
+            fields: { scans: 1, maxDurationMs: 900 },
+        });
+        expect(records.find((record) => record.fields.scope === 'quietRollup')).toMatchObject({
+            fields: {
+                sessions: 2,
+                scans: 2,
+                totalDurationMs: 30,
+                maxDurationMs: 20,
+                bytesScanned: 300,
+                failureMissing: 1,
+            },
         });
     });
 });

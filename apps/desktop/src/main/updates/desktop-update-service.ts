@@ -25,7 +25,7 @@ import {
     stageUpdateBundle,
 } from './update-install';
 import { recordLaunchVersion } from './update-launch-version';
-import { updateStateLogFields } from './update-state-log';
+import { createUpdateStateLogGate } from './update-state-log';
 import { UpdateService } from './updates';
 
 const EXPORT_BUTTON = 0;
@@ -115,6 +115,7 @@ export function createDesktopUpdateService(options: {
      */
     let failedInstallVersion: string | undefined;
 
+    const logGate = createUpdateStateLogGate();
     const service = new UpdateService({
         acceptanceDiscovery: createAcceptanceUpdateFixture({
             environment: process.env,
@@ -209,13 +210,14 @@ export function createDesktopUpdateService(options: {
         },
         sourceMapFlavor: packagedSourceMapFlavor(),
         onState: (state) => {
-            if (state.status !== 'downloading')
+            const logFields = state.status === 'downloading' ? undefined : logGate(state);
+            if (logFields)
                 options
                     .logger()
                     ?.write(
                         state.status === 'error' ? 'error' : 'info',
                         logEventCatalog.updates.state,
-                        { fields: updateStateLogFields(state) },
+                        { fields: logFields },
                     );
             options.sendEvent({ event: 'updates.state', payload: state });
             if (didUpdateReadinessChange(state)) void options.refreshMenu();

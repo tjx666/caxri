@@ -61,6 +61,40 @@ interface SummaryWindow {
     totalDurationMs: number;
 }
 
+/**
+ * A window slower than this keeps its own per-Session record even when nothing else about it is notable.
+ */
+const QUIET_WINDOW_MAX_DURATION_MS = 250;
+
+/**
+ * Totals of the quiet windows folded together since `startedAt`; see {@link isQuietWindow}.
+ */
+interface QuietRollup {
+    commandCount: number;
+    maxDurationMs: number;
+    refreshes: number;
+    readonly requesters: Map<string, number>;
+    sessions: number;
+    startedAt: number;
+    totalDurationMs: number;
+}
+
+/**
+ * A quiet window repeated an unchanged result from cache: no change, no Git command, nothing that joined or queued, and
+ * no slow production. Per-Session attribution adds nothing for it, and production wrote ~5,000 of them per 73 minutes
+ * (about a sixth of `server-core.jsonl`), mostly one-refresh windows of Sessions that a sidebar sweep touched once.
+ * They are folded into one roll-up record per window instead; any window that carries evidence keeps its own record.
+ */
+function isQuietWindow(window: SummaryWindow): boolean {
+    return (
+        window.changed === 0 &&
+        window.commandCount === 0 &&
+        window.joined === 0 &&
+        window.queued === 0 &&
+        window.maxDurationMs < QUIET_WINDOW_MAX_DURATION_MS
+    );
+}
+
 function newWindow(startedAt: number): SummaryWindow {
     return {
         changed: 0,
@@ -127,6 +161,7 @@ function fingerprint(summary: GitSummary): string {
 export class GitSummaryTelemetry {
     private readonly fingerprints = new Map<string, string>();
     private readonly windows = new Map<string, SummaryWindow>();
+    private rollup?: QuietRollup;
 
     constructor(
         private readonly logger: StructuredLogger,
@@ -154,6 +189,10 @@ export class GitSummaryTelemetry {
      * closed, so a burst followed by hours of idling still reads as a burst.
      */
     private publish(sessionId: string, window: SummaryWindow): void {
+        if (isQuietWindow(window)) {
+            this.foldQuiet(window);
+            return;
+        }
         this.logger.write('info', logEventCatalog.git.refreshSummary, {
             durationMs: window.lastEventAt - window.startedAt,
             fields: {
@@ -174,6 +213,43 @@ export class GitSummaryTelemetry {
                 ...countFields('requester', window.requesters),
                 ...countFields('joined', window.joinedRequesters),
                 ...countFields('queued', window.queuedRequesters),
+            },
+        });
+    }
+
+    private foldQuiet(window: SummaryWindow): void {
+        const now = this.now();
+        if (this.rollup && now - this.rollup.startedAt >= this.windowMs) this.publishRollup();
+        const rollup: QuietRollup = (this.rollup ??= {
+            commandCount: 0,
+            maxDurationMs: 0,
+            refreshes: 0,
+            requesters: new Map(),
+            sessions: 0,
+            startedAt: now,
+            totalDurationMs: 0,
+        });
+        rollup.sessions += 1;
+        rollup.refreshes += window.refreshes;
+        rollup.totalDurationMs += window.totalDurationMs;
+        rollup.maxDurationMs = Math.max(rollup.maxDurationMs, window.maxDurationMs);
+        for (const [requester, count] of window.requesters.entries())
+            rollup.requesters.set(requester, (rollup.requesters.get(requester) ?? 0) + count);
+    }
+
+    private publishRollup(): void {
+        const rollup = this.rollup;
+        this.rollup = undefined;
+        if (!rollup) return;
+        this.logger.write('info', logEventCatalog.git.refreshSummary, {
+            durationMs: this.now() - rollup.startedAt,
+            fields: {
+                scope: 'quietRollup',
+                sessions: rollup.sessions,
+                refreshes: rollup.refreshes,
+                totalDurationMs: rollup.totalDurationMs,
+                maxDurationMs: rollup.maxDurationMs,
+                ...countFields('requester', rollup.requesters),
             },
         });
     }
@@ -249,5 +325,7 @@ export class GitSummaryTelemetry {
             this.fingerprints.delete(sessionId);
             if (window) this.publish(sessionId, window);
         }
+        // A full flush is Server close: nothing will ever age the roll-up out, so write it now.
+        if (sessionIds === undefined) this.publishRollup();
     }
 }

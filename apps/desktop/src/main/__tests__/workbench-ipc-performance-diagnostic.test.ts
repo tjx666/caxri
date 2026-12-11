@@ -234,7 +234,7 @@ describe('workbench IPC Renderer performance diagnostic', () => {
             omittedFrameCount: 0,
             omittedSwitchCount: 0,
             switches: [
-                { totalMs: 320, requestMs: 200, convergeMs: 90, paintMs: 30, endedAgoMs: 5 },
+                { totalMs: 720, requestMs: 600, convergeMs: 90, paintMs: 30, endedAgoMs: 5 },
             ],
         };
 
@@ -251,7 +251,7 @@ describe('workbench IPC Renderer performance diagnostic', () => {
         expect([level, event]).toEqual(['info', 'renderer.jank']);
         expect(options.fields).toMatchObject({
             code: 'RENDERER_JANK',
-            switches: 'total=320,request=200,converge=90,paint=30,endedAgo=5',
+            switches: 'total=720,request=600,converge=90,paint=30,endedAgo=5',
         });
     });
 });

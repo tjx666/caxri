@@ -12,7 +12,7 @@ import {
     temporaryDirectory,
 } from '../../__tests__/support/update-service-harness';
 import { shouldStartAutomaticUpdateCheck } from '../discovery/background-check';
-import { updateStateLogFields } from '../update-state-log';
+import { createUpdateStateLogGate, updateStateLogFields } from '../update-state-log';
 import { UpdateService } from '../updates';
 
 afterEach(removeTemporaryDirectories);
@@ -59,6 +59,19 @@ describe('automatic update policy', () => {
                 isPackaged: false,
             }),
         ).toBe(false);
+    });
+});
+
+describe('update state log gate', () => {
+    it('logs a transition once and drops identical repeats', () => {
+        const gate = createUpdateStateLogGate();
+        const upToDate = { status: 'up-to-date', currentVersion: '0.0.3' } as const;
+        expect(gate(upToDate)).toEqual({ status: 'up-to-date' });
+        expect(gate(upToDate)).toBeUndefined();
+        expect(gate({ status: 'checking', currentVersion: '0.0.3' })).toEqual({
+            status: 'checking',
+        });
+        expect(gate(upToDate)).toEqual({ status: 'up-to-date' });
     });
 });
 
