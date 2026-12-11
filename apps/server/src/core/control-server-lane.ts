@@ -69,10 +69,10 @@ function isExtensionViewRead(parameters: unknown): boolean {
 /**
  * True for the all-Session Workbench Root sweep: `session.validateWorkbenchRoots` without a `sessionId`. Desktop Main
  * sends it on every app activation and window focus and ignores the reply, yet it forces a Git topology read per owning
- * Project behind the shared Git command budget. Production logged 10 Session switches queued 300-530ms behind it, twice
- * for about 7s. Nothing orders a later request after it: the sweep revalidates each binding after its awaits and a
- * newer selection wins, and the Server already coalesces overlapping sweeps. The per-Session form is a deliberate user
- * action whose result the caller reads, so it stays ordered.
+ * Project behind the shared Git command budget (Main now throttles it to one per two minutes). Production logged 10
+ * Session switches queued 300-530ms behind it, twice for about 7s. Nothing orders a later request after it: the sweep
+ * revalidates each binding after its awaits and a newer selection wins, and the Server already coalesces overlapping
+ * sweeps. The per-Session form is a deliberate user action whose result the caller reads, so it stays ordered.
  */
 function isBackgroundSweep(request: { method: string; params?: unknown }): boolean {
     if (request.method !== 'session.validateWorkbenchRoots') return false;
