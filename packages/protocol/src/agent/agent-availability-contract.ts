@@ -23,3 +23,23 @@ export const agentAvailabilitySchema = z.object({
 });
 
 export type AgentAvailability = z.infer<typeof agentAvailabilitySchema>;
+
+/**
+ * Both flags default to the full, cached read the Agent menus use.
+ */
+export const agentAvailabilityParametersSchema = z
+    .object({
+        /**
+         * Resolve only whether each CLI is installed. Skips every sign-in probe, so a caller that needs just "is Codex
+         * installed" (the always-mounted status bar) never starts a remote account round trip in the background.
+         */
+        installedOnly: z.boolean().optional(),
+        /**
+         * Bypass the Server's cached sign-in answers and wait for a fresh one, for a caller that knows the sign-in
+         * state just changed. Without it a cached answer is served at once and refreshed in the background.
+         */
+        refresh: z.boolean().optional(),
+    })
+    .default({});
+
+export type AgentAvailabilityParameters = z.infer<typeof agentAvailabilityParametersSchema>;

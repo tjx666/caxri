@@ -1,4 +1,9 @@
-import type { AgentProvider, AppSettings, ServerOperationParameters } from '@caxri/protocol';
+import type {
+    AgentAvailabilityParameters,
+    AgentProvider,
+    AppSettings,
+    ServerOperationParameters,
+} from '@caxri/protocol';
 import { agentProviderIds, CaxriError } from '@caxri/protocol';
 
 import type { AgentSignInProbe } from '../agents';
@@ -28,6 +33,8 @@ async function probeAgentAvailability(
 /**
  * Desktop handler for `agentAvailability.get`: whether each CLI is installed and, for an installed one whose CLI can
  * say so, whether it still needs a sign-in. The menus ask only when they open, so neither check runs at startup.
+ * `installedOnly` skips the sign-in probes entirely (local executable discovery only); `refresh` bypasses the cached
+ * sign-in answers. The probe never makes a repeat ask wait on a status command (see `createAgentSignInProbe`).
  */
 export function createAgentAvailabilityHandler(options: {
     configuration: Pick<ConfigService, 'getSettings'>;
@@ -36,7 +43,7 @@ export function createAgentAvailabilityHandler(options: {
 }) {
     const discover = options.discover ?? discoverExecutable;
     const signIn = options.signIn ?? createAgentSignInProbe();
-    return async () => {
+    return async (parameters: AgentAvailabilityParameters = {}) => {
         const settings = options.configuration.getSettings().value;
         const providers = await Promise.all(
             agentProviderIds.map(async (kind: AgentProvider) => {
@@ -45,7 +52,10 @@ export function createAgentAvailabilityHandler(options: {
                     settings['agents.providers'][kind].launch.executable,
                 );
                 if (!executable) return { kind, available: false };
-                const status = await signIn.read(kind, executable);
+                if (parameters.installedOnly === true) return { kind, available: true };
+                const status = await signIn.read(kind, executable, {
+                    refresh: parameters.refresh === true,
+                });
                 return {
                     kind,
                     available: true,

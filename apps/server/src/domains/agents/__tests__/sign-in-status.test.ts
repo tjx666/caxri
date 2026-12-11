@@ -98,9 +98,75 @@ describe('createAgentSignInProbe', () => {
             ['/bin/codex', ['login', 'status'], 8_000],
         ]);
 
-        time = 30_000;
+        time = 120_000;
         await probe.read('claude', '/bin/claude');
         expect(run).toHaveBeenCalledTimes(3);
+    });
+
+    it('answers a repeat read from the last answer at once while a stale one refreshes behind it', async () => {
+        let time = 0;
+        const answers = ['{"loggedIn":false}', '{"loggedIn":true}'];
+        const releases: Array<() => void> = [];
+        const run = vi.fn(
+            () =>
+                new Promise<{ exitCode: number; stdout: string }>((resolve) => {
+                    const stdout = answers.shift() ?? '{}';
+                    releases.push(() => resolve({ exitCode: 0, stdout }));
+                }),
+        );
+        const probe = createAgentSignInProbe({ isFakeAgents: () => false, now: () => time, run });
+
+        const first = probe.read('claude', '/bin/claude');
+        releases[0]();
+        await expect(first).resolves.toBe('signedOut');
+
+        time = 200_000;
+        // The refresh never settles during this read, yet the read does not wait for it.
+        await expect(probe.read('claude', '/bin/claude')).resolves.toBe('signedOut');
+        await expect(probe.read('claude', '/bin/claude')).resolves.toBe('signedOut');
+        expect(run).toHaveBeenCalledTimes(2);
+
+        releases[1]();
+        await vi.waitFor(async () => {
+            await expect(probe.read('claude', '/bin/claude')).resolves.toBe('signedIn');
+        });
+        expect(run).toHaveBeenCalledTimes(2);
+    });
+
+    it('answers unknown for a first read that outlasts the budget and keeps the command running', async () => {
+        let release: () => void = () => {};
+        const run = vi.fn(
+            () =>
+                new Promise<{ exitCode: number; stdout: string }>((resolve) => {
+                    release = () => resolve({ exitCode: 0, stdout: '{"loggedIn":false}' });
+                }),
+        );
+        const probe = createAgentSignInProbe({
+            firstReadBudgetMs: 10,
+            isFakeAgents: () => false,
+            run,
+        });
+
+        await expect(probe.read('claude', '/bin/claude')).resolves.toBe('unknown');
+        release();
+        await vi.waitFor(async () => {
+            await expect(probe.read('claude', '/bin/claude')).resolves.toBe('signedOut');
+        });
+        expect(run).toHaveBeenCalledTimes(1);
+    });
+
+    it('bypasses the cache for an explicit refresh and shares a command already in flight', async () => {
+        const run = vi
+            .fn()
+            .mockResolvedValueOnce({ exitCode: 1, stdout: '{"loggedIn":false}' })
+            .mockResolvedValueOnce({ exitCode: 0, stdout: '{"loggedIn":true}' });
+        const probe = createAgentSignInProbe({ isFakeAgents: () => false, run });
+
+        await expect(probe.read('claude', '/bin/claude')).resolves.toBe('signedOut');
+        await expect(probe.read('claude', '/bin/claude', { refresh: true })).resolves.toBe(
+            'signedIn',
+        );
+        expect(run).toHaveBeenCalledTimes(2);
     });
 
     it('reads a fake Agent status from its marker file instead of running it', async () => {

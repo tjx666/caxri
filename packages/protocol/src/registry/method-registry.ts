@@ -1,7 +1,10 @@
 import { z } from 'zod';
 
 import { agentActionMethods } from '../agent/agent-action-contract.js';
-import { agentAvailabilitySchema } from '../agent/agent-availability-contract.js';
+import {
+    agentAvailabilityParametersSchema,
+    agentAvailabilitySchema,
+} from '../agent/agent-availability-contract.js';
 import { benchmarkMethods } from '../agent/agent-benchmark-contract.js';
 import { agentChatMethods } from '../agent/agent-chat-methods.js';
 import { agentChatPickedPathSchema } from '../agent/agent-chat-path-references.js';
@@ -478,7 +481,7 @@ export const methods = {
     'agentSkills.get': { ...serverRead, params: noParameters, result: agentSkillHealthSchema },
     'agentAvailability.get': {
         ...serverRead,
-        params: noParameters,
+        params: agentAvailabilityParametersSchema,
         result: agentAvailabilitySchema,
     },
     'settings.update': {
