@@ -161,7 +161,7 @@ async function readStatus(
     );
 }
 
-export interface AgentSignInReadOptions {
+interface AgentSignInReadOptions {
     /**
      * Ignore any cached answer and wait (within the first-read budget) for a fresh command.
      */
@@ -182,6 +182,10 @@ interface CachedSignIn {
      * True while the command runs, so a stale read does not start a second one.
      */
     inFlight: boolean;
+    /**
+     * Started by an explicit `refresh` read, so a later refresh may join it instead of starting another command.
+     */
+    isRefresh: boolean;
     /**
      * The command in flight or finished; never rejects.
      */
@@ -215,10 +219,16 @@ export function createAgentSignInProbe(
     /**
      * Starts a command for the key, carrying the previous answer along so reads during a refresh still answer at once.
      */
-    function start(key: string, executable: string, command: SignInCommand): CachedSignIn {
+    function start(
+        key: string,
+        executable: string,
+        command: SignInCommand,
+        isRefresh: boolean,
+    ): CachedSignIn {
         const entry: CachedSignIn = {
             at: now(),
             inFlight: true,
+            isRefresh,
             pending: Promise.resolve('unknown'),
             settled: answers.get(key)?.settled,
         };
@@ -254,15 +264,22 @@ export function createAgentSignInProbe(
             if (isFakeAgents()) return readE2ESignInStatus(executable);
             const key = `${provider}:${executable}`;
             const cached = answers.get(key);
-            if (!cached || readOptions?.refresh === true) {
-                const entry = cached?.inFlight ? cached : start(key, executable, command);
+            if (!cached) return withinBudget(start(key, executable, command, false).pending);
+            if (readOptions?.refresh === true) {
+                // Join only a command an earlier explicit refresh started: a background revalidation may predate the
+                // sign-in the user just finished, and its answer would hide it until the next stale read.
+                const entry =
+                    cached.inFlight && cached.isRefresh
+                        ? cached
+                        : start(key, executable, command, true);
                 return withinBudget(entry.pending);
             }
             // Nothing to answer from yet: the very first command is still running.
             if (cached.settled === undefined) return withinBudget(cached.pending);
             const freshMs =
                 cached.settled === 'unknown' ? SIGN_IN_UNKNOWN_FRESH_MS : SIGN_IN_FRESH_MS;
-            if (!cached.inFlight && now() - cached.at >= freshMs) start(key, executable, command);
+            if (!cached.inFlight && now() - cached.at >= freshMs)
+                start(key, executable, command, false);
             return Promise.resolve(cached.settled);
         },
     };

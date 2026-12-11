@@ -169,6 +169,36 @@ describe('createAgentSignInProbe', () => {
         expect(run).toHaveBeenCalledTimes(2);
     });
 
+    it('does not let an explicit refresh join a background revalidation that predates a sign-in', async () => {
+        let time = 0;
+        const answers = ['{"loggedIn":false}', '{"loggedIn":false}', '{"loggedIn":true}'];
+        const releases: Array<() => void> = [];
+        const run = vi.fn(
+            () =>
+                new Promise<{ exitCode: number; stdout: string }>((resolve) => {
+                    const stdout = answers.shift() ?? '{}';
+                    releases.push(() => resolve({ exitCode: 0, stdout }));
+                }),
+        );
+        const probe = createAgentSignInProbe({ isFakeAgents: () => false, now: () => time, run });
+
+        const first = probe.read('claude', '/bin/claude');
+        releases[0]();
+        await expect(first).resolves.toBe('signedOut');
+
+        // A stale read starts a background revalidation that is still signed out when it ran.
+        time = 200_000;
+        await expect(probe.read('claude', '/bin/claude')).resolves.toBe('signedOut');
+        expect(run).toHaveBeenCalledTimes(2);
+
+        // The user signs in, then asks for a refresh while that revalidation is still running.
+        const refreshed = probe.read('claude', '/bin/claude', { refresh: true });
+        expect(run).toHaveBeenCalledTimes(3);
+        releases[1]();
+        releases[2]();
+        await expect(refreshed).resolves.toBe('signedIn');
+    });
+
     it('reads a fake Agent status from its marker file instead of running it', async () => {
         const directory = await mkdtemp(join(tmpdir(), 'caxri-sign-in-'));
         try {
