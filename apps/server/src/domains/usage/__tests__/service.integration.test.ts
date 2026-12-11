@@ -261,8 +261,10 @@ describe('UsageService', () => {
      * rows; every row was still located and stat-ed.
      */
     describe('full ledger pass over dormant history', () => {
-        const ROWS = 100;
-        const MISSING = 20;
+        // The global Terminal cap scales with memory down to 32 on a small CI runner, so keep
+        // total seeded bindings below that cap.
+        const ROWS = 16;
+        const MISSING = 8;
         const DAY = 24 * 3_600_000;
         const id = (index: number) =>
             `${index.toString(16).padStart(8, '0')}-2c3d-4e5f-8a9b-1c2d3e4f5a6b`;

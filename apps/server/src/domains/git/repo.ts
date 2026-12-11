@@ -13,7 +13,6 @@ import { fileIdentity, mapWithConcurrency, SingleFlight } from '@caxri/system';
 
 import { isOutsideRoot } from '../path-security';
 import type { ProjectRootResolver } from '../project';
-import { ApprovedRootRealpaths } from '../project/approved-root-realpaths';
 import type { GitChangeTracker } from './change-tracker';
 import { describeGitSummaryFailure } from './errors';
 import type { GitMetadataWatcher } from './metadata-watcher';
@@ -21,6 +20,7 @@ import { isMissingRepoRoot, MissingRepoRootCache } from './missing-root-cache';
 import { measureWorkingTreeLineStats, WORKING_TREE_NUMSTAT_ARGUMENTS } from './numstat';
 import { registerGitProjection } from './projection';
 import { sharedGitRequest } from './request-signal';
+import { ApprovedRootRealpaths } from './roots/approved-root-realpaths';
 import type { RepoStatus } from './status';
 import { loadDetachedHead, parseGitStatus, RepoStatusStore } from './status';
 import { GitSummaryTelemetry } from './summary-telemetry';
