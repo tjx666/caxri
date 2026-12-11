@@ -49,6 +49,33 @@ describe('SessionPullRequestService dormant Sessions', () => {
         expect(ghCalls()).toBeGreaterThan(afterHourlyCheck);
     });
 
+    it('re-checks a dormant Session whose pull request merged only once a day', async () => {
+        let now = 2 * DAY_MS;
+        const { runner, service } = await harness({
+            sessions: [session({ sessionActivityAt: 0, lastVisitedAt: 0 })],
+            now: () => now,
+            gh: (arguments_) =>
+                Promise.resolve(
+                    arguments_[1] === 'list'
+                        ? JSON.stringify([{ number: 42, state: 'MERGED' }])
+                        : pullRequestJson({ number: 42, state: 'MERGED' }),
+                ),
+        });
+        const ghCalls = () => runner.mock.calls.filter(([command]) => command === 'gh').length;
+
+        await service.refresh();
+        expect(service.snapshot().pullRequests['session-1']?.state).toBe('merged');
+        const afterFirstSweep = ghCalls();
+
+        now += 3 * 60 * 60_000;
+        await service.refresh();
+        expect(ghCalls()).toBe(afterFirstSweep);
+
+        now += DAY_MS;
+        await service.refresh();
+        expect(ghCalls()).toBeGreaterThan(afterFirstSweep);
+    });
+
     it('keeps retrying a dormant Session whose last lookup failed, and honors a forced refresh', async () => {
         let now = 2 * DAY_MS;
         let isUnavailable = true;

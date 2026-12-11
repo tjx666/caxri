@@ -16,7 +16,7 @@ import { onTestFinished, vi } from 'vitest';
 import { claudeTranscriptPath } from '../../agents/providers/claude/paths';
 import type { ExternalStatusRunner } from '../../external-status/index';
 import { ExternalStatusCliError } from '../../external-status/index';
-import type { SessionPullRequestServiceOptions } from '../session-pull-requests';
+import type { SessionPullRequestServiceOptions } from '../session-pull-request-limits';
 import { SessionPullRequestService } from '../session-pull-requests';
 
 export async function temporaryDirectory(prefix: string): Promise<string> {

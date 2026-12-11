@@ -99,6 +99,10 @@ export interface DeliveryWatchOptions {
     load?: BackgroundLoadGate;
     logger: StructuredLogger;
     /**
+     * Clock for the pending-round narrowing; defaults to `Date.now`.
+     */
+    now?: () => number;
+    /**
      * The Sessions the resident poll already covers (the visible ones); the background watch skips them.
      */
     polledSessionIds: () => ReadonlySet<string>;
@@ -135,6 +139,11 @@ export class DeliveryWatch {
      * still running.
      */
     private isPendingRound = false;
+    /**
+     * When a round last visited every watched Session, so a run of pending rounds still re-reads the rest on the
+     * settled cadence. Zero until the first round.
+     */
+    private lastFullRoundAt = 0;
 
     constructor(private readonly options: DeliveryWatchOptions) {}
 
@@ -169,6 +178,7 @@ export class DeliveryWatch {
         };
         // Widened explicitly: TypeScript does not see the assignment inside the callback and would narrow to `false`.
         let hasInFlight = false as boolean;
+        let isFullRound = true as boolean;
         try {
             if (!this.options.isEnabled()) return;
             const polled = this.options.polledSessionIds();
@@ -180,9 +190,25 @@ export class DeliveryWatch {
                 [...polled].flatMap((sessionId) => deliveryKeys(this.options.summaryOf(sessionId))),
             );
             const round: WatchRound = { covered, trackingHeads: new Map() };
+            const now = (this.options.now ?? Date.now)();
+            /**
+             * A pending round exists to catch a build or check that is about to fail, so it only revisits Sessions
+             * whose last summary is still running (or was never read). Re-deriving every other Session's local
+             * fingerprint costs a `git.summary` plus a tracking-ref read each, and production showed one stuck pending
+             * state anywhere holding all ~95 Sessions on the 60 second cadence (about 100 Git commands a minute, none
+             * of which changed anything). The rest wait for the settled cadence.
+             */
+            isFullRound =
+                !this.isPendingRound || now - this.lastFullRoundAt >= WATCH_SETTLED_DELAY_MS;
+            if (isFullRound) this.lastFullRoundAt = now;
             const sessionIds = this.options
                 .listSessions()
-                .filter((sessionId) => !polled.has(sessionId));
+                .filter((sessionId) => !polled.has(sessionId))
+                .filter((sessionId) => {
+                    if (isFullRound) return true;
+                    const summary = this.options.summaryOf(sessionId);
+                    return !summary || isInFlight(summary);
+                });
             await runAsBackgroundWork('delivery-watch', () =>
                 mapWithConcurrency(sessionIds, WATCH_CONCURRENCY, async (sessionId) => {
                     try {
@@ -202,7 +228,7 @@ export class DeliveryWatch {
             this.isRunning = false;
             this.options.logger.write('debug', logEventCatalog.projectStatus.watch, {
                 durationMs: performance.now() - startedAt,
-                fields: { ...outcomes, inFlight: hasInFlight },
+                fields: { ...outcomes, inFlight: hasInFlight, fullRound: isFullRound },
             });
             this.isPendingRound = hasInFlight;
             this.schedule(hasInFlight ? WATCH_PENDING_DELAY_MS : WATCH_SETTLED_DELAY_MS);

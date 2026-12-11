@@ -1,8 +1,6 @@
 import type {
-    AppSettings,
     GitSummary,
     PullRequestUnavailable,
-    ServerEvent,
     SessionPullRequest,
     SessionPullRequests,
     SessionRecord,
@@ -15,8 +13,6 @@ import {
     runAsBackgroundWork,
     runBackgroundUnlessLoaded,
 } from '../../observability/background-work';
-import type { BackgroundLoadGate } from '../../observability/machine-load';
-import type { AgentEnvironment } from '../agents';
 import { defaultAgentEnvironment } from '../agents';
 import type { CaxriDatabase } from '../db';
 import type { ExternalStatusRunner } from '../external-status';
@@ -49,9 +45,10 @@ import {
     wasMergedBefore,
     wasSettledBefore,
 } from './session-pull-request-entries';
-import type { PullRequestTtlOverrides } from './session-pull-request-limits';
+import type { SessionPullRequestServiceOptions } from './session-pull-request-limits';
 import {
     BRANCH_DISCOVERY_JSON_FIELDS,
+    dormantDeferral,
     DormantSweeps,
     FAILURE_TTL_MS,
     FORCED_RECORD_MAX_AGE_MS,
@@ -71,46 +68,6 @@ import {
     selectBranchPullRequest,
 } from './session-pull-request-parse';
 import { VercelDeploymentStore } from './vercel';
-
-export interface SessionPullRequestServiceOptions extends PullRequestTtlOverrides {
-    agentEnvironment?: AgentEnvironment;
-    emit?: (event: ServerEvent) => void;
-    /**
-     * Reads `projectStatus.ignoredChecks` so the sidebar's CI badge aggregates exactly the checks the Status panel
-     * shows. Without it the two surfaces would disagree the moment a user ignores a permanently failing job.
-     */
-    settings?: () => AppSettings;
-    /**
-     * Server-wide pull-request projection shared with the Status panel, the status bar, and Source Control.
-     */
-    github?: GitHubPullRequestStore;
-    now?: () => number;
-    /**
-     * Load gate for the stale-entry sweep a snapshot starts. Defaults to the machine-wide monitor; injected by tests.
-     */
-    load?: BackgroundLoadGate;
-    /**
-     * Hears each Session whose resolved pull request changed lifecycle state or identity, with the previous projection
-     * (absent the first time this Server Core resolved the Session, so a pull request that was already merged before
-     * Caxri started never reads as a fresh merge). Called synchronously after the projection is stored; a throwing
-     * listener never fails the sweep.
-     */
-    onPullRequestChanged?: (
-        sessionId: string,
-        previous: SessionPullRequest | undefined,
-        next: SessionPullRequest | undefined,
-    ) => void;
-    /**
-     * Reads the Session's transcript clues, shared with every other clue consumer so a transcript is scanned once.
-     * Without it the Service scans through a private reader.
-     */
-    sessionContext?: (session: SessionRecord) => Promise<SessionTranscriptContext>;
-    /**
-     * Server-wide Vercel projection shared with the Status panel, so one production query serves every Session pointing
-     * at the same repository.
-     */
-    vercel?: VercelDeploymentStore;
-}
 
 type SessionPullRequestDatabase = Pick<
     CaxriDatabase,
@@ -233,10 +190,12 @@ export class SessionPullRequestService {
             for (const sessionId of this.forcedSessionIds)
                 if (!liveIds.has(sessionId)) this.forcedSessionIds.delete(sessionId);
             const lookup = bulkTerminalLookup(this.database);
-            const due = this.dormantSweeps.select(sessions, this.now(), (session) => {
-                const entry = this.currentEntry(session, lookup);
-                return !this.forcedSessionIds.has(session.id) && !!entry && !entry.unavailable;
-            });
+            const due = this.dormantSweeps.select(sessions, this.now(), (session) =>
+                dormantDeferral(
+                    this.forcedSessionIds.has(session.id),
+                    this.currentEntry(session, lookup),
+                ),
+            );
             await mapWithConcurrency(due, MAX_CONCURRENT_LOOKUPS, async (session) => {
                 const { isJoined, update } = await this.runUpdate(session);
                 if (!isJoined && update.lookedUp) lookups += 1;
