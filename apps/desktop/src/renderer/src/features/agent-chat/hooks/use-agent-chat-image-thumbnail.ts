@@ -7,6 +7,7 @@ import {
 import type { Query } from '@tanstack/react-query';
 import { useQuery } from '@tanstack/react-query';
 
+import { bulkReadQueue } from '../../../lib/bulk-read/bulk-read-queue';
 import { caxri } from '../../../lib/caxri';
 import { caxriQueryKey } from '../../../queries/client';
 import { agentChatImageThumbnail } from '../attachments/agent-chat-images';
@@ -46,7 +47,7 @@ export function useAgentChatImageThumbnail(source: AgentChatImageSource | undefi
         queryKey: [...caxriQueryKey('agentChat.readImage', parameters), 'thumbnail'],
         queryFn: async ({ client, queryKey }) => {
             const image = settleAgentChatImageAnswer(
-                await caxri.request('agentChat.readImage', parameters),
+                await bulkReadQueue.run(() => caxri.request('agentChat.readImage', parameters)),
                 client.getQueryState(queryKey)?.dataUpdateCount ?? 0,
             );
             if (image && 'pending' in image) return image;
@@ -81,7 +82,7 @@ export function useAgentChatImageOriginal(
         queryKey: [...caxriQueryKey('agentChat.readImage', parameters), 'original'],
         queryFn: async ({ client, queryKey }) => {
             const image = settleAgentChatImageAnswer(
-                await caxri.request('agentChat.readImage', parameters),
+                await bulkReadQueue.run(() => caxri.request('agentChat.readImage', parameters)),
                 client.getQueryState(queryKey)?.dataUpdateCount ?? 0,
             );
             if (image && 'pending' in image) return image;
