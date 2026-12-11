@@ -19,9 +19,14 @@ import { dismissUsageNotice } from '../../usage/usage-notice-client';
  * day on every Client (`usage-notice-client`).
  */
 export function AgentChatCreditsNotice({
+    isPollPaused,
     isShown,
     terminalId,
 }: {
+    /**
+     * Stops the 2-second poll while the Chat is not on screen; a background Chat otherwise polls on its own Terminal.
+     */
+    isPollPaused: boolean;
     /**
      * Whether the strip has room for the row: no activity row and no "Edit from here" bar.
      */
@@ -33,7 +38,13 @@ export function AgentChatCreditsNotice({
     const { data: readout } = usePolledQuery(
         'terminal.agentUsage',
         { terminalId },
-        { label: 'terminal.agentUsage', intervalMs: 2_000, staleTime: 1_000, retry: false },
+        {
+            label: 'terminal.agentUsage',
+            intervalMs: 2_000,
+            isPaused: isPollPaused,
+            staleTime: 1_000,
+            retry: false,
+        },
     );
     const provider = readout?.provider;
     const notice = weeklyCreditsNotice(readout?.limit, now);

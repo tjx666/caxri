@@ -8,6 +8,18 @@ import type { WorkbenchComposedReadDiagnostic } from '@caxri/protocol';
 export const COMPOSED_READ_SLOW_BUDGET_MS = 250;
 
 /**
+ * A read at or above this is a stall rather than ordinary slowness, so it is reported every time.
+ */
+export const COMPOSED_READ_SEVERE_MS = 1_000;
+
+/**
+ * Minimum gap between two reports of ordinary slow reads. Production wrote ~13,800 warn records in 17 days, nearly all
+ * a steady 260 to 275 ms read of one machine; each already carried the cumulative `slowReadCount`, so the repeats only
+ * rotated real incidents out of the log. The counters keep the true volume.
+ */
+export const COMPOSED_READ_SLOW_REPORT_INTERVAL_MS = 10 * 60_000;
+
+/**
  * Every Nth Host-triggered read is reported even when fast, so the rate of Host `state.changed` amplification stays
  * visible in a log where every read is cheap. Fast local-only reads are never sampled; they are not the question.
  */
@@ -31,17 +43,20 @@ export interface ComposedReadSample {
 
 export interface ComposedReadMeterDependencies {
     createDiagnosticId?: () => string;
+    now?: () => number;
     reportDiagnostic: (diagnostic: WorkbenchComposedReadDiagnostic) => void;
 }
 
 /**
- * Counts this window's composed Workbench reads and reports the slow ones plus a periodic sample of Host-triggered
- * ones. The record carries only durations and counts: no Project, Session, path, or Host name.
+ * Counts this window's composed Workbench reads and reports the first slow one, stalls, a slow one per interval, plus a
+ * periodic sample of Host-triggered ones. The record carries only durations and counts: no Project, Session, path, or
+ * Host name.
  */
 export class ComposedReadMeter {
     private composedReadCount = 0;
     private hostChangeReadCount = 0;
     private slowReadCount = 0;
+    private lastSlowReportAt?: number;
 
     constructor(private readonly dependencies: ComposedReadMeterDependencies) {}
 
@@ -56,7 +71,14 @@ export class ComposedReadMeter {
             trigger === 'host-change' &&
             sample.connectedHostCount > 0 &&
             this.hostChangeReadCount % COMPOSED_READ_SAMPLE_EVERY === 0;
-        if (!isSlow && !isSampled) return;
+        const now = (this.dependencies.now ?? Date.now)();
+        const isSlowReported =
+            isSlow &&
+            (sample.totalMs >= COMPOSED_READ_SEVERE_MS ||
+                this.lastSlowReportAt === undefined ||
+                now - this.lastSlowReportAt >= COMPOSED_READ_SLOW_REPORT_INTERVAL_MS);
+        if (!isSlowReported && !isSampled) return;
+        if (isSlowReported) this.lastSlowReportAt = now;
 
         const createDiagnosticId =
             this.dependencies.createDiagnosticId ?? (() => crypto.randomUUID());

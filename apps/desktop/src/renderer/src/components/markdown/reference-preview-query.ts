@@ -6,11 +6,13 @@ import type {
     TerminalReferencePreview,
 } from '@caxri/protocol';
 import { notifyListeners } from '@caxri/utils';
+import { useQuery } from '@tanstack/react-query';
 
 import { translate } from '../../i18n';
+import { bulkReadQueue } from '../../lib/bulk-read/bulk-read-queue';
 import { caxri } from '../../lib/caxri';
 import { pullRequestLinkState } from '../../lib/link-summary';
-import { queryClient, useCaxriQuery } from '../../queries/client';
+import { caxriQueryKey, queryClient } from '../../queries/client';
 import { invalidateTerminalReferencePreview } from '../../queries/invalidation-delivery';
 import { pushToast, tryCommand } from '../../stores/toasts';
 
@@ -135,17 +137,21 @@ export function useReferencePreview(
     terminalId: string | undefined,
     reference: PullRequestReference | undefined,
 ) {
-    return useCaxriQuery(
-        'terminal.reference.preview',
-        {
-            terminalId: terminalId ?? '',
-            reference: { kind: 'github', ...(reference ?? { owner: '', repo: '', number: 1 }) },
+    const parameters = {
+        terminalId: terminalId ?? '',
+        reference: {
+            kind: 'github' as const,
+            ...(reference ?? { owner: '', repo: '', number: 1 }),
         },
-        {
-            enabled: terminalId !== undefined && reference !== undefined,
-            refetchOnWindowFocus: true,
-            retry: false,
-            staleTime: (query) => referencePreviewStaleTime(query.state.data),
-        },
-    );
+    };
+    return useQuery({
+        queryKey: caxriQueryKey('terminal.reference.preview', parameters),
+        // Every link in a long transcript reads on mount; the shared queue keeps that burst inside the Server's budget.
+        queryFn: () =>
+            bulkReadQueue.run(() => caxri.request('terminal.reference.preview', parameters)),
+        enabled: terminalId !== undefined && reference !== undefined,
+        refetchOnWindowFocus: true,
+        retry: false,
+        staleTime: (query) => referencePreviewStaleTime(query.state.data),
+    });
 }

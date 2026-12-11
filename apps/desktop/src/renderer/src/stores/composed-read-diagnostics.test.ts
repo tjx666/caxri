@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import type { ComposedReadSample } from './composed-read-diagnostics';
 import {
     COMPOSED_READ_SAMPLE_EVERY,
+    COMPOSED_READ_SEVERE_MS,
     COMPOSED_READ_SLOW_BUDGET_MS,
+    COMPOSED_READ_SLOW_REPORT_INTERVAL_MS,
     ComposedReadMeter,
 } from './composed-read-diagnostics';
 
@@ -21,11 +23,13 @@ function sample(overrides: Partial<ComposedReadSample> = {}): ComposedReadSample
 
 function meter() {
     const reported: unknown[] = [];
+    const clock = { now: 0 };
     const instance = new ComposedReadMeter({
         createDiagnosticId: () => 'id',
+        now: () => clock.now,
         reportDiagnostic: (diagnostic) => reported.push(diagnostic),
     });
-    return { instance, reported };
+    return { clock, instance, reported };
 }
 
 describe('ComposedReadMeter', () => {
@@ -89,5 +93,25 @@ describe('ComposedReadMeter', () => {
                 slowReadCount: 0,
             },
         ]);
+    });
+
+    it('reports repeated ordinary slow reads once per interval and every stall, keeping the counters', () => {
+        const { clock, instance, reported } = meter();
+        const slow = sample({ totalMs: 270 });
+        instance.record(slow);
+        for (let index = 0; index < 20; index += 1) {
+            clock.now += 1_000;
+            instance.record(slow);
+        }
+        expect(reported).toHaveLength(1);
+
+        clock.now += COMPOSED_READ_SLOW_REPORT_INTERVAL_MS;
+        instance.record(slow);
+        expect(reported).toHaveLength(2);
+        expect(reported[1]).toMatchObject({ slowReadCount: 22 });
+
+        instance.record(sample({ totalMs: COMPOSED_READ_SEVERE_MS }));
+        instance.record(sample({ totalMs: COMPOSED_READ_SEVERE_MS }));
+        expect(reported).toHaveLength(4);
     });
 });

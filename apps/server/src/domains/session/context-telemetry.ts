@@ -25,6 +25,26 @@ interface ScanWindow {
     totalDurationMs: number;
 }
 
+/**
+ * A window whose slowest scan stayed under this keeps no per-Session record. Resets and non-`missing` failures are
+ * already written immediately, so a window is only worth its own record when a scan was slow.
+ */
+const QUIET_WINDOW_MAX_DURATION_MS = 250;
+
+/**
+ * Totals of the quiet windows folded together since `startedAt`. Production wrote ~3,900 per-Session windows per 73
+ * minutes, nearly all a single fast scan of a Session that a sidebar sweep touched once.
+ */
+interface QuietRollup {
+    bytesScanned: number;
+    readonly failures: Map<TranscriptScanFailureReason, number>;
+    maxDurationMs: number;
+    scans: number;
+    sessions: number;
+    startedAt: number;
+    totalDurationMs: number;
+}
+
 function newWindow(startedAt: number): ScanWindow {
     return {
         bytesScanned: 0,
@@ -56,6 +76,7 @@ function increment(
  */
 export class SessionContextTelemetry {
     private readonly windows = new Map<string, ScanWindow>();
+    private rollup?: QuietRollup;
 
     constructor(
         private readonly logger: StructuredLogger,
@@ -83,6 +104,10 @@ export class SessionContextTelemetry {
      * closed, so a burst followed by idling still reads as a burst (mirrors `GitSummaryTelemetry.publish`).
      */
     private publish(sessionId: string, window: ScanWindow): void {
+        if (window.maxDurationMs < QUIET_WINDOW_MAX_DURATION_MS) {
+            this.foldQuiet(window);
+            return;
+        }
         this.logger.write('info', logEventCatalog.sessionContext.scanWindow, {
             durationMs: window.lastEventAt - window.startedAt,
             fields: {
@@ -93,6 +118,45 @@ export class SessionContextTelemetry {
                 maxDurationMs: Math.round(window.maxDurationMs),
                 bytesScanned: window.bytesScanned,
                 ...countFields('failure', window.failures),
+            },
+        });
+    }
+
+    private foldQuiet(window: ScanWindow): void {
+        const now = this.now();
+        if (this.rollup && now - this.rollup.startedAt >= this.windowMs) this.publishRollup();
+        const rollup: QuietRollup = (this.rollup ??= {
+            bytesScanned: 0,
+            failures: new Map(),
+            maxDurationMs: 0,
+            scans: 0,
+            sessions: 0,
+            startedAt: now,
+            totalDurationMs: 0,
+        });
+        rollup.sessions += 1;
+        rollup.scans += window.scans;
+        rollup.totalDurationMs += window.totalDurationMs;
+        rollup.maxDurationMs = Math.max(rollup.maxDurationMs, window.maxDurationMs);
+        rollup.bytesScanned += window.bytesScanned;
+        for (const [reason, count] of window.failures.entries())
+            rollup.failures.set(reason, (rollup.failures.get(reason) ?? 0) + count);
+    }
+
+    private publishRollup(): void {
+        const rollup = this.rollup;
+        this.rollup = undefined;
+        if (!rollup) return;
+        this.logger.write('info', logEventCatalog.sessionContext.scanWindow, {
+            durationMs: this.now() - rollup.startedAt,
+            fields: {
+                scope: 'quietRollup',
+                sessions: rollup.sessions,
+                scans: rollup.scans,
+                totalDurationMs: Math.round(rollup.totalDurationMs),
+                maxDurationMs: Math.round(rollup.maxDurationMs),
+                bytesScanned: rollup.bytesScanned,
+                ...countFields('failure', rollup.failures),
             },
         });
     }
@@ -145,5 +209,7 @@ export class SessionContextTelemetry {
             this.windows.delete(sessionId);
             if (window) this.publish(sessionId, window);
         }
+        // A full flush is Server close: nothing will ever age the roll-up out, so write it now.
+        if (sessionIds === undefined) this.publishRollup();
     }
 }

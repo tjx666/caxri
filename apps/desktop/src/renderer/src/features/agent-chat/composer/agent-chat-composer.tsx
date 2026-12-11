@@ -405,6 +405,7 @@ export function AgentChatComposer({
                         isActivityInGoalRow={goalActivity !== undefined}
                         isContinuing={isContinuing}
                         isEditing={edit.isEditing}
+                        isOnScreen={isShown}
                         notice={
                             composerKeys.notice ??
                             sideChatNotice ??

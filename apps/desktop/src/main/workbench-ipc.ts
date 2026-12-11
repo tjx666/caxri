@@ -22,10 +22,7 @@ import type { BrowserWindow, WebContents } from 'electron';
 import { ipcMain } from 'electron';
 
 import type { createElectronIpcCommandAdapter } from './ipc-command-adapter';
-import {
-    rendererJankLogFields,
-    rendererJankLogLevel,
-} from './renderer-diagnostics/renderer-jank-log';
+import { RendererJankLogGate } from './renderer-diagnostics/renderer-jank-log';
 import {
     workbenchComposedReadLogFields,
     workbenchComposedReadLogLevel,
@@ -227,6 +224,7 @@ export function installWorkbenchIpc(options: WorkbenchIpcOptions): void {
                 },
             );
     });
+    const jankGate = new RendererJankLogGate();
     ipcMain.on(RENDERER_DIAGNOSTIC_CHANNEL, (event, rawDiagnostic: unknown) => {
         const role = senderRole(event.sender);
         if (!role) return;
@@ -370,11 +368,10 @@ export function installWorkbenchIpc(options: WorkbenchIpcOptions): void {
             return;
         }
         if (diagnostic.kind === 'renderer-jank') {
-            options
-                .logger()
-                ?.write(rendererJankLogLevel(diagnostic), logEventCatalog.renderer.jank, {
-                    fields: { ...rendererJankLogFields(diagnostic), window: rendererWindow },
-                });
+            for (const record of jankGate.admit(diagnostic, rendererWindow))
+                options
+                    .logger()
+                    ?.write(record.level, logEventCatalog.renderer.jank, { fields: record.fields });
             return;
         }
         const {

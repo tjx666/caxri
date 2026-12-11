@@ -24,6 +24,7 @@ import type { ExternalStatusRunner } from '../external-status';
 import { delegatedCost, sessionCostWithDelegated } from './delegated-cost';
 import { UsageKeyIndex } from './key-index';
 import { LedgerReadThrottle, scanLogLevel } from './ledger-read-throttle';
+import { ledgerReference, MAX_SYNC_PASSES, SessionRowSync } from './ledger-sync/session-row-sync';
 import { LiveAgentUsage } from './live-usage';
 import { PlanLimitRefresh } from './plan-limit-refresh';
 import { ModelPricing } from './pricing';
@@ -44,10 +45,6 @@ import { UsageNoticeDismissals } from './usage-notice-dismissals';
 import { waitBriefly } from './wait-briefly';
 
 const PROVIDER_IDS = new Set<string>(agentProviderIds);
-/**
- * Passes one sync makes: the second rescans the transcripts the first found to be copies of a source it indexed later.
- */
-const MAX_SYNC_PASSES = 2;
 
 export interface UsageServiceOptions {
     database: CaxriDatabase;
@@ -82,10 +79,6 @@ export interface UsageServiceOptions {
 
 type ScanOutcome = 'scanned' | 'unchanged' | 'unavailable' | 'failed';
 
-function ledgerReference(row: Pick<AgentSessionUsageRow, 'provider' | 'agentSessionId'>): string {
-    return `ledger:${row.provider}:${row.agentSessionId}`;
-}
-
 function outsideReference(row: Pick<ExternalAgentUsageRow, 'provider' | 'transcriptId'>): string {
     return `outside:${row.provider}:${row.transcriptId}`;
 }
@@ -109,6 +102,7 @@ export class UsageService {
     private ledgerPendingScans = 0;
     private hasSyncedLedger = false;
     private readonly ledgerReads: LedgerReadThrottle;
+    private readonly sessionRows: SessionRowSync;
     private readonly claudeMisses: ClaudeTranscriptMisses = new Map();
     private keyIndex?: UsageKeyIndex;
     /**
@@ -127,6 +121,16 @@ export class UsageService {
             ledger: options.database.agentSessionUsage,
             now: () => this.now(),
             sync: () => waitBriefly(this.syncs.run('ledger', () => this.syncLedger())),
+        });
+        this.sessionRows = new SessionRowSync({
+            database: options.database,
+            now: () => this.now(),
+            createLocator: () =>
+                new UsageTranscriptLocator(options.environment, this.claudeMisses, () =>
+                    this.now(),
+                ),
+            syncRow: (row, locator) => this.syncRow(row, locator),
+            staleRows: this.staleLedgerRows,
         });
         this.pricing = new ModelPricing({
             userDataPath: options.userDataPath,
@@ -247,7 +251,9 @@ export class UsageService {
                 const worker = async () => {
                     for (let row = queue.shift(); row; row = queue.shift()) {
                         // eslint-disable-next-line no-await-in-loop -- each worker parses one transcript at a time
-                        outcomes[await this.syncRow(row, locator)] += 1;
+                        const outcome = await this.syncRow(row, locator);
+                        if (outcome !== 'failed') this.sessionRows.markSynced(row);
+                        outcomes[outcome] += 1;
                         this.ledgerPendingScans = Math.max(0, this.ledgerPendingScans - 1);
                     }
                 };
@@ -518,13 +524,13 @@ export class UsageService {
     }
 
     /**
-     * One Session's all-time Agent spend for its sidebar card. Waits briefly for the ledger sync like a report does,
-     * but reads only that Session's rows and builds no report. `costUsd` is absent when the Session's own ledger rows
-     * hold no usage (unknown, not free); `delegated*` carry what the Sessions it delegated to cost, when any has
-     * usage.
+     * One Session's all-time Agent spend for its sidebar card. Waits briefly for a sync of only that Session's rows
+     * (and its delegates'), not the whole ledger, and builds no report. `costUsd` is absent when the Session's own
+     * ledger rows hold no usage (unknown, not free); `delegated*` carry what the Sessions it delegated to cost, when
+     * any has usage.
      */
     async sessionCost(sessionId: string): Promise<SessionCost | null> {
-        await Promise.all([this.loadPricing(), this.ledgerReads.read()]);
+        await Promise.all([this.loadPricing(), this.sessionRows.syncTree(sessionId)]);
         return sessionCostWithDelegated(this.options.database, sessionId, (model) =>
             this.pricing.priceOf(model),
         );
@@ -532,15 +538,18 @@ export class UsageService {
 
     /**
      * What the Sessions one Session delegated to cost, for its Delegated Sessions strip. `isScanPending` is true when
-     * the ledger scan was still running after the brief wait, so the Client asks again instead of trusting an empty
-     * answer.
+     * the sync of those rows was still running after the brief wait, so the Client asks again instead of trusting an
+     * empty answer.
      */
     async delegationSummary(sessionId: string): Promise<DelegationCostSummary> {
-        await Promise.all([this.loadPricing(), this.ledgerReads.read()]);
+        const [, isScanPending] = await Promise.all([
+            this.loadPricing(),
+            this.sessionRows.syncTree(sessionId),
+        ]);
         const summary = delegatedCost(this.options.database, sessionId, (model) =>
             this.pricing.priceOf(model),
         );
-        return { ...summary, isScanPending: this.syncs.has('ledger') };
+        return { ...summary, isScanPending };
     }
 
     /**

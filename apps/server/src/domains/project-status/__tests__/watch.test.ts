@@ -223,6 +223,55 @@ describe('DeliveryWatch cadence', () => {
         expect(timers.at(-1)!.delayMs).toBe(60_000);
         watch.dispose();
     });
+
+    it('revisits only running Sessions on the pending cadence and everyone on the settled cadence', async () => {
+        const timers: Array<{ callback: () => void; delayMs: number }> = [];
+        const visited: string[][] = [];
+        let current: string[] = [];
+        let clock = settledAt;
+        const summaries: Record<string, ProjectStatusSummary | undefined> = {
+            running: entry('pending').value,
+            settled: entry('success').value,
+            unread: undefined,
+        };
+        const watch = new DeliveryWatch({
+            clearTimer: () => {},
+            isEnabled: () => true,
+            listSessions: () => ['running', 'settled', 'unread'],
+            logger: await logger(),
+            now: () => clock,
+            polledSessionIds: () => new Set(),
+            setTimer: (callback, delayMs) => {
+                timers.push({ callback, delayMs });
+                return { unref: () => {} } as unknown as NodeJS.Timeout;
+            },
+            summaryOf: (sessionId) => summaries[sessionId],
+            watchSession: (sessionId): Promise<WatchOutcome> => {
+                current.push(sessionId);
+                return Promise.resolve('fresh');
+            },
+        });
+        const runRound = async (advanceMs: number): Promise<void> => {
+            clock += advanceMs;
+            current = [];
+            const armed = timers.length;
+            timers.at(-1)!.callback();
+            await vi.waitFor(() => expect(timers).toHaveLength(armed + 1));
+            visited.push(current);
+        };
+        watch.start();
+        await runRound(0);
+        await runRound(60_000);
+        await runRound(60_000);
+        await runRound(60_000);
+        expect(visited).toEqual([
+            ['running', 'settled', 'unread'],
+            ['running', 'unread'],
+            ['running', 'unread'],
+            ['running', 'settled', 'unread'],
+        ]);
+        watch.dispose();
+    });
 });
 
 const dormancyNow = 10 * DORMANT_AFTER_MS;

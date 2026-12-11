@@ -43,7 +43,7 @@ import type {
     SessionStateRow,
     SessionStateUnchangedWrite,
 } from './session-state-row';
-import { parseSessionState, stateRowColumns } from './session-state-row';
+import { defaultSessionState, parseSessionState, stateRowColumns } from './session-state-row';
 import {
     defaultSessionPaneLayout,
     reconcileOwnedTerminalTabs,
@@ -92,27 +92,20 @@ export class SessionsModel {
     }
 
     private defaultState(sessionId: string, terminalIds: readonly string[]): SessionState {
-        const session = this.database
-            .select({
-                projectId: sessions.projectId,
-                workbenchRootProjectId: sessions.workbenchRootProjectId,
-            })
-            .from(sessions)
-            .where(eq(sessions.id, sessionId))
-            .get();
-        return {
-            sessionId,
-            // No stored row to be stale against, so the first write must declare `0`.
-            revision: 0,
-            workbenchRootProjectId: session?.workbenchRootProjectId ?? session?.projectId ?? '',
-            desiredSecondarySidebarViewContainerId: 'caxri.files',
-            paneLayout: defaultSessionPaneLayout(terminalIds),
-        };
+        return defaultSessionState(this.database, sessionId, terminalIds);
     }
 
-    private readState(row: SessionStateRow, terminalIds?: readonly string[]): SessionState {
+    private readState(
+        row: SessionStateRow,
+        terminalIds?: readonly string[],
+        isShared = false,
+    ): SessionState {
         const ownedTerminalIds = terminalIds ?? orderedTerminalIds(this.database, row.sessionId);
-        const parsed = parseSessionState(row, () => defaultSessionPaneLayout(ownedTerminalIds));
+        const parsed = parseSessionState(
+            row,
+            () => defaultSessionPaneLayout(ownedTerminalIds),
+            isShared,
+        );
         if ('state' in parsed) {
             const paneLayout = reconcileOwnedTerminalTabs(
                 parsed.state.paneLayout,
@@ -527,6 +520,9 @@ export class SessionsModel {
     /**
      * Loads every 1:1 Session state row in the same stable order as {@link list}. `isActiveOnly` leaves archived
      * Sessions out in SQL, neither parsed nor repaired, so the cost follows the Workbench.
+     *
+     * Unchanged states are shared, deeply frozen instances from the parse cache (see `parseSessionState`): treat the
+     * result as read-only and copy before editing.
      */
     listStates(
         terminalIdsBySession = orderedTerminalIdsBySession(this.database),
@@ -540,7 +536,7 @@ export class SessionsModel {
             .orderBy(asc(sessions.createdAt), asc(sessions.id))
             .all();
         return rows.map((row) =>
-            this.readState(row, terminalIdsBySession.get(row.sessionId) ?? []),
+            this.readState(row, terminalIdsBySession.get(row.sessionId) ?? [], true),
         );
     }
 

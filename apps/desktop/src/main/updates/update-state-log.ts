@@ -25,3 +25,21 @@ export function updateStateLogFields(state: UpdateState): Record<string, number 
         }),
     };
 }
+
+/**
+ * Returns the fields to log for `state`, or `undefined` when they equal the previous logged state. Every focus-driven
+ * update check that finds nothing re-announces `up-to-date`; production wrote 995 identical records in 17 days between
+ * 38 real transitions. A transition keeps its record, and a repeat adds nothing the earlier one does not say.
+ */
+export function createUpdateStateLogGate(): (
+    state: UpdateState,
+) => Record<string, number | string | null> | undefined {
+    let previous: string | undefined;
+    return (state) => {
+        const fields = updateStateLogFields(state);
+        const key = JSON.stringify(fields);
+        if (key === previous) return;
+        previous = key;
+        return fields;
+    };
+}

@@ -1,4 +1,11 @@
-import type { PullRequestUnavailable, SessionPullRequest } from '@caxri/protocol';
+import type {
+    PullRequestUnavailable,
+    SessionPullRequest,
+    SessionRecord,
+    TerminalRecord,
+} from '@caxri/protocol';
+
+import { agentProviderStateRoot } from '../agents';
 
 /**
  * Entry shapes the Session pull-request service caches, and the pure predicates over them, split out so the service
@@ -84,4 +91,38 @@ export function wasSettledBefore(
 ): boolean {
     const settledAt = value?.closedAt ?? value?.mergedAt;
     return isSettled(value) && settledAt !== undefined && settledAt < createdAt;
+}
+
+export type TerminalLookup = (terminalId: string) => TerminalRecord | undefined;
+
+/**
+ * Root and in-place Agent rebinding invalidate pull request discovery without changing the cached PR's TTL, so each
+ * stored projection carries the key of the binding it was computed for.
+ *
+ * A NUL-joined key rather than `JSON.stringify`: the key is rebuilt for every Session on each snapshot, and none of
+ * these fields (paths, ids, provider names) can contain NUL.
+ */
+export function sessionDiscoveryContext(session: SessionRecord, lookup: TerminalLookup): string {
+    const terminal = session.primaryAgentTerminalId
+        ? lookup(session.primaryAgentTerminalId)
+        : undefined;
+    return [
+        session.rootPath,
+        session.workbenchRootProjectId,
+        session.primaryAgentTerminalId,
+        terminal?.provider,
+        terminal?.agentSessionId,
+        terminal ? agentProviderStateRoot(terminal) : undefined,
+    ].join('\u{0}');
+}
+
+/**
+ * One `terminals` read for a pass over every Session. The per-Session `getTerminal` it replaces cost ~30 µs a call,
+ * which is 60 ms of synchronous event-loop time for 2,000 Sessions on every snapshot poll.
+ */
+export function bulkTerminalLookup(database: {
+    listTerminals(): readonly TerminalRecord[];
+}): TerminalLookup {
+    const terminals = new Map(database.listTerminals().map((terminal) => [terminal.id, terminal]));
+    return (id) => terminals.get(id);
 }

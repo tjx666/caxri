@@ -20,6 +20,7 @@ export function AgentChatComposerNotices({
     isActivityInGoalRow,
     isContinuing,
     isEditing,
+    isOnScreen,
     notice,
     onCompact,
     onContinueInNewChat,
@@ -35,6 +36,11 @@ export function AgentChatComposerNotices({
     isActivityInGoalRow: boolean;
     isContinuing: boolean;
     isEditing: boolean;
+    /**
+     * Whether the Chat is on screen in the active pane. A kept-alive Chat in the background stops polling the plan
+     * usage its alerts read.
+     */
+    isOnScreen: boolean;
     notice: string | undefined;
     onCompact: (() => void) | undefined;
     onContinueInNewChat: () => void;
@@ -66,8 +72,16 @@ export function AgentChatComposerNotices({
                 onContinueInNewChat={onContinueInNewChat}
                 terminalId={terminalId}
             />
-            <AgentChatCreditsNotice isShown={hasStripRoom} terminalId={terminalId} />
-            <AgentChatPlanPaceAlert isShown={hasStripRoom} terminalId={terminalId} />
+            <AgentChatCreditsNotice
+                isPollPaused={!isOnScreen}
+                isShown={hasStripRoom}
+                terminalId={terminalId}
+            />
+            <AgentChatPlanPaceAlert
+                isPollPaused={!isOnScreen}
+                isShown={hasStripRoom}
+                terminalId={terminalId}
+            />
         </>
     );
 }

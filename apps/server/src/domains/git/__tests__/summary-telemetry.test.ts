@@ -89,6 +89,39 @@ describe('GitSummaryTelemetry', () => {
         expect(windows.map((call) => call[2]?.fields?.refreshes)).toEqual([8]);
     });
 
+    it('folds quiet windows of many Sessions into one roll-up and keeps evidence windows per Session', () => {
+        const { advance, fields, telemetry, writesOf } = createTelemetry(60_000);
+        const cached = { ...fields, commandCount: 0 };
+        for (const id of ['a', 'b', 'c']) {
+            telemetry.recordProduced(`session-${id}`, summary(), 2, cached);
+            // The first production of a Session is a state transition and keeps its own window.
+            telemetry.recordProduced(`session-${id}`, summary(), 2, cached);
+        }
+        advance(120_000);
+        telemetry.recordProduced('session-a', summary(), 2, cached);
+        telemetry.recordProduced('session-b', summary(), 2, cached);
+        // A slow window is evidence and keeps its own record.
+        telemetry.recordProduced('session-c', summary(), 900, cached);
+        advance(120_000);
+        telemetry.flush();
+
+        const all = writesOf('git.refresh_summary');
+        expect(all.filter((record) => record.fields.scope === undefined)).toHaveLength(4);
+        const windows = all.slice(3);
+        const rollup = windows.filter((record) => record.fields.scope === 'quietRollup');
+        expect(rollup).toHaveLength(1);
+        expect(rollup[0]?.fields).toMatchObject({
+            sessions: 2,
+            refreshes: 2,
+            requesterRenderer: 2,
+        });
+        expect(windows.filter((record) => record.fields.scope === undefined)).toHaveLength(1);
+        expect(windows.find((record) => record.fields.scope === undefined)?.fields).toMatchObject({
+            sessionId: 'session-c',
+            maxDurationMs: 900,
+        });
+    });
+
     it('keeps a changed result at info and drops repeats to debug', () => {
         const { fields, telemetry, writesOf } = createTelemetry();
         telemetry.recordProduced('session-a', summary(), 10, fields);

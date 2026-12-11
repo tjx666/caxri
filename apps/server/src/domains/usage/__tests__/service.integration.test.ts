@@ -133,13 +133,22 @@ describe('UsageService', () => {
         const id = (prefix: string) => `${prefix}-2c3d-4e5f-8a9b-1c2d3e4f5a6b`;
         const syncSpy = (service: UsageService) =>
             vi.spyOn(service as unknown as { syncLedger(): Promise<void> }, 'syncLedger');
+        const rowSyncSpy = (service: UsageService) =>
+            vi.spyOn(
+                (
+                    service as unknown as {
+                        sessionRows: { syncRows(rows: unknown[]): Promise<void> };
+                    }
+                ).sessionRows,
+                'syncRows',
+            );
 
-        it('runs one ledger pass for sequential reads inside the interval, and another after it', async () => {
+        it("syncs a Session's rows once for sequential reads inside the interval, and again after it", async () => {
             const { service, writeTranscript, bind, clock } = await setup();
             const agentSessionId = id('5b6a1f8e');
             await writeTranscript(agentSessionId, claudeLine('m1', 100, PRICED));
             const sessionId = bind(agentSessionId);
-            const spy = syncSpy(service);
+            const spy = rowSyncSpy(service);
 
             const first = await service.sessionCost(sessionId);
             await service.sessionCost(sessionId);
@@ -173,6 +182,61 @@ describe('UsageService', () => {
             const cost = await service.sessionCost(secondSession);
 
             expect(cost?.costUsd).toBeGreaterThan(0);
+        });
+
+        /**
+         * Production logs: a full ledger pass over ~3,700 rows ran 2 to 30 seconds, and every per-Session read that
+         * arrived meanwhile waited the full one-second report budget on it (p50 1000 ms for the Delegated Sessions
+         * strip).
+         */
+        it('does not wait on a running full ledger pass', async () => {
+            const { service, writeTranscript, bind } = await setup();
+            const agentSessionId = id('9b6a1f8e');
+            await writeTranscript(agentSessionId, claudeLine('m1', 100, PRICED));
+            const sessionId = bind(agentSessionId);
+            vi.spyOn(
+                service as unknown as { syncLedger(): Promise<void> },
+                'syncLedger',
+            ).mockImplementation(() => new Promise<void>(() => {}));
+            // The hung pass never settles, so the report is left pending on purpose.
+            void service.report({ timeZone: 'UTC', range: 'all', scope: 'caxri' });
+
+            const startedAt = performance.now();
+            const cost = await service.sessionCost(sessionId);
+            const summary = await service.delegationSummary(sessionId);
+
+            expect(performance.now() - startedAt).toBeLessThan(500);
+            expect(cost?.costUsd).toBeGreaterThan(0);
+            expect(summary.isScanPending).toBe(false);
+        });
+
+        it('never starts a full ledger pass for a per-Session read', async () => {
+            const { service, writeTranscript, bind } = await setup();
+            const agentSessionId = id('ab6a1f8e');
+            await writeTranscript(agentSessionId, claudeLine('m1', 100, PRICED));
+            const sessionId = bind(agentSessionId);
+            const spy = syncSpy(service);
+
+            await service.sessionCost(sessionId);
+            await service.delegationSummary(sessionId);
+
+            expect(spy).not.toHaveBeenCalled();
+        });
+
+        it('shares one row sync between concurrent reads', async () => {
+            const { service, writeTranscript, bind } = await setup();
+            const agentSessionId = id('bb6a1f8e');
+            await writeTranscript(agentSessionId, claudeLine('m1', 100, PRICED));
+            const sessionId = bind(agentSessionId);
+            const spy = rowSyncSpy(service);
+
+            await Promise.all([
+                service.sessionCost(sessionId),
+                service.delegationSummary(sessionId),
+                service.sessionCost(sessionId),
+            ]);
+
+            expect(spy).toHaveBeenCalledTimes(1);
         });
 
         it('always syncs for the Usage report', async () => {

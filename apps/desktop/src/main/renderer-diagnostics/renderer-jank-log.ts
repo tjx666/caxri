@@ -53,3 +53,107 @@ export function rendererJankLogFields(diagnostic: RendererJankDiagnostic): LogFi
         ...(frames.length > 0 && { frames: frames.join(';') }),
     };
 }
+
+/**
+ * A batch whose slowest sample stays below this keeps no record of its own: it is the ordinary 100 to 600 ms Session
+ * switch that production logged 10,300 times in 17 days (about 6,300 of them a 300 to 600 ms switch), so the batches
+ * rotated every genuine stall out of the log. Their count and worst case are kept in the window aggregate.
+ */
+const NOTABLE_BATCH_MS = 600;
+
+/**
+ * How long ordinary batches accumulate before one aggregate record is written.
+ */
+const JANK_WINDOW_MS = 10 * 60_000;
+
+interface JankWindow {
+    batches: number;
+    frames: number;
+    maxFrameMs: number;
+    maxSwitchMs: number;
+    startedAt: number;
+    switches: number;
+    totalSwitchMs: number;
+}
+
+export interface RendererJankLogRecord {
+    fields: LogFields;
+    level: 'info' | 'warn';
+}
+
+/**
+ * Decides which Renderer jank batches are written individually. A batch with a sample at or above
+ * {@link NOTABLE_BATCH_MS} (and every `warn` batch) keeps its full record. Anything milder only feeds a per-window
+ * aggregate (`code: RENDERER_JANK_WINDOW`) written when the first batch after the window elapsed arrives, so an idle
+ * app writes nothing and a busy one writes at most one line per ten minutes per Renderer window.
+ */
+export class RendererJankLogGate {
+    private readonly windows = new Map<string, JankWindow>();
+
+    constructor(
+        private readonly windowMs = JANK_WINDOW_MS,
+        private readonly now: () => number = Date.now,
+    ) {}
+
+    private summarize(window: JankWindow, now: number, windowName: string): RendererJankLogRecord {
+        return {
+            level: 'info',
+            fields: {
+                code: 'RENDERER_JANK_WINDOW',
+                windowMs: now - window.startedAt,
+                batches: window.batches,
+                switches: window.switches,
+                totalSwitchMs: window.totalSwitchMs,
+                maxSwitchMs: window.maxSwitchMs,
+                frames: window.frames,
+                maxFrameMs: window.maxFrameMs,
+                window: windowName,
+            },
+        };
+    }
+
+    /**
+     * Returns the records to write for one batch, in order.
+     */
+    admit(diagnostic: RendererJankDiagnostic, window: string): RendererJankLogRecord[] {
+        const records: RendererJankLogRecord[] = [];
+        const now = this.now();
+        const open = this.windows.get(window);
+        if (open && now - open.startedAt >= this.windowMs) {
+            this.windows.delete(window);
+            records.push(this.summarize(open, now, window));
+        }
+        const slowest = Math.max(
+            0,
+            ...diagnostic.switches.map((sample) => sample.totalMs),
+            ...diagnostic.frames.map((frame) => frame.durationMs),
+        );
+        if (slowest >= NOTABLE_BATCH_MS) {
+            records.push({
+                level: rendererJankLogLevel(diagnostic),
+                fields: { ...rendererJankLogFields(diagnostic), window },
+            });
+            return records;
+        }
+        const current = this.windows.get(window) ?? {
+            batches: 0,
+            frames: 0,
+            maxFrameMs: 0,
+            maxSwitchMs: 0,
+            startedAt: now,
+            switches: 0,
+            totalSwitchMs: 0,
+        };
+        this.windows.set(window, current);
+        current.batches += 1;
+        current.frames += diagnostic.frames.length + diagnostic.omittedFrameCount;
+        current.switches += diagnostic.switches.length + diagnostic.omittedSwitchCount;
+        for (const sample of diagnostic.switches) {
+            current.totalSwitchMs += sample.totalMs;
+            current.maxSwitchMs = Math.max(current.maxSwitchMs, sample.totalMs);
+        }
+        for (const frame of diagnostic.frames)
+            current.maxFrameMs = Math.max(current.maxFrameMs, frame.durationMs);
+        return records;
+    }
+}
