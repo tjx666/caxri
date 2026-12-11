@@ -1,4 +1,14 @@
+import type { ExternalAgentUsageRow } from '../db';
 import type { UsageRecord } from './record';
+
+/**
+ * The key an outside-Caxri transcript has in the index.
+ */
+export function outsideReference(
+    row: Pick<ExternalAgentUsageRow, 'provider' | 'transcriptId'>,
+): string {
+    return `outside:${row.provider}:${row.transcriptId}`;
+}
 
 /**
  * Which transcript holds a set of billed-unit digests, so a unit copied into several transcripts is counted by exactly

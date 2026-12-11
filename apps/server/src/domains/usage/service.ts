@@ -22,8 +22,9 @@ import {
 import type { AgentSessionUsageRow, CaxriDatabase, ExternalAgentUsageRow } from '../db';
 import type { ExternalStatusRunner } from '../external-status';
 import { delegatedCost, sessionCostWithDelegated } from './delegated-cost';
-import { UsageKeyIndex } from './key-index';
+import { outsideReference, UsageKeyIndex } from './key-index';
 import { LedgerReadThrottle, scanLogLevel } from './ledger-read-throttle';
+import { DormantRows } from './ledger-sync/dormant-rows';
 import { ledgerReference, MAX_SYNC_PASSES, SessionRowSync } from './ledger-sync/session-row-sync';
 import { LiveAgentUsage } from './live-usage';
 import { PlanLimitRefresh } from './plan-limit-refresh';
@@ -79,10 +80,6 @@ export interface UsageServiceOptions {
 
 type ScanOutcome = 'scanned' | 'unchanged' | 'unavailable' | 'failed';
 
-function outsideReference(row: Pick<ExternalAgentUsageRow, 'provider' | 'transcriptId'>): string {
-    return `outside:${row.provider}:${row.transcriptId}`;
-}
-
 /**
  * Owns the usage ledger: records Agent Session bindings, keeps each content-free usage aggregate in step with its
  * transcript files, resolves pull request outcomes in the background, and builds reports on demand. Nothing runs until
@@ -104,6 +101,7 @@ export class UsageService {
     private readonly ledgerReads: LedgerReadThrottle;
     private readonly sessionRows: SessionRowSync;
     private readonly claudeMisses: ClaudeTranscriptMisses = new Map();
+    private readonly dormantRows = new DormantRows(() => this.now());
     private keyIndex?: UsageKeyIndex;
     /**
      * Rows invalidated by {@link UsageKeyIndex.store} that the running sync still has to rescan.
@@ -243,8 +241,10 @@ export class UsageService {
             failed: 0,
         };
         let rescans = 0;
-        let queue = [...rows];
-        this.ledgerPendingScans = queue.length;
+        // Rows the previous pass found unable to change are not located or stat-ed again; see `DormantRows`.
+        let queue = this.dormantRows.due(rows);
+        const dueRows = queue.length;
+        this.ledgerPendingScans = dueRows;
         try {
             for (let pass = 0; pass < MAX_SYNC_PASSES && queue.length > 0; pass++) {
                 this.staleLedgerRows.clear();
@@ -253,6 +253,7 @@ export class UsageService {
                         // eslint-disable-next-line no-await-in-loop -- each worker parses one transcript at a time
                         const outcome = await this.syncRow(row, locator);
                         if (outcome !== 'failed') this.sessionRows.markSynced(row);
+                        this.dormantRows.record(row, outcome);
                         outcomes[outcome] += 1;
                         this.ledgerPendingScans = Math.max(0, this.ledgerPendingScans - 1);
                     }
@@ -277,6 +278,7 @@ export class UsageService {
             fields: {
                 skippedByInterval: this.ledgerReads.skippedReads,
                 rows: rows.length,
+                skippedDormant: rows.length - dueRows,
                 ...outcomes,
                 rescans,
                 isFirst,
