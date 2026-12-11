@@ -322,3 +322,66 @@ export async function discoverAgentActions(
         partial: isPartial || actions.length > MAX_DISCOVERED_ACTIONS,
     };
 }
+
+/**
+ * How long a discovery scan answers later menu opens. The scan walks every skill and command root and reads each
+ * frontmatter, which measured 0.5 s typically and 5 to 20 s when the disk is busy. A skill file created or edited
+ * outside Caxri shows up within this window; Caxri itself never writes these files.
+ */
+export const ACTION_DISCOVERY_TTL_MS = 10_000;
+
+/**
+ * Bounds memory: one entry per (provider, cwd, Project root) a Chat has asked about recently.
+ */
+const MAX_CACHED_DISCOVERIES = 32;
+
+interface Entry<Value> {
+    at: number;
+    /**
+     * Identifies this scan so a failure removes only its own entry, never a newer one for the same key.
+     */
+    token: number;
+    value: Promise<Value>;
+}
+
+/**
+ * Remembers one discovery scan per key for {@link ACTION_DISCOVERY_TTL_MS} and shares an in-flight scan between
+ * concurrent callers, so typing `/` repeatedly or several Chats opening their menus scan the disk once. A failed scan
+ * is dropped at once rather than served again.
+ */
+export class ActionDiscoveryCache<Value> {
+    private readonly entries = new Map<string, Entry<Value>>();
+    private generation = 0;
+
+    constructor(
+        private readonly now: () => number = Date.now,
+        private readonly ttlMs: number = ACTION_DISCOVERY_TTL_MS,
+    ) {}
+
+    private async run(key: string, token: number, load: () => Promise<Value>): Promise<Value> {
+        try {
+            return await load();
+        } catch (error) {
+            if (this.entries.get(key)?.token === token) this.entries.delete(key);
+            throw error;
+        }
+    }
+
+    get(key: string, load: () => Promise<Value>): Promise<Value> {
+        const cached = this.entries.get(key);
+        if (cached && this.now() - cached.at < this.ttlMs) return cached.value;
+        const token = (this.generation += 1);
+        const entry: Entry<Value> = { at: this.now(), token, value: this.run(key, token, load) };
+        this.entries.delete(key);
+        this.entries.set(key, entry);
+        for (const oldest of this.entries.keys()) {
+            if (this.entries.size <= MAX_CACHED_DISCOVERIES) break;
+            this.entries.delete(oldest);
+        }
+        return entry.value;
+    }
+
+    clear(): void {
+        this.entries.clear();
+    }
+}

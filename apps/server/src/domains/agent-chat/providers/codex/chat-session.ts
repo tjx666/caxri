@@ -42,7 +42,7 @@ import { JsonRpcConnection } from '../../json-rpc-connection';
 import { startCodexReview } from '../../review/codex-review';
 import { forkCodexThread, revertCodexThread } from '../../rewind/codex-rewind';
 import { CodexSideQuestions } from '../../side-question/codex-side-question';
-import { readCodexSkills } from '../../skills/codex-skills';
+import { CodexSkillsReader } from '../../skills/codex-skills';
 import { ChatShellToolSignals, observeCodexCommand } from '../../worktree/shell-tool-signals';
 import type { CodexThreadSettings } from './chat-types';
 import { CodexComputerUseBindings } from './computer-use';
@@ -89,7 +89,8 @@ class CodexChatSession implements AgentChatProviderSession {
     private readonly shellTools: ChatShellToolSignals;
     private readonly sideQuestions = new CodexSideQuestions();
     private readonly usageLimits = new CodexUsageLimits();
-    readonly readSkills = () => readCodexSkills(this.connection, this.options.cwd);
+    private readonly skills = new CodexSkillsReader();
+    readonly readSkills = () => this.skills.readSkills(this.connection, this.options.cwd);
 
     constructor(private readonly options: AgentChatSessionHost) {
         const opening = codexOpeningSettings(options);

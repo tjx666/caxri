@@ -8,11 +8,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ConfigService } from '../../config';
 import type { CaxriDatabase } from '../../db';
-import { listAgentActions, readAgentAction, recordRecentAgentAction } from '../actions';
+import {
+    agentActionDiscoveryCache,
+    listAgentActions,
+    readAgentAction,
+    recordRecentAgentAction,
+} from '../actions';
 
 const temporaryDirectories: string[] = [];
 
 afterEach(async () => {
+    agentActionDiscoveryCache.clear();
     const pending = [...temporaryDirectories];
     temporaryDirectories.length = 0;
     await Promise.all(pending.map((directory) => rm(directory, { recursive: true, force: true })));
@@ -106,6 +112,50 @@ describe('listAgentActions', () => {
         expect(result.actions.some((action) => action.invocation === '/status')).toBe(false);
         expect(JSON.stringify(result)).not.toContain(root);
         expect(JSON.stringify(result)).not.toContain('Private body');
+    });
+
+    it('scans the disk once across menu opens but still merges the skills reported on every open', async () => {
+        agentActionDiscoveryCache.clear();
+        const root = await mkdtemp(join(tmpdir(), 'caxri-actions-cache-'));
+        temporaryDirectories.push(root);
+        const skillDirectory = join(root, '.agents', 'skills', 'commit');
+        await mkdir(skillDirectory, { recursive: true });
+        await writeFile(
+            join(skillDirectory, 'SKILL.md'),
+            '---\nname: commit\ndescription: Commit the current changes\n---\n',
+        );
+        const database = databaseWith({
+            id: 'terminal-1',
+            sessionId: 'session-1',
+            cwd: root,
+            provider: 'codex',
+            lastProcessState: 'running',
+        });
+        const environment = { homeDirectory: join(root, 'home'), variables: {} };
+        const list = (reported: Array<{ name: string }>) =>
+            listAgentActions(database, environment, settings(), 'terminal-1', () =>
+                Promise.resolve(
+                    reported.map(({ name }) => ({
+                        name,
+                        enabled: true,
+                        isProject: false,
+                        path: join(root, name, 'SKILL.md'),
+                    })),
+                ),
+            );
+
+        const first = await list([{ name: 'commit' }]);
+        // A file added after the first scan is not seen until the TTL passes, but a reported skill is seen at once.
+        const addedDirectory = join(root, '.agents', 'skills', 'added');
+        await mkdir(addedDirectory, { recursive: true });
+        await writeFile(join(addedDirectory, 'SKILL.md'), '---\nname: added\n---\n');
+        const second = await list([{ name: 'commit' }, { name: 'plugin-skill' }]);
+
+        const names = (result: typeof first) => result.actions.map(({ invocation }) => invocation);
+        expect(names(first)).toContain('$commit');
+        expect(names(second)).toContain('$plugin-skill');
+        expect(names(second)).not.toContain('$added');
+        agentActionDiscoveryCache.clear();
     });
 
     it('rejects Shell and stopped Agent Terminals before discovery', async () => {
