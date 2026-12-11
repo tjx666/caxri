@@ -39,10 +39,11 @@ async function seed(archivedCount: number) {
             createdByRelation: 'delegated',
         });
     for (let index = 0; index < archivedCount; index += 1) {
-        // Past 128 Terminals the capacity guard refuses, so only the first few archived Sessions own one.
+        // The global Terminal cap scales with memory down to 32 on a small CI runner, so with the five Terminals
+        // above only the first 20 archived Sessions own one.
         const archived = database.createSession(
             project.id,
-            index < 40 ? 'shell' : null,
+            index < 20 ? 'shell' : null,
             undefined,
             { windowKey: 'main' },
         );
