@@ -315,6 +315,7 @@ describe('SessionPullRequestService', () => {
             {
                 getSession: () => session({ primaryAgentTerminalId: terminal.id }),
                 getTerminal: (id) => (id === terminal.id ? terminal : undefined),
+                listTerminals: () => [terminal],
                 listVisibleSessions: () => [session({ primaryAgentTerminalId: terminal.id })],
             },
             {

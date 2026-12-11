@@ -17,7 +17,7 @@ import {
 } from '../../observability/background-work';
 import type { BackgroundLoadGate } from '../../observability/machine-load';
 import type { AgentEnvironment } from '../agents';
-import { agentProviderStateRoot, defaultAgentEnvironment } from '../agents';
+import { defaultAgentEnvironment } from '../agents';
 import type { CaxriDatabase } from '../db';
 import type { ExternalStatusRunner } from '../external-status';
 import {
@@ -39,10 +39,13 @@ import type {
     ScopedSessionEntry,
     SessionEntry,
     SessionUpdate,
+    TerminalLookup,
 } from './session-pull-request-entries';
 import {
+    bulkTerminalLookup,
     isSettled,
     pullRequestKey,
+    sessionDiscoveryContext,
     wasMergedBefore,
     wasSettledBefore,
 } from './session-pull-request-entries';
@@ -111,7 +114,7 @@ export interface SessionPullRequestServiceOptions extends PullRequestTtlOverride
 
 type SessionPullRequestDatabase = Pick<
     CaxriDatabase,
-    'getSession' | 'getTerminal' | 'listVisibleSessions'
+    'getSession' | 'getTerminal' | 'listTerminals' | 'listVisibleSessions'
 >;
 
 /**
@@ -178,21 +181,11 @@ export class SessionPullRequestService {
         return (session) => reader.read(session);
     }
 
-    /**
-     * Root and in-place Agent rebinding invalidate discovery without changing the cached PR's TTL.
-     */
-    private discoveryContext(session: SessionRecord): string {
-        const terminal = session.primaryAgentTerminalId
-            ? this.database.getTerminal(session.primaryAgentTerminalId)
-            : undefined;
-        return JSON.stringify([
-            session.rootPath,
-            session.workbenchRootProjectId,
-            session.primaryAgentTerminalId,
-            terminal?.provider,
-            terminal?.agentSessionId,
-            terminal ? agentProviderStateRoot(terminal) : undefined,
-        ]);
+    private discoveryContext(
+        session: SessionRecord,
+        lookup: TerminalLookup = (id) => this.database.getTerminal(id),
+    ): string {
+        return sessionDiscoveryContext(session, lookup);
     }
 
     private ignoredChecks(): readonly string[] {
@@ -239,8 +232,9 @@ export class SessionPullRequestService {
                 if (!liveIds.has(sessionId)) this.sessions.delete(sessionId);
             for (const sessionId of this.forcedSessionIds)
                 if (!liveIds.has(sessionId)) this.forcedSessionIds.delete(sessionId);
+            const lookup = bulkTerminalLookup(this.database);
             const due = this.dormantSweeps.select(sessions, this.now(), (session) => {
-                const entry = this.currentEntry(session);
+                const entry = this.currentEntry(session, lookup);
                 return !this.forcedSessionIds.has(session.id) && !!entry && !entry.unavailable;
             });
             await mapWithConcurrency(due, MAX_CONCURRENT_LOOKUPS, async (session) => {
@@ -336,9 +330,12 @@ export class SessionPullRequestService {
     /**
      * The stored projection, provided it was computed for the Session's current root and Agent.
      */
-    private currentEntry(session: SessionRecord): ScopedSessionEntry | undefined {
+    private currentEntry(
+        session: SessionRecord,
+        lookup?: TerminalLookup,
+    ): ScopedSessionEntry | undefined {
         const cached = this.sessions.get(session.id);
-        return cached?.context === this.discoveryContext(session) ? cached : undefined;
+        return cached?.context === this.discoveryContext(session, lookup) ? cached : undefined;
     }
 
     /**
@@ -676,8 +673,9 @@ export class SessionPullRequestService {
         const unavailable: NonNullable<SessionPullRequests['unavailable']> = {};
         let isStale = false;
         let isMissing = false;
+        const lookup = bulkTerminalLookup(this.database);
         for (const session of this.activeSessions()) {
-            const entry = this.currentEntry(session);
+            const entry = this.currentEntry(session, lookup);
             if (!entry) isMissing = true;
             if (!entry || entry.expiresAt <= now) isStale = true;
             if (entry?.value) pullRequests[session.id] = entry.value;
@@ -745,10 +743,12 @@ export class SessionPullRequestService {
     async refresh(): Promise<void> {
         if (this.sweep) {
             // A Session may have settled before another lookup; preserve requests that invalidate that earlier result.
+            const lookup = bulkTerminalLookup(this.database);
             if (
                 this.activeSessions().some(
                     (session) =>
-                        this.sessions.get(session.id)?.context !== this.discoveryContext(session),
+                        this.sessions.get(session.id)?.context !==
+                        this.discoveryContext(session, lookup),
                 )
             )
                 this.isRefreshRequested = true;

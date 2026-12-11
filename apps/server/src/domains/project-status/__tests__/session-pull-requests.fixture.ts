@@ -157,6 +157,7 @@ export async function harness(options: {
                 return sessions.find((candidate) => candidate.id === id);
             },
             getTerminal: (id) => (id === terminal.id ? terminal : undefined),
+            listTerminals: () => [terminal],
             listVisibleSessions: () => sessions,
         },
         {
