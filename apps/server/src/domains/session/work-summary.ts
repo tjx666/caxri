@@ -46,6 +46,11 @@ export function summarizeSessionWork(input: {
      * was recorded, because the dialog blocks the Agent.
      */
     keychainBlockedSessionIds?: ReadonlySet<string>;
+    /**
+     * Archived Sessions the caller left out of `sessions` because they are not counted, so a Session created by one
+     * still reads as having an archived creator.
+     */
+    archivedSessionIds?: ReadonlySet<string>;
 }): SessionWorkSummary {
     const terminals = new Map(input.terminals.map((terminal) => [terminal.id, terminal]));
     const shellTerminals = new Map<string, TerminalRecord>();
@@ -55,9 +60,10 @@ export function summarizeSessionWork(input: {
     const listedProjects = new Map(
         input.projects.filter(isTopLevelProject).map((project) => [project.id, project]),
     );
-    const archivedIds = new Set(
-        input.sessions.filter((session) => session.archivedAt !== undefined).map(({ id }) => id),
-    );
+    const archivedIds = new Set([
+        ...(input.archivedSessionIds ?? []),
+        ...input.sessions.filter((session) => session.archivedAt !== undefined).map(({ id }) => id),
+    ]);
     const active = input.sessions.filter((session) => session.archivedAt === undefined);
     const listedIds = new Set(
         active.filter((session) => listedProjects.has(session.projectId)).map(({ id }) => id),

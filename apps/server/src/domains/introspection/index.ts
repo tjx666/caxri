@@ -52,6 +52,15 @@ export function createIntrospectionServices(
                         .map((terminal) =>
                             liveTerminalRecord(terminal, { includeSubagents: false }),
                         ),
+                workSummaryRows: () => {
+                    const rows = database.listWorkSummaryRows();
+                    return {
+                        ...rows,
+                        terminals: rows.terminals.map((terminal) =>
+                            liveTerminalRecord(terminal, { includeSubagents: false }),
+                        ),
+                    };
+                },
                 keychainBlockedSessionIds,
             },
             homedir(),

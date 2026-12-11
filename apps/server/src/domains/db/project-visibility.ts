@@ -1,9 +1,18 @@
-import type { ProjectRecord, SessionRecord } from '@caxri/protocol';
+import type { ProjectRecord, SessionRecord, TerminalRecord } from '@caxri/protocol';
 import { CaxriError, isTopLevelProject } from '@caxri/protocol';
+import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 
 import { caxriBotProjectId } from './bot-rows';
 import type { CaxriDatabaseConnection } from './database-connection';
+import {
+    effectiveWorkbenchRootProjectId,
+    mapSession,
+    sessionSelection,
+    workbenchProjects,
+} from './models/session-record';
+import { mapTerminal } from './models/terminals';
 import { reconcileOpenSessions } from './open-sessions';
+import { sessions, terminals } from './schema';
 import {
     firstActiveSession,
     firstSelectableProject,
@@ -138,4 +147,81 @@ export function reconcileWindowsAfterRemoval(
             'lastSelectedProjectId',
             selectFallbackAfterDeletion(fallback, projectId).projectId,
         );
+}
+
+/**
+ * Bound variables per `IN (...)` query, kept well below SQLite's limit.
+ */
+const ID_CHUNK = 500;
+
+/**
+ * Everything `summarizeSessionWork` reads, without the archived Sessions and Terminals it would drop: the visible
+ * unarchived Sessions, their Terminals, and which of their creators are archived (a delegated Session's row hides under
+ * an archived creator). Keep-awake evaluates this on every state change, and archived rows dominate a long-lived
+ * database (about 1,600 of 2,100 Sessions in a heavy profile), so the read must cost what the live Workbench costs, not
+ * what the whole history costs. Visibility matches `listVisibleSessions`.
+ */
+export function listWorkSummaryRows(database: CaxriDatabaseConnection): {
+    archivedSessionIds: Set<string>;
+    sessions: SessionRecord[];
+    terminals: TerminalRecord[];
+} {
+    const excludedProjectIds = new Set(
+        database.projects
+            .list()
+            .filter((project) => project.hiddenAt !== undefined)
+            .map((project) => project.id),
+    );
+    const botProjectId = caxriBotProjectId(database);
+    if (botProjectId) excludedProjectIds.add(botProjectId);
+    const rows = database.db
+        .select(sessionSelection)
+        .from(sessions)
+        .innerJoin(workbenchProjects, eq(workbenchProjects.id, effectiveWorkbenchRootProjectId))
+        .where(isNull(sessions.archivedAt))
+        .orderBy(asc(sessions.createdAt), asc(sessions.id))
+        .all();
+    const visible = rows
+        .map(mapSession)
+        .filter((session) => !excludedProjectIds.has(session.projectId));
+    const visibleIds = visible.map(({ id }) => id);
+    const creatorIds = [
+        ...new Set(visible.flatMap(({ createdBySessionId }) => createdBySessionId ?? [])),
+    ];
+    const archivedSessionIds = new Set<string>();
+    for (let start = 0; start < creatorIds.length; start += ID_CHUNK) {
+        const chunk = creatorIds.slice(start, start + ID_CHUNK);
+        const archived = database.db
+            .select({ id: sessions.id, projectId: sessions.projectId })
+            .from(sessions)
+            .where(and(inArray(sessions.id, chunk), isNotNull(sessions.archivedAt)))
+            .all();
+        // A creator in a hidden Project is not in the visible list, so it never counted as archived.
+        for (const { id, projectId } of archived)
+            if (!excludedProjectIds.has(projectId)) archivedSessionIds.add(id);
+    }
+    const terminalRows: Array<typeof terminals.$inferSelect> = [];
+    for (let start = 0; start < visibleIds.length; start += ID_CHUNK) {
+        const chunk = visibleIds.slice(start, start + ID_CHUNK);
+        terminalRows.push(
+            ...database.db
+                .select()
+                .from(terminals)
+                .where(inArray(terminals.sessionId, chunk))
+                .all(),
+        );
+    }
+    return {
+        archivedSessionIds,
+        sessions: visible,
+        // Binary order matches SQLite's default collation in `TerminalsModel.list`.
+        terminals: terminalRows
+            .toSorted(
+                (left, right) =>
+                    Number(left.sessionId > right.sessionId) -
+                        Number(left.sessionId < right.sessionId) ||
+                    left.orderIndex - right.orderIndex,
+            )
+            .map(mapTerminal),
+    };
 }

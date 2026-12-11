@@ -22,6 +22,15 @@ export interface RecordQuerySource {
     sessions(): readonly SessionRecord[];
     terminals(): readonly TerminalRecord[];
     /**
+     * Cheaper input for {@link RecordQueryService.workSummary}: only unarchived Sessions and their Terminals, plus the
+     * archived creators of those Sessions. Falls back to the full lists when a source does not provide it.
+     */
+    workSummaryRows?(): {
+        archivedSessionIds: ReadonlySet<string>;
+        sessions: readonly SessionRecord[];
+        terminals: readonly TerminalRecord[];
+    };
+    /**
      * Sessions with an open Keychain dialog right now, for the menu bar's Needs You list.
      */
     keychainBlockedSessionIds?(): ReadonlySet<string>;
@@ -233,10 +242,12 @@ export class RecordQueryService {
      * Whole-app work counts for the menu bar and the keep-awake decision; see `summarizeSessionWork`.
      */
     workSummary(): SessionWorkSummary {
+        const rows = this.source.workSummaryRows?.();
         return summarizeSessionWork({
             projects: this.source.projects(),
-            sessions: this.source.sessions(),
-            terminals: this.source.terminals(),
+            sessions: rows?.sessions ?? this.source.sessions(),
+            terminals: rows?.terminals ?? this.source.terminals(),
+            ...(rows && { archivedSessionIds: rows.archivedSessionIds }),
             keychainBlockedSessionIds: this.source.keychainBlockedSessionIds?.() ?? new Set(),
         });
     }
