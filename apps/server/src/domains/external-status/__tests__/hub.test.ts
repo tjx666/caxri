@@ -129,7 +129,7 @@ describe('ExternalStatusHub git probes', () => {
 
         await hub.github.view({ cwd: '/repo', number: 7, owner: 'acme', repo: 'widgets' });
         // The summary window closes lazily on the next command after it elapsed.
-        now += 61_000;
+        now += 5 * 60_000 + 1000;
         await hub.github.view({ cwd: '/repo', number: 8, owner: 'acme', repo: 'widgets' });
 
         const summary = writes.find((write) => write.event === 'project_status.cli_summary');

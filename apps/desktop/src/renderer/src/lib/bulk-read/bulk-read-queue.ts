@@ -5,7 +5,7 @@ import { isServerBusy } from '@caxri/protocol';
  * (`MAX_IN_FLIGHT_REQUESTS`), so a Chat that mounts dozens of image or reference reads together must not be able to
  * fill that budget and starve the interactive reads (usage chip, tree views, the Chat snapshot itself).
  */
-export const BULK_READ_CONCURRENCY = 6;
+const BULK_READ_CONCURRENCY = 6;
 
 /**
  * Waits before each automatic retry of a bulk read the Server rejected as `CAPACITY`. Only the wait is spent outside

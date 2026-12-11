@@ -18,7 +18,7 @@ import {
  * external command made `project_status.cli` 62% of `server-core.jsonl` and rotated a 20MB generation every ~40
  * minutes. One aggregate per command operation per window keeps volume and latency measurable at a bounded cost. A
  * minute still wrote ~640 records per 73 minutes (about 9 a minute across ~14 operations, each mostly a few calls), so
- * the window is five minutes; `maxDurationMs` and the failure counts still name a slow or failing minute.
+ * the window is five minutes; `maxDurationMs` and the failure counts still name a slow or failing window.
  */
 const EXTERNAL_STATUS_WINDOW_MS = 5 * 60_000;
 
