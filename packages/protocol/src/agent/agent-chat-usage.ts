@@ -118,20 +118,6 @@ export const agentChatGoalUsageSchema = agentChatTurnUsageSchema.omit({ turnId: 
 export type AgentChatGoalUsage = z.infer<typeof agentChatGoalUsageSchema>;
 
 /**
- * The smallest context idle compaction acts on. Compaction trades detail for a cheaper re-read: while the cache holds
- * it reads the context at the cache-read rate and writes a summary of a few thousand output tokens, and the next
- * message writes the compacted context (about 35k with the system prompt and tools) into the cache. An expired cache
- * instead rewrites the whole context at the one-hour cache-write rate (twice the input price). On Claude's prices that
- * breaks even near 50k tokens; the floor adds headroom for a Chat the user never returns to.
- *
- * Claude Code's own default (`CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`, 200k) is not used: on a 200K window Claude Code
- * compacts on its own near 167k, so such a Chat never reached it.
- *
- * @see https://github.com/tjx666/caxri/issues/2691
- */
-const AGENT_CHAT_IDLE_COMPACTION_MIN_TOKENS = 80_000;
-
-/**
  * The shortest prompt cache lifetime idle compaction acts on. A five-minute cache would compact a Chat whose user is
  * still reading its reply; Claude Code likewise compacts only before the one-hour cache expires.
  */
@@ -150,16 +136,42 @@ const IDLE_COMPACTION_FIRE_FRACTION = 0.9;
 const IDLE_COMPACTION_RESET_MARGIN_MS = 30_000;
 
 /**
- * The providers whose Chats are compacted while idle. Codex is left out: a ChatGPT sign-in keeps its cache with no
- * expiry, so there is nothing to save (see `codexCacheTtlMinutes` in Server Core).
+ * How each covered provider's Chats are compacted while idle. Codex is left out: a ChatGPT sign-in keeps its cache with
+ * no expiry, so there is nothing to save (see `codexCacheTtlMinutes` in Server Core).
+ *
+ * - `minTokens`: the smallest context compacted shortly before the cache expires. Compaction trades detail for a cheaper
+ *   re-read: while the cache holds it reads the context at the cache-read rate and writes a summary of a few thousand
+ *   output tokens, and the next message writes the compacted context (about 35k with the system prompt and tools) into
+ *   the cache. An expired cache instead rewrites the whole context at the one-hour cache-write rate (twice the input
+ *   price). On Claude's prices that breaks even near 50k tokens; 80k adds headroom for a Chat the user never returns
+ *   to. Claude Code's own default (`CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`, 200k) is not used: on a 200K window Claude
+ *   Code compacts on its own near 167k, so such a Chat never reached it. Antigravity uses 150k: a week of `agy` usage
+ *   showed 73% of the Chats an 80k floor would compact never got another message, so the compaction (a full context
+ *   read plus 3.5k to 4.7k output tokens) was wasted, and 150k cut the compactions by 40% while keeping about 90% of
+ *   the saved re-reads.
+ * - `eagerTokens`: a context this large is compacted as soon as the Chat goes idle instead of before the cache expires.
+ *   `agy` compacts on its own only near 510k tokens (a server-side setting the user cannot change), so a long Chat
+ *   keeps running every model call of every turn on a context past 200k, where a week of usage put 18% of the calls but
+ *   31% to 48% of the Gemini quota. Compacting at turn end, while the cache is warm, keeps the next turn below that.
+ *
+ * @see https://github.com/tjx666/caxri/issues/2691
  */
-const IDLE_COMPACTION_PROVIDERS: ReadonlySet<AgentProvider> = new Set(['claude', 'grok']);
+const IDLE_COMPACTION_POLICIES: Partial<
+    Record<AgentProvider, { minTokens: number; eagerTokens?: number }>
+> = {
+    claude: { minTokens: 80_000 },
+    grok: { minTokens: 80_000 },
+    antigravity: { minTokens: 150_000, eagerTokens: 180_000 },
+};
 
 /**
  * When an idle Chat becomes due for idle compaction, in epoch milliseconds, or `undefined` when it never will on this
  * usage: the provider is not covered, the cache lifetime is unknown or too short, the context is too small, or no
  * response started the cache. It is due from that moment until the cache expires (`lastResponseAt + cacheTtlMinutes`);
- * a compaction resets `lastResponseAt`, so one response is compacted at most once.
+ * a compaction resets `lastResponseAt`, so one response is compacted at most once. A context at or above the provider's
+ * `eagerTokens` is due right at `lastResponseAt`, unless `isEagerSkipped`: that response was a compaction's own (one
+ * that still left the context that large waits for the cache to near expiry instead of compacting again), or the Chat
+ * is a delegated child, which most often ends after one turn, so a summary would rarely be read.
  *
  * `hold` is the snapshot's `idleCompactionHold`: a used-up plan limit found when compaction came due. For the response
  * it names, compaction moves past the reset while the cache still holds then, and is dropped when the cache expires
@@ -169,18 +181,23 @@ export function agentChatIdleCompactionAt(
     usage: Pick<AgentChatUsage, 'cacheTtlMinutes' | 'lastResponseAt' | 'totalTokens'> | undefined,
     provider: AgentProvider | undefined,
     hold?: AgentChatSnapshot['idleCompactionHold'],
+    isEagerSkipped = false,
 ): number | undefined {
-    if (!usage || !provider || !IDLE_COMPACTION_PROVIDERS.has(provider)) return undefined;
+    const policy = provider && IDLE_COMPACTION_POLICIES[provider];
+    if (!usage || !policy) return undefined;
     const { cacheTtlMinutes, lastResponseAt, totalTokens } = usage;
     if (
         lastResponseAt === undefined ||
         cacheTtlMinutes === undefined ||
         cacheTtlMinutes < IDLE_COMPACTION_MIN_TTL_MINUTES ||
-        totalTokens < AGENT_CHAT_IDLE_COMPACTION_MIN_TOKENS
+        totalTokens < policy.minTokens
     )
         return undefined;
-    const dueAt =
-        lastResponseAt + Math.round(cacheTtlMinutes * 60_000 * IDLE_COMPACTION_FIRE_FRACTION);
+    const isEager =
+        !isEagerSkipped && policy.eagerTokens !== undefined && totalTokens >= policy.eagerTokens;
+    const dueAt = isEager
+        ? lastResponseAt
+        : lastResponseAt + Math.round(cacheTtlMinutes * 60_000 * IDLE_COMPACTION_FIRE_FRACTION);
     if (hold?.lastResponseAt !== lastResponseAt) return dueAt;
     const expiresAt = lastResponseAt + cacheTtlMinutes * 60_000;
     const afterReset = hold.resetsAt + IDLE_COMPACTION_RESET_MARGIN_MS;

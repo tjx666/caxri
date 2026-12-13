@@ -154,7 +154,18 @@ describe('antigravityChatSettings', () => {
         ).toEqual({
             args: ['--sandbox', '--add-dir', '/repo/extra', '--add-dir=/repo/other'],
             isAutonomous: true,
+            choice: { model: 'gemini-fake' },
         });
-        expect(antigravityChatSettings(launch([]))).toEqual({ args: [], isAutonomous: false });
+        expect(antigravityChatSettings(launch([]))).toEqual({
+            args: [],
+            isAutonomous: false,
+            choice: {},
+        });
+    });
+
+    it("reports a delegation binding's model and effort for the Chat to apply after start", () => {
+        expect(
+            antigravityChatSettings(launch(['--model', 'gemini-4-neon', '--effort=high'])).choice,
+        ).toEqual({ model: 'gemini-4-neon', effort: 'high' });
     });
 });

@@ -26,6 +26,7 @@ import { chatSessionLogCallbacks } from './chat-session-logs';
 import { chatStateStore } from './chat-state-store';
 import type { ChatState, ChatTerminal } from './chat-states';
 import { requireOpenChatSession } from './chat-states';
+import { antigravityChatSettings } from './launch-settings';
 import { restoreChatChoice } from './model-choice/chat-choice';
 
 /**
@@ -217,7 +218,15 @@ async function startChat(
             return;
         }
         // Before ready, so the first turn after a restart, suspension, or crash already runs on the Chat's own choice.
-        await restoreChatChoice(host, terminalId, provider, created, state);
+        await restoreChatChoice(
+            host,
+            terminalId,
+            provider,
+            created,
+            state,
+            // `agy acp` takes no model flag, so the model and effort its launch named are applied here.
+            provider === 'antigravity' ? antigravityChatSettings(launch).choice : undefined,
+        );
         if (!isCurrent()) {
             await session.close();
             return;

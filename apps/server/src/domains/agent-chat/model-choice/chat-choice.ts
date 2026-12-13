@@ -120,7 +120,8 @@ export async function resetChatChoice(
  * restart already runs on it. Each key is checked against what the provider offers now; a key it no longer accepts is
  * skipped but kept, so a model that is only briefly unlisted comes back on a later start. Never fails the start: the
  * worst case is a Chat on the global default, which the picker shows. An Agent that ignores its config file's default
- * gets that default applied first.
+ * gets that default applied first, with `launchChoice` (the model and effort this launch named, such as an Agent
+ * delegation binding's selection) layered over it.
  */
 export async function restoreChatChoice(
     { options, states }: ChatChoiceHost,
@@ -128,12 +129,13 @@ export async function restoreChatChoice(
     provider: AgentProvider,
     session: ChatChoiceSession,
     state: ChatState,
+    launchChoice: AgentChatDefaultChoice = {},
 ): Promise<void> {
     const { logger } = options;
     options.defaults?.observeModels(provider, state.projection.snapshot.models);
     // The Chat's own choice is layered over the default, as over a config file the provider read itself.
     if (appliesDefaultAtStart.has(provider))
-        await applyStartDefault(options, terminalId, provider, session, state);
+        await applyStartDefault(options, terminalId, provider, session, state, launchChoice);
     const { snapshot } = state.projection;
     const stored = chatStateStore(options.database).choice(terminalId);
     if (!hasChatChoice(stored)) return;
@@ -169,9 +171,39 @@ export async function restoreChatChoice(
 }
 
 /**
+ * The default a starting Chat applies: the launch's own model and effort over the global default. A launch that names a
+ * model replaces the default's effort too, since that effort was chosen for another model.
+ */
+function startDefaultChoice(
+    defaults: AgentChatDefaultChoice,
+    launchChoice: AgentChatDefaultChoice,
+): AgentChatDefaultChoice {
+    const base = launchChoice.model === undefined ? defaults : { ...defaults, effort: undefined };
+    return { ...base, ...launchChoice };
+}
+
+/**
+ * The global default, or none when the launch named its own choice and the config file cannot be read: a broken config
+ * file must not cost the Chat the model its launch named.
+ */
+async function resolveStartDefaults(
+    options: ChatChoiceHost['options'],
+    provider: AgentProvider,
+    launchChoice: AgentChatDefaultChoice,
+): Promise<AgentChatDefaultChoice> {
+    try {
+        return await resolveDefaults(options, provider);
+    } catch (error) {
+        if (hasChatChoice(launchChoice)) return {};
+        throw error;
+    }
+}
+
+/**
  * Puts a Chat with no choice of its own on its Agent's global default once it started, for an Agent that starts on its
- * built-in model whatever its config file names. Never fails the start: a Chat left on the built-in model is what the
- * picker shows.
+ * built-in model whatever its config file names, or on the model and effort its launch named (`launchChoice`): `agy
+ * acp` takes neither as a flag, so a delegation bound to a model would otherwise run on the global default. Never fails
+ * the start: a Chat left on the built-in model is what the picker shows.
  */
 async function applyStartDefault(
     options: ChatChoiceHost['options'],
@@ -179,6 +211,7 @@ async function applyStartDefault(
     provider: AgentProvider,
     session: ChatChoiceSession,
     state: ChatState,
+    launchChoice: AgentChatDefaultChoice,
 ): Promise<void> {
     if (!session.configure) return;
     const { snapshot } = state.projection;
@@ -187,7 +220,10 @@ async function applyStartDefault(
     try {
         const request = defaultChatChoiceRequest(
             snapshot,
-            await resolveDefaults(options, provider),
+            startDefaultChoice(
+                await resolveStartDefaults(options, provider, launchChoice),
+                launchChoice,
+            ),
         );
         keys = choiceKeys(request);
         if (hasChatChoice(request)) {
@@ -200,6 +236,15 @@ async function applyStartDefault(
     options.logger.write(
         outcome === 'failed' ? 'warn' : 'info',
         logEventCatalog.agentChat.choiceApplied,
-        { fields: { terminalId, provider, trigger: 'default', outcome, keys, dropped: '' } },
+        {
+            fields: {
+                terminalId,
+                provider,
+                trigger: hasChatChoice(launchChoice) ? 'launch' : 'default',
+                outcome,
+                keys,
+                dropped: '',
+            },
+        },
     );
 }

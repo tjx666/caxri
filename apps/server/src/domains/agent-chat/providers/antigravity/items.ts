@@ -141,7 +141,10 @@ export function antigravityConfigState(configOptions: unknown): Partial<AgentCha
 
 /**
  * How long Gemini's prompt cache is assumed to survive an idle Antigravity Chat, in minutes: the Gemini API's default
- * cache lifetime. Antigravity reports no expiry, so this is an estimate that drives the composer's cache notice only.
+ * cache lifetime. Antigravity reports no expiry, so this is an estimate. It drives the composer's cache notice and idle
+ * compaction (`agentChatIdleCompactionAt`), which fires at 54 minutes. A week of `agy` calls (December 2026) measured
+ * by the gap since the previous call in the same conversation agrees: 91% of the context was still a cache hit after a
+ * 45 to 54 minute gap, and only 47% after 54 to 65 minutes.
  *
  * @see https://ai.google.dev/gemini-api/docs/caching
  */
