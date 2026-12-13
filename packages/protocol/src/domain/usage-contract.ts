@@ -202,26 +202,55 @@ export function hasUsableCredits(credits: UsageCredits | undefined): boolean {
 }
 
 /**
+ * Whether a quota group (`Gemini`, `Claude & GPT`) covers `model`, by one of the group's words appearing in the id.
+ */
+export function isUsageQuotaGroupForModel(
+    group: string | undefined,
+    model: string | undefined,
+): boolean {
+    if (!group || !model) return false;
+    const id = model.toLowerCase();
+    return group
+        .toLowerCase()
+        .split(/[^a-z\d]+/u)
+        .some((word) => word.length > 1 && id.includes(word));
+}
+
+/**
  * When the latest of the plan windows that are used up resets, or `undefined` when the provider would take a request
  * now: no window is at 100% with a later reset, or the account keeps working past its windows on credits. `window`
  * narrows the check to one general window; an unnamed window then never counts.
  *
- * Windows that name a model `group` are judged per group: the account is limited only while every group has a used-up
- * window, since a request to another group's model still goes through, and it is limited until the first group frees
- * up. Windows without a group form one group, so an account-wide provider reads as before.
+ * Windows that name a model `group` are judged per group: without a `model` (or when no group names it), the account is
+ * limited only while every group has a used-up window, since a request to another group's model still goes through, and
+ * it is limited until the first group frees up. When `model` matches one or more groups, only those groups and any
+ * ungrouped account-wide windows apply, so a Chat on a used-up group is treated as limited even while another group
+ * still has quota. Windows without a group form one group, so an account-wide provider reads as before.
  */
 export function usageLimitedUntil(
     limit: Pick<UsageLimit, 'credits' | 'windows'> | undefined,
     now: number,
     window?: 'session' | 'weekly',
+    model?: string,
 ): number | undefined {
     if (!limit || hasUsableCredits(limit.credits)) return undefined;
+    const hasMatchingGroup =
+        model !== undefined &&
+        limit.windows.some((item) => isUsageQuotaGroupForModel(item.group, model));
+    const relevantWindows = hasMatchingGroup
+        ? limit.windows.filter(
+              (item) => item.group === undefined || isUsageQuotaGroupForModel(item.group, model),
+          )
+        : limit.windows;
     const groups = new Map<string, number | undefined>();
-    for (const { resetsAt, scope, usedPercent, group = '' } of limit.windows) {
-        if (!groups.has(group)) groups.set(group, undefined);
+    for (const { resetsAt, scope, usedPercent, group = '' } of relevantWindows) {
+        // When narrowed to one model, every remaining window (its own group plus any account-wide window) must have
+        // quota for that model's request to go through.
+        const groupKey = hasMatchingGroup ? '' : group;
+        if (!groups.has(groupKey)) groups.set(groupKey, undefined);
         if (resetsAt === undefined || usedPercent < 100 || resetsAt <= now) continue;
         if (window !== undefined && scope !== window) continue;
-        groups.set(group, Math.max(groups.get(group) ?? 0, resetsAt));
+        groups.set(groupKey, Math.max(groups.get(groupKey) ?? 0, resetsAt));
     }
     let until: number | undefined;
     for (const groupUntil of groups.values()) {

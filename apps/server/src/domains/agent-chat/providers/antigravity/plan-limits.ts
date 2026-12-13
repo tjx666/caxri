@@ -1,4 +1,5 @@
 import type { AgentChatUsageLimit, UsageLimit } from '@caxri/protocol';
+import { isUsageQuotaGroupForModel } from '@caxri/protocol';
 
 import type { AntigravityUsageAnswer } from '../../../agents';
 
@@ -64,18 +65,6 @@ export class AntigravityPlanLimits {
 }
 
 /**
- * Whether a quota group (`Gemini`, `Claude & GPT`) covers `model`, by one of the group's words appearing in the id.
- */
-function isGroupOf(group: string | undefined, model: string | undefined): boolean {
-    if (!group || !model) return false;
-    const id = model.toLowerCase();
-    return group
-        .toLowerCase()
-        .split(/[^a-z\d]+/u)
-        .some((word) => word.length > 1 && id.includes(word));
-}
-
-/**
  * The used-up window a turn on `model` failed on: the latest-resetting full window of the model's quota group, or of
  * any group when none names the model. Without a full window the limit is unknown, as for a reading that failed.
  */
@@ -84,7 +73,7 @@ export function antigravityUsageLimit(
     model: string | undefined,
 ): AgentChatUsageLimit {
     const full = (reading?.windows ?? []).filter((window) => window.usedPercent >= 100);
-    const own = full.filter((window) => isGroupOf(window.group, model));
+    const own = full.filter((window) => isUsageQuotaGroupForModel(window.group, model));
     const candidates = own.length > 0 ? own : full;
     let latest: (typeof full)[number] | undefined;
     for (const window of candidates)
