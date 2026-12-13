@@ -1,6 +1,6 @@
 {
     "name": "@caxri/server",
-    "version": "0.0.210",
+    "version": "0.0.211",
     "private": true,
     "description": "Caxri Server application.",
     "type": "module",
