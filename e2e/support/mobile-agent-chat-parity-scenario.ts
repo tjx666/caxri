@@ -331,7 +331,16 @@ const CITING_SESSION_TITLE = 'Pricing table review';
  */
 async function openCitingChat(
     environment: MobileAgentScenarioEnvironment,
-    { isCitingInOtherProject = false }: { isCitingInOtherProject?: boolean } = {},
+    {
+        artifacts,
+        isCitingInOtherProject = false,
+    }: {
+        /**
+         * Receives a capture of the filtered home list, which shows the cited Chat is not loaded.
+         */
+        artifacts?: string[];
+        isCitingInOtherProject?: boolean;
+    } = {},
 ) {
     const { chat, fixture, sessionId } = await openChat(environment);
     const { serial } = environment;
@@ -367,6 +376,7 @@ async function openCitingChat(
             });
             await tapMobileCheck(serial, `project-filter-${citingProjectId}`);
             await waitForNoCheck(serial, `session-row-${sessionId}`);
+            if (artifacts) await capture(environment, 'home-filtered', artifacts);
         } else await fixture.pair();
         await tapMobileCheck(serial, `session-row-${citing.session.id}`);
         await waitForCheck(serial, 'agent-chat-status-empty');
@@ -439,7 +449,7 @@ async function citeSessionWithMention(
     options: { isCitingInOtherProject: boolean },
 ): Promise<void> {
     const { serial } = environment;
-    const { fixture, title } = await openCitingChat(environment, options);
+    const { fixture, title } = await openCitingChat(environment, { ...options, artifacts });
     try {
         await adbShell(serial, ['input', 'text', '@']);
         const heading = await waitForHeading(serial, 'Sessions');
