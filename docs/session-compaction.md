@@ -189,6 +189,12 @@ from the summary.
   quota sends nothing and moves the attempt past the reset), the merged pull request skip, the
   suspension hold, the maintenance window, the `agentChat.idleCompaction.enabled` setting, and the
   `session.idle_compaction` record (an eager one logs an `idleMs` under a minute).
+- A delegated child Chat (a `review`, `second-opinion`, or other delegated task the user has not
+  taken over, `agentDelegations.hasUnmarkedTask`) is never compacted eagerly: such a child most
+  often ends after one turn, so the compaction's full context read and 3.5k to 4.7k output tokens
+  would buy a summary nobody reads. The idle compaction before its cache expires still applies,
+  since it only runs while the child stays alive. Once the user takes the child over, it compacts
+  eagerly like any other Chat.
 - A message the user sends while the compaction runs waits for it, like any message sent during a
   turn.
 - A compaction's own response is never compacted eagerly again. `agy` reports no context after

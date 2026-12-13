@@ -169,8 +169,9 @@ const IDLE_COMPACTION_POLICIES: Partial<
  * usage: the provider is not covered, the cache lifetime is unknown or too short, the context is too small, or no
  * response started the cache. It is due from that moment until the cache expires (`lastResponseAt + cacheTtlMinutes`);
  * a compaction resets `lastResponseAt`, so one response is compacted at most once. A context at or above the provider's
- * `eagerTokens` is due right at `lastResponseAt`, unless `isCompactionResponse` says that response was a compaction's
- * own: one that still left the context that large then waits for the cache to near expiry instead of compacting again.
+ * `eagerTokens` is due right at `lastResponseAt`, unless `isEagerSkipped`: that response was a compaction's own (one
+ * that still left the context that large waits for the cache to near expiry instead of compacting again), or the Chat
+ * is a delegated child, which most often ends after one turn, so a summary would rarely be read.
  *
  * `hold` is the snapshot's `idleCompactionHold`: a used-up plan limit found when compaction came due. For the response
  * it names, compaction moves past the reset while the cache still holds then, and is dropped when the cache expires
@@ -180,7 +181,7 @@ export function agentChatIdleCompactionAt(
     usage: Pick<AgentChatUsage, 'cacheTtlMinutes' | 'lastResponseAt' | 'totalTokens'> | undefined,
     provider: AgentProvider | undefined,
     hold?: AgentChatSnapshot['idleCompactionHold'],
-    isCompactionResponse = false,
+    isEagerSkipped = false,
 ): number | undefined {
     const policy = provider && IDLE_COMPACTION_POLICIES[provider];
     if (!usage || !policy) return undefined;
@@ -193,9 +194,7 @@ export function agentChatIdleCompactionAt(
     )
         return undefined;
     const isEager =
-        !isCompactionResponse &&
-        policy.eagerTokens !== undefined &&
-        totalTokens >= policy.eagerTokens;
+        !isEagerSkipped && policy.eagerTokens !== undefined && totalTokens >= policy.eagerTokens;
     const dueAt = isEager
         ? lastResponseAt
         : lastResponseAt + Math.round(cacheTtlMinutes * 60_000 * IDLE_COMPACTION_FIRE_FRACTION);

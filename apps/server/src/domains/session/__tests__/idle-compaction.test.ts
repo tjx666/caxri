@@ -28,6 +28,7 @@ function fixture({
     primaryAgentTerminalId = 'chat',
     pullRequestState,
     items = [],
+    isDelegatedChild,
 }: {
     provider?: AgentProvider;
     usage?: AgentChatUsage;
@@ -35,6 +36,7 @@ function fixture({
     primaryAgentTerminalId?: string;
     pullRequestState?: SessionPullRequest['state'];
     items?: AgentChatItem[];
+    isDelegatedChild?: boolean;
 } = {}) {
     let now = respondedAt;
     const current = {
@@ -80,6 +82,7 @@ function fixture({
         pullRequest: () =>
             pullRequestState && ({ state: pullRequestState, mergedAt, url } as SessionPullRequest),
         settings: () => settings,
+        ...(isDelegatedChild !== undefined && { isDelegatedChild: () => isDelegatedChild }),
         watchHub: {} as WatchHub,
         now: () => now,
     });
@@ -395,6 +398,17 @@ describe('ChatIdleCompaction eager Antigravity compaction', () => {
         f.advanceTo(10);
         await f.compaction.sweep();
         expect(f.agentChat.compactIdle).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves a delegated child to the idle compaction before its cache expires', async () => {
+        const f = fixture({ provider: 'antigravity', isDelegatedChild: true });
+        await f.compaction.sweep();
+        expect(f.agentChat.compactIdle).not.toHaveBeenCalled();
+        expect(f.compaction.isPending('chat')).toBe(true);
+        f.advanceTo(54);
+        await f.compaction.sweep();
+        expect(f.agentChat.compactIdle).toHaveBeenCalledOnce();
+        expect(f.lastRecord()).toMatchObject({ idleMs: 54 * minute, outcome: 'submitted' });
     });
 
     it("treats the next response as the user's when the compaction cleared the usage", async () => {

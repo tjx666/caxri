@@ -50,6 +50,12 @@ interface Options {
      */
     pullRequest?: (sessionId: string) => SessionPullRequest | undefined;
     settings: () => Pick<AppSettings, 'agentChat.idleCompaction.enabled'>;
+    /**
+     * Whether the Chat runs a delegated task its user has not taken over (`agentDelegations.hasUnmarkedTask`). Such a
+     * child most often ends after one turn, so it gets no eager compaction; the idle one before its cache expires still
+     * applies.
+     */
+    isDelegatedChild?: (terminalId: string) => boolean;
     watchHub: Pick<WatchHub, 'registerPoller'>;
     now?: () => number;
     sweepIntervalMs?: number;
@@ -124,9 +130,11 @@ export class ChatIdleCompaction {
             usage,
             provider,
             snapshot?.idleCompactionHold,
-            // A compaction that left the context above the eager threshold must not compact again at once.
-            usage?.lastResponseAt !== undefined &&
-                this.compactionResponse.get(terminalId) === usage.lastResponseAt,
+            // A compaction that left the context above the eager threshold must not compact again at once, and a
+            // delegated child that most likely ends here is not worth a summary nobody reads.
+            (usage?.lastResponseAt !== undefined &&
+                this.compactionResponse.get(terminalId) === usage.lastResponseAt) ||
+                (this.options.isDelegatedChild?.(terminalId) ?? false),
         );
         if (
             dueAt === undefined ||

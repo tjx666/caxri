@@ -28,12 +28,12 @@ describe('agentChatIdleCompactionAt', () => {
     });
 
     it('compacts Antigravity from 150k before the cache expires, and at once from 180k', () => {
-        const at = (totalTokens: number, isCompactionResponse?: boolean) =>
+        const at = (totalTokens: number, isEagerSkipped?: boolean) =>
             agentChatIdleCompactionAt(
                 { ...usage, totalTokens },
                 'antigravity',
                 undefined,
-                isCompactionResponse,
+                isEagerSkipped,
             );
         expect(at(149_999)).toBeUndefined();
         expect(at(150_000)).toBe(respondedAt + 54 * 60_000);
