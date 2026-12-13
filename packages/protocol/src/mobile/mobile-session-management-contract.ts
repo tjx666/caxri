@@ -4,6 +4,7 @@ import { identifierSchema } from '../domain/identifiers.js';
 import { sessionRenameTitleSchema } from '../domain/session.js';
 import {
     MAX_SESSION_REFERENCE_CANDIDATES,
+    MAX_SESSION_REFERENCE_QUERY_LENGTH,
     sessionConversationReferenceResultSchema,
 } from '../domain/session-conversation-reference.js';
 import { terminalKindSchema } from '../domain/terminal-record.js';
@@ -114,7 +115,7 @@ export const mobileSessionManagementMethods = {
         ...commandPolicy('server', 'read', ['sessions.read']),
         params: z.strictObject({
             sessionId: identifierSchema,
-            query: z.string().max(200),
+            query: z.string().max(MAX_SESSION_REFERENCE_QUERY_LENGTH),
         }),
         result: z.strictObject({
             sessions: z

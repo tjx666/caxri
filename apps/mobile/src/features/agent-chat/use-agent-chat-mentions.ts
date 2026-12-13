@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { formatAgentChatFileMention, formatAgentChatSessionReference } from '@caxri/protocol';
+import {
+    formatAgentChatFileMention,
+    formatAgentChatSessionReference,
+    MAX_SESSION_REFERENCE_QUERY_LENGTH,
+} from '@caxri/protocol';
 import { useQuery } from '@tanstack/react-query';
 
 import { useTranslation } from '../../i18n';
@@ -59,6 +63,7 @@ export const useAgentChatMentions = ({
      * Asked of the Server rather than read from the home list, which holds only the Project the list is filtered to and
      * the groups loaded so far; the `@` list searches every granted Project, as Desktop's does.
      */
+    const sessionQuery = mention?.query.slice(0, MAX_SESSION_REFERENCE_QUERY_LENGTH);
     const sessions = useQuery({
         enabled:
             status === 'connected' &&
@@ -68,8 +73,8 @@ export const useAgentChatMentions = ({
         placeholderData: (previous, previousQuery) =>
             previousQuery?.queryKey[3] === sessionId ? previous : undefined,
         queryFn: () =>
-            request('mobile.session.referenceCandidates', { sessionId, query: mention!.query }),
-        queryKey: ['mobile', 'session-references', connectionScopeKey, sessionId, mention?.query],
+            request('mobile.session.referenceCandidates', { sessionId, query: sessionQuery! }),
+        queryKey: ['mobile', 'session-references', connectionScopeKey, sessionId, sessionQuery],
         retry: false,
         staleTime: 15_000,
     });

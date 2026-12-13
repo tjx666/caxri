@@ -434,9 +434,15 @@ export async function createMobileAcceptanceFixture(
         throw error;
     }
 
-    const waitForPairedDevice = (readyCheckId?: string) =>
+    /**
+     * A case that also grants the denied Project (`pair({ projectIds })`) expects its Session on the phone, so only an
+     * ungranted denied Project is checked for leaks.
+     */
+    const waitForPairedDevice = (readyCheckId?: string, extraProjectIds: readonly string[] = []) =>
         waitForPairedDeviceOn({
-            deniedSessionId,
+            deniedSessionId: extraProjectIds.includes(deniedProjectId)
+                ? undefined
+                : deniedSessionId,
             page: running.page,
             readyCheckId:
                 readyCheckId ??
@@ -532,7 +538,7 @@ export async function createMobileAcceptanceFixture(
                 { projectIds: [allowedProjectId, ...(extra?.projectIds ?? [])] },
             );
             await openMobilePairingLink(input.serial, pairing.pairingLink);
-            return waitForPairedDevice(extra?.readyCheckId);
+            return waitForPairedDevice(extra?.readyCheckId, extra?.projectIds);
         },
         pairFromDesktopUi: async (trigger) => {
             /**
