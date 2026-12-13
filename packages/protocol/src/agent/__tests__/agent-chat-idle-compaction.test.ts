@@ -27,6 +27,32 @@ describe('agentChatIdleCompactionAt', () => {
         expect(agentChatIdleCompactionAt(undefined, 'claude')).toBeUndefined();
     });
 
+    it('compacts Antigravity from 150k before the cache expires, and at once from 180k', () => {
+        const at = (totalTokens: number, isCompactionResponse?: boolean) =>
+            agentChatIdleCompactionAt(
+                { ...usage, totalTokens },
+                'antigravity',
+                undefined,
+                isCompactionResponse,
+            );
+        expect(at(149_999)).toBeUndefined();
+        expect(at(150_000)).toBe(respondedAt + 54 * 60_000);
+        expect(at(179_999)).toBe(respondedAt + 54 * 60_000);
+        expect(at(180_000)).toBe(respondedAt);
+        // A compaction that still left the context that large waits for the cache instead of compacting again.
+        expect(at(200_000, true)).toBe(respondedAt + 54 * 60_000);
+        // Claude and Grok Build have no eager threshold.
+        expect(agentChatIdleCompactionAt({ ...usage, totalTokens: 500_000 }, 'claude')).toBe(
+            respondedAt + 54 * 60_000,
+        );
+    });
+
+    it('moves an eager compaction past a used-up plan limit that resets before the cache expires', () => {
+        const eager = { ...usage, totalTokens: 200_000 };
+        const hold = { lastResponseAt: respondedAt, resetsAt: respondedAt + 10 * 60_000 };
+        expect(agentChatIdleCompactionAt(eager, 'antigravity', hold)).toBe(hold.resetsAt + 30_000);
+    });
+
     it('moves past a used-up plan limit that resets before the cache expires, and drops one that resets later', () => {
         const minute = 60_000;
         const hold = (resetMinutes: number, lastResponseAt = respondedAt) => ({

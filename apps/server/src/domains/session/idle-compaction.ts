@@ -15,7 +15,8 @@ import type { WatchHandle, WatchHub } from '../watch';
 
 /**
  * How often live Chats are checked. Idle compaction is due for the last tenth of the cache lifetime (six minutes of a
- * one-hour cache), so a half-minute sweep always lands inside it.
+ * one-hour cache), so a half-minute sweep always lands inside it; an eager compaction runs within one sweep of the Chat
+ * going idle.
  */
 const IDLE_COMPACTION_SWEEP_INTERVAL_MS = 30_000;
 
@@ -55,10 +56,11 @@ interface Options {
 }
 
 /**
- * Compacts an idle Claude or Grok Build Chat shortly before its prompt cache expires, so the user's next message
- * re-reads a summary instead of the whole conversation (`agentChatIdleCompactionAt` decides when). Claude Code does the
- * same for its own terminal sessions, which covers PTY Agents; a Chat runs Claude Code through the Agent SDK and gets
- * it from here.
+ * Compacts an idle Claude, Grok Build, or Antigravity Chat shortly before its prompt cache expires, so the user's next
+ * message re-reads a summary instead of the whole conversation, and a long Antigravity Chat as soon as it goes idle, so
+ * its next turn does not run past 200k tokens (`agentChatIdleCompactionAt` decides when). Claude Code does the same for
+ * its own terminal sessions, which covers PTY Agents; a Chat runs Claude Code through the Agent SDK and gets it from
+ * here.
  *
  * Only a Chat whose provider is running and idle in this Server Core is compacted: a stopped or suspended Chat is never
  * started for it. A Chat that ended with its Session's merged pull request is skipped: its delivery is over, so the
@@ -117,7 +119,15 @@ export class ChatIdleCompaction {
         // Read from the projection directly: `AgentChatService.read` would start a stopped provider.
         const snapshot = agentChat.states.get(terminalId)?.projection.snapshot;
         const usage = snapshot?.usage;
-        const dueAt = agentChatIdleCompactionAt(usage, provider, snapshot?.idleCompactionHold);
+        this.noteCompactionResponse(terminalId, usage?.lastResponseAt);
+        const dueAt = agentChatIdleCompactionAt(
+            usage,
+            provider,
+            snapshot?.idleCompactionHold,
+            // A compaction that left the context above the eager threshold must not compact again at once.
+            usage?.lastResponseAt !== undefined &&
+                this.compactionResponse.get(terminalId) === usage.lastResponseAt,
+        );
         if (
             dueAt === undefined ||
             !provider ||
@@ -126,7 +136,6 @@ export class ChatIdleCompaction {
         )
             return;
         const { cacheTtlMinutes, lastResponseAt, totalTokens } = usage;
-        this.noteCompactionResponse(terminalId, lastResponseAt);
         return {
             dueAt,
             expiresAt: lastResponseAt + cacheTtlMinutes * 60_000,
@@ -142,13 +151,14 @@ export class ChatIdleCompaction {
 
     /**
      * Records the first response after a submitted compaction as the compaction's own, so {@link isPending} does not
-     * hold the Chat for it.
+     * hold the Chat for it and an eager compaction does not run again on it. A compaction that cleared the usage
+     * (Antigravity reports no context after `/compact`) has no response of its own: the next one is the user's.
      */
-    private noteCompactionResponse(terminalId: string, lastResponseAt: number): void {
+    private noteCompactionResponse(terminalId: string, lastResponseAt: number | undefined): void {
         const submittedFor = this.submittedFor.get(terminalId);
         if (submittedFor === undefined || submittedFor === lastResponseAt) return;
         this.submittedFor.delete(terminalId);
-        this.compactionResponse.set(terminalId, lastResponseAt);
+        if (lastResponseAt !== undefined) this.compactionResponse.set(terminalId, lastResponseAt);
     }
 
     private async check(terminalId: string): Promise<void> {
