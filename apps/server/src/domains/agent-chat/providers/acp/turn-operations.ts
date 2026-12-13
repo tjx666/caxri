@@ -12,7 +12,7 @@ import {
     parseAgentChatGoalArguments,
 } from '@caxri/protocol';
 
-import { clip, closeDanglingItem } from '../../chat-items';
+import { clip, closeDanglingItem, startedTurnOperation } from '../../chat-items';
 import type { ChatLifecycleEvent } from '../../chat-provider';
 import { chatTextDigest } from '../../chat-turn-answer';
 import type { AcpDialect } from './dialect';
@@ -58,7 +58,7 @@ export function nativeGoalObjective(prompt: string): string | undefined {
 /**
  * State patch that activates a native single-turn goal in the snapshot.
  */
-export function activeGoalOperation(objective: string, startedAt: number): AgentChatPatchOperation {
+function activeGoalOperation(objective: string, startedAt: number): AgentChatPatchOperation {
     return {
         op: 'state',
         state: {
@@ -163,6 +163,36 @@ export function resolveAcpTurnOutcome(
 }
 
 /**
+ * What opening a turn applies: the new active turn, `operation: 'compacting'` when the turn is a `/compact`, and any
+ * native single-turn goal.
+ */
+export function startedAcpTurnOperations(
+    snapshot: Pick<AgentChatSnapshot, 'turns'>,
+    turn: {
+        turnId: string;
+        startedAt: number;
+        isCompaction: boolean;
+        goalObjective: string | undefined;
+    },
+): AgentChatPatchOperation[] {
+    return [
+        startedTurnOperation(snapshot, turn.turnId),
+        ...(turn.isCompaction
+            ? [
+                  {
+                      op: 'state' as const,
+                      state: {
+                          operation: 'compacting' as const,
+                          operationStartedAt: turn.startedAt,
+                      },
+                  },
+              ]
+            : []),
+        ...(turn.goalObjective ? [activeGoalOperation(turn.goalObjective, turn.startedAt)] : []),
+    ];
+}
+
+/**
  * What ending a turn applies: its dangling items closed, an error notice carrying any used-up limit, a compaction
  * notice, and the turn's status, duration, and usage.
  */
@@ -201,6 +231,7 @@ export function finishedTurnOperations(
                 existing.id === turnId ? { ...existing, status, durationMs } : existing,
             ),
             activeTurnId: null,
+            ...(snapshot.operation === 'compacting' && { operation: null }),
             ...(end.clearGoal && { goal: null }),
             ...(end.clearUsage ? { usage: null } : usage && { usage }),
         },

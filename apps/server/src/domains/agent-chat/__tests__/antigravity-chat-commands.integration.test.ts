@@ -48,8 +48,10 @@ describe('Antigravity ACP commands, in-band errors, and stale model recovery', (
         expect(done.goal).toBeUndefined();
     });
 
-    it('suppresses stale pre-compaction usage_update during /compact and clears context usage', async () => {
-        const { service, terminal, until } = await fixture({ provider: 'antigravity' });
+    it('hides /compact, marks operation compacting while running, suppresses stale usage_update, and clears context usage', async () => {
+        const { service, signals, terminal, until } = await fixture({
+            provider: 'antigravity',
+        });
         await until(
             (snapshot) =>
                 snapshot.status === 'ready' &&
@@ -63,13 +65,33 @@ describe('Antigravity ACP commands, in-band errors, and stale model recovery', (
         expect(afterFirst.usage?.totalTokens).toBe(850);
 
         await service.runCommand(terminal.id, 'compact');
+        const duringCompact = service.read(terminal.id);
+        expect(duringCompact.operation).toBe('compacting');
+        expect(duringCompact.operationStartedAt).toBeTypeOf('number');
+        expect(
+            duringCompact.items
+                .filter((item) => item.type === 'userMessage')
+                .map((item) => item.text),
+        ).toEqual(['hello']);
+
         const afterCompact = await until(
             (snapshot) => snapshot.turns.length === 2 && snapshot.turns[1].status === 'completed',
         );
+        expect(afterCompact.operation).toBeUndefined();
         expect(afterCompact.usage).toBeUndefined();
+        expect(
+            afterCompact.items
+                .filter((item) => item.type === 'userMessage')
+                .map((item) => item.text),
+        ).toEqual(['hello']);
         expect(
             afterCompact.items.some((item) => item.type === 'notice' && item.kind === 'compacted'),
         ).toBe(true);
+        const phases = signals.map((signal) => signal.phase);
+        expect(phases).toContain('compactionStarted');
+        expect(phases.indexOf('compactionStarted')).toBeLessThan(
+            phases.indexOf('compactionFinished'),
+        );
     });
 
     it('promotes in-band warning error chunks to failed turns and detects quota warnings', async () => {

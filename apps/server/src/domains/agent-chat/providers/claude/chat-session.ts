@@ -19,7 +19,7 @@ import { CaxriError } from '@caxri/protocol';
 import { withTimeout } from '@caxri/utils';
 
 import { ChatTurnUsage, claudeTurnResponse } from '../../../usage';
-import { isRecord, slashCommandPrompt, stringField } from '../../chat-items';
+import { isCompactCommand, isRecord, slashCommandPrompt, stringField } from '../../chat-items';
 import type {
     AgentChatDriver,
     AgentChatProviderSession,
@@ -55,7 +55,6 @@ import {
     claudePromptUuid,
     claudeUsageLimitContinueUuid,
     claudeUserPrompt,
-    isClaudeCompactCommand,
 } from './input';
 import { claudeAssistantItems } from './items';
 import { readClaudeMcpServer } from './mcp-servers';
@@ -491,7 +490,7 @@ class ClaudeChatSession implements AgentChatProviderSession {
                 this.process?.exited,
             );
         const prompt = slashCommandPrompt(name, arguments_);
-        this.submit(prompt, [], { ...options, isHidden: isClaudeCompactCommand(prompt) });
+        this.submit(prompt, [], { ...options, isHidden: isCompactCommand(prompt) });
     }
 
     continueAfterUsageLimit(reason: AutoContinueReason = 'usageLimit'): Promise<void> {

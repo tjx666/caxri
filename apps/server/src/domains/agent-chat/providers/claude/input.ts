@@ -50,14 +50,6 @@ function claudeChatCommands(commands: unknown, hidden: ReadonlySet<string>): Age
 }
 
 /**
- * Whether a prompt runs `/compact`. The Chat shows the compaction itself (its progress and the compacted notice), so
- * this command's own user message is never shown.
- */
-export function isClaudeCompactCommand(text: string): boolean {
-    return /^\/compact(?:\s|$)/u.test(text.trim());
-}
-
-/**
  * User message content for a prompt with images: the text first when there is any, then the images, as the Claude Code
  * TUI sends a pasted image. The text names each image where it belongs as `[Image #N]`, counting the images in order.
  *
