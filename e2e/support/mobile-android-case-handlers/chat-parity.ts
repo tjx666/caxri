@@ -6,6 +6,7 @@ import {
     executeMobileChatFileChipScenario,
     executeMobileChatFileLinkScenario,
     executeMobileChatMentionFileScenario,
+    executeMobileChatMentionSessionProjectScenario,
     executeMobileChatMentionSessionScenario,
     executeMobileChatSlashScenario,
 } from '../mobile-agent-chat-parity-scenario';
@@ -27,4 +28,5 @@ export const handlers = {
     'MOB-CHAT-SLASH-01': executeMobileChatSlashScenario,
     'MOB-CHAT-MENTION-FILE-01': executeMobileChatMentionFileScenario,
     'MOB-CHAT-MENTION-SESSION-01': executeMobileChatMentionSessionScenario,
+    'MOB-CHAT-MENTION-SESSION-PROJECT-01': executeMobileChatMentionSessionProjectScenario,
 } satisfies Record<string, MobileAndroidCaseHandler>;

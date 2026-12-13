@@ -1,10 +1,11 @@
-import type { AgentAction } from '@caxri/protocol';
+import type { AgentAction, TerminalKind } from '@caxri/protocol';
 import { agentChatMenuGroupHeading } from '@caxri/protocol';
 import { noop } from 'es-toolkit';
-import { History, MessageCircle, Package, SquareSlash } from 'lucide-react';
+import { History, Package, SquareSlash } from 'lucide-react';
 
 import { SuggestionList } from '../../../components/suggestion-list';
 import { useTranslation } from '../../../i18n';
+import { AgentIdentityIcon } from '../../../icons/agents/agent-identity-icon';
 import { FileTypeIcon } from '../../../icons/files/file-type-icon';
 import type { SuggestionOption } from '../../../lib/suggestion-options';
 import { agentChatSuggestionFooter } from './agent-chat-suggestions';
@@ -29,7 +30,7 @@ interface SuggestionMenuState {
  * The composer's lists, of which at most one shows: the prompt history while browsing it, then the slash-command list
  * while open, otherwise the `@` list of Project files and Sessions, or its progress row while a chosen Session's
  * reference is written. Each row leads with what it is: the `/command` and `$skill` glyphs the sent message's chip
- * wears, a file's type icon as the Files tree draws it, and the Add menu's Session glyph.
+ * wears, a file's type icon as the Files tree draws it, and a Session's Agent icon as the sidebar draws it.
  */
 export function AgentChatSuggestionMenu({
     commandMenu,
@@ -51,6 +52,7 @@ export function AgentChatSuggestionMenu({
         chooseAt: (index: number) => void;
         groupAt: (index: number) => 'files' | 'sessions' | undefined;
         isFileAt: (index: number) => boolean;
+        agentKindAt: (index: number) => TerminalKind | undefined;
         preparingText: string | undefined;
     };
 }) {
@@ -142,7 +144,7 @@ export function AgentChatSuggestionMenu({
                         entry={{ kind: 'file', name: sessionMenu.suggestions[index]?.label ?? '' }}
                     />
                 ) : (
-                    <MessageCircle className={ICON_CLASS_NAME} />
+                    <AgentIdentityIcon identity={sessionMenu.agentKindAt(index) ?? 'shell'} />
                 )
             }
             label={t('agentChat.slash.mentions')}

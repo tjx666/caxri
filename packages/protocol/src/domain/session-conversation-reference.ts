@@ -48,7 +48,7 @@ export function formatAgentChatFileMention(relativePath: string): string {
 /**
  * Most Sessions an `@` search offers.
  */
-const MAX_SESSION_REFERENCE_CANDIDATES = 20;
+export const MAX_SESSION_REFERENCE_CANDIDATES = 20;
 
 /**
  * How well `title` matches every query word: 0 for a title that starts with the query, 1 when each word starts a word

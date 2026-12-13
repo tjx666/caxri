@@ -209,6 +209,12 @@ describe('MobileAccessController role and resource authority', () => {
         expect(
             isMobileGatewayMethodAllowedForRole('control', 'mobile.session.conversationReference'),
         ).toBe(true);
+        expect(
+            isMobileGatewayMethodAllowedForRole('view', 'mobile.session.referenceCandidates'),
+        ).toBe(false);
+        expect(
+            isMobileGatewayMethodAllowedForRole('reply', 'mobile.session.referenceCandidates'),
+        ).toBe(true);
         expect(isMobileGatewayMethodAllowedForRole('view', 'mobile.image.upload')).toBe(false);
         expect(isMobileGatewayMethodAllowedForRole('reply', 'mobile.image.upload')).toBe(true);
         expect(isMobileGatewayMethodAllowedForRole('reply', 'agent.control.interrupt')).toBe(false);

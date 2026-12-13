@@ -25,11 +25,12 @@ describe('agentChatMentionRows', () => {
         const paths = Array.from({ length: 10 }, (_, index) => `src/f${index}.ts`);
         const rows = agentChatMentionRows(
             ['README.md', ...paths],
-            [{ id: 's1', projectTitle: 'Demo', title: 'Fix login' }],
+            [{ id: 's1', projectTitle: 'Demo', title: 'Fix login', agentKind: 'codex' }],
         );
         expect(rows).toHaveLength(MAX_AGENT_CHAT_FILE_MENTIONS + 1);
         expect(rows[0]).toEqual({
             kind: 'session',
+            agentKind: 'codex',
             projectTitle: 'Demo',
             sessionId: 's1',
             title: 'Fix login',

@@ -58,7 +58,9 @@ open the sheets their chips open, `/plan` flips plan mode, and `/rename`, `/arch
 `/status`, `/btw`, `/fork`, and `/new` have no phone control yet. Tapping a command without
 arguments runs it; tapping any other row fills the draft with its invocation. A Chat draft ending
 in `@` opens Desktop's `@` list: Project files by name (`mobile.files.search`, inserted as
-`@path`), then the Host's other Sessions with an Agent by title. Choosing a Session calls
+`@path`), then the other Sessions with an Agent by title, each led by its Agent's icon. The
+Session rows come from `mobile.session.referenceCandidates`, which searches every Project granted to
+the device, so the home list's Project filter and loaded groups do not limit them. Choosing a Session calls
 `mobile.session.conversationReference`, which condenses that conversation into a Caxri-owned file
 on the Host and returns only its path; the phone inserts the same citing sentence Desktop does. See
 [Agent Chat](../agent-chat.md) for the full contract. A paired `reply` or `control` device may attach up to three compressed JPEGs from

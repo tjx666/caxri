@@ -61,6 +61,7 @@ export type MobileControlRequest = Extract<
             | 'mobile.session.handOverToBot'
             | 'mobile.session.takeBackFromBot'
             | 'mobile.session.conversationReference'
+            | 'mobile.session.referenceCandidates'
             | 'mobile.session.archived'
             | 'mobile.session.search'
             | 'mobile.terminal.takeOver'

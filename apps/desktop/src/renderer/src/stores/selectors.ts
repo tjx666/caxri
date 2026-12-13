@@ -9,6 +9,7 @@ import type {
     SessionRecord,
     SessionState,
     SourceControlViewState,
+    TerminalKind,
     TerminalRecord,
     ThemeTokens,
     ViewContainerId,
@@ -327,6 +328,24 @@ export function useSessions(): SessionRecord[] | undefined {
 
 export function useTerminals(): TerminalRecord[] {
     return useWorkbenchStore((state) => state.bootstrap?.terminals ?? NO_TERMINALS);
+}
+
+/**
+ * Each Terminal's kind by ID. Compared shallowly, so a consumer re-renders when a Terminal is added, removed, or
+ * relaunched as another kind, not on every activity or process update `useTerminals` carries.
+ */
+export function useTerminalKinds(): ReadonlyMap<string, TerminalKind> {
+    return useWorkbenchStore(
+        useShallow(
+            (state) =>
+                new Map(
+                    (state.bootstrap?.terminals ?? NO_TERMINALS).map((terminal) => [
+                        terminal.id,
+                        terminal.kind,
+                    ]),
+                ),
+        ),
+    );
 }
 
 /**

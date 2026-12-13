@@ -15,6 +15,7 @@ function session(id: string, title: string, extra: Partial<SessionRecord> = {}) 
 }
 
 const projects = [{ id: 'p1', title: 'Demo' }] as ProjectRecord[];
+const terminals = new Map([['t-recent', 'codex' as const]]);
 
 describe('searchSessionReferences', () => {
     it('offers other unarchived Sessions with an Agent, most recently opened first', () => {
@@ -25,8 +26,8 @@ describe('searchSessionReferences', () => {
             session('archived', 'Archived', { archivedAt: 3 }),
             session('shell', 'Shell only', { primaryAgentTerminalId: undefined }),
         ];
-        expect(searchSessionReferences(sessions, projects, 'current', '')).toEqual([
-            { sessionId: 'recent', title: 'Recent fix', projectTitle: 'Demo' },
+        expect(searchSessionReferences(sessions, projects, terminals, 'current', '')).toEqual([
+            { agentKind: 'codex', sessionId: 'recent', title: 'Recent fix', projectTitle: 'Demo' },
             { sessionId: 'old', title: 'Old plan', projectTitle: 'Demo' },
         ]);
     });
@@ -39,7 +40,7 @@ describe('searchSessionReferences', () => {
             session('miss', 'Settings'),
         ];
         expect(
-            searchSessionReferences(sessions, projects, undefined, 'LOGIN').map(
+            searchSessionReferences(sessions, projects, new Map(), undefined, 'LOGIN').map(
                 (candidate) => candidate.sessionId,
             ),
         ).toEqual(['prefix', 'word', 'substring']);

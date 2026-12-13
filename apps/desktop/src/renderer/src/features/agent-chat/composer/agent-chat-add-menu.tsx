@@ -5,7 +5,6 @@ import {
     BookOpenText,
     Goal,
     Lightbulb,
-    MessageCircle,
     MessageCircleQuestion,
     Paperclip,
     Plus,
@@ -25,6 +24,7 @@ import {
 import { Spinner } from '../../../components/ui/spinner';
 import { Tooltip } from '../../../components/ui/tooltip';
 import { useTranslation } from '../../../i18n';
+import { AgentIdentityIcon } from '../../../icons/agents/agent-identity-icon';
 import { useCommandShortcut } from '../../../lib/keybindings';
 import type { SessionReferenceCandidate } from '../../session/session-reference';
 import { sessionTitleForDisplay } from '../../session/session-title';
@@ -214,7 +214,11 @@ export function AgentChatAddMenu({
                                     className={ROW_CLASS_NAME}
                                     onClick={() => onReferenceSession(candidate)}
                                 >
-                                    <MessageCircle className="size-4 shrink-0 text-muted" />
+                                    <span className="flex size-4 shrink-0 items-center justify-center">
+                                        <AgentIdentityIcon
+                                            identity={candidate.agentKind ?? 'shell'}
+                                        />
+                                    </span>
                                     <span className="min-w-0 shrink truncate">
                                         {sessionTitleForDisplay(candidate.title, t)}
                                     </span>

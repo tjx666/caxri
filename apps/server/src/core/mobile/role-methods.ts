@@ -136,6 +136,7 @@ const mobileGatewayMethodsByRole = {
          * Citing another Session with `@` belongs to writing a message, so it carries the reply grant.
          */
         'mobile.session.conversationReference',
+        'mobile.session.referenceCandidates',
         ...mobileEveryRoleMethods,
     ],
     control: [
@@ -186,6 +187,7 @@ const mobileGatewayMethodsByRole = {
         'mobile.image.upload',
         'mobile.file.upload',
         'mobile.session.conversationReference',
+        'mobile.session.referenceCandidates',
         'agent.control.interrupt',
         'mobile.session.archived',
         'mobile.session.search',

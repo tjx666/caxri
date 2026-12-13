@@ -14,6 +14,7 @@ import {
     applyMobileSessionManagement,
     prepareMobileSessionReference,
     readMobileArchivedSessions,
+    readMobileSessionReferenceCandidates,
     suggestMobileSessionTitle,
 } from './session-management';
 import { searchMobileSessions } from './session-search-requests';
@@ -35,6 +36,7 @@ export type MobileSessionRequest =
                   | 'mobile.session.conversationReference'
                   | 'mobile.session.create'
                   | 'mobile.session.menuState'
+                  | 'mobile.session.referenceCandidates'
                   | 'mobile.session.search'
                   | 'mobile.session.suggestTitle';
           }
@@ -47,6 +49,7 @@ const mobileSessionMethods: ReadonlySet<string> = new Set<MobileSessionRequest['
     'mobile.session.create',
     'mobile.session.delete',
     'mobile.session.menuState',
+    'mobile.session.referenceCandidates',
     'mobile.session.rename',
     'mobile.session.restore',
     'mobile.session.search',
@@ -120,6 +123,16 @@ export const invokeMobileSessionRequest = async (
                 domainService,
                 principal,
                 request.params.sessionId,
+            );
+            currentPairedPrincipal(principal, request.method);
+            return result;
+        }
+        case 'mobile.session.referenceCandidates': {
+            const principal = currentPairedPrincipal(context.principal, request.method);
+            const result = await readMobileSessionReferenceCandidates(
+                domainService,
+                principal,
+                request.params,
             );
             currentPairedPrincipal(principal, request.method);
             return result;

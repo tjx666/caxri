@@ -6,7 +6,7 @@ import { formatAgentChatFileMention, isSessionReferenceable } from '@caxri/proto
 import { useTranslation } from '../../../i18n';
 import { isImeComposing } from '../../../lib/ime';
 import { suggestionMenuKeyAction, suggestionOptionId } from '../../../lib/suggestion-options';
-import { useProjects, useSessions } from '../../../stores/selectors';
+import { useProjects, useSessions, useTerminalKinds } from '../../../stores/selectors';
 import type { SessionReferenceCandidate } from '../../session/session-reference';
 import { searchSessionReferences } from '../../session/session-reference';
 import { prepareSessionReference } from '../../session/session-reference-commands';
@@ -80,6 +80,7 @@ export function useAgentChatSessionMenu({
     const { mention, setCaret, ...caretTracking } = useAgentChatPlacedCaret(draft, isShown);
     const sessions = useSessions();
     const projects = useProjects();
+    const terminalKinds = useTerminalKinds();
     const [dismissedDraft, setDismissedDraft] = useState<string>();
     /**
      * The title of the Session whose reference is being written, or `undefined` when none is.
@@ -89,7 +90,13 @@ export function useAgentChatSessionMenu({
     // Reset during render, as the slash-command list does: the dismissal ends at the first edit.
     if (dismissedDraft !== undefined && dismissedDraft !== draft) setDismissedDraft(undefined);
     const candidates = mention
-        ? searchSessionReferences(sessions, projects, currentSessionId, mention.query)
+        ? searchSessionReferences(
+              sessions,
+              projects,
+              terminalKinds,
+              currentSessionId,
+              mention.query,
+          )
         : [];
     const openedAt = useMemo(
         () => new Map(sessions?.map((session) => [session.id, session.lastVisitedAt])),
@@ -202,6 +209,10 @@ export function useAgentChatSessionMenu({
          * Whether the row at `index` is a Project file rather than a Session.
          */
         isFileAt: (index: number) => index >= candidates.length,
+        /**
+         * The primary Agent kind of the Session row at `index`, for its icon; `undefined` for a file row.
+         */
+        agentKindAt: (index: number) => candidates.at(index)?.agentKind,
         suggestions: [
             ...agentChatSessionSuggestions(candidates, openedAt),
             ...files.map((path) => agentChatFileSuggestion(path)),
@@ -218,7 +229,10 @@ export function useAgentChatSessionMenu({
          * The most recently opened Sessions the composer's Add menu offers, as the empty `@` list would.
          */
         recentCandidates: (limit: number): SessionReferenceCandidate[] =>
-            searchSessionReferences(sessions, projects, currentSessionId, '').slice(0, limit),
+            searchSessionReferences(sessions, projects, terminalKinds, currentSessionId, '').slice(
+                0,
+                limit,
+            ),
         reference: referenceAtCaret,
         /**
          * Whether a Session row dragged onto this Chat can be cited here, by the same rule as the `@` list, or why not.

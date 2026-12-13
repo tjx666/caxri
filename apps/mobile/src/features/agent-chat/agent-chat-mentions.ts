@@ -1,3 +1,5 @@
+import type { MobileSessionReferenceCandidate, TerminalKind } from '@caxri/protocol';
+
 import { composerSuggestionTrigger } from '../sessions/composer-suggestions';
 
 /**
@@ -20,7 +22,16 @@ export function agentChatMentionToken(draft: string): { query: string; token: st
  */
 export type AgentChatMentionRow =
     | { kind: 'file'; directory: string; name: string; path: string }
-    | { kind: 'session'; projectTitle: string; sessionId: string; title: string };
+    | {
+          kind: 'session';
+          /**
+           * The primary Agent's kind, for the row's icon; `undefined` draws the neutral Terminal glyph.
+           */
+          agentKind: TerminalKind | undefined;
+          projectTitle: string;
+          sessionId: string;
+          title: string;
+      };
 
 /**
  * The `@` list as Desktop orders it: the Sessions that match the title first, then the files (a name search needs at
@@ -28,7 +39,7 @@ export type AgentChatMentionRow =
  */
 export function agentChatMentionRows(
     paths: readonly string[] | undefined,
-    sessions: ReadonlyArray<{ id: string; projectTitle: string; title: string }>,
+    sessions: readonly MobileSessionReferenceCandidate[],
 ): AgentChatMentionRow[] {
     const files = (paths ?? [])
         .slice(0, MAX_AGENT_CHAT_FILE_MENTIONS)
@@ -44,6 +55,7 @@ export function agentChatMentionRows(
     return [
         ...sessions.map((session): AgentChatMentionRow => ({
             kind: 'session',
+            agentKind: session.agentKind,
             projectTitle: session.projectTitle,
             sessionId: session.id,
             title: session.title,
