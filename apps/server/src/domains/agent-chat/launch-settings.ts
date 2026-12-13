@@ -257,26 +257,45 @@ export function grokChatSettings(launch: AgentLaunchSettings): GrokChatSettings 
 const ANTIGRAVITY_SKIP_PERMISSIONS = agentProviderCatalog.antigravity.autonomyArgs[0];
 
 /**
+ * The `agy` TUI options that pick the model and its thinking level. `agy acp` takes neither as a flag, so the Chat
+ * applies them through `session/set_config_option` once it started (`restoreChatChoice`).
+ */
+const ANTIGRAVITY_CHOICE_OPTIONS = new Map<string, 'effort' | 'model'>([
+    ['--model', 'model'],
+    ['--effort', 'effort'],
+]);
+
+/**
  * Translates the Antigravity launch settings the user configured for the TUI into `agy acp` arguments: only
  * `--add-dir`, `--sandbox`, and the autonomy flag carry over, because `agy acp` takes no model, mode, or prompt
- * options. `isAutonomous` reports the autonomy flag separately so the Chat's permission level can replace it.
+ * options. `isAutonomous` reports the autonomy flag separately so the Chat's permission level can replace it, and
+ * `choice` reports `--model` and `--effort` (a delegation binding's selection, or the user's own TUI arguments) so the
+ * Chat can apply them after start instead of silently running on the global default.
  */
 export function antigravityChatSettings(launch: AgentLaunchSettings): {
     args: string[];
     isAutonomous: boolean;
+    choice: { model?: string; effort?: string };
 } {
     const arguments_ = expandLaunchArguments(launch.args);
     const kept: string[] = [];
+    const choice: { model?: string; effort?: string } = {};
     let isAutonomous = false;
     for (let index = 0; index < arguments_.length; index += 1) {
         const argument = arguments_[index];
+        const equals = argument.indexOf('=');
+        const name = argument.startsWith('--') && equals > 0 ? argument.slice(0, equals) : argument;
+        const choiceKey = ANTIGRAVITY_CHOICE_OPTIONS.get(name);
         const isKeptFlag = argument === '--sandbox' || argument.startsWith('--add-dir=');
         if (argument === ANTIGRAVITY_SKIP_PERMISSIONS) isAutonomous = true;
-        else if (isKeptFlag) kept.push(argument);
+        else if (choiceKey) {
+            const value = name === argument ? arguments_.at(++index) : argument.slice(equals + 1);
+            if (value) choice[choiceKey] = value;
+        } else if (isKeptFlag) kept.push(argument);
         else if (argument === '--add-dir') {
             const value = arguments_.at(++index);
             if (value !== undefined) kept.push(argument, value);
         }
     }
-    return { args: kept, isAutonomous };
+    return { args: kept, isAutonomous, choice };
 }

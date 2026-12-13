@@ -123,6 +123,24 @@ describe('Antigravity ACP commands, in-band errors, and stale model recovery', (
         }
     });
 
+    it("starts on the model and effort its launch names, such as a delegation binding's", async () => {
+        const { service, terminal, until } = await fixture({
+            provider: 'antigravity',
+            launchArgs: ['--model', 'gemini-fake-pro', '--effort', 'low'],
+        });
+        const ready = await until((snapshot) => snapshot.status === 'ready');
+        expect(ready).toMatchObject({ model: 'gemini-fake-pro', effort: 'low' });
+
+        // A picker switch is the Chat's own choice and outlives the launch's on restart.
+        await service.configure(terminal.id, { effort: 'medium' });
+        await until((snapshot) => snapshot.effort === 'medium');
+        await service.restart(terminal.id);
+        const restarted = await until(
+            (snapshot) => snapshot.status === 'ready' && snapshot.effort === 'medium',
+        );
+        expect(restarted.model).toBe('gemini-fake-pro');
+    });
+
     it('fails startup when agy acp returns no models and recovers cleanly on restart', async () => {
         const flagDirectory = mkdtempSync(join(tmpdir(), 'caxri-agy-empty-models-'));
         try {

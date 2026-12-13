@@ -143,7 +143,10 @@ conversations never match.
 A Chat runs `agy acp` and speaks ACP v1 through the shared ACP client; [Agent Chat](agent-chat.md#acp-mapping)
 owns the provider-neutral mapping. Initial arguments are filtered rather than appended: `--sandbox`
 and `--add-dir` pass through, `--dangerously-skip-permissions` selects full access, and everything
-else is dropped because `agy acp` has no model flag.
+else is dropped because `agy acp` has no model flag. `--model` and `--effort` (an Agent delegation
+binding's selection, or the user's own launch arguments) are applied after start through
+`session/set_config_option`, layered over the global default and under the Chat's own picker choice;
+see the model bullets below.
 
 Chat needs `agy` 1.5.0 or later, the release that added `agy acp`. A start fails as
 `unsupported_version` ("update the CLI") when `initialize` reports an older `agentInfo.version`, or
@@ -166,8 +169,11 @@ answer it.
   level). Settings › Agents › Default model reads and writes that key against the cached model list,
   refreshing from `agy models` whenever the cache is empty or the `agy` binary fingerprint changes
   (for example after an upgrade), and checks the name against `agy models` before saving. `agy acp`
-  ignores the key (agy 1.5.14), so a Chat applies the default itself once it starts, then its own
-  choice on top; see `model-choice/antigravity-defaults.ts`. When `session/set_config_option`
+  ignores the key (agy 1.5.14), so a Chat applies the default itself once it starts, then the
+  launch's `--model` and `--effort`, then its own picker choice on top; see
+  `model-choice/antigravity-defaults.ts` and `restoreChatChoice`. A launch that names a model drops
+  the default's level, which was chosen for another model. Each start logs
+  `agent_chat.choice_applied` with `trigger: launch` when the launch named a choice. When `session/set_config_option`
   rejects a model switch on an idle process with `Unknown model ID` (excluding internal
   `MODEL_PLACEHOLDER_*` enums), Caxri recycles the idle `agy acp` process once and retries the
   switch.
