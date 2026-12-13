@@ -13,6 +13,7 @@ import { extractVisibleTranscriptMessage } from '../../agents';
 import {
     clip,
     closeDanglingItem,
+    isCompactCommand,
     isRecord,
     storedChatImageSchema,
     stringField,
@@ -23,7 +24,6 @@ import { claudeGoalNotice, claudeGoalOutcome, endedClaudeGoal } from '../goals/c
 import { claudeResponseUsage } from '../providers/claude/context';
 import {
     claudeUserImageCount,
-    isClaudeCompactCommand,
     isClaudeUsageLimitContinuePrompt,
     isHumanQueuedClaudePrompt,
     isQueuedClaudePrompt,
@@ -203,7 +203,7 @@ function applyUserRecord(state: HistoryState, record: Json, message: Json): void
     state.turns.push({ id: turnId, status: 'completed' });
     // The compaction notice already stands for `/compact`, and the usage-limit notice for an automatic continuation;
     // the live Chat hides their bubbles too.
-    if (imageCount === 0 && visible && isClaudeCompactCommand(visible.text)) return;
+    if (imageCount === 0 && visible && isCompactCommand(visible.text)) return;
     if (isClaudeUsageLimitContinuePrompt(uuid)) return;
     state.items.set(turnId, {
         id: turnId,

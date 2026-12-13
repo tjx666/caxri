@@ -249,6 +249,21 @@ export function isAgentChatBusy(
 }
 
 /**
+ * Whether the timeline's bottom spacer should hold room for a live reply: a non-compacting busy turn or a pending user
+ * message. Compaction appends a single divider rather than streaming a reply, so keeping the settled spacer avoids
+ * pushing the previous reply off-screen when idle compaction starts.
+ */
+export function isAgentChatTurnLive(
+    snapshot:
+        Pick<AgentChatSnapshot, 'activeTurnId' | 'operation' | 'queue' | 'queuePaused'> | undefined,
+    hasPendingTimeline: boolean,
+): boolean {
+    return (
+        (isAgentChatBusy(snapshot) && snapshot?.operation !== 'compacting') || hasPendingTimeline
+    );
+}
+
+/**
  * What submitting the composer does. Enter sends when the Chat is idle. While a turn runs it steers that turn, so the
  * Agent reads the message once its current tool call returns, as Claude Code and the Codex CLI do by default; Cmd+Enter
  * (Ctrl+Enter off macOS) queues it for after the turn instead. While the Chat is otherwise busy (compacting, or

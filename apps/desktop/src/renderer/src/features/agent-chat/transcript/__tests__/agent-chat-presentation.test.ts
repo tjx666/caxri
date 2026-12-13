@@ -24,6 +24,7 @@ import {
     canSendAgentChatMessage,
     isAgentChatBusy,
     isAgentChatInterruptKey,
+    isAgentChatTurnLive,
     withOccurrenceKeys,
 } from '../agent-chat-presentation';
 
@@ -372,6 +373,24 @@ describe('isAgentChatBusy', () => {
         expect(isAgentChatBusy(queued)).toBe(true);
         expect(isAgentChatBusy({ ...queued, queuePaused: true })).toBe(false);
         expect(isAgentChatBusy(undefined)).toBe(false);
+    });
+});
+
+describe('isAgentChatTurnLive', () => {
+    it('stays false during pure compaction so the scroll spacer does not push the previous reply away', () => {
+        expect(isAgentChatTurnLive(snapshot('ready'), false)).toBe(false);
+        expect(isAgentChatTurnLive({ ...snapshot('ready'), activeTurnId: 'turn-1' }, false)).toBe(
+            true,
+        );
+        expect(
+            isAgentChatTurnLive(
+                { ...snapshot('ready'), activeTurnId: 'turn-1', operation: 'compacting' },
+                false,
+            ),
+        ).toBe(false);
+        expect(isAgentChatTurnLive({ ...snapshot('ready'), operation: 'compacting' }, true)).toBe(
+            true,
+        );
     });
 });
 

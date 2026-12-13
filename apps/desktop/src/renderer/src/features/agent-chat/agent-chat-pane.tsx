@@ -62,8 +62,8 @@ import {
     agentChatEmptyHint,
     agentChatEmptyMessage,
     agentChatRecoveryNotice,
-    isAgentChatBusy,
     isAgentChatConversationLoading,
+    isAgentChatTurnLive,
 } from './transcript/agent-chat-presentation';
 import { AgentChatReturnHint } from './transcript/agent-chat-return-hint';
 import { isAgentChatAwaitingReplyInTimeline } from './transcript/agent-chat-timeline';
@@ -195,7 +195,7 @@ function AgentChatPaneContent({
         [isSessionVisible, terminalId],
     );
     const scroll = useAgentChatScroll(snapshot?.revision, {
-        isTurnLive: isAgentChatBusy(snapshot) || pending.timeline.length > 0,
+        isTurnLive: isAgentChatTurnLive(snapshot, pending.timeline.length > 0),
         latestPromptId: snapshot?.items.findLast((item) => item.type === 'userMessage')?.id,
         traceLabel: terminalId.slice(0, 8),
         turnSelector: AGENT_CHAT_TURN_SELECTOR,

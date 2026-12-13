@@ -3,12 +3,11 @@ import { randomUUID } from 'node:crypto';
 import type { SDKRateLimitInfo, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentChatSnapshot, AgentChatTurn } from '@caxri/protocol';
 
-import { startedTurnOperation } from '../../chat-items';
+import { isCompactCommand, startedTurnOperation } from '../../chat-items';
 import type { AgentChatSessionHost } from '../../chat-provider';
 import { chatTextDigest, chatTurnFinalMessage } from '../../chat-turn-answer';
 import { ClaudeUsageLimitTracker } from '../../continuation/claude-usage-limit';
 import { ClaudeGoals } from '../../goals/claude-goals';
-import { isClaudeCompactCommand } from './input';
 import { claudeContextWindow, finishedClaudeTurn } from './items';
 import { claudeRateLimitEvent } from './plan-limits';
 import type { ClaudeSteers } from './prompt-queue';
@@ -237,7 +236,7 @@ export class ClaudeTurns {
             agentTurnId: id,
             ...(prompt !== undefined && { agentPromptDigest: chatTextDigest(prompt) }),
         });
-        if (prompt !== undefined && isClaudeCompactCommand(prompt)) startClaudeCompacting(host);
+        if (prompt !== undefined && isCompactCommand(prompt)) startClaudeCompacting(host);
     }
 
     /**

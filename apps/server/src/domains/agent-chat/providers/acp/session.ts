@@ -13,7 +13,6 @@ import {
     endedSessionOperations,
     isRecord,
     slashCommandPrompt,
-    startedTurnOperation,
     stringField,
 } from '../../chat-items';
 import { chatPermissionState } from '../../chat-permissions';
@@ -41,7 +40,6 @@ import { createAcpConnection, openAcpConversation } from './session-open';
 import { routeAcpMessage } from './steer';
 import type { AcpPromptBlock, AcpTurnDetails } from './turn-operations';
 import {
-    activeGoalOperation,
     finishedTurnEvent,
     finishedTurnOperations,
     isNativeGoalClearCommand,
@@ -49,6 +47,7 @@ import {
     promptBlocks,
     proposedPlanItem,
     resolveAcpTurnOutcome,
+    startedAcpTurnOperations,
     startedTurnEvent,
     userMessageItem,
 } from './turn-operations';
@@ -190,11 +189,11 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
             onFinished: [],
         };
         const snapshot = this.options.read();
-        this.options.apply([
-            startedTurnOperation(snapshot, turnId),
-            ...(goalObjective ? [activeGoalOperation(goalObjective, startedAt)] : []),
-        ]);
+        this.options.apply(
+            startedAcpTurnOperations(snapshot, { turnId, startedAt, isCompaction, goalObjective }),
+        );
         this.options.lifecycle(startedTurnEvent(sessionId, turnId, prompt));
+        if (isCompaction) this.options.lifecycle({ phase: 'compactionStarted' });
     }
 
     private finishTurn(
@@ -544,7 +543,8 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
                 'CONFLICT',
                 'Wait for the current turn to finish before running a command',
             );
-        this.prompt(slashCommandPrompt(name, arguments_), name === 'compact', options);
+        const isCompaction = name === 'compact';
+        this.prompt(slashCommandPrompt(name, arguments_), isCompaction, options, [], isCompaction);
     }
 
     /**

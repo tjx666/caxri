@@ -435,14 +435,18 @@ describe('AgentChatService with a fake Grok Build ACP agent', () => {
         expect(signals.at(-1)).toMatchObject({ phase: 'turnFailed' });
     });
 
-    it('runs compact as a command turn and marks the compaction', async () => {
+    it('runs compact as a hidden command turn and marks the compaction', async () => {
         const { service, terminal, signals, until } = await fixture({ provider: 'grok' });
         await until((snapshot) => snapshot.status === 'ready');
         await service.runCommand(terminal.id, 'compact');
+        expect(service.read(terminal.id).operation).toBe('compacting');
         const done = await until((snapshot) => snapshot.turns.at(-1)?.status === 'completed');
-        expect(done.items[0]).toMatchObject({ type: 'userMessage', text: '/compact' });
+        expect(done.operation).toBeUndefined();
+        expect(done.items.some((item) => item.type === 'userMessage')).toBe(false);
         expect(done.items.at(-1)).toMatchObject({ type: 'notice', kind: 'compacted' });
-        expect(signals.map((signal) => signal.phase)).toContain('compactionFinished');
+        expect(signals.map((signal) => signal.phase)).toEqual(
+            expect.arrayContaining(['compactionStarted', 'compactionFinished']),
+        );
     });
 
     it('resumes the bound session with the history session/load replays', async () => {

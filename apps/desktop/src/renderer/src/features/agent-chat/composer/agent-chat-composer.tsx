@@ -261,7 +261,10 @@ export function AgentChatComposer({
         providerName,
         terminal,
     });
-    const isTurnRunning = activeTurnId !== undefined;
+    // Compaction runs as a turn on Claude and ACP, but cannot take steered input: keep Stop available while routing
+    // composer input through the busy/queue path instead of "Steer into this turn".
+    const hasActiveTurn = activeTurnId !== undefined;
+    const isTurnRunning = hasActiveTurn && activity?.kind !== 'compacting';
     const stash = useAgentChatDraftStash({
         attachments: images.attachments,
         clearAttachments: images.clearSent,
@@ -483,7 +486,7 @@ export function AgentChatComposer({
                         sendShortcut={sendShortcut}
                         sendTooltip={sendTooltip}
                         recentSessions={sessionMenu.recentCandidates(RECENT_SESSION_LIMIT)}
-                        showsStop={isTurnRunning && !hasContent}
+                        showsStop={hasActiveTurn && !hasContent}
                         snapshot={snapshot}
                         terminalId={terminalId}
                     />

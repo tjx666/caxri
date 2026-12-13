@@ -164,4 +164,24 @@ describe('AcpUpdates replay for Grok Build', () => {
             }),
         ]);
     });
+
+    it('hides replayed /compact commands from user messages', () => {
+        const updates = grokUpdates();
+        updates.beginReplay();
+        updates.onSessionUpdate({ sessionUpdate: 'user_message_chunk', ...text('hello') });
+        updates.onSessionUpdate({ sessionUpdate: 'agent_message_chunk', ...text('Hi.') });
+        updates.onSessionUpdate({ sessionUpdate: 'user_message_chunk', ...text('/compact') });
+        updates.onSessionUpdate({
+            sessionUpdate: 'user_message_chunk',
+            ...text('/compact focus on tests'),
+        });
+        updates.onSessionUpdate({ sessionUpdate: 'user_message_chunk', ...text('next') });
+        const operations = updates.endReplay(true, 'completed');
+        const userMessages = operations.flatMap((operation) =>
+            operation.op === 'upsertItem' && operation.item.type === 'userMessage'
+                ? [operation.item.text]
+                : [],
+        );
+        expect(userMessages).toEqual(['hello', 'next']);
+    });
 });
