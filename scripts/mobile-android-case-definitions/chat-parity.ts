@@ -81,4 +81,10 @@ export const cases = {
         recordingOwner: 'scenario',
         scenario: 'agent-chat-mention-session',
     },
+    'MOB-CHAT-MENTION-SESSION-PROJECT-01': {
+        desktopProfile: 'managed-by-isolated-e2e',
+        media: ['screenshot'],
+        recordingOwner: 'scenario',
+        scenario: 'agent-chat-mention-session-project',
+    },
 } as const satisfies Record<string, MobileAndroidCaseDefinition>;

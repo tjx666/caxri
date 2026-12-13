@@ -131,6 +131,34 @@ describe('MobileAccessController Session management', () => {
         }
     });
 
+    it('lists `@` Session candidates only for a granted citing Session', async () => {
+        const { controller, context, domainService } = await open();
+        try {
+            await expect(
+                controller.invokeControl(
+                    {
+                        method: 'mobile.session.referenceCandidates',
+                        params: { sessionId: 'session-granted', query: '' },
+                    },
+                    context,
+                    domainService,
+                ),
+            ).resolves.toEqual({ sessions: [] });
+            await expect(
+                controller.invokeControl(
+                    {
+                        method: 'mobile.session.referenceCandidates',
+                        params: { sessionId: 'session-hidden', query: '' },
+                    },
+                    context,
+                    domainService,
+                ),
+            ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        } finally {
+            await controller.close();
+        }
+    });
+
     it('lists archived Sessions only from granted Projects', async () => {
         const { controller, context, domainService } = await open();
         try {

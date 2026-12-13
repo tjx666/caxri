@@ -1,5 +1,6 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { AgentGlyph } from '../../components/agent-icon';
 import { Spinner } from '../../components/spinner';
 import { useTranslation } from '../../i18n';
 import { mobileSpace } from '../../theme/scale';
@@ -12,6 +13,11 @@ const mentionStyles = StyleSheet.create({
     line: { alignItems: 'center', flexDirection: 'row', gap: mobileSpace.sm },
     name: { flexShrink: 1 },
 });
+
+/**
+ * The Agent glyph before a Session's title, so the row reads which Agent's conversation it would cite.
+ */
+const SESSION_AGENT_GLYPH_SIZE = 16;
 
 const rowLabel = (row: AgentChatMentionRow) =>
     row.kind === 'file'
@@ -112,6 +118,13 @@ export const AgentChatMentionList = ({
                                 testID={`agent-chat-mention-${index}`}
                             >
                                 <View style={mentionStyles.line}>
+                                    {row.kind === 'session' ? (
+                                        <AgentGlyph
+                                            kind={row.agentKind}
+                                            size={SESSION_AGENT_GLYPH_SIZE}
+                                            theme={theme}
+                                        />
+                                    ) : null}
                                     <Text
                                         numberOfLines={1}
                                         style={[

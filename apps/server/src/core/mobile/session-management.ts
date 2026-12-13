@@ -3,7 +3,7 @@ import { CaxriError } from '@caxri/protocol';
 
 import type { ServerDomainService } from '../domain-service';
 import { switchMobileTerminalSurface } from './action-requests';
-import { buildMobileArchivedSessions } from './dashboard';
+import { buildMobileArchivedSessions, buildMobileSessionReferenceCandidates } from './dashboard';
 
 export type MobileSessionManagementRequest = Extract<
     ServerRequest,
@@ -73,6 +73,42 @@ export const readMobileArchivedSessions = async (
         sessions: sessions.sessions,
         terminals: terminals.terminals,
     });
+};
+
+/**
+ * The Chat `@` Session candidates for a paired device, from every granted Project rather than the home list's filtered
+ * and paged projection. The citing Session must itself be granted, so a guessed ID reads `NOT_FOUND`.
+ */
+export const readMobileSessionReferenceCandidates = async (
+    domainService: ServerDomainService,
+    principal: Extract<Principal, { kind: 'paired-device' }>,
+    { query, sessionId }: { query: string; sessionId: string },
+) => {
+    await sessionForPrincipal(domainService, principal, sessionId);
+    const [projects, sessions, terminals] = await Promise.all([
+        domainService.request('project.queryForPrincipal', {
+            principal,
+            query: { mode: 'list' },
+        }),
+        domainService.request('session.queryForPrincipal', {
+            principal,
+            query: { mode: 'list' },
+        }),
+        domainService.request('terminal.queryForPrincipal', {
+            principal,
+            query: { mode: 'list' },
+        }),
+    ]);
+    const grantedProjectIds = new Set(principal.projectIds);
+    return {
+        sessions: buildMobileSessionReferenceCandidates({
+            currentSessionId: sessionId,
+            projects: projects.projects.filter((project) => grantedProjectIds.has(project.id)),
+            query,
+            sessions: sessions.sessions,
+            terminals: terminals.terminals,
+        }),
+    };
 };
 
 /**

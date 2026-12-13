@@ -2,7 +2,11 @@ import { z } from 'zod';
 
 import { identifierSchema } from '../domain/identifiers.js';
 import { sessionRenameTitleSchema } from '../domain/session.js';
-import { sessionConversationReferenceResultSchema } from '../domain/session-conversation-reference.js';
+import {
+    MAX_SESSION_REFERENCE_CANDIDATES,
+    MAX_SESSION_REFERENCE_QUERY_LENGTH,
+    sessionConversationReferenceResultSchema,
+} from '../domain/session-conversation-reference.js';
 import { terminalKindSchema } from '../domain/terminal-record.js';
 import type { MethodSpec } from '../transport/method-spec.js';
 import { commandPolicy } from '../transport/method-spec.js';
@@ -17,6 +21,16 @@ const mobileArchivedSessionSchema = z.strictObject({
     title: z.string().min(1).max(100),
     projectTitle: z.string().min(1).max(100),
     archivedAt: z.number().int().nonnegative(),
+    agentKind: terminalKindSchema.optional(),
+});
+
+/**
+ * A Session the phone's Chat `@` list offers: its title, its Project, and the primary Agent's kind for the row's icon.
+ */
+const mobileSessionReferenceCandidateSchema = z.strictObject({
+    id: identifierSchema,
+    title: z.string().min(1).max(100),
+    projectTitle: z.string().min(1).max(100),
     agentKind: terminalKindSchema.optional(),
 });
 
@@ -92,6 +106,23 @@ export const mobileSessionManagementMethods = {
         params: z.strictObject({ sessionId: identifierSchema }),
         result: sessionConversationReferenceResultSchema,
     },
+    /**
+     * The Sessions the phone's Chat `@` can cite, searched by title across every Project granted to the device
+     * (`searchSessionReferenceCandidates`), so the list does not depend on the home list's Project filter or on which
+     * of its groups are loaded. `sessionId` is the citing Session, which is left out.
+     */
+    'mobile.session.referenceCandidates': {
+        ...commandPolicy('server', 'read', ['sessions.read']),
+        params: z.strictObject({
+            sessionId: identifierSchema,
+            query: z.string().max(MAX_SESSION_REFERENCE_QUERY_LENGTH),
+        }),
+        result: z.strictObject({
+            sessions: z
+                .array(mobileSessionReferenceCandidateSchema)
+                .max(MAX_SESSION_REFERENCE_CANDIDATES),
+        }),
+    },
     'mobile.session.archived': {
         ...commandPolicy('server', 'read', ['sessions.read']),
         params: z.strictObject({}),
@@ -100,3 +131,4 @@ export const mobileSessionManagementMethods = {
 } as const satisfies Record<string, MethodSpec>;
 
 export type MobileArchivedSessionsResult = z.infer<typeof mobileArchivedSessionsResultSchema>;
+export type MobileSessionReferenceCandidate = z.infer<typeof mobileSessionReferenceCandidateSchema>;

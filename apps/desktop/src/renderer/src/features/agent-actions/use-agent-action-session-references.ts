@@ -1,6 +1,6 @@
 import { translate, useTranslation } from '../../i18n';
 import { isAgentProcessRunning } from '../../lib/terminal-agent-runtime';
-import { getBootstrap, useProjects, useSessions } from '../../stores/selectors';
+import { getBootstrap, useProjects, useSessions, useTerminalKinds } from '../../stores/selectors';
 import { pushToast } from '../../stores/toasts';
 import type { SessionReferenceCandidate } from '../session/session-reference';
 import { searchSessionReferences, sessionReferenceQuery } from '../session/session-reference';
@@ -33,10 +33,11 @@ export function useAgentActionSessionReferences({
     const { t } = useTranslation();
     const sessions = useSessions();
     const projects = useProjects();
+    const terminalKinds = useTerminalKinds();
     const query = sessionReferenceQuery(search);
     const candidates =
         isOpen && query !== undefined
-            ? searchSessionReferences(sessions, projects, currentSessionId, query)
+            ? searchSessionReferences(sessions, projects, terminalKinds, currentSessionId, query)
             : [];
     const insert = (candidate: SessionReferenceCandidate): void => {
         if (!terminalId) return;

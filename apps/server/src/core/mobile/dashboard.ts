@@ -6,6 +6,7 @@ import type {
     MobileDashboardGroup,
     MobileDashboardParameters,
     MobileDashboardResult,
+    MobileSessionReferenceCandidate,
     ProjectQueryResult,
     SessionActivityGroupId,
     SessionPullRequests,
@@ -23,6 +24,7 @@ import {
     MOBILE_DASHBOARD_GROUPS,
     MOBILE_DASHBOARD_PAGE_MAX,
     MOBILE_MAX_PROJECT_GRANTS,
+    searchSessionReferenceCandidates,
     SESSION_ACTIVITY_GROUP_ORDER,
     sessionActivityGroup,
 } from '@caxri/protocol';
@@ -360,4 +362,34 @@ export const buildMobileArchivedSessions = (input: {
         total: Math.min(archived.length, 4_096),
         truncated: sessions.length < archived.length,
     };
+};
+
+/**
+ * The phone's Chat `@` Session candidates across the granted Projects (`searchSessionReferenceCandidates`, Desktop's
+ * rule), each with its Project title and primary Agent kind. At most 20 short rows, so the reply fits one frame.
+ */
+export const buildMobileSessionReferenceCandidates = (input: {
+    currentSessionId: string;
+    projects: ProjectQueryResult['projects'];
+    query: string;
+    sessions: SessionQueryResult['sessions'];
+    terminals: TerminalQueryResult['terminals'];
+}): MobileSessionReferenceCandidate[] => {
+    const projects = new Map(input.projects.map((project) => [project.id, project]));
+    const terminals = new Map(input.terminals.map((terminal) => [terminal.id, terminal]));
+    return searchSessionReferenceCandidates(
+        input.sessions.filter((session) => projects.has(session.projectId)),
+        input.currentSessionId,
+        input.query,
+    ).map((session) => {
+        const agentKind = session.primaryAgentTerminalId
+            ? terminals.get(session.primaryAgentTerminalId)?.kind
+            : undefined;
+        return {
+            id: session.id,
+            title: title(session.title),
+            projectTitle: title(projects.get(session.projectId)?.title ?? 'Project'),
+            ...(agentKind && { agentKind }),
+        };
+    });
 };

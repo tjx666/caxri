@@ -48,7 +48,13 @@ export function formatAgentChatFileMention(relativePath: string): string {
 /**
  * Most Sessions an `@` search offers.
  */
-const MAX_SESSION_REFERENCE_CANDIDATES = 20;
+export const MAX_SESSION_REFERENCE_CANDIDATES = 20;
+
+/**
+ * Longest `@` query a client sends when searching Sessions. Titles are far shorter, so a client clamps a longer token
+ * (a pasted path) instead of failing the request.
+ */
+export const MAX_SESSION_REFERENCE_QUERY_LENGTH = 200;
 
 /**
  * How well `title` matches every query word: 0 for a title that starts with the query, 1 when each word starts a word

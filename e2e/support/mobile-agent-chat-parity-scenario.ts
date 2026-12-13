@@ -325,18 +325,35 @@ const CITING_SESSION_TITLE = 'Pricing table review';
 
 /**
  * Pairs a Chat fixture whose first Chat has a finished turn, then opens a second Chat on the phone, so the first is the
- * one other Session `@` offers. Returns the first Chat's title, which the citing sentence quotes.
+ * one other Session `@` offers. Returns the first Chat's title, which the citing sentence quotes. With
+ * `isCitingInOtherProject`, the second Chat lives in another granted Project and the home list is filtered to that
+ * Project before it opens, so the cited Chat is absent from every list the phone has loaded.
  */
-async function openCitingChat(environment: MobileAgentScenarioEnvironment) {
+async function openCitingChat(
+    environment: MobileAgentScenarioEnvironment,
+    {
+        artifacts,
+        isCitingInOtherProject = false,
+    }: {
+        /**
+         * Receives a capture of the filtered home list, which shows the cited Chat is not loaded.
+         */
+        artifacts?: string[];
+        isCitingInOtherProject?: boolean;
+    } = {},
+) {
     const { chat, fixture, sessionId } = await openChat(environment);
     const { serial } = environment;
     try {
         // The phone is not paired yet, so only the Host's snapshot can tell the turn finished.
         await sendTableTurn(chat);
         const { page } = fixture.running;
+        const citingProjectId = isCitingInOtherProject
+            ? fixture.deniedProjectId
+            : fixture.allowedProjectId;
         const citing = await pageRequest<{ session: { id: string } }>(page, 'session.create', {
             defaultAgent: 'codex',
-            projectId: fixture.allowedProjectId,
+            projectId: citingProjectId,
             surface: 'chat',
         });
         // The citing Chat has no Codex thread yet, so the rename stays on the Host.
@@ -352,7 +369,15 @@ async function openCitingChat(environment: MobileAgentScenarioEnvironment) {
         const title = sessions.find((session) => session.id === sessionId)?.title;
         if (!title || title === CITING_SESSION_TITLE)
             throw new Error('The cited Chat has no distinct title');
-        await fixture.pair();
+        if (isCitingInOtherProject) {
+            await fixture.pair({
+                projectIds: [citingProjectId],
+                readyCheckId: `session-row-${citing.session.id}`,
+            });
+            await tapMobileCheck(serial, `project-filter-${citingProjectId}`);
+            await waitForNoCheck(serial, `session-row-${sessionId}`);
+            if (artifacts) await capture(environment, 'home-filtered', artifacts);
+        } else await fixture.pair();
         await tapMobileCheck(serial, `session-row-${citing.session.id}`);
         await waitForCheck(serial, 'agent-chat-status-empty');
         await tapMobileCheckByBounds(serial, 'agent-chat-composer-input');
@@ -398,14 +423,33 @@ export async function executeMobileChatMentionFileScenario(
 
 /**
  * `MOB-CHAT-MENTION-SESSION-01`: a bare `@` lists the Host's other Sessions under a Sessions heading (files need a
- * typed name), and choosing one inserts the sentence citing that Session's conversation.
+ * typed name), each led by its Agent's icon, and choosing one inserts the sentence citing that Session's conversation.
  */
 export async function executeMobileChatMentionSessionScenario(
     environment: MobileAgentScenarioEnvironment,
     artifacts: string[],
 ): Promise<void> {
+    await citeSessionWithMention(environment, artifacts, { isCitingInOtherProject: false });
+}
+
+/**
+ * `MOB-CHAT-MENTION-SESSION-PROJECT-01`: from a Chat in another granted Project, with the home list filtered to that
+ * Project, a bare `@` still offers the first Project's Session and cites it.
+ */
+export async function executeMobileChatMentionSessionProjectScenario(
+    environment: MobileAgentScenarioEnvironment,
+    artifacts: string[],
+): Promise<void> {
+    await citeSessionWithMention(environment, artifacts, { isCitingInOtherProject: true });
+}
+
+async function citeSessionWithMention(
+    environment: MobileAgentScenarioEnvironment,
+    artifacts: string[],
+    options: { isCitingInOtherProject: boolean },
+): Promise<void> {
     const { serial } = environment;
-    const { fixture, title } = await openCitingChat(environment);
+    const { fixture, title } = await openCitingChat(environment, { ...options, artifacts });
     try {
         await adbShell(serial, ['input', 'text', '@']);
         const heading = await waitForHeading(serial, 'Sessions');
