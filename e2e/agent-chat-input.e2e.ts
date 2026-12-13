@@ -473,6 +473,10 @@ test("a Claude Code Chat sends an image, restores its preview on resume, and off
         await message.fill('synthetic feedback');
         await message.press('Enter');
         await expect(chat.locator('code', { hasText: 'example-check --config' })).toBeVisible();
+        // Command output lines its columns up with spaces, which only align in a monospace face.
+        const commandOutput = chat.getByText('beta-long-name', { exact: false });
+        await expect(commandOutput).toBeVisible();
+        await expect(commandOutput).toHaveCSS('font-family', /monospace/u);
         await page.screenshot({ path: testInfo.outputPath('claude-chat-hook-feedback.png') });
     } finally {
         await closeAppQuietly(running.app);
