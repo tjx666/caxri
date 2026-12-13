@@ -147,9 +147,16 @@ export const SessionContinuePane = ({
     const [now] = useState(Date.now);
     const choices = targets.data ? continuationChoices(targets.data.targets, now, t) : null;
     const isBusy = management.pending?.sessionId === sessionId;
+    /**
+     * The provider this pane asked for, so only its row spins while the others dim: `pending` names the Session alone,
+     * and every row spinning hid which Agent the new Session would run.
+     */
+    const [picked, setPicked] = useState<AgentProvider | null>(null);
     const pick = async (provider: AgentProvider): Promise<void> => {
         if (!terminalId) return;
+        setPicked(provider);
         const created = await management.continueInAgent(sessionId, terminalId, provider, origin);
+        setPicked(null);
         if (created) onContinued(created);
     };
     const status = !isConnected
@@ -173,9 +180,9 @@ export const SessionContinuePane = ({
             ) : null}
             {choices?.map((choice) => (
                 <SheetAction
-                    busy={isBusy}
+                    busy={isBusy && picked === choice.provider}
                     detail={choice.reason}
-                    disabled={!isConnected || choice.reason !== undefined}
+                    disabled={!isConnected || isBusy || choice.reason !== undefined}
                     icon={Forward}
                     key={choice.provider}
                     label={mobileAgentDisplayName(choice.provider)}
