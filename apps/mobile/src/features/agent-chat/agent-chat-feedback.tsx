@@ -3,7 +3,11 @@ import { use } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import type { AgentChatItem } from '@caxri/protocol';
-import { agentChatNoticeHeading, agentChatNoticeMessage } from '@caxri/protocol';
+import {
+    agentChatCommandReportMarkdown,
+    agentChatNoticeHeading,
+    agentChatNoticeMessage,
+} from '@caxri/protocol';
 import { CircleAlert, Clock, Gauge, SquareTerminal, TriangleAlert } from 'lucide-react-native';
 
 import { Card } from '../../components/card';
@@ -11,6 +15,7 @@ import { useTranslation } from '../../i18n';
 import { MONOSPACE_FONT } from '../../theme/monospace';
 import { mobileSpace, mobileType } from '../../theme/scale';
 import type { MobileTheme } from '../../theme/tokens';
+import { ConversationMarkdown } from '../conversation/conversation-markdown';
 import { AgentChatContinueAction } from './agent-chat-continue';
 import { AgentChatUsageActionScope, agentChatUsageLimitButtons } from './agent-chat-usage-actions';
 import { AgentChatUsageButtons } from './agent-chat-usage-buttons';
@@ -164,6 +169,7 @@ export function AgentChatFeedback({
               ? { Icon: TriangleAlert, color: theme.warning }
               : { Icon: SquareTerminal, color: theme.muted };
     const { Icon, color } = tone;
+    const report = agentChatCommandReportMarkdown(item);
     return (
         <Card
             style={styles.card}
@@ -187,17 +193,24 @@ export function AgentChatFeedback({
                                 {agentChatNoticeHeading(item.heading, t)}
                             </Text>
                         )}
-                        {/* Command output lines its columns up with spaces (`/skill-doctor`'s skill table), which only
-                        align in a monospace face, as on Desktop. */}
-                        <Text
-                            selectable
-                            style={[
-                                item.kind === 'output' ? styles.output : styles.body,
-                                { color },
-                            ]}
-                        >
-                            {item.message}
-                        </Text>
+                        {/* A report Caxri lays out itself (`/skill-doctor`) renders its terminal table as a real table;
+                        other command output lines its columns up with spaces, which only align in a monospace face.
+                        Both as on Desktop. */}
+                        {report ? (
+                            <View testID={`chat-command-report-${item.id}`}>
+                                <ConversationMarkdown isCompact text={report} theme={theme} />
+                            </View>
+                        ) : (
+                            <Text
+                                selectable
+                                style={[
+                                    item.kind === 'output' ? styles.output : styles.body,
+                                    { color },
+                                ]}
+                            >
+                                {item.message}
+                            </Text>
+                        )}
                     </View>
                 </>
             )}

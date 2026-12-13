@@ -35,8 +35,23 @@ export async function executeMobileChatFeedbackScenario(
             (nodes) => feedback.every((item) => hasCheck(nodes, `chat-feedback-${item.id}`)),
         );
         await capture(environment, 'feedback-cards', artifacts);
+        // `/skill-doctor`'s terminal table reads as a real table, as on Desktop.
+        await chat.send({ text: 'synthetic skill doctor' });
+        const withReport = await waitForMobile(
+            () => chat.read(),
+            (value) =>
+                !value.activeTurnId &&
+                value.items.filter((item) => item.type === 'notice').length === 4,
+        );
+        const report = withReport.items.findLast((item) => item.type === 'notice');
+        if (!report) throw new Error('The /skill-doctor report is missing');
+        await waitForMobile(
+            () => mobileSemantics(environment.serial),
+            (nodes) => hasCheck(nodes, `chat-command-report-${report.id}`),
+        );
+        await capture(environment, 'skill-doctor-report', artifacts);
         await finish(environment, artifacts, {
-            feedback: 'error-warning-command-visible',
+            feedback: 'error-warning-command-report-visible',
             source: 'deterministic-provider-fixture',
         });
     } finally {
