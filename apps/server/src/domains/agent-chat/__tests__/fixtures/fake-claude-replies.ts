@@ -42,8 +42,15 @@ export async function streamPlannedReply(io: FakeClaudeIo, reply: string) {
                 type: 'assistant',
                 message: { content: [] },
                 local_command_run: { command: 'display-test', args: '', plugin: 'output-test-mod' },
-                local_command_source:
-                    '<local-command-stdout>Example mod output.\nReview these details before continuing.</local-command-stdout>',
+                // Column-aligned like `/skill-doctor`'s skill table, so a capture shows whether the columns line up.
+                local_command_source: [
+                    '<local-command-stdout>Example mod output.',
+                    '',
+                    'item            source        uses',
+                    'alpha           userSettings  0x',
+                    'beta-long-name  plugin        12x',
+                    '</local-command-stdout>',
+                ].join('\n'),
             }),
         );
         return;

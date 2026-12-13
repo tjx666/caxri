@@ -8,6 +8,7 @@ import { CircleAlert, Clock, Gauge, SquareTerminal, TriangleAlert } from 'lucide
 
 import { Card } from '../../components/card';
 import { useTranslation } from '../../i18n';
+import { MONOSPACE_FONT } from '../../theme/monospace';
 import { mobileSpace, mobileType } from '../../theme/scale';
 import type { MobileTheme } from '../../theme/tokens';
 import { AgentChatContinueAction } from './agent-chat-continue';
@@ -186,7 +187,15 @@ export function AgentChatFeedback({
                                 {agentChatNoticeHeading(item.heading, t)}
                             </Text>
                         )}
-                        <Text selectable style={[styles.body, { color }]}>
+                        {/* Command output lines its columns up with spaces (`/skill-doctor`'s skill table), which only
+                        align in a monospace face, as on Desktop. */}
+                        <Text
+                            selectable
+                            style={[
+                                item.kind === 'output' ? styles.output : styles.body,
+                                { color },
+                            ]}
+                        >
                             {item.message}
                         </Text>
                     </View>
@@ -201,6 +210,7 @@ const styles = StyleSheet.create({
     content: { flex: 1, gap: mobileSpace.xs, minWidth: 0 },
     title: { ...mobileType.meta, fontWeight: '600' },
     body: mobileType.meta,
+    output: { ...mobileType.caption, fontFamily: MONOSPACE_FONT, lineHeight: 17 },
     auto: { alignItems: 'center', flexDirection: 'row', gap: mobileSpace.sm },
     autoText: { flex: 1 },
 });

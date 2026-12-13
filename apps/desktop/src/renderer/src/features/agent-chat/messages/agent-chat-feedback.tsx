@@ -39,7 +39,8 @@ const FEEDBACK_TONES = {
  * Provider feedback has its own source and tone so it cannot be mistaken for a model reply. An error or a warning, such
  * as a failed Hook's message, renders its Markdown: Hooks write for the Agent and quote commands in backticks, which
  * read as code here as they do in a reply. Line breaks stay as written, since a Hook's stderr is lines rather than
- * paragraphs. Command output stays verbatim, because it lines its columns up with spaces.
+ * paragraphs. Command output stays verbatim in the monospace face, because it lines its columns up with spaces (such as
+ * `/skill-doctor`'s skill table), which only align when every character is the same width.
  */
 export function AgentChatFeedback({ item }: { item: Extract<AgentChatItem, { type: 'notice' }> }) {
     const { t } = useTranslation();
@@ -71,7 +72,7 @@ export function AgentChatFeedback({ item }: { item: Extract<AgentChatItem, { typ
                     {item.kind === 'error' || item.kind === 'warning' ? (
                         <FeedbackMarkdown text={agentChatNoticeMessage(item, t)} />
                     ) : (
-                        <div className="wrap-anywhere whitespace-pre-wrap">
+                        <div className="font-mono text-[11px] wrap-anywhere whitespace-pre-wrap">
                             {agentChatNoticeMessage(item, t)}
                         </div>
                     )}
