@@ -1,8 +1,9 @@
 import { createMobileAcceptanceFixture } from './mobile-acceptance-fixture';
 import type { MobileAgentScenarioEnvironment } from './mobile-agent-actions-scenarios';
 import { capture, finish } from './mobile-agent-actions-scenarios';
-import { hasCheck, waitForCheck } from './mobile-agent-chat-helpers';
+import { checkBounds, hasCheck, waitForCheck } from './mobile-agent-chat-helpers';
 import { mobileSemantics, tapMobileCheck, waitForMobile } from './mobile-android';
+import { swipeRowBoundsLeft } from './mobile-ui-audit-scenarios';
 
 /**
  * Displays the real provider's feedback envelope shapes through a deterministic fake, without invoking a host Agent.
@@ -50,6 +51,11 @@ export async function executeMobileChatFeedbackScenario(
             (nodes) => hasCheck(nodes, `chat-command-report-${report.id}`),
         );
         await capture(environment, 'skill-doctor-report', artifacts);
+        // A phone fits about three of the table's six columns; the rest scroll into view sideways.
+        const table = checkBounds(await mobileSemantics(environment.serial), 'conversation-table');
+        if (!table) throw new Error('The /skill-doctor table is not laid out');
+        await swipeRowBoundsLeft(environment.serial, table);
+        await capture(environment, 'skill-doctor-report-scrolled', artifacts);
         await finish(environment, artifacts, {
             feedback: 'error-warning-command-report-visible',
             source: 'deterministic-provider-fixture',

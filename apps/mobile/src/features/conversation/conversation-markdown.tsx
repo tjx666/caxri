@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { createContext, memo, use, useCallback, useEffect, useMemo, useState } from 'react';
 import type { TextStyle, ViewStyle } from 'react-native';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import {
     fileLinkTarget,
@@ -20,12 +20,7 @@ import type { MobileTheme } from '../../theme/tokens';
 import { fenceLanguage } from '../panels/file-language';
 import { ConversationFileOpener } from './conversation-file-opener';
 import { MARKDOWN_IT, parseMarkdown } from './conversation-markdown-parser';
-import {
-    CONVERSATION_MARKDOWN,
-    CONVERSATION_MARKDOWN_COMPACT,
-    MARKDOWN_TABLE_CELL_GAP,
-    markdownTableColumnWidths,
-} from './conversation-markdown-size';
+import { CONVERSATION_MARKDOWN, CONVERSATION_MARKDOWN_COMPACT } from './conversation-markdown-size';
 import { ConversationMessageLongPress } from './conversation-message-actions';
 import {
     isQuoteWorthCopying,
@@ -44,6 +39,7 @@ import {
     TEXT_REVEAL_MAX_LENGTH,
     withFadingTextNodes,
 } from './conversation-text-reveal';
+import { markdownTableRules } from './markdown-table/markdown-table-rules';
 
 /**
  * The library's document-sized headings (32/24/18) dwarf a chat bubble on a phone, so headings step down from a modest
@@ -283,21 +279,6 @@ const ConversationQuote = ({
 };
 
 /**
- * The column widths of the table a cell renders inside (`markdownTableColumnWidths`). The table rule computes them once
- * from its whole syntax tree; a cell only knows its own column.
- */
-const MarkdownTableColumns = createContext<number[]>([]);
-
-const TABLE_STYLE: ViewStyle = { marginVertical: 4 };
-
-const TABLE_CELL_STYLE: ViewStyle = { paddingRight: MARKDOWN_TABLE_CELL_GAP, paddingVertical: 6 };
-
-const MarkdownTableCell = ({ children, column }: { children: ReactNode; column: number }) => {
-    const widths = use(MarkdownTableColumns);
-    return <View style={[TABLE_CELL_STYLE, { width: widths[column] }]}>{children}</View>;
-};
-
-/**
  * Memoized on the text and theme, so a row redrawn for another reason does not re-parse its reply.
  */
 export const ConversationMarkdown = memo(
@@ -491,50 +472,7 @@ export const ConversationMarkdown = memo(
                         </Text>
                     );
                 },
-                // A table sizes each column to its content and scrolls sideways when wider than the screen, with only a
-                // hairline under each row as on Desktop. The library's own table boxed every cell in an equal share of
-                // the width, which broke short words mid-word (`userSe` over `ttings`).
-                table: (node, children) => (
-                    <ScrollView
-                        horizontal
-                        key={node.key}
-                        showsHorizontalScrollIndicator
-                        style={TABLE_STYLE}
-                    >
-                        <MarkdownTableColumns
-                            value={markdownTableColumnWidths(node, isCompact ? 13 : 15)}
-                        >
-                            <View>{children}</View>
-                        </MarkdownTableColumns>
-                    </ScrollView>
-                ),
-                tr: (node, children, parents) => {
-                    const section = parents[0];
-                    const isLast =
-                        section.type === 'tbody' && node.index === section.children.length - 1;
-                    return (
-                        <View
-                            key={node.key}
-                            style={{
-                                borderBottomWidth: isLast ? 0 : StyleSheet.hairlineWidth,
-                                borderColor: theme.border,
-                                flexDirection: 'row',
-                            }}
-                        >
-                            {children}
-                        </View>
-                    );
-                },
-                th: (node, children) => (
-                    <MarkdownTableCell column={node.index} key={node.key}>
-                        {children}
-                    </MarkdownTableCell>
-                ),
-                td: (node, children) => (
-                    <MarkdownTableCell column={node.index} key={node.key}>
-                        {children}
-                    </MarkdownTableCell>
-                ),
+                ...markdownTableRules(theme, isCompact ? 13 : 15),
                 code_block: (node) => (
                     <ConversationCodeBlock
                         code={node.content}

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { parseMarkdown } from '../conversation-markdown-parser';
-import { MARKDOWN_TABLE_CELL_GAP, markdownTableColumnWidths } from '../conversation-markdown-size';
+import { parseMarkdown } from '../../conversation-markdown-parser';
+import { MARKDOWN_TABLE_CELL_GAP, markdownTableColumnWidths } from '../markdown-table-columns';
 
 /**
  * The package entry pulls in React Native, which Node cannot load; its parser modules are plain JavaScript.
