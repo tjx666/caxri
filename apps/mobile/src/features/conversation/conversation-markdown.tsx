@@ -39,6 +39,7 @@ import {
     TEXT_REVEAL_MAX_LENGTH,
     withFadingTextNodes,
 } from './conversation-text-reveal';
+import { markdownTableRules } from './markdown-table/markdown-table-rules';
 
 /**
  * The library's document-sized headings (32/24/18) dwarf a chat bubble on a phone, so headings step down from a modest
@@ -340,6 +341,8 @@ export const ConversationMarkdown = memo(
                     fontSize: 13,
                 },
                 link: { color: theme.primary },
+                // Inherited by the header cells' text, as Desktop sets its table header in semibold.
+                th: { fontWeight: '600' as const },
             }),
             [isCompact, monospace, theme],
         );
@@ -469,6 +472,7 @@ export const ConversationMarkdown = memo(
                         </Text>
                     );
                 },
+                ...markdownTableRules(theme, isCompact ? 13 : 15),
                 code_block: (node) => (
                     <ConversationCodeBlock
                         code={node.content}
@@ -494,7 +498,7 @@ export const ConversationMarkdown = memo(
                     />
                 ),
             }),
-            [fileStyle, monospace, onLinkPress, onOpenFile, theme],
+            [fileStyle, isCompact, monospace, onLinkPress, onOpenFile, theme],
         );
         const source = useRevealingMarkdown(text, reveal);
         return (

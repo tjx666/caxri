@@ -9,6 +9,37 @@ import type { FakeClaudeIo } from './fake-claude-io.ts';
  * Streams thinking, a `TodoWrite` plan, and `Hello from fake Claude. <reply>`, leaving the turn's result to the caller.
  */
 export async function streamPlannedReply(io: FakeClaudeIo, reply: string) {
+    if (reply.includes('synthetic skill doctor')) {
+        // Claude Code 2.1's `/skill-doctor` report layout, with invented skill names.
+        io.send(
+            io.frame({
+                type: 'assistant',
+                message: { content: [] },
+                local_command_run: { command: 'skill-doctor', args: '' },
+                local_command_source: [
+                    '<local-command-stdout>Skills loaded this session',
+                    '',
+                    '  skill              source           context  7d tokens   uses  last used',
+                    '  alpha-skill        userSettings         ~90          -     0×  never',
+                    '  beta:beta-tool     beta-plugin         ~120       9.3m    71×  31 days',
+                    '  gamma              projectSettings        -     627.8k     6×  today',
+                    '',
+                    "  context = this skill's one-line listing in the system prompt, included every turn",
+                    '  (dash = not in the current listing, costs nothing)',
+                    '  7d tokens = tokens attributed to the skill over the last 7 days',
+                    '',
+                    '1 skill loaded but never used. Disable in /skills.',
+                    '',
+                    'Plugins not used recently',
+                    '',
+                    '  beta-plugin  last used 30 days ago',
+                    '',
+                    '  Manage these in /plugin</local-command-stdout>',
+                ].join('\n'),
+            }),
+        );
+        return;
+    }
     if (reply.includes('synthetic feedback')) {
         io.system('hook_response', {
             hook_name: 'SessionStart:startup',

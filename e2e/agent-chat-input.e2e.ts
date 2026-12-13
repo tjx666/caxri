@@ -478,6 +478,25 @@ test("a Claude Code Chat sends an image, restores its preview on resume, and off
         await expect(commandOutput).toBeVisible();
         await expect(commandOutput).toHaveCSS('font-family', /monospace/u);
         await page.screenshot({ path: testInfo.outputPath('claude-chat-hook-feedback.png') });
+
+        // `/skill-doctor`'s terminal table reads as a real table, its quantity columns aligned right.
+        await message.fill('synthetic skill doctor');
+        await message.press('Enter');
+        const report = chat.getByTestId('agent-chat-command-report');
+        const skills = report.getByRole('table');
+        await expect(skills.getByRole('columnheader')).toHaveText([
+            'skill',
+            'source',
+            'context',
+            '7d tokens',
+            'uses',
+            'last used',
+        ]);
+        await expect(skills.getByRole('row')).toHaveCount(4);
+        await expect(skills.getByRole('cell', { name: '9.3m' })).toHaveCSS('text-align', 'right');
+        await expect(report.getByText('Plugins not used recently')).toBeVisible();
+        await report.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: testInfo.outputPath('claude-chat-skill-doctor.png') });
     } finally {
         await closeAppQuietly(running.app);
         await rm(directory, { recursive: true, force: true });
