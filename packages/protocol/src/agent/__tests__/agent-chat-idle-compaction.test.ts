@@ -144,4 +144,34 @@ describe('usageLimitedUntil', () => {
             ),
         ).toBe(now + 10);
     });
+
+    it('narrows model groups to the Chat model when one matches', () => {
+        const grouped = (group: string, usedPercent: number, resetsAt: number) => ({
+            ...window(usedPercent, resetsAt, 'session'),
+            group,
+        });
+        const geminiExhausted = {
+            windows: [grouped('Gemini', 100, now + 10), grouped('Claude & GPT', 40, now + 30)],
+        };
+        expect(usageLimitedUntil(geminiExhausted, now, undefined, 'gemini-4-neon')).toBe(now + 10);
+        expect(
+            usageLimitedUntil(geminiExhausted, now, undefined, 'claude-sonnet-4-6'),
+        ).toBeUndefined();
+        // An ungrouped account-wide window still applies alongside a matched group, and an unmatched model falls back.
+        expect(
+            usageLimitedUntil(
+                {
+                    windows: [
+                        grouped('Gemini', 100, now + 10),
+                        window(50, now + 20, 'weekly'),
+                        grouped('Claude & GPT', 20, now + 30),
+                    ],
+                },
+                now,
+                undefined,
+                'gemini-4-neon',
+            ),
+        ).toBe(now + 10);
+        expect(usageLimitedUntil(geminiExhausted, now, undefined, 'unknown-model')).toBeUndefined();
+    });
 });

@@ -41,11 +41,14 @@ function isChatIdleForSuspension(
  * When the provider's used-up plan limit resets, or `undefined` when a request would go through or the provider cannot
  * tell (no plan-limit read, or the read failed): compaction then goes ahead as before.
  */
-async function planLimitedUntil(session: {
-    readPlanLimits?(): Promise<Parameters<typeof usageLimitedUntil>[0]>;
-}): Promise<number | undefined> {
+async function planLimitedUntil(
+    session: {
+        readPlanLimits?(): Promise<Parameters<typeof usageLimitedUntil>[0]>;
+    },
+    model?: string,
+): Promise<number | undefined> {
     try {
-        return usageLimitedUntil(await session.readPlanLimits?.(), Date.now());
+        return usageLimitedUntil(await session.readPlanLimits?.(), Date.now(), undefined, model);
     } catch {
         return undefined;
     }
@@ -129,7 +132,7 @@ export class ChatIdleMaintenance {
             if (!isAgentChatCommandListed(state.projection.snapshot, 'compact'))
                 throw new CaxriError('VALIDATION', '/compact is not available in this Chat');
             if (reason === 'batch') return session.runCommand('compact', undefined);
-            const resetsAt = await planLimitedUntil(session);
+            const resetsAt = await planLimitedUntil(session, state.projection.snapshot.model);
             const lastResponseAt = state.projection.snapshot.usage?.lastResponseAt;
             if (resetsAt !== undefined && lastResponseAt !== undefined) {
                 outcome = 'usageLimited';

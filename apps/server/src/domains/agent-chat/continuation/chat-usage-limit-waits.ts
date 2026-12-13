@@ -225,6 +225,7 @@ export class ChatUsageLimitWaits {
             await read(),
             this.now(),
             record.window === 'unknown' ? undefined : record.window,
+            this.chat?.states.get(record.terminalId)?.projection.snapshot.model,
         );
     }
 

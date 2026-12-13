@@ -172,4 +172,54 @@ describe('Antigravity ACP commands, in-band errors, and stale model recovery', (
             rmSync(flagDirectory, { recursive: true, force: true });
         }
     });
+
+    it('holds idle compaction when only the Chat model quota group is exhausted', async () => {
+        const resetsAt = Date.now() + 30 * 60_000;
+        const reading = Promise.withResolvers<AntigravityUsageAnswer>();
+        reading.resolve({
+            status: 'signedIn',
+            limit: {
+                observedAt: Date.now(),
+                windows: [
+                    {
+                        group: 'Gemini',
+                        scope: 'weekly',
+                        windowMinutes: 10_080,
+                        usedPercent: 100,
+                        resetsAt,
+                    },
+                    {
+                        group: 'Claude & GPT',
+                        scope: 'weekly',
+                        windowMinutes: 10_080,
+                        usedPercent: 20,
+                        resetsAt: resetsAt + 60_000,
+                    },
+                ],
+            },
+        });
+        usageReading.held = reading;
+
+        const { service, terminal, until } = await fixture({ provider: 'antigravity' });
+        await until(
+            (snapshot) =>
+                snapshot.status === 'ready' &&
+                Boolean(snapshot.commands?.some((command) => command.name === 'compact')),
+        );
+        await service.send(terminal.id, { text: 'hello' });
+        const afterFirst = await until(
+            (snapshot) => snapshot.turns.length === 1 && snapshot.turns[0].status === 'completed',
+        );
+        expect(afterFirst.model).toBe('gemini-fake-flash');
+
+        const launchId = service.idleLaunchId(terminal.id, true)!;
+        expect(launchId).toBeTruthy();
+        await expect(service.compactIdle(terminal.id, launchId, 'idle')).resolves.toBe(
+            'usageLimited',
+        );
+        expect(service.read(terminal.id).idleCompactionHold).toEqual({
+            lastResponseAt: afterFirst.usage?.lastResponseAt,
+            resetsAt,
+        });
+    });
 });

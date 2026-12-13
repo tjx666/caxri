@@ -204,7 +204,7 @@ export const settingsCatalog: TranslatedNamespace<typeof source> = {
 
     'settings.agentChat.idleCompaction.enabled.title': '自动总结空闲的对话，保持回复迅速',
     'settings.agentChat.idleCompaction.enabled.description':
-        '较长的 Claude 或 Grok Build 对话空闲一段时间后，Caxri 会在后台为它生成摘要，这样你的下一条消息只需带上简短摘要而不是整段对话，回复更快也更省用量。',
+        '较长的 Claude、Grok Build 或 Antigravity 对话空闲一段时间后（或很长的 Antigravity 对话结束一轮后），Caxri 会在后台为它生成摘要，这样你的下一条消息只需带上简短摘要而不是整段对话，回复更快也更省用量。',
     'settings.agentChat.awayRecap.enabled.title': '为离开期间完成的对话生成回顾',
     'settings.agentChat.awayRecap.enabled.description':
         '你在看别处时，Claude 或 Codex 对话完成了回复，Caxri 会在旁路请它用一句话回顾进展和下一步，显示在 Activity 和对话末尾。回顾不会进入对话本身。',
