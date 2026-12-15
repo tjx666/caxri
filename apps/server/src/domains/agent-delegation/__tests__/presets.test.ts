@@ -149,8 +149,39 @@ describe('delegation presets and caller admission', () => {
 
     it('binds each type through the caller, then the base Settings, then the other vendor', async () => {
         const f = await fixture();
-        // Nothing configured: a Claude caller asks Antigravity.
+        // Nothing configured: a Claude caller asks Codex.
         expect(f.service.presets(f.agent, f.input).types).toEqual([
+            {
+                type: 'second-opinion',
+                provider: 'codex',
+                model: 'gpt-6.3-astra',
+                effort: 'high',
+            },
+            { type: 'review', provider: 'codex', model: 'gpt-6.3-astra', effort: 'medium' },
+            { type: 'computer-use', provider: 'codex', model: 'gpt-6.3-astra', effort: 'medium' },
+            { type: 'x-search', provider: 'grok', model: 'grok-4.7', effort: 'medium' },
+        ]);
+        const unbound = randomUUID();
+        await f.service.create(unbound, f.agent, { ...f.input, type: 'second-opinion' });
+        expect(f.database.agentDelegations.get(unbound)?.receipt.selection).toEqual({
+            provider: 'codex',
+            model: 'gpt-6.3-astra',
+            effort: 'high',
+            type: 'second-opinion',
+        });
+        // A Codex caller asks the other vendor, Antigravity, for a review and a second opinion.
+        const { session: codexSession, terminal: codexCaller } = f.database.createSession(
+            f.input.projectId,
+            'codex',
+        );
+        expect(
+            f.service
+                .presets(
+                    { ...f.agent, callerTerminalId: codexCaller!.id },
+                    { ...f.input, sessionId: codexSession.id },
+                )
+                .types.slice(0, 2),
+        ).toEqual([
             {
                 type: 'second-opinion',
                 provider: 'antigravity',
@@ -158,30 +189,6 @@ describe('delegation presets and caller admission', () => {
                 effort: 'high',
             },
             { type: 'review', provider: 'antigravity', model: 'gemini-4-neon', effort: 'medium' },
-            { type: 'computer-use', provider: 'codex', model: 'gpt-6.2-sol', effort: 'medium' },
-            { type: 'x-search', provider: 'grok', model: 'grok-4.7', effort: 'medium' },
-        ]);
-        const unbound = randomUUID();
-        await f.service.create(unbound, f.agent, { ...f.input, type: 'second-opinion' });
-        expect(f.database.agentDelegations.get(unbound)?.receipt.selection).toEqual({
-            provider: 'antigravity',
-            model: 'gemini-4-neon',
-            effort: 'high',
-            type: 'second-opinion',
-        });
-        // An Antigravity caller asks the other vendor, Claude, for a review and a second opinion.
-        const { session: antigravitySession, terminal: antigravityCaller } =
-            f.database.createSession(f.input.projectId, 'antigravity');
-        expect(
-            f.service
-                .presets(
-                    { ...f.agent, callerTerminalId: antigravityCaller!.id },
-                    { ...f.input, sessionId: antigravitySession.id },
-                )
-                .types.slice(0, 2),
-        ).toEqual([
-            { type: 'second-opinion', provider: 'claude', model: 'opus', effort: 'high' },
-            { type: 'review', provider: 'claude', model: 'sonnet', effort: 'xhigh' },
         ]);
         f.setSettings({
             types: {
@@ -193,8 +200,8 @@ describe('delegation presets and caller admission', () => {
         expect(f.service.presets(f.agent, f.input).types).toEqual([
             {
                 type: 'second-opinion',
-                provider: 'antigravity',
-                model: 'gemini-4-neon',
+                provider: 'codex',
+                model: 'gpt-6.3-astra',
                 effort: 'high',
             },
             // The caller's binding replaces the base tuple whole: no effort leaks from it.

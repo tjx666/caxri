@@ -92,15 +92,14 @@ export type DelegationType = z.infer<typeof delegationTypeSchema>;
 
 /**
  * The provider, model, and effort a type runs on when neither the caller's nor the base Settings bind it. A second
- * opinion and a review are worth most from another vendor, so an Antigravity caller asks Claude and every other caller
- * asks Antigravity on `gemini-4-neon` (Codex's `gpt-5.6-sol` is no longer available to every ChatGPT plan, so a default
- * on it failed outright). Computer use runs on Codex, whose bundled Computer Use plugin drives Chrome and desktop apps.
- * X search runs on Grok, the only hosted Agent with native real-time X search.
+ * opinion and a review are worth most from another vendor, so a Codex caller asks Antigravity on `gemini-4-neon` and
+ * every other caller asks Codex on `gpt-6.3-astra`. Computer use runs on Codex (`gpt-6.3-astra`), whose bundled
+ * Computer Use plugin drives Chrome and desktop apps. X search runs on Grok, the only hosted Agent with native
+ * real-time X search.
  *
- * A second opinion runs one effort above a review because it is asked for only on an expensive call, and computer use
- * and X search need speed more than depth. On Antigravity both sit one level below dianjiang's Codex presets (`medium`
- * for a review, `high` for a second opinion): `gemini-4-neon` already answers well at `medium`, and a higher level
- * mostly slows a caller that blocks on the result. Update the models when a provider's recommended model moves on.
+ * A second opinion runs one effort above a review (`high` vs `medium`) because it is asked for only on an expensive
+ * call, while review, computer use, and X search stay at `medium` so callers waiting on the result do not stall on
+ * excessive reasoning latency. Update the models when a provider's recommended model moves on.
  *
  * @see https://github.com/tjx666/dianjiang
  */
@@ -114,17 +113,17 @@ export function defaultDelegationTypeBinding(
 } {
     switch (type) {
         case 'computer-use':
-            return { provider: 'codex', model: 'gpt-6.2-sol', effort: 'medium' };
+            return { provider: 'codex', model: 'gpt-6.3-astra', effort: 'medium' };
         case 'x-search':
             return { provider: 'grok', model: 'grok-4.7', effort: 'medium' };
         case 'review':
-            return caller === 'antigravity'
-                ? { provider: 'claude', model: 'sonnet', effort: 'xhigh' }
-                : { provider: 'antigravity', model: 'gemini-4-neon', effort: 'medium' };
+            return caller === 'codex'
+                ? { provider: 'antigravity', model: 'gemini-4-neon', effort: 'medium' }
+                : { provider: 'codex', model: 'gpt-6.3-astra', effort: 'medium' };
         case 'second-opinion':
-            return caller === 'antigravity'
-                ? { provider: 'claude', model: 'opus', effort: 'high' }
-                : { provider: 'antigravity', model: 'gemini-4-neon', effort: 'high' };
+            return caller === 'codex'
+                ? { provider: 'antigravity', model: 'gemini-4-neon', effort: 'high' }
+                : { provider: 'codex', model: 'gpt-6.3-astra', effort: 'high' };
     }
 }
 
