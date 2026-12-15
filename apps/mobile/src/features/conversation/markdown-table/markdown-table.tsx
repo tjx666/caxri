@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { createContext, use, useEffect, useRef } from 'react';
 import type { ScrollViewInstance, ViewStyle } from 'react-native';
-import { ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 
+import { ConversationMessageLongPress } from '../conversation-message-actions';
 import { MARKDOWN_TABLE_CELL_GAP } from './markdown-table-columns';
 
 /**
@@ -30,8 +31,15 @@ export const MarkdownTableCell = ({
  * A reply's table, scrolled sideways when its columns outgrow the screen. A phone fits about three columns, so the
  * scrollbar stays visible on Android and flashes once on iOS: with the columns past the edge hidden, nothing else tells
  * the reader there is more of the table to the right.
+ *
+ * When rendered inside a message with long-press actions (`ConversationMessageLongPress`), the inner `Pressable` claims
+ * the touch responder inside the `ScrollView` instead of letting the outer `ConversationMessagePress` claim it: on
+ * Android, an ancestor `Pressable` responder blocks normal-speed horizontal drags on a child `ScrollView`, while a
+ * descendant `Pressable` lets the `ScrollView` intercept drags at any speed and still forwards long presses to the
+ * message actions sheet.
  */
 export const MarkdownTable = ({ children, widths }: { children: ReactNode; widths: number[] }) => {
+    const openMessage = use(ConversationMessageLongPress);
     const scroll = useRef<ScrollViewInstance>(null);
     useEffect(() => {
         scroll.current?.flashScrollIndicators();
@@ -46,7 +54,11 @@ export const MarkdownTable = ({ children, widths }: { children: ReactNode; width
             testID="conversation-table"
         >
             <MarkdownTableColumns value={widths}>
-                <View>{children}</View>
+                {openMessage ? (
+                    <Pressable onLongPress={openMessage}>{children}</Pressable>
+                ) : (
+                    <View>{children}</View>
+                )}
             </MarkdownTableColumns>
         </ScrollView>
     );
