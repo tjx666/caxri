@@ -18,42 +18,59 @@ import type { AgentChatTimelineEntry as Entry } from './agent-chat-timeline';
 import { AgentChatTurnFold } from './agent-chat-turn-fold';
 import { AgentChatWorkGroup } from './agent-chat-work-group';
 import { AgentChatTurnArtifacts } from './artifacts/agent-chat-turn-artifacts';
+import { ClippedMessageNotice } from './message-hydration/clipped-message-notice';
+import type { AgentChatClippedNoticeState } from './message-hydration/message-hydration-model';
 
 /**
  * A message row through the shared Conversation renderer, with what only Chat adds around the bubble: the files it
  * cites, the steered mark, and a hand-off's target.
  */
 const AgentChatMessageEntry = ({
+    clippedNotice,
     entry,
+    onRetryClippedMessage,
     theme,
 }: {
+    clippedNotice?: AgentChatClippedNoticeState;
     entry: Extract<Entry, { kind: 'message' }>;
+    onRetryClippedMessage?: (itemId: string) => void;
     theme: MobileTheme;
 }) => (
-    <ConversationEntry
-        entry={entry.message}
-        handoff={
-            entry.handoff
-                ? {
-                      footer: (
-                          <AgentChatHandoffTarget sentAt={entry.handoff.sentAt} theme={theme} />
-                      ),
-                      note: entry.handoff.note,
-                  }
-                : undefined
-        }
-        theme={theme}
-        userLeading={entry.isSteered ? <AgentChatSteeredMark theme={theme} /> : undefined}
-        userExtras={
-            entry.cited ? (
-                <AgentChatPathChips
-                    references={entry.cited.references}
-                    skills={entry.cited.skills}
-                    theme={theme}
-                />
-            ) : undefined
-        }
-    />
+    <>
+        {clippedNotice ? (
+            <ClippedMessageNotice
+                align={entry.message.type === 'userMessage' ? 'right' : 'left'}
+                id={entry.id}
+                notice={clippedNotice}
+                onRetry={() => onRetryClippedMessage?.(entry.id)}
+                theme={theme}
+            />
+        ) : null}
+        <ConversationEntry
+            entry={entry.message}
+            handoff={
+                entry.handoff
+                    ? {
+                          footer: (
+                              <AgentChatHandoffTarget sentAt={entry.handoff.sentAt} theme={theme} />
+                          ),
+                          note: entry.handoff.note,
+                      }
+                    : undefined
+            }
+            theme={theme}
+            userLeading={entry.isSteered ? <AgentChatSteeredMark theme={theme} /> : undefined}
+            userExtras={
+                entry.cited ? (
+                    <AgentChatPathChips
+                        references={entry.cited.references}
+                        skills={entry.cited.skills}
+                        theme={theme}
+                    />
+                ) : undefined
+            }
+        />
+    </>
 );
 
 /**
@@ -64,17 +81,27 @@ const AgentChatMessageEntry = ({
  */
 export const AgentChatTimelineEntry = memo(
     ({
+        clippedNotice,
         entry,
         onDismissRecap,
+        onRetryClippedMessage,
         onToggle,
         provider,
         theme,
     }: {
+        /**
+         * Status line above a message whose head was clipped for the mobile frame until its full text finishes loading.
+         */
+        clippedNotice?: AgentChatClippedNoticeState;
         entry: Entry;
         /**
          * Closes the away recap (by its `generatedAt`).
          */
         onDismissRecap: (generatedAt: number) => void;
+        /**
+         * Retries loading the full text of a clipped message after a transient read failure.
+         */
+        onRetryClippedMessage?: (itemId: string) => void;
         /**
          * Folds or unfolds a turn (by turn id), a delegated task's pointer, or an answered question list (by entry id).
          */
@@ -95,7 +122,14 @@ export const AgentChatTimelineEntry = memo(
                 return <AgentChatFeedback item={entry.notice} provider={provider} theme={theme} />;
             }
             case 'message': {
-                return <AgentChatMessageEntry entry={entry} theme={theme} />;
+                return (
+                    <AgentChatMessageEntry
+                        clippedNotice={clippedNotice}
+                        entry={entry}
+                        onRetryClippedMessage={onRetryClippedMessage}
+                        theme={theme}
+                    />
+                );
             }
             case 'answered': {
                 return <AgentChatAnsweredQuestions entry={entry} onToggle={toggle} theme={theme} />;

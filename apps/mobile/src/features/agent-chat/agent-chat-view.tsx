@@ -18,7 +18,6 @@ import type { MobileTheme } from '../../theme/tokens';
 import { useMobileClient } from '../connection/mobile-client-provider';
 import type { ConversationMessageTarget } from '../conversation/conversation-message-actions';
 import { ConversationMessageActions } from '../conversation/conversation-message-actions';
-import { ConversationMessageSheet } from '../conversation/conversation-message-sheet';
 import { ConversationUserAttachments } from '../conversation/conversation-user-attachments';
 import { ConversationList } from '../conversation/conversation-view';
 import { SavedCopyNote } from '../read-cache/saved-copy-note';
@@ -33,7 +32,6 @@ import type { AgentChatHandoffSource } from './agent-chat-handoff';
 import { AgentChatHandoffScope } from './agent-chat-handoff-scope';
 import { AgentChatMcpServersContext } from './agent-chat-mcp-icons';
 import type { AgentChatEditTarget } from './agent-chat-message-edit';
-import { agentChatMessageEditAvailability } from './agent-chat-message-edit';
 import {
     agentChatComposerAvailability,
     agentChatEmptyMessage,
@@ -64,12 +62,13 @@ import {
     AgentChatUsageActionScope,
 } from './agent-chat-usage-actions';
 import { AgentChatUsageGuardCard } from './agent-chat-usage-guard-card';
+import { useHydratedMessages } from './message-hydration/use-hydrated-messages';
+import { AgentChatMessageSheet } from './message-sheet/agent-chat-message-sheet';
 import type { AgentChatController } from './use-agent-chat';
 import { useAgentChatHistory } from './use-agent-chat-history';
 import { useAgentChatMessageAttachments } from './use-agent-chat-message-attachments';
 import {
     AgentChatReplyActionsContext,
-    readAgentChatMessageText,
     useAgentChatReplyActions,
 } from './use-agent-chat-reply-actions';
 import { useIsRequestBesideKeyboard } from './use-request-beside-keyboard';
@@ -121,22 +120,28 @@ const AgentChatBody = ({
             setActionTarget({ ...message, isSelectingFirst: true }),
         [],
     );
+    const isLive = isConnected && chat.status === 'ready' && chat.savedAt === undefined;
     /**
      * The window with the older pages the reader loaded in front of it; turn folds and artifacts build over both.
      */
     const { snapshot: loadedSnapshot, timeline } = useAgentChatHistory(
         chat.snapshot,
-        isConnected && chat.status === 'ready' && chat.savedAt === undefined,
+        isLive,
         chat.openingHistory,
     );
+    const hydrated = useHydratedMessages({
+        isLive,
+        readMessage: chat.readMessage,
+        snapshot: loadedSnapshot,
+    });
     const { retryConnection } = useMobileClient();
     /**
      * What the timeline shows: while an edit is on its way, the message it replaces and everything after it are already
      * gone, as they will be once Server Core rewinds.
      */
     const snapshot = useMemo(
-        () => agentChatSnapshotBeforeItem(loadedSnapshot, pending.replacedFrom),
-        [loadedSnapshot, pending.replacedFrom],
+        () => agentChatSnapshotBeforeItem(hydrated.snapshot, pending.replacedFrom),
+        [hydrated.snapshot, pending.replacedFrom],
     );
     /**
      * The finished turns the user unfolded, by turn id. The list owns it so FlashList can recycle a row for any turn.
@@ -195,19 +200,28 @@ const AgentChatBody = ({
         chat,
         isConnected,
         onSelectText: selectText,
-        snapshot: loadedSnapshot,
+        snapshot: hydrated.snapshot,
     });
     const renderEntry = useCallback(
         (entry: TimelineEntry) => (
             <AgentChatTimelineEntry
+                clippedNotice={hydrated.clippedNotices?.get(entry.id)}
                 entry={entry}
                 onDismissRecap={dismissRecap}
+                onRetryClippedMessage={hydrated.retryMessage}
                 onToggle={toggleExpansion}
                 provider={provider}
                 theme={theme}
             />
         ),
-        [dismissRecap, provider, theme, toggleExpansion],
+        [
+            dismissRecap,
+            hydrated.clippedNotices,
+            hydrated.retryMessage,
+            provider,
+            theme,
+            toggleExpansion,
+        ],
     );
     const messagePreview = useCallback(
         (entry: TimelineEntry) => agentChatMessagePreview(entry, t),
@@ -318,66 +332,6 @@ const AgentChatBody = ({
                 {agentChatEmptyMessage({ canSend, isHandedOff, provider }, t)}
             </Text>
         </View>
-    );
-};
-
-/**
- * A long-pressed Chat message's actions. Its whole text comes from Server Core while the Chat is live, so a long
- * message the phone holds only the tail of copies whole and an edit starts from exactly what was sent; a saved copy, or
- * a message that left Core's projection, copies the text the phone holds unless that is only a tail.
- */
-const AgentChatMessageSheet = ({
-    canSend,
-    chat,
-    isConnected,
-    message,
-    onClose,
-    onEditMessage,
-    snapshot,
-    theme,
-}: {
-    canSend: boolean;
-    chat: AgentChatController;
-    isConnected: boolean;
-    message: ConversationMessageTarget & { isSelectingFirst?: boolean };
-    onClose: () => void;
-    onEditMessage: (target: AgentChatEditTarget, text: string) => void;
-    /**
-     * The window with the older pages the reader loaded, so a message from those pages finds its turn.
-     */
-    snapshot: AgentChatController['snapshot'];
-    theme: MobileTheme;
-}) => {
-    const { t } = useTranslation();
-    const isLive = isConnected && chat.savedAt === undefined;
-    const readText = () => readAgentChatMessageText(chat, isConnected, message);
-    const availability = isLive
-        ? agentChatMessageEditAvailability(snapshot, message.id, t)
-        : { canEdit: false as const, reason: t('chat.disabled.send.offline') };
-    return (
-        <ConversationMessageSheet
-            edit={
-                canSend && message.role === 'user'
-                    ? {
-                          availability,
-                          onEdit: (text) => {
-                              if (availability.canEdit)
-                                  onEditMessage(
-                                      {
-                                          itemId: message.id,
-                                          removedTurns: availability.removedTurns,
-                                      },
-                                      text,
-                                  );
-                          },
-                      }
-                    : undefined
-            }
-            isSelectingFirst={message.isSelectingFirst}
-            onClose={onClose}
-            readText={readText}
-            theme={theme}
-        />
     );
 };
 
