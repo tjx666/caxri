@@ -21,6 +21,22 @@ interface SyntheticMedia {
     uri?: string;
 }
 
+interface SyntheticResponse {
+    reply: string;
+    /**
+     * Seconds since the epoch when the step was created.
+     */
+    at?: number;
+    /**
+     * Seconds since the epoch when generation finished (`CortexStepMetadata.finished_generating_at`).
+     */
+    finishedGeneratingAt?: number;
+    model?: string;
+    timeToFirstTokenMs?: number;
+    streamingDurationMs?: number;
+    usage?: { input: number; output: number; cacheRead?: number; reasoning?: number };
+}
+
 interface SyntheticTurn {
     prompt: string;
     media?: SyntheticMedia[];
@@ -29,8 +45,16 @@ interface SyntheticTurn {
      * Seconds since the epoch the user's step was created; the reply follows a second later.
      */
     at: number;
+    finishedGeneratingAt?: number;
     model?: string;
+    timeToFirstTokenMs?: number;
+    streamingDurationMs?: number;
     usage?: { input: number; output: number; cacheRead?: number; reasoning?: number };
+    /**
+     * Multiple planner responses within one turn (e.g. tool call followed by final answer). When set, takes precedence
+     * over `reply`.
+     */
+    responses?: SyntheticResponse[];
 }
 
 export interface SyntheticConversation {
@@ -45,6 +69,14 @@ export interface SyntheticConversation {
 }
 
 const timestamp = (seconds: number): Field[] => [[1, seconds]];
+const duration = (milliseconds: number): Field[] => {
+    const seconds = Math.floor(milliseconds / 1_000);
+    const nanos = (milliseconds % 1_000) * 1_000_000;
+    return [
+        ...(seconds > 0 ? ([[1, seconds]] as Field[]) : []),
+        ...(nanos > 0 ? ([[2, nanos]] as Field[]) : []),
+    ];
+};
 
 export async function writeAntigravityConversation(
     home: string,
@@ -101,47 +133,79 @@ export async function writeAntigravityConversation(
                 ]),
             );
             index++;
-            if (turn.reply === undefined) continue;
-            const replyMetadata: Field[] = [[1, timestamp(turn.at + 1)]];
-            step.run(
-                index,
-                15,
-                encodeMessage(replyMetadata),
-                encodeMessage([
-                    [1, 15],
-                    [5, replyMetadata],
-                    [
-                        20,
+            const responses: SyntheticResponse[] =
+                turn.responses ??
+                (turn.reply === undefined
+                    ? []
+                    : [
+                          {
+                              reply: turn.reply,
+                              at: turn.at + 1,
+                              ...(turn.finishedGeneratingAt !== undefined && {
+                                  finishedGeneratingAt: turn.finishedGeneratingAt,
+                              }),
+                              ...(turn.model !== undefined && { model: turn.model }),
+                              ...(turn.timeToFirstTokenMs !== undefined && {
+                                  timeToFirstTokenMs: turn.timeToFirstTokenMs,
+                              }),
+                              ...(turn.streamingDurationMs !== undefined && {
+                                  streamingDurationMs: turn.streamingDurationMs,
+                              }),
+                              ...(turn.usage !== undefined && { usage: turn.usage }),
+                          },
+                      ]);
+            for (const response of responses) {
+                const replyAt = response.at ?? turn.at + 1;
+                const replyMetadata: Field[] = [
+                    [1, timestamp(replyAt)],
+                    ...(response.finishedGeneratingAt !== undefined
+                        ? ([[7, timestamp(response.finishedGeneratingAt)]] as Field[])
+                        : []),
+                ];
+                step.run(
+                    index,
+                    15,
+                    encodeMessage(replyMetadata),
+                    encodeMessage([
+                        [1, 15],
+                        [5, replyMetadata],
                         [
-                            [1, turn.reply],
-                            [3, 'synthetic thinking that is never indexed'],
-                        ],
-                    ],
-                ]),
-            );
-            if (turn.usage) {
-                const data = encodeMessage([
-                    [
-                        1,
-                        [
+                            20,
                             [
-                                4,
-                                [
-                                    [1, 1318],
-                                    [2, turn.usage.input],
-                                    [3, turn.usage.output],
-                                    [5, turn.usage.cacheRead ?? 0],
-                                    [9, turn.usage.reasoning ?? 0],
-                                ],
+                                [1, response.reply],
+                                [3, 'synthetic thinking that is never indexed'],
                             ],
-                            [19, turn.model ?? 'gemini-3-flash'],
                         ],
-                    ],
-                    [2, Uint8Array.from(varint(index))],
-                ]);
-                generation.run(generationIndex++, data, data.length);
+                    ]),
+                );
+                if (response.usage) {
+                    const chatModelFields: Field[] = [
+                        [
+                            4,
+                            [
+                                [1, 1318],
+                                [2, response.usage.input],
+                                [3, response.usage.output],
+                                [5, response.usage.cacheRead ?? 0],
+                                [9, response.usage.reasoning ?? 0],
+                            ],
+                        ],
+                        ...(response.timeToFirstTokenMs !== undefined
+                            ? ([[11, duration(response.timeToFirstTokenMs)]] as Field[])
+                            : []),
+                        ...(response.streamingDurationMs !== undefined
+                            ? ([[12, duration(response.streamingDurationMs)]] as Field[])
+                            : []),
+                        [19, response.model ?? 'gemini-3-flash'],
+                    ];
+                    const data = encodeMessage([
+                        [1, chatModelFields],
+                        [2, Uint8Array.from(varint(index))],
+                    ]);
+                    generation.run(generationIndex++, data, data.length);
+                }
+                index++;
             }
-            index++;
         }
     } finally {
         database.close();

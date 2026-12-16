@@ -104,10 +104,21 @@ export class AgentThroughputService {
         const provider = terminal?.provider;
         const agentSessionId = terminal?.agentSessionId;
         if (!provider || !agentSessionId) return null;
-        const createScanner = agentProviders[provider].createThroughputScanner;
-        if (!createScanner) return null;
-        const location = await this.locationFor(terminalId, agentSessionId);
-        if (!location) return null;
-        return this.reads.run(location.path, () => this.scan(location, provider, createScanner));
+        const descriptor = agentProviders[provider];
+        if (descriptor.createThroughputScanner) {
+            const createScanner = descriptor.createThroughputScanner;
+            const location = await this.locationFor(terminalId, agentSessionId);
+            if (!location) return null;
+            return this.reads.run(location.path, () =>
+                this.scan(location, provider, createScanner),
+            );
+        }
+        if (descriptor.readThroughput) {
+            const readThroughput = descriptor.readThroughput;
+            return this.reads.run(`${provider}:${agentSessionId}`, () =>
+                readThroughput(agentSessionId, this.environment),
+            );
+        }
+        return null;
     }
 }

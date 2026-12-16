@@ -46,7 +46,12 @@ export async function measureConversationUsage(
     await scan.advance(files);
     const record = scan.toRecord();
     if (record.tokens.length === 0) return undefined;
-    const generation = await measureGeneration(identity.provider, files);
+    const generation = await measureGeneration(
+        identity.provider,
+        files,
+        identity.agentSessionId,
+        environment,
+    );
     const tokens = emptyTokenBreakdown();
     let costUsd = 0;
     let isPriced = true;
@@ -80,9 +85,22 @@ export async function measureConversationUsage(
 async function measureGeneration(
     provider: AgentProvider,
     files: UsageTranscriptFiles,
+    agentSessionId: string,
+    environment: AgentEnvironment,
 ): Promise<BenchmarkGeneration | undefined> {
-    const createScanner = agentProviders[provider].createThroughputScanner;
-    if (!createScanner) return undefined;
+    const descriptor = agentProviders[provider];
+    if (!descriptor.createThroughputScanner) {
+        if (!descriptor.readThroughput) return undefined;
+        const session = (await descriptor.readThroughput(agentSessionId, environment))?.session;
+        const durationMs = session ? Math.round(session.durationMs) : 0;
+        if (!session || session.responseCount === 0 || durationMs < 1) return undefined;
+        return {
+            outputTokens: session.outputTokens,
+            durationMs,
+            responses: session.responseCount,
+        };
+    }
+    const createScanner = descriptor.createThroughputScanner;
     const locations: AgentTranscriptLocation[] = [...files.earlier, files.main];
     // Session totals are running sums of independent responses, so each file can be measured on its own and added up.
     const sessions = await Promise.all(

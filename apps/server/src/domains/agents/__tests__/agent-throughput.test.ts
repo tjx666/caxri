@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CaxriDatabase } from '../../db/index';
 import { AgentThroughputService } from '../agent-throughput';
+import { writeAntigravityConversation } from '../providers/antigravity/__tests__/fixtures/conversation-database';
 
 const AGENT_SESSION_ID = 'abc-1234-5678-9012';
 const BASE = Date.parse('2026-10-10T08:00:00.000Z');
@@ -93,6 +94,39 @@ describe('AgentThroughputService', () => {
             durationMs: 1_000,
             outputTokens: 200,
             responseCount: 1,
+        });
+    });
+
+    it('reads throughput from an Antigravity SQLite conversation store', async () => {
+        const conversationId = '11111111-2222-3333-4444-555555555555';
+        const baseSeconds = Math.floor(BASE / 1_000);
+        await writeAntigravityConversation(home, {
+            id: conversationId,
+            turns: [
+                {
+                    prompt: 'Check status',
+                    at: baseSeconds,
+                    reply: 'All good',
+                    finishedGeneratingAt: baseSeconds + 5,
+                    model: 'gemini-4-neon',
+                    timeToFirstTokenMs: 1_200,
+                    streamingDurationMs: 2_800,
+                    usage: { input: 800, output: 400 },
+                },
+            ],
+        });
+        getTerminal.mockReturnValue({
+            id: 't-agy',
+            provider: 'antigravity',
+            agentSessionId: conversationId,
+            cwd: join(home, 'project'),
+        });
+
+        expect(await service().read('t-agy')).toMatchObject({
+            provider: 'antigravity',
+            turnTimeToFirstTokenMs: 1_200,
+            session: { durationMs: 4_000, outputTokens: 400, responseCount: 1 },
+            turn: { durationMs: 4_000, outputTokens: 400, responseCount: 1 },
         });
     });
 });

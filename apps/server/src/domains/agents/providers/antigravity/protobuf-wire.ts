@@ -126,3 +126,16 @@ export function wireTimestampMs(fields: readonly WireField[] | undefined): numbe
     if (seconds <= 0) return;
     return seconds * 1000 + Math.floor(wireVarint(fields, 2) / 1_000_000);
 }
+
+/**
+ * Non-negative `google.protobuf.Duration` as milliseconds, or `undefined` when absent or malformed. Rejects huge
+ * unsigned varints that represent negative two's-complement int64 values or out-of-range nanosecond fields.
+ */
+export function wireDurationMs(fields: readonly WireField[] | undefined): number | undefined {
+    if (!fields) return;
+    const seconds = wireVarint(fields, 1);
+    if (!Number.isSafeInteger(seconds) || seconds < 0 || seconds > 86_400 * 365) return;
+    const nanos = wireVarint(fields, 2);
+    if (!Number.isSafeInteger(nanos) || nanos < 0 || nanos >= 1_000_000_000) return;
+    return Math.round(seconds * 1000 + nanos / 1_000_000);
+}
