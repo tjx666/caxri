@@ -71,6 +71,40 @@ function HandoffDocument({ document }: { document: AgentChatHandoff }) {
     );
 }
 
+type Translate = ReturnType<typeof useTranslation>['t'];
+
+/**
+ * The headline and "Continue anyway" tooltip, worded for the guarded window: a 5-hour guard names the model group, the
+ * weekly guard the provider.
+ */
+function usageGuardCopy(guard: AgentChatUsageGuard, providerName: string, t: Translate) {
+    const percent = Math.floor(guard.usedPercent);
+    if (guard.window !== 'session')
+        return {
+            headline: t('agentChat.usageGuard.headline', { provider: providerName, percent }),
+            continueAnywayTooltip: t('agentChat.usageGuard.continueAnywayTooltip', {
+                provider: providerName,
+            }),
+        };
+    const group = guard.group ?? providerName;
+    return {
+        headline: t('agentChat.usageGuard.sessionHeadline', { group, percent }),
+        continueAnywayTooltip: t('agentChat.usageGuard.sessionContinueAnywayTooltip', { group }),
+    };
+}
+
+/**
+ * How the card offers the switch to `guard.switchModel`: compacting first while the reserve lasts, a plain switch once
+ * the group is used up, or not at all.
+ */
+function switchModelVia(
+    offer: ReturnType<typeof agentChatUsageGuardOffer>,
+): 'compact' | 'switch' | undefined {
+    if (offer.compactAndSwitch) return 'compact';
+    if (offer.switchOnly) return 'switch';
+    return undefined;
+}
+
 /**
  * The composer's first row while this Chat's provider account is at the weekly usage guard (issue #2580): how much of
  * the week is used and when it resets, why new requests are refused, and the ways forward. "Generate hand-off" spends
@@ -101,12 +135,12 @@ export function AgentChatUsageGuardCard({
     const [hasToggled, setToggled] = useState(false);
     const bodyId = useId();
     const providerName = resolveAgentIcon(guard.provider).label;
-    const isSession = guard.window === 'session';
-    const group = guard.group ?? providerName;
+    const copy = usageGuardCopy(guard, providerName, t);
     const offer = agentChatUsageGuardOffer(
         guard,
         agentProviderCatalog[guard.provider].capabilities.chatSideQuestion,
     );
+    const via = switchModelVia(offer);
     const generate = (): void => {
         if (isClaiming) return;
         setClaiming(true);
@@ -137,17 +171,7 @@ export function AgentChatUsageGuardCard({
                 onClick={toggle}
             >
                 <Gauge aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning" />
-                <span className="min-w-0 flex-1 text-warning">
-                    {isSession
-                        ? t('agentChat.usageGuard.sessionHeadline', {
-                              group,
-                              percent: Math.floor(guard.usedPercent),
-                          })
-                        : t('agentChat.usageGuard.headline', {
-                              provider: providerName,
-                              percent: Math.floor(guard.usedPercent),
-                          })}
-                </span>
+                <span className="min-w-0 flex-1 text-warning">{copy.headline}</span>
                 <ChevronRight
                     aria-hidden
                     className={cn(
@@ -183,18 +207,11 @@ export function AgentChatUsageGuardCard({
                 </div>
             )}
             <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1.5 pl-5.5">
-                {offer.compactAndSwitch && guard.switchModel && (
+                {via && guard.switchModel && (
                     <AgentChatContinueWithModel
                         switchModel={guard.switchModel}
                         terminalId={terminalId}
-                        via="compact"
-                    />
-                )}
-                {offer.switchOnly && guard.switchModel && (
-                    <AgentChatContinueWithModel
-                        switchModel={guard.switchModel}
-                        terminalId={terminalId}
-                        via="switch"
+                        via={via}
                     />
                 )}
                 {offer.generate && (
@@ -228,15 +245,7 @@ export function AgentChatUsageGuardCard({
                     terminalId={terminalId}
                     turnId={undefined}
                 />
-                <Tooltip
-                    content={
-                        isSession
-                            ? t('agentChat.usageGuard.sessionContinueAnywayTooltip', { group })
-                            : t('agentChat.usageGuard.continueAnywayTooltip', {
-                                  provider: providerName,
-                              })
-                    }
-                >
+                <Tooltip content={copy.continueAnywayTooltip}>
                     <Button
                         aria-disabled={isBypassing || undefined}
                         className="min-h-6 gap-1.5 px-2 text-[12px]"
