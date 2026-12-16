@@ -32,7 +32,13 @@ describe('createLiveTerminalRecord', () => {
             {
                 current: (provider) =>
                     provider === 'claude'
-                        ? { provider, usedPercent: 99.4, resetsAt: 9_000, handoff: 'available' }
+                        ? {
+                              provider,
+                              window: 'weekly' as const,
+                              usedPercent: 99.4,
+                              resetsAt: 9_000,
+                              handoff: 'available' as const,
+                          }
                         : undefined,
             },
             { count: () => 2 },

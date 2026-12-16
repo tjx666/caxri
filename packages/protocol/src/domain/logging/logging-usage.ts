@@ -3,14 +3,22 @@
  */
 export const usageLogEvents = {
     /**
-     * The weekly usage guard (`AGENT_USAGE_GUARD_PERCENT`) changed or acted, with `provider` and a closed `outcome`
-     * (`armed` with `resetsInMs`, how far the window's reset is, `window_reset`, `window_changed` (a reading of an
-     * earlier-resetting window, another account) or `credits_available` with how long it held, `bypassed` (the user's
-     * "Continue anyway") with `usedPercent` and how long it held, `refused` with its closed `path`, `handoff_started`,
-     * `handoff_generated`, `handoff_failed` with its closed `reason`). Never carries prompt, hand-off, or provider
-     * text.
+     * The weekly usage guard (`AGENT_USAGE_GUARD_PERCENT`), or a model group's 5-hour guard
+     * (`AGENT_SESSION_GUARD_PERCENT`, Antigravity only), changed or acted, with `provider`, the guarded `window`
+     * (`weekly`, `session`), and a closed `outcome` (`armed` with `resetsInMs`, how far the window's reset is,
+     * `window_reset`, `window_changed` (a reading of an earlier-resetting window, another account) or
+     * `credits_available` with how long it held, `bypassed` (the user's "Continue anyway") with `usedPercent` and how
+     * long it held, `refused` with its closed `path`, `handoff_started`, `handoff_generated`, `handoff_failed` with its
+     * closed `reason`). Never carries prompt, hand-off, or provider text.
      */
     guard: 'usage.guard',
+    /**
+     * A Chat continued on another model of its provider after a used-up quota group or the 5-hour guard (issue #4339):
+     * closed `trigger` (`usageLimit`, `usageGuard`), closed `outcome` (`switched`, `failed` with the error `code`), how
+     * the compaction before it ended (`completed`, `failed`, `timeout`, `skipped`), whether a hidden prompt `continued`
+     * the cut-short turn, and the duration. Never carries prompt or provider text.
+     */
+    modelSwitch: 'usage.model_switch',
     /**
      * A Chat's work continued in another Agent from a used-up plan limit, the weekly guard, or the user's menu: source
      * and target `provider`, closed `trigger` (`usageLimit`, `usageGuard`, `manual`), closed `outcome` (`created`,

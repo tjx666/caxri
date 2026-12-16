@@ -17,7 +17,7 @@ import { AgentChatContinueAction } from './agent-chat-continue';
 import { resetText } from './agent-chat-plan-limits';
 import { agentChatUsageGuardButtons } from './agent-chat-usage-actions';
 import { AgentChatUsageButtons } from './agent-chat-usage-buttons';
-import { agentChatAutoContinueLabel } from './agent-chat-usage-limit';
+import { agentChatAutoContinueLabel, agentChatUsageGuardDetailKey } from './agent-chat-usage-limit';
 import { useAgentChatUsageAction } from './use-agent-chat-usage-action';
 import { useMinuteClock } from './use-minute-clock';
 
@@ -96,7 +96,8 @@ const HandoffDocument = ({
  * much of the week is used and when it resets, why new requests are paused, whether the stopped turn continues on its
  * own, the hand-off document, and the ways forward: Generate hand-off, Cancel the automatic continuation, and Continue
  * anyway. A control device also continues in another Agent from here, and every device sees where the work continued.
- * Without reply access or a connection the buttons are disabled with the reason beneath them.
+ * Without reply access or a connection the buttons are disabled with the reason beneath them. A 5-hour guard of one
+ * model group (issue #4339) offers Compact and continue with {model} on another group's model instead of the hand-off.
  */
 export const AgentChatUsageGuardCard = ({
     blockedReason,
@@ -121,6 +122,7 @@ export const AgentChatUsageGuardCard = ({
         guard,
         agentProviderCatalog[guard.provider].capabilities.chatSideQuestion,
     );
+    const isSession = guard.window === 'session';
     return (
         <Card style={styles.card} testID="agent-chat-usage-guard" theme={theme}>
             <View style={styles.inline}>
@@ -129,10 +131,15 @@ export const AgentChatUsageGuardCard = ({
                     accessibilityRole="alert"
                     style={[styles.title, styles.grow, { color: theme.warning }]}
                 >
-                    {t('chat.usageGuard.headline', {
-                        provider,
-                        percent: Math.floor(guard.usedPercent),
-                    })}
+                    {isSession
+                        ? t('chat.usageGuard.sessionHeadline', {
+                              group: guard.group ?? provider,
+                              percent: Math.floor(guard.usedPercent),
+                          })
+                        : t('chat.usageGuard.headline', {
+                              provider,
+                              percent: Math.floor(guard.usedPercent),
+                          })}
                     <Text style={{ color: theme.muted }}>
                         {' · '}
                         {resetText(guard.resetsAt, now, t)}
@@ -140,14 +147,20 @@ export const AgentChatUsageGuardCard = ({
                 </Text>
             </View>
             <Text style={[styles.meta, { color: theme.muted }]}>
-                {t('chat.usageGuard.detail')}
+                {t(agentChatUsageGuardDetailKey(guard))}
                 {offer.used ? ` ${t('chat.usageGuard.used')}` : ''}
             </Text>
             {guard.autoContinue ? (
                 <View style={styles.inline}>
                     <Clock color={theme.muted} size={14} />
                     <Text style={[styles.meta, styles.grow, { color: theme.muted }]}>
-                        {agentChatAutoContinueLabel(guard.autoContinue, now, locale, t)}
+                        {agentChatAutoContinueLabel(
+                            guard.autoContinue,
+                            now,
+                            locale,
+                            t,
+                            guard.window,
+                        )}
                     </Text>
                 </View>
             ) : null}
@@ -155,8 +168,8 @@ export const AgentChatUsageGuardCard = ({
             <AgentChatUsageButtons
                 blockedReason={blockedReason}
                 buttons={agentChatUsageGuardButtons(guard, offer)}
-                onPress={(action) => {
-                    void run(action, guard.autoContinueTurnId);
+                onPress={(button) => {
+                    void run(button.action, guard.autoContinueTurnId, button.model);
                 }}
                 pending={pending}
                 provider={provider}

@@ -12,7 +12,8 @@ type MobileAgentChatUsageRequest = Extract<
             | 'mobile.agentChat.dismissUsageNotice'
             | 'mobile.agentChat.usageLimitWait'
             | 'mobile.agentChat.generateHandoff'
-            | 'mobile.agentChat.bypassUsageGuard';
+            | 'mobile.agentChat.bypassUsageGuard'
+            | 'mobile.agentChat.continueWithModel';
     }
 >;
 
@@ -67,6 +68,19 @@ export async function invokeMobileAgentChatUsageRequest(
                         ? 'agentChat.generateHandoff'
                         : 'agentChat.bypassUsageGuard',
                 params: { terminalId },
+            });
+            return null;
+        }
+        case 'mobile.agentChat.continueWithModel': {
+            const { model, turnId, compact } = request.params;
+            await forward({
+                method: 'agentChat.continueWithModel',
+                params: {
+                    terminalId,
+                    model,
+                    ...(turnId !== undefined && { turnId }),
+                    ...(compact && { compact }),
+                },
             });
             return null;
         }

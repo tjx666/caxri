@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { identifierSchema } from '../domain/identifiers.js';
 import type { UsageCredits, UsageLimit } from '../domain/usage-contract.js';
 import { hasUsableCredits } from '../domain/usage-contract.js';
+import { commandPolicy, ownerOnlyCommandPolicy } from '../transport/method-spec.js';
+import { agentChatModelSchema } from './agent-chat-models.js';
 import { agentProviderSchema } from './agents.js';
 
 /**
@@ -10,6 +12,16 @@ import { agentProviderSchema } from './agents.js';
  * the rest for one hand-off (issue #2580). Compared against the provider's own figure, never a rounded display value.
  */
 const AGENT_USAGE_GUARD_PERCENT = 99;
+
+/**
+ * Raw 5-hour usage, in percent, of the model group a Chat runs on at which Server Core stops that group's ordinary
+ * requests (issue #4339). Only Antigravity reports per-group windows, and switching to another group's model is its way
+ * forward, so the guard keeps the rest for one compaction while the conversation's cache is still warm: the model that
+ * takes over then writes a short summary into its cache instead of the whole conversation. Measured on `agy` 1.5.28, a
+ * used-up group already refuses requests with about 0.5% left, and readings come at most once a minute, so the reserve
+ * is three percent rather than one.
+ */
+export const AGENT_SESSION_GUARD_PERCENT = 97;
 
 /**
  * Which plan window a provider reported as used up: `session` is the 5-hour window, `weekly` the account's general
@@ -26,6 +38,15 @@ const agentChatContinuationSchema = z.strictObject({
     provider: agentProviderSchema,
 });
 export type AgentChatContinuation = z.infer<typeof agentChatContinuationSchema>;
+
+/**
+ * The model a usage card offers to continue on: a model of the Chat's own provider whose quota group still has room.
+ */
+const agentChatModelSwitchSchema = z.strictObject({
+    model: z.string().min(1).max(200),
+    displayName: z.string().min(1).max(200),
+});
+export type AgentChatModelSwitch = z.infer<typeof agentChatModelSwitchSchema>;
 
 /**
  * At most this far ahead may a reset be for the Chat to wait for it on its own: a 5-hour window always fits, a weekly
@@ -95,6 +116,11 @@ export const agentChatUsageLimitSchema = z.strictObject({
      */
     trigger: z.literal('usageGuard').optional(),
     /**
+     * A model of another quota group of the same account that still has quota (Antigravity's `Gemini` and `Claude &
+     * GPT` groups), so the card offers to continue this Chat on it (`agentChat.continueWithModel`) instead of waiting.
+     */
+    switchModel: agentChatModelSwitchSchema.optional(),
+    /**
      * Set when a later turn of the same Chat failed on a plan limit too, so that turn's notice carries the wait and its
      * actions. A Chat whose background work keeps waking the provider while the limit holds fails a turn on every wake;
      * Clients collapse each superseded notice to its headline instead of repeating the whole card.
@@ -111,11 +137,20 @@ export type AgentChatUsageLimit = z.infer<typeof agentChatUsageLimitSchema>;
 const agentUsageHandoffLeaseSchema = z.enum(['available', 'generating', 'used']);
 
 /**
- * A provider account at or above {@link AGENT_USAGE_GUARD_PERCENT} of its weekly window: every ordinary model request is
- * refused until `resetsAt`.
+ * A provider account at or above {@link AGENT_USAGE_GUARD_PERCENT} of its weekly window, or one Antigravity model group
+ * at or above {@link AGENT_SESSION_GUARD_PERCENT} of its 5-hour window: every ordinary model request (of that group's
+ * models, for a `session` guard) is refused until `resetsAt`.
  */
 export const agentUsageGuardSchema = z.strictObject({
     provider: agentProviderSchema,
+    /**
+     * The window the guard protects: the account's weekly window, or a model group's 5-hour window.
+     */
+    window: z.enum(['session', 'weekly']).default('weekly'),
+    /**
+     * The model group a `session` guard covers, as the usage reading names it (`Gemini`).
+     */
+    group: z.string().min(1).max(80).optional(),
     usedPercent: z.number().min(0).max(100),
     resetsAt: z.number().int().positive(),
     handoff: agentUsageHandoffLeaseSchema,
@@ -147,6 +182,10 @@ export type AgentChatHandoff = z.infer<typeof agentChatHandoffSchema>;
  * window resets (issue #2733; `autoContinueTurnId` names that turn for Cancel).
  */
 export const agentChatUsageGuardSchema = agentUsageGuardSchema.extend({
+    /**
+     * For a `session` guard: the model of another group the card offers to compact and continue on.
+     */
+    switchModel: agentChatModelSwitchSchema.optional(),
     document: agentChatHandoffSchema.optional(),
     continuedIn: agentChatContinuationSchema.optional(),
     autoContinue: agentChatAutoContinueSchema.optional(),
@@ -161,13 +200,29 @@ export type AgentChatUsageGuard = z.infer<typeof agentChatUsageGuardSchema>;
  * another Chat took it.
  */
 export function agentChatUsageGuardOffer(
-    guard: Pick<AgentChatUsageGuard, 'document' | 'handoff' | 'usedPercent'>,
+    guard: Pick<
+        AgentChatUsageGuard,
+        'document' | 'handoff' | 'switchModel' | 'usedPercent' | 'window'
+    >,
     canAskSideQuestion: boolean,
-): { generate: boolean; used: boolean } {
+): { generate: boolean; used: boolean; compactAndSwitch: boolean; switchOnly: boolean } {
+    // A 5-hour guard keeps its reserve for one compaction before another group's model takes over, not a hand-off.
+    // Once the group is used up there is nothing left to compact with, so the card only switches.
+    if (guard.window === 'session') {
+        const canSwitch = guard.switchModel !== undefined;
+        return {
+            generate: false,
+            used: false,
+            compactAndSwitch: canSwitch && guard.usedPercent < 100,
+            switchOnly: canSwitch && guard.usedPercent >= 100,
+        };
+    }
     const isOpen = guard.handoff === 'available' && guard.document === undefined;
     return {
         generate: isOpen && canAskSideQuestion && guard.usedPercent < 100,
         used: guard.handoff !== 'available' && guard.document === undefined,
+        compactAndSwitch: false,
+        switchOnly: false,
     };
 }
 
@@ -181,7 +236,7 @@ const agentChatContinuationTargetUnavailableSchema = z.enum([
     'usageLimited',
 ]);
 
-export const agentChatContinuationTargetSchema = z.strictObject({
+const agentChatContinuationTargetSchema = z.strictObject({
     provider: agentProviderSchema,
     unavailable: agentChatContinuationTargetUnavailableSchema.optional(),
     /**
@@ -209,6 +264,25 @@ function weeklyWindowAtGuard(
     if (!window?.resetsAt || window.resetsAt <= now) return undefined;
     if (window.usedPercent < AGENT_USAGE_GUARD_PERCENT) return undefined;
     return { usedPercent: window.usedPercent, resetsAt: window.resetsAt };
+}
+
+/**
+ * The model groups' 5-hour windows at or past {@link AGENT_SESSION_GUARD_PERCENT} that have not reset by `now`. Only a
+ * window that names its group qualifies (Antigravity's), since only there another group's model is a way forward.
+ */
+export function sessionGuardWindows(
+    limit: Pick<UsageLimit, 'windows'> | null | undefined,
+    now: number,
+): Array<{ group: string; usedPercent: number; resetsAt: number }> {
+    return (limit?.windows ?? []).flatMap(({ group, scope, usedPercent, resetsAt }) =>
+        group !== undefined &&
+        scope === 'session' &&
+        resetsAt !== undefined &&
+        resetsAt > now &&
+        usedPercent >= AGENT_SESSION_GUARD_PERCENT
+            ? [{ group, usedPercent, resetsAt }]
+            : [],
+    );
 }
 
 /**
@@ -251,3 +325,99 @@ export function weeklyCreditsNotice(
         return undefined;
     return weeklyCreditsWindow(limit, now);
 }
+
+const terminalTarget = { terminalId: identifierSchema };
+
+/**
+ * The usage-limit, usage guard, and cross-Agent continuation methods of `agentChatMethods`.
+ */
+export const agentChatUsageMethods = {
+    /**
+     * Every Agent provider with whether it can take this Chat's work over in a new Session
+     * (`agentChat.continueInAgent`), and why not. Reads executables and the usage guard only; starts nothing.
+     */
+    'agentChat.continuationTargets': {
+        ...commandPolicy('server', 'read'),
+        params: z.strictObject(terminalTarget),
+        result: z.strictObject({
+            targets: z.array(agentChatContinuationTargetSchema).max(8),
+        }),
+    },
+    /**
+     * Continues this Chat's work in a new Session of the same Project with another Agent, without asking this Chat's
+     * provider anything: Server Core writes the brief from what the Chat already shows (its hand-off document when one
+     * was generated). `turnId` names the turn a usage limit failed; `manual` is the user's Continue in Another Agent
+     * from a menu, which needs no limit but refuses a running turn; with neither, the continuation is the usage guard's
+     * "Open in another Agent". The same turn, guard window, or (for `manual`) latest turn always resolves to the same
+     * Session, so a retry or double click opens it instead of creating another. Fails with `CONFLICT` when the Chat has
+     * nothing to continue from, and with `USAGE_LIMITED` when the target's own account is at the guard.
+     */
+    'agentChat.continueInAgent': {
+        ...ownerOnlyCommandPolicy('server', 'control'),
+        params: z.strictObject({
+            ...terminalTarget,
+            provider: agentProviderSchema,
+            turnId: z.string().min(1).max(200).optional(),
+            manual: z.literal(true).optional(),
+        }),
+        result: z.strictObject({
+            sessionId: identifierSchema,
+            delegationId: identifierSchema,
+        }),
+    },
+    /**
+     * Acts on the automatic continuation of the turn `turnId` that failed on a used-up plan limit (its notice's
+     * `usageLimit.autoContinue`): `cancel` drops a pending wait, so the turn stays failed as if the Chat never waited;
+     * `continueNow` continues the work in this Chat right away, the same way the wait would at the reset (also from a
+     * `missed` wait). Fails with `CONFLICT` when that turn is not the Chat's latest usage-limit failure or the Chat is
+     * busy.
+     */
+    'agentChat.usageLimitWait': {
+        ...commandPolicy('server', 'control'),
+        params: z.strictObject({
+            ...terminalTarget,
+            turnId: z.string().min(1).max(200),
+            action: z.enum(['cancel', 'continueNow']),
+        }),
+        result: z.null(),
+    },
+    /**
+     * Spends the usage guard's reserved budget on one tool-less turn in which this Chat's own model writes a hand-off
+     * document. Returns once the lease is taken; the document lands in the snapshot's `usageGuard.document`. Once per
+     * account and weekly window: a second call, from this Chat or another one on the same account, fails with
+     * `CONFLICT`, as does a call while the Chat is not at the guard.
+     */
+    'agentChat.generateHandoff': {
+        ...ownerOnlyCommandPolicy('server', 'control'),
+        params: z.strictObject(terminalTarget),
+        result: z.null(),
+    },
+    /**
+     * The usage guard's "Continue anyway": admits every request of this Chat's provider account for the rest of the
+     * guard's weekly window, spending the budget the guard kept. A later reading of the same window does not arm it
+     * again. Does nothing when the account is not at the guard.
+     */
+    'agentChat.bypassUsageGuard': {
+        ...ownerOnlyCommandPolicy('server', 'control'),
+        params: z.strictObject(terminalTarget),
+        result: z.null(),
+    },
+    /**
+     * Continues this Chat on another model of its own provider whose quota group still has room (issue #4339): the
+     * usage-limit card's "Continue with {model}" for the turn `turnId` that failed on a used-up group, or the 5-hour
+     * guard card's "Compact and continue with {model}" (`compact`), which first compacts the conversation on the
+     * current model with the budget the guard kept, while its cache is still warm. The Chat then switches models and,
+     * when a turn was cut short (`turnId`, or the turn the guard stopped), picks the work up with a hidden prompt.
+     * Returns once the work is underway; a busy Chat fails with `CONFLICT`.
+     */
+    'agentChat.continueWithModel': {
+        ...commandPolicy('server', 'control'),
+        params: z.strictObject({
+            ...terminalTarget,
+            model: agentChatModelSchema.shape.id,
+            turnId: z.string().min(1).max(200).optional(),
+            compact: z.literal(true).optional(),
+        }),
+        result: z.null(),
+    },
+};

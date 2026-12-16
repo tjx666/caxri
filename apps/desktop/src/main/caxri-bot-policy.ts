@@ -71,6 +71,7 @@ const TERMINAL_METHODS = new Set<string>([
     'agentActions.read',
     'agentChat.bypassUsageGuard',
     'agentChat.configure',
+    'agentChat.continueWithModel',
     'agentChat.generateHandoff',
     'agentChat.implementPlan',
     'agentChat.interrupt',

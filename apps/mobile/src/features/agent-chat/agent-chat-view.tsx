@@ -234,12 +234,13 @@ const AgentChatBody = ({
         [serverList],
     );
     const usageBlockedReason = agentChatUsageActionBlockedReason({ canSend, isConnected }, t);
+    const guardWindow = snapshot?.usageGuard?.window;
     const usageScope = useMemo(
         () =>
             terminalId === undefined
                 ? undefined
-                : { blockedReason: usageBlockedReason, terminalId },
-        [terminalId, usageBlockedReason],
+                : { blockedReason: usageBlockedReason, guardWindow, terminalId },
+        [guardWindow, terminalId, usageBlockedReason],
     );
     if (entries.length > 0)
         return (

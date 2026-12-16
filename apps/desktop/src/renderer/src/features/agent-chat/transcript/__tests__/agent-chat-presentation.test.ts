@@ -233,6 +233,12 @@ describe('agentChatSendTooltip', () => {
         expect(agentChatSendTooltip(action, { ...ready, block: 'failed' }, translate)).toBe(
             'Chat stopped. Retry above',
         );
+        expect(agentChatSendTooltip(action, { ...ready, block: 'usageGuard' }, translate)).toBe(
+            'Weekly limit nearly reached. Hand off below',
+        );
+        expect(agentChatSendTooltip(action, { ...ready, block: 'sessionGuard' }, translate)).toBe(
+            '5-hour limit nearly reached. Continue below',
+        );
         expect(
             agentChatSendTooltip(
                 action,

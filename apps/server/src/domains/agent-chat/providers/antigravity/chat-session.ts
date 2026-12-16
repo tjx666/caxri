@@ -49,7 +49,11 @@ import {
     isAntigravityBackgroundTaskCall,
     isAntigravityUnknownModelIdError,
 } from './items';
-import { AntigravityPlanLimits, antigravityUsageLimit } from './plan-limits';
+import {
+    antigravityFallbackModel,
+    AntigravityPlanLimits,
+    antigravityUsageLimit,
+} from './plan-limits';
 import { antigravityQuestions, mapAntigravityQuestion } from './questions';
 import { AntigravityTasks, resolveAntigravityBrainDirectory } from './tasks';
 
@@ -160,12 +164,15 @@ class AntigravityChatSession extends AcpChatSession {
             },
             options.agentSessionId,
         );
-        this.planLimits = new AntigravityPlanLimits(() =>
-            readAntigravityUsage({
-                executable: options.executable,
-                cwd: options.cwd,
-                env: options.environment,
-            }),
+        this.planLimits = new AntigravityPlanLimits(
+            () =>
+                readAntigravityUsage({
+                    executable: options.executable,
+                    cwd: options.cwd,
+                    env: options.environment,
+                }),
+            Date.now,
+            (reading) => options.observePlanLimits?.(reading),
         );
         const { args } = antigravityChatSettings(options.launch);
         this.tasks = new AntigravityTasks({
@@ -319,6 +326,9 @@ class AntigravityChatSession extends AcpChatSession {
 
     protected onToolCall(call: AcpToolCall): void {
         this.tasks.onToolCall(call);
+        // A running turn reads the quota at most once per reuse window, so the 5-hour guard can stop it at its next
+        // tool call once its model group reaches the guard, before `agy` refuses the group (issue #4339).
+        void this.planLimits.read().catch(() => {});
     }
 
     protected onSessionEnded(): void {
@@ -398,7 +408,13 @@ class AntigravityChatSession extends AcpChatSession {
             const reading = await this.planLimits.read(true);
             const snapshot = this.options.read();
             const usageLimit = antigravityUsageLimit(reading, snapshot.model);
-            this.options.apply(refinedUsageLimitOperations(snapshot, turnId, usageLimit));
+            const switchModel = antigravityFallbackModel(reading, snapshot.model, snapshot.models);
+            this.options.apply(
+                refinedUsageLimitOperations(snapshot, turnId, {
+                    ...usageLimit,
+                    ...(switchModel && { switchModel }),
+                }),
+            );
         } catch {
             // A failed `/usage` read, or a Chat closed meanwhile, leaves the limit without its window.
         }

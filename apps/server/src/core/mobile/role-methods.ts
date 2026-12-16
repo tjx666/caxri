@@ -117,6 +117,7 @@ const mobileGatewayMethodsByRole = {
         'mobile.agentChat.usageLimitWait',
         'mobile.agentChat.generateHandoff',
         'mobile.agentChat.bypassUsageGuard',
+        'mobile.agentChat.continueWithModel',
         'mobile.session.show',
         'mobile.timeline.read',
         'mobile.timeline.readMessage',
@@ -163,6 +164,7 @@ const mobileGatewayMethodsByRole = {
         'mobile.agentChat.usageLimitWait',
         'mobile.agentChat.generateHandoff',
         'mobile.agentChat.bypassUsageGuard',
+        'mobile.agentChat.continueWithModel',
         /**
          * Approvals, answers, and Stop match `mobile.attention.answer` and `agent.control.interrupt`: control only.
          */

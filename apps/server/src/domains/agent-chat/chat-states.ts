@@ -338,8 +338,19 @@ export class ChatStates {
         return state;
     }
 
+    /**
+     * Applies operations to the Chat's projection. A change of model or of the models it lists re-checks the usage
+     * guard, since a model group's 5-hour guard holds only the Chats running that group's models and offers another
+     * group's model (issue #4339).
+     */
     apply(terminalId: string, operations: AgentChatPatchOperation[]): void {
-        this.states.get(terminalId)?.projection.apply(operations);
+        const state = this.states.get(terminalId);
+        if (!state) return;
+        const { model, models } = state.projection.snapshot;
+        state.projection.apply(operations);
+        const after = state.projection.snapshot;
+        if (after.model !== model || after.models !== models)
+            this.options.usage?.syncTerminal(terminalId);
     }
 
     setStatus(

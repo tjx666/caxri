@@ -90,6 +90,7 @@ export const chat: TranslatedNamespace<typeof source> = {
     'chat.disabled.send.handedOff': '请在电脑上恢复对话后再发送消息。',
     'chat.disabled.send.offline': '重新连接后才能发送消息。',
     'chat.disabled.send.usageGuard': '每周额度即将用完，请在上方卡片中交接。',
+    'chat.disabled.send.sessionGuard': '5 小时额度即将用完，请在上方卡片中继续。',
     'chat.disabled.settings.offline': '重新连接后才能更改模型和权限。',
     'chat.dock.collapse': '收起为一行',
     'chat.dock.expand': '展开目标、活动和队列',
@@ -190,6 +191,24 @@ export const chat: TranslatedNamespace<typeof source> = {
     'chat.usageGuard.resetDays': '{{days}} 天 {{hours}} 小时',
     'chat.usageGuard.resetHours': '{{hours}} 小时 {{minutes}} 分钟',
     'chat.usageGuard.used': '此账号本周已生成过交接文档',
+    'chat.usageGuard.sessionHeadline': '{{group}} 模型的 5 小时额度已用 {{percent}}%',
+    'chat.usageGuard.sessionDetail': 'Caxri 已暂停新请求，剩余额度留给切换模型前压缩这段对话。',
+    'chat.usageGuard.sessionDetailUsedUp': 'Caxri 已暂停这些模型的新请求。',
+    'chat.usageGuard.compactAndSwitch': '压缩后用 {{model}} 继续',
+    'chat.usageGuard.compactAndSwitchHint':
+        '趁缓存仍有效，先用当前模型压缩这段对话，再改用 {{model}} 继续。',
+    'chat.usageGuard.compacting': '正在压缩…',
+    'chat.usageGuard.compactAndSwitchFailed': '无法压缩并切换模型',
+    'chat.usageGuard.sessionContinueAnywayHint':
+        '在 5 小时额度重置前恢复 {{group}} 模型的请求，会用掉为压缩预留的额度。',
+    'chat.usageLimit.guardStopped': '{{provider}} 的每周额度即将用完，Caxri 已停止这一回合',
+    'chat.usageLimit.guardStoppedSession':
+        '{{provider}} 的 5 小时额度即将用完，Caxri 已停止这一回合',
+    'chat.usageLimit.continueWithModel': '用 {{model}} 继续',
+    'chat.usageLimit.continueWithModelHint':
+        '把此对话切换到额度仍有剩余的 {{model}}，并继续这一回合。',
+    'chat.usageLimit.continueWithModelFailed': '无法切换模型',
+    'chat.usageLimit.auto.sessionGuard': '5 小时额度已达保护线，不会自动继续',
     'chat.usageLimit.auto.cancel': '取消',
     'chat.usageLimit.auto.cancelFailed': '无法取消自动继续',
     'chat.usageLimit.auto.cancelHint': '不再等待，对话保持现状。',

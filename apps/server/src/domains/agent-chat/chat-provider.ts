@@ -539,11 +539,11 @@ export interface AgentChatProviderSession {
     readContext?(): Promise<ChatContextDetails>;
     /**
      * Continues the conversation automatically once a used-up plan limit resets (issue #2220) or after a transient
-     * network error (issue #4274), without a user message in the timeline: Claude, Antigravity, and Grok send a hidden
-     * prompt; Codex starts a turn with no input. The service has already checked that no turn runs. Resolves once the
-     * turn started.
+     * network error (issue #4274), or after switching to another model when the previous one's quota ran out (issue
+     * #4339), without a user message in the timeline: Claude, Antigravity, and Grok send a hidden prompt; Codex starts
+     * a turn with no input. The service has already checked that no turn runs. Resolves once the turn started.
      */
-    continueAfterUsageLimit?(reason?: 'networkError' | 'usageLimit'): Promise<void>;
+    continueAfterUsageLimit?(reason?: 'modelSwitch' | 'networkError' | 'usageLimit'): Promise<void>;
     /**
      * The account's plan rate limits as the running provider process reports them: for the status bar's usage chip
      * (Claude Code, whose transcript records none) and for the check right before an automatic continuation that the

@@ -189,6 +189,14 @@ export const mobileAgentChatMethods = {
         params: z.strictObject(terminalTarget),
         result: z.null(),
     },
+    /**
+     * The usage cards' Continue with {model}, forwarded to `agentChat.continueWithModel`.
+     */
+    'mobile.agentChat.continueWithModel': {
+        ...commandPolicy('server', 'control', ['terminals.steer']),
+        params: agentChatMethods['agentChat.continueWithModel'].params,
+        result: z.null(),
+    },
     'mobile.agentChat.interrupt': {
         ...commandPolicy('server', 'control', ['terminals.steer']),
         params: z.strictObject(terminalTarget),

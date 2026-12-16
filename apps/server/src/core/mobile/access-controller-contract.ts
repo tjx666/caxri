@@ -79,6 +79,7 @@ export type MobileControlRequest = Extract<
             | 'mobile.agentChat.usageLimitWait'
             | 'mobile.agentChat.generateHandoff'
             | 'mobile.agentChat.bypassUsageGuard'
+            | 'mobile.agentChat.continueWithModel'
             | 'mobile.agentChat.readMessage'
             | 'mobile.agentChat.send'
             | 'mobile.agentChat.interrupt'

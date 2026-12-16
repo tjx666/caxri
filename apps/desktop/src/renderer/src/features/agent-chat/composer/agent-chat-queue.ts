@@ -166,7 +166,14 @@ export interface AgentChatQueueHeader {
 }
 
 export function agentChatQueueHeader(
-    snapshot: Pick<AgentChatSnapshot, 'queuePauseReason' | 'queuePaused'> | undefined,
+    snapshot:
+        | (Pick<AgentChatSnapshot, 'queuePauseReason' | 'queuePaused'> & {
+              /**
+               * The usage guard a `usageGuard` pause waits on, whose window words the header.
+               */
+              usageGuard?: Pick<NonNullable<AgentChatSnapshot['usageGuard']>, 'window'>;
+          })
+        | undefined,
     t: Translate,
 ): AgentChatQueueHeader | undefined {
     if (!snapshot?.queuePaused) return undefined;
@@ -188,7 +195,11 @@ export function agentChatQueueHeader(
         case 'usageGuard': {
             return {
                 tone: 'paused',
-                text: t('agentChat.queue.pausedUsageGuard'),
+                text: t(
+                    snapshot.usageGuard?.window === 'session'
+                        ? 'agentChat.queue.pausedSessionGuard'
+                        : 'agentChat.queue.pausedUsageGuard',
+                ),
                 resumeLabel: t('agentChat.queue.resume'),
             };
         }

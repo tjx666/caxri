@@ -12,14 +12,16 @@ export interface AgentChatSendKey {
 
 /**
  * Why the Chat itself refuses a message right now (`canSendAgentChatMessage`), or `undefined` when it accepts one.
+ * `sessionGuard` is the 5-hour usage guard of the Chat's model group (issue #4339), `usageGuard` the weekly one.
  */
 export function agentChatSendBlock(
     snapshot: Pick<AgentChatSnapshot, 'status' | 'usageGuard'> | undefined,
     processState: ProcessState | undefined,
-): 'detached' | 'failed' | 'loading' | 'usageGuard' | undefined {
+): 'detached' | 'failed' | 'loading' | 'sessionGuard' | 'usageGuard' | undefined {
     if (processState === 'detached') return 'detached';
     if (!snapshot) return 'loading';
-    if (snapshot.usageGuard) return 'usageGuard';
+    if (snapshot.usageGuard)
+        return snapshot.usageGuard.window === 'session' ? 'sessionGuard' : 'usageGuard';
     return snapshot.status === 'failed' ? 'failed' : undefined;
 }
 
@@ -115,6 +117,9 @@ function sendBlockedReason(
         }
         case 'usageGuard': {
             return t('agentChat.message.sendBlockedUsageGuard');
+        }
+        case 'sessionGuard': {
+            return t('agentChat.message.sendBlockedSessionGuard');
         }
         case undefined: {
             break;

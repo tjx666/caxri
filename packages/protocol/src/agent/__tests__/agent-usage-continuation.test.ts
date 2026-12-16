@@ -4,6 +4,7 @@ import type { UsageLimit } from '../../domain/usage-contract.js';
 import {
     agentChatUsageGuardOffer,
     CREDITS_NOTICE_DISMISS_MS,
+    sessionGuardWindows,
     weeklyCreditsNotice,
     weeklyCreditsWindow,
     weeklyUsageGuardWindow,
@@ -11,7 +12,12 @@ import {
 
 const NOW = Date.parse('2026-10-28T12:00:00.000Z');
 const resetsAt = NOW + 2 * 86_400_000;
-const GUARD = { provider: 'claude', usedPercent: 99.4, resetsAt: NOW + 3_600_000 } as const;
+const GUARD = {
+    provider: 'claude',
+    window: 'weekly',
+    usedPercent: 99.4,
+    resetsAt: NOW + 3_600_000,
+} as const;
 
 const limit = (usedPercent: number, credits?: UsageLimit['credits']): UsageLimit => ({
     provider: 'codex',
@@ -56,6 +62,8 @@ describe('agentChatUsageGuardOffer', () => {
         expect(agentChatUsageGuardOffer({ ...GUARD, handoff: 'available' }, true)).toEqual({
             generate: true,
             used: false,
+            compactAndSwitch: false,
+            switchOnly: false,
         });
         // At 100% the provider refuses the turn, which would spend the lease on nothing.
         expect(
@@ -71,6 +79,8 @@ describe('agentChatUsageGuardOffer', () => {
         expect(agentChatUsageGuardOffer({ ...GUARD, handoff: 'used' }, true)).toEqual({
             generate: false,
             used: true,
+            compactAndSwitch: false,
+            switchOnly: false,
         });
         expect(
             agentChatUsageGuardOffer(
@@ -81,6 +91,59 @@ describe('agentChatUsageGuardOffer', () => {
                 },
                 true,
             ),
-        ).toEqual({ generate: false, used: false });
+        ).toEqual({ generate: false, used: false, compactAndSwitch: false, switchOnly: false });
+    });
+});
+
+describe('5-hour guard of a model group (issue #4339)', () => {
+    const OPUS = { model: 'claude-opus-5-5', displayName: 'Claude Opus 5.5' };
+
+    it('offers compact-and-switch instead of a hand-off while another group has room', () => {
+        const session = {
+            ...GUARD,
+            window: 'session',
+            group: 'Gemini',
+            usedPercent: 97.5,
+            handoff: 'available',
+        } as const;
+        expect(agentChatUsageGuardOffer({ ...session, switchModel: OPUS }, true)).toEqual({
+            generate: false,
+            used: false,
+            compactAndSwitch: true,
+            switchOnly: false,
+        });
+        expect(agentChatUsageGuardOffer(session, true).compactAndSwitch).toBe(false);
+        // A group already at 100% refuses the compaction too, so the card only switches.
+        expect(
+            agentChatUsageGuardOffer({ ...session, usedPercent: 100, switchModel: OPUS }, true),
+        ).toMatchObject({ compactAndSwitch: false, switchOnly: true });
+    });
+
+    it('arms only grouped 5-hour windows at 97% that have not reset', () => {
+        const window = (
+            group: string | undefined,
+            usedPercent: number,
+            reset = NOW + 3_600_000,
+        ) => ({
+            windowMinutes: 300,
+            usedPercent,
+            resetsAt: reset,
+            scope: 'session' as const,
+            ...(group && { group }),
+        });
+        expect(
+            sessionGuardWindows(
+                {
+                    windows: [
+                        window('Gemini', 97.2),
+                        window('Claude & GPT', 40),
+                        window(undefined, 99),
+                        window('Gemini', 99, NOW - 1),
+                        { ...window('Gemini', 99), scope: 'weekly' },
+                    ],
+                },
+                NOW,
+            ),
+        ).toEqual([{ group: 'Gemini', usedPercent: 97.2, resetsAt: NOW + 3_600_000 }]);
     });
 });

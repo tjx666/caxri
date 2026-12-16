@@ -259,7 +259,9 @@ and shows only the groups the conversation's models belong to, and `usageLimited
 account as limited only while every group is used up.
 
 A running Chat reads it at most once a minute when the status bar asks (`AntigravityPlanLimits`),
-and afresh after a turn fails on the quota. An Antigravity Terminal without a running Chat (a PTY
+or at its next tool call while a turn runs, and afresh after a turn fails on the quota. Every
+reading also reaches the usage guards, which keep a 5-hour guard per model group (see
+[Switching quota groups](#switching-quota-groups)). An Antigravity Terminal without a running Chat (a PTY
 `agy`, or a stopped Chat) still shows the limits: one shared reader runs the same command at most
 once a minute, without starting a Chat (`providers/antigravity/standing-plan-limits.ts`). The same
 command answers the sign-in marker: a signed-out CLI prints no JSON, only
@@ -267,6 +269,27 @@ command answers the sign-in marker: a signed-out CLI prints no JSON, only
 pasted code, because the command runs with stdin closed. A signed-out Antigravity row in the
 new-Agent menus offers "Sign in…", which types `agy login` (`agy` 1.5.28 or later) into a new Shell
 Terminal; it opens the browser sign-in and exits.
+
+## Switching quota groups
+
+A used-up group leaves the other group usable, so a Chat can move to its models instead of waiting
+(issue #4339). `antigravityFallbackModel` picks the model a card offers: one of another group whose
+windows all have room (below the 5-hour guard, short of a used-up weekly window), Claude Opus first.
+
+- A turn that failed on a used-up group gets the model on its usage-limit notice
+  (`usageLimit.switchModel`), and the card offers "Continue with {model}".
+- At `AGENT_SESSION_GUARD_PERCENT` (97%) of a group's 5-hour window, the usage guards hold the
+  Chats running that group's models, as the weekly guard holds an account: the running turn stops,
+  new requests are refused, and the composer card offers "Compact and continue with {model}". The
+  reserve pays for one `/compact` on the current model while its cache is warm, so the model that
+  takes over writes a short summary into its cache instead of the whole conversation. `agy`
+  refuses a group with about 0.5% left (1.5.28) and a reading can be a minute old, hence 3% rather
+  than 1%. "Continue anyway" lifts the guard for that group's window.
+
+Both go through `agentChat.continueWithModel` (`model-choice/chat-model-switch.ts`): an optional
+compaction (a failed or timed-out one still switches), the model switch, and, when the limit or
+the guard cut a turn short, a hidden continuation prompt. A model switch re-checks the guard, so
+the card leaves once the Chat runs a model whose group has room.
 
 ## Verification boundaries
 

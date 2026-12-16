@@ -56,6 +56,7 @@ describe('AgentUsageGuards', () => {
         guards.observe('claude', reading(99));
         expect(guards.current('claude')).toEqual({
             provider: 'claude',
+            window: 'weekly',
             usedPercent: 99,
             resetsAt: RESET,
             handoff: 'available',
@@ -215,6 +216,87 @@ describe('AgentUsageGuards', () => {
     it('drops a stored record it cannot read instead of failing to start', () => {
         const { guards } = harness({ agentUsageGuards: 'corrupt' });
         expect(guards.current('claude')).toBeUndefined();
+        guards.close();
+    });
+});
+
+describe('AgentUsageGuards 5-hour guard of a model group (issue #4339)', () => {
+    const FIVE = T0 + 2 * HOUR;
+    const agy = (gemini: number, claude = 20, geminiReset = FIVE) => ({
+        windows: [
+            {
+                windowMinutes: 300,
+                usedPercent: gemini,
+                resetsAt: geminiReset,
+                scope: 'session' as const,
+                group: 'Gemini',
+            },
+            {
+                windowMinutes: 300,
+                usedPercent: claude,
+                resetsAt: FIVE,
+                scope: 'session' as const,
+                group: 'Claude & GPT',
+            },
+            {
+                windowMinutes: 10_080,
+                usedPercent: 40,
+                resetsAt: RESET,
+                scope: 'weekly' as const,
+                group: 'Gemini',
+            },
+        ],
+    });
+
+    it('holds only the models of the group at 97% and stays for its window', () => {
+        const { guards, outcomes } = harness();
+        guards.observe('antigravity', agy(96.9));
+        expect(guards.currentFor('antigravity', 'gemini-4-neon')).toBeUndefined();
+        guards.observe('antigravity', agy(97.2));
+        expect(guards.currentFor('antigravity', 'gemini-4-neon')).toEqual({
+            provider: 'antigravity',
+            window: 'session',
+            group: 'Gemini',
+            usedPercent: 97.2,
+            resetsAt: FIVE,
+            handoff: 'available',
+        });
+        expect(guards.currentFor('antigravity', 'claude-opus-5-5')).toBeUndefined();
+        // The account-wide weekly guard does not see it.
+        expect(guards.current('antigravity')).toBeUndefined();
+        expect(() => guards.assertAdmitted('antigravity', 'chat_send', 'gemini-4-neon')).toThrow(
+            expect.objectContaining({ code: 'USAGE_LIMITED' }),
+        );
+        expect(() =>
+            guards.assertAdmitted('antigravity', 'chat_send', 'claude-opus-5-5'),
+        ).not.toThrow();
+        // A lower reading of the same window keeps the reserve.
+        guards.observe('antigravity', agy(50));
+        expect(guards.currentFor('antigravity', 'gemini-4-neon')).toBeDefined();
+        // A reading of a later window lifts it.
+        guards.observe('antigravity', agy(10, 20, FIVE + 5 * HOUR));
+        expect(guards.currentFor('antigravity', 'gemini-4-neon')).toBeUndefined();
+        expect(outcomes()).toEqual(['armed', 'refused', 'window_reset']);
+        guards.close();
+    });
+
+    it('bypasses the group the Chat runs on and keeps the bypass across a restart', () => {
+        const { guards, state } = harness();
+        guards.observe('antigravity', agy(98));
+        guards.bypass('antigravity', 'gemini-4-neon');
+        expect(guards.currentFor('antigravity', 'gemini-4-neon')).toBeUndefined();
+        guards.close();
+        const restarted = harness(state);
+        restarted.guards.observe('antigravity', agy(99));
+        expect(restarted.guards.currentFor('antigravity', 'gemini-4-neon')).toBeUndefined();
+        restarted.guards.close();
+    });
+
+    it('lifts at the window reset', () => {
+        const { guards, advance } = harness();
+        guards.observe('antigravity', agy(98));
+        advance(2 * HOUR + 1);
+        expect(guards.currentFor('antigravity', 'gemini-4-neon')).toBeUndefined();
         guards.close();
     });
 });

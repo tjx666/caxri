@@ -1,4 +1,4 @@
-import type { AgentChatUsageLimit, AppLocale } from '@caxri/protocol';
+import type { AgentChatUsageLimit, AgentUsageGuard, AppLocale } from '@caxri/protocol';
 import { AGENT_CHAT_AUTO_CONTINUE_MAX_ATTEMPTS } from '@caxri/protocol';
 
 import type { Translate } from '../../i18n';
@@ -10,13 +10,39 @@ type AutoContinue = NonNullable<AgentChatUsageLimit['autoContinue']>;
 const HOUR_MS = 3_600_000;
 
 /**
- * A failed turn's headline: which window the provider used up, in Desktop's words.
+ * A failed turn's headline: which window the provider used up, in Desktop's words, or, for a turn Caxri's own usage
+ * guard stopped, which window the guard protects (the weekly window, or a model group's 5-hour window, issue #4339).
  */
 export const agentChatUsageLimitHeadline = (
-    limit: Pick<AgentChatUsageLimit, 'window'>,
+    limit: Pick<AgentChatUsageLimit, 'trigger' | 'window'>,
     providerName: string,
     t: Translate,
-): string => t(`chat.usageLimit.${limit.window}`, { provider: providerName });
+): string => {
+    if (limit.trigger === 'usageGuard')
+        return t(
+            limit.window === 'session'
+                ? 'chat.usageLimit.guardStoppedSession'
+                : 'chat.usageLimit.guardStopped',
+            { provider: providerName },
+        );
+    return t(`chat.usageLimit.${limit.window}`, { provider: providerName });
+};
+
+/**
+ * The usage guard card's explanation, as on Desktop: the weekly guard keeps its rest for a hand-off, a 5-hour guard for
+ * one compaction before switching models (issue #4339), and a 5-hour guard whose group is used up has nothing to keep.
+ */
+export const agentChatUsageGuardDetailKey = (
+    guard: Pick<AgentUsageGuard, 'usedPercent' | 'window'>,
+):
+    | 'chat.usageGuard.detail'
+    | 'chat.usageGuard.sessionDetail'
+    | 'chat.usageGuard.sessionDetailUsedUp' => {
+    if (guard.window !== 'session') return 'chat.usageGuard.detail';
+    return guard.usedPercent >= 100
+        ? 'chat.usageGuard.sessionDetailUsedUp'
+        : 'chat.usageGuard.sessionDetail';
+};
 
 /**
  * `Resets in 3h 20m`, or nothing when the provider reported no reset time or the reset already passed (a lasting
@@ -33,13 +59,15 @@ export const agentChatUsageLimitReset = (
 
 /**
  * The line about the Chat continuing on its own once its limit resets: when it continues, that it did, that the reset
- * passed, or why it never waited. Mirrors Desktop's `agentChatAutoContinueLabel`.
+ * passed, or why it never waited. Mirrors Desktop's `agentChatAutoContinueLabel`, including `guardWindow`, the window
+ * of the usage guard that holds the wait back.
  */
 export const agentChatAutoContinueLabel = (
     autoContinue: AutoContinue,
     now: number,
     locale: AppLocale,
     t: Translate,
+    guardWindow: AgentUsageGuard['window'] = 'weekly',
 ): string => {
     switch (autoContinue.status) {
         case 'waiting': {
@@ -68,6 +96,8 @@ export const agentChatAutoContinueLabel = (
             return t('chat.usageLimit.auto.missed');
         }
         case 'skipped': {
+            if (guardWindow === 'session' && autoContinue.reason === 'usageGuard')
+                return t('chat.usageLimit.auto.sessionGuard');
             return t(`chat.usageLimit.auto.${autoContinue.reason}`, {
                 count: AGENT_CHAT_AUTO_CONTINUE_MAX_ATTEMPTS,
             });

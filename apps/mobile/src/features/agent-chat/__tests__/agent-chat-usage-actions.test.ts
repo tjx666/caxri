@@ -17,6 +17,46 @@ const summary = (buttons: ReturnType<typeof agentChatUsageLimitButtons>) =>
     }));
 
 describe('agentChatUsageLimitButtons', () => {
+    it('leads with Continue with the other group model while the wait still runs', () => {
+        const buttons = agentChatUsageLimitButtons(
+            {
+                autoContinue: { status: 'waiting', at: AT },
+                switchModel: { model: 'claude-opus', displayName: 'Claude Opus' },
+            },
+            'turn-1',
+        );
+        expect(
+            buttons.map(({ action, isPrimary, label, model, params }) => ({
+                action,
+                isPrimary,
+                label: translate(label, params),
+                model,
+            })),
+        ).toEqual([
+            {
+                action: 'continueWithModel',
+                isPrimary: true,
+                label: 'Continue with Claude Opus',
+                model: 'claude-opus',
+            },
+            { action: 'continueNow', isPrimary: false, label: 'Continue now', model: undefined },
+            { action: 'cancel', isPrimary: false, label: 'Cancel', model: undefined },
+        ]);
+    });
+
+    it('offers the model switch without a wait, but not once superseded or continued elsewhere', () => {
+        const switchModel = { model: 'claude-opus', displayName: 'Claude Opus' };
+        expect(
+            agentChatUsageLimitButtons({ switchModel }, 'turn-1').map(({ action }) => action),
+        ).toEqual(['continueWithModel']);
+        expect(agentChatUsageLimitButtons({ switchModel, superseded: true }, 'turn-1')).toEqual([]);
+        expect(
+            agentChatUsageLimitButtons(
+                { switchModel, continuedIn: { sessionId: 'session-1', provider: 'codex' } },
+                'turn-1',
+            ),
+        ).toEqual([]);
+    });
     it('offers Continue now and Cancel while the Chat waits for its limit to reset', () => {
         expect(
             summary(
@@ -55,6 +95,73 @@ describe('agentChatUsageLimitButtons', () => {
 });
 
 describe('agentChatUsageGuardButtons', () => {
+    it('only switches models once the 5-hour group is used up', () => {
+        const buttons = agentChatUsageGuardButtons(
+            {
+                window: 'session',
+                switchModel: { model: 'claude-opus', displayName: 'Claude Opus' },
+            },
+            { generate: false, compactAndSwitch: false, switchOnly: true },
+        );
+        expect(
+            buttons.map(({ action, isPrimary, label, model, params }) => ({
+                action,
+                isPrimary,
+                label: translate(label, params),
+                model,
+            })),
+        ).toEqual([
+            {
+                action: 'switchModel',
+                isPrimary: true,
+                label: 'Continue with Claude Opus',
+                model: 'claude-opus',
+            },
+            {
+                action: 'bypassUsageGuard',
+                isPrimary: false,
+                label: 'Continue anyway',
+                model: undefined,
+            },
+        ]);
+    });
+    it('leads a 5-hour guard with Compact and continue on the other group, worded for that group', () => {
+        const buttons = agentChatUsageGuardButtons(
+            {
+                window: 'session',
+                group: 'Gemini',
+                switchModel: { model: 'claude-opus', displayName: 'Claude Opus' },
+            },
+            { generate: false, compactAndSwitch: true },
+        );
+        expect(
+            buttons.map(({ action, isPrimary, label, model, params }) => ({
+                action,
+                isPrimary,
+                label: translate(label, params),
+                model,
+            })),
+        ).toEqual([
+            {
+                action: 'compactAndSwitch',
+                isPrimary: true,
+                label: 'Compact and continue with Claude Opus',
+                model: 'claude-opus',
+            },
+            {
+                action: 'bypassUsageGuard',
+                isPrimary: false,
+                label: 'Continue anyway',
+                model: undefined,
+            },
+        ]);
+        expect(buttons[0]?.busyLabel && translate(buttons[0].busyLabel)).toBe('Compacting…');
+        expect(
+            translate(buttons[1]?.hint ?? 'chat.usageGuard.continueAnyway', buttons[1]?.params),
+        ).toBe(
+            'Resumes requests on Gemini models until the 5-hour limit resets. This spends the allowance reserved for compacting.',
+        );
+    });
     it('leads with Generate hand-off while the hand-off is on offer, then Continue anyway', () => {
         expect(summary(agentChatUsageGuardButtons({}, { generate: true }))).toEqual([
             { action: 'generateHandoff', isPrimary: true, label: 'Generate hand-off' },

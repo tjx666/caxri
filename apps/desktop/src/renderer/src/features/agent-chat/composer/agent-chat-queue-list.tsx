@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useState, useSyncExternalStore } from 'react';
 
-import type { AgentChatQueuedMessage, AgentChatSnapshot } from '@caxri/protocol';
+import type { AgentChatQueuedMessage } from '@caxri/protocol';
 import { agentChatQueuedTextAfterEdit, agentChatQueuedTextEdit } from '@caxri/protocol';
 import {
     CircleAlert,
@@ -324,7 +324,7 @@ export function AgentChatQueueList({
     /**
      * Whether the queue is paused and why (`queuePauseReason`).
      */
-    snapshot: Pick<AgentChatSnapshot, 'queuePauseReason' | 'queuePaused'> | undefined;
+    snapshot: Parameters<typeof agentChatQueueHeader>[0];
     terminalId: string;
 }) {
     const { t } = useTranslation();

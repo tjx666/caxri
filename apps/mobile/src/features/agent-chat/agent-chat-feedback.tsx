@@ -30,8 +30,8 @@ import { useMinuteClock } from './use-minute-clock';
 type Notice = Extract<AgentChatItem, { type: 'notice' }>;
 
 /**
- * Continue now (or Continue, once the reset passed) and Cancel for the turn a usage limit failed, on the Chat the
- * timeline belongs to (`AgentChatUsageActionScope`).
+ * Continue with {model} when another quota group still has room, Continue now (or Continue, once the reset passed) and
+ * Cancel for the turn a usage limit failed, on the Chat the timeline belongs to (`AgentChatUsageActionScope`).
  */
 const UsageLimitActions = ({
     provider,
@@ -51,8 +51,8 @@ const UsageLimitActions = ({
         <AgentChatUsageButtons
             blockedReason={scope.blockedReason}
             buttons={agentChatUsageLimitButtons(usageLimit, turnId)}
-            onPress={(action) => {
-                void run(action, turnId);
+            onPress={(button) => {
+                void run(button.action, turnId, button.model);
             }}
             pending={pending}
             provider={provider}
@@ -65,8 +65,9 @@ const UsageLimitActions = ({
 /**
  * A turn the provider failed because the plan's usage limit is used up, after Desktop's notice: which window ran out
  * and when it resets, the provider's own words muted beneath, whether the Chat continues on its own once the limit
- * resets, and Continue now and Cancel for that wait. A control device also continues the failed turn in another Agent
- * from here, and every device sees where it continued.
+ * resets, Continue with {model} on another quota group's model when Server Core offers one (issue #4339), and Continue
+ * now and Cancel for that wait. A control device also continues the failed turn in another Agent from here, and every
+ * device sees where it continued.
  */
 const UsageLimitContent = ({
     item,
@@ -108,7 +109,8 @@ const UsageLimitContent = ({
                     {agentChatUsageLimitHeadline(usageLimit, provider, t)}
                     {reset ? <Text style={{ color: theme.muted }}> · {reset}</Text> : null}
                 </Text>
-                {detail ? (
+                {/* A turn the usage guard stopped has no provider words; the headline says it all, as on Desktop. */}
+                {detail && usageLimit.trigger !== 'usageGuard' ? (
                     <Text selectable style={[styles.body, { color: theme.muted }]}>
                         {detail}
                     </Text>
@@ -117,7 +119,13 @@ const UsageLimitContent = ({
                     <View style={styles.auto}>
                         <Clock color={theme.muted} size={14} />
                         <Text style={[styles.body, styles.autoText, { color: theme.muted }]}>
-                            {agentChatAutoContinueLabel(usageLimit.autoContinue, now, locale, t)}
+                            {agentChatAutoContinueLabel(
+                                usageLimit.autoContinue,
+                                now,
+                                locale,
+                                t,
+                                scope?.guardWindow,
+                            )}
                         </Text>
                     </View>
                 ) : null}

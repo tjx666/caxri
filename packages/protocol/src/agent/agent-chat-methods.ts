@@ -8,7 +8,7 @@ import {
     MAX_LONG_PASTE_BYTES,
     savedLongPasteSchema,
 } from '../domain/terminal-long-paste.js';
-import { commandPolicy, ownerOnlyCommandPolicy } from '../transport/method-spec.js';
+import { commandPolicy } from '../transport/method-spec.js';
 import { agentChatCommandSchema } from './agent-chat-commands.js';
 import { agentChatContextReportSchema } from './agent-chat-context.js';
 import type { AgentChatSnapshot } from './agent-chat-contract.js';
@@ -28,7 +28,7 @@ import { agentChatDefaultSchema, agentChatPermissionModeSchema } from './agent-c
 import { agentChatDecisionSchema } from './agent-chat-requests.js';
 import { agentChatVersionMethods } from './agent-chat-rewind.js';
 import { agentChatTaskSnapshotSchema } from './agent-chat-task-contract.js';
-import { agentChatContinuationTargetSchema } from './agent-usage-continuation.js';
+import { agentChatUsageMethods } from './agent-usage-continuation.js';
 import { agentProviderSchema } from './agents.js';
 import { agentChatDefaultsMethods } from './defaults/agent-chat-defaults.js';
 import {
@@ -334,76 +334,7 @@ export const agentChatMethods = {
         }),
         result: z.strictObject({ response: z.string() }),
     },
-    /**
-     * Every Agent provider with whether it can take this Chat's work over in a new Session
-     * (`agentChat.continueInAgent`), and why not. Reads executables and the usage guard only; starts nothing.
-     */
-    'agentChat.continuationTargets': {
-        ...commandPolicy('server', 'read'),
-        params: z.strictObject(terminalTarget),
-        result: z.strictObject({
-            targets: z.array(agentChatContinuationTargetSchema).max(8),
-        }),
-    },
-    /**
-     * Continues this Chat's work in a new Session of the same Project with another Agent, without asking this Chat's
-     * provider anything: Server Core writes the brief from what the Chat already shows (its hand-off document when one
-     * was generated). `turnId` names the turn a usage limit failed; `manual` is the user's Continue in Another Agent
-     * from a menu, which needs no limit but refuses a running turn; with neither, the continuation is the usage guard's
-     * "Open in another Agent". The same turn, guard window, or (for `manual`) latest turn always resolves to the same
-     * Session, so a retry or double click opens it instead of creating another. Fails with `CONFLICT` when the Chat has
-     * nothing to continue from, and with `USAGE_LIMITED` when the target's own account is at the guard.
-     */
-    'agentChat.continueInAgent': {
-        ...ownerOnlyCommandPolicy('server', 'control'),
-        params: z.strictObject({
-            ...terminalTarget,
-            provider: agentProviderSchema,
-            turnId: z.string().min(1).max(200).optional(),
-            manual: z.literal(true).optional(),
-        }),
-        result: z.strictObject({
-            sessionId: identifierSchema,
-            delegationId: identifierSchema,
-        }),
-    },
-    /**
-     * Acts on the automatic continuation of the turn `turnId` that failed on a used-up plan limit (its notice's
-     * `usageLimit.autoContinue`): `cancel` drops a pending wait, so the turn stays failed as if the Chat never waited;
-     * `continueNow` continues the work in this Chat right away, the same way the wait would at the reset (also from a
-     * `missed` wait). Fails with `CONFLICT` when that turn is not the Chat's latest usage-limit failure or the Chat is
-     * busy.
-     */
-    'agentChat.usageLimitWait': {
-        ...commandPolicy('server', 'control'),
-        params: z.strictObject({
-            ...terminalTarget,
-            turnId: z.string().min(1).max(200),
-            action: z.enum(['cancel', 'continueNow']),
-        }),
-        result: z.null(),
-    },
-    /**
-     * Spends the usage guard's reserved budget on one tool-less turn in which this Chat's own model writes a hand-off
-     * document. Returns once the lease is taken; the document lands in the snapshot's `usageGuard.document`. Once per
-     * account and weekly window: a second call, from this Chat or another one on the same account, fails with
-     * `CONFLICT`, as does a call while the Chat is not at the guard.
-     */
-    'agentChat.generateHandoff': {
-        ...ownerOnlyCommandPolicy('server', 'control'),
-        params: z.strictObject(terminalTarget),
-        result: z.null(),
-    },
-    /**
-     * The usage guard's "Continue anyway": admits every request of this Chat's provider account for the rest of the
-     * guard's weekly window, spending the budget the guard kept. A later reading of the same window does not arm it
-     * again. Does nothing when the account is not at the guard.
-     */
-    'agentChat.bypassUsageGuard': {
-        ...ownerOnlyCommandPolicy('server', 'control'),
-        params: z.strictObject(terminalTarget),
-        result: z.null(),
-    },
+    ...agentChatUsageMethods,
     /**
      * Stops one running task without ending the turn or the Chat.
      */

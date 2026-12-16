@@ -380,6 +380,7 @@ export class ChatUsageLimitWaits {
         provider: StoredWait['provider'],
         turnId: string,
         resetsAt: number,
+        window: 'session' | 'weekly' = 'weekly',
     ): void {
         const previous = this.records.get(terminalId);
         if (previous?.turnId === turnId || this.observed.get(terminalId) === turnId) return;
@@ -396,7 +397,7 @@ export class ChatUsageLimitWaits {
             terminalId,
             turnId,
             provider,
-            window: 'weekly',
+            window,
             resetsAt,
             source: 'usageGuard',
             message: '',
