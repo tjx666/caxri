@@ -75,7 +75,8 @@ export const agentThroughputSchema = z.object({
      */
     turn: agentThroughputAggregateSchema,
     /**
-     * Provider-reported time to first token for the latest finished turn, when the provider records one (Codex).
+     * Provider-reported time to first token for the latest finished turn, when the provider records one (Codex,
+     * Antigravity).
      */
     turnTimeToFirstTokenMs: z.number().nonnegative().optional(),
     /**

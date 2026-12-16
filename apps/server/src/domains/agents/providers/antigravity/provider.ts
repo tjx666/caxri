@@ -7,6 +7,7 @@ import type { AgentProviderDescriptor } from '../../contract';
 import { isOpaqueAgentSessionId } from '../../contract';
 import { agentTitleContextFromMessages } from '../../title/context';
 import { AGENT_TITLE_SYSTEM_INSTRUCTIONS } from '../../title/generation';
+import { readAntigravityThroughput } from './conversation/throughput';
 import { readAntigravityConversation } from './conversation-database';
 import { antigravityDelegationAdapter } from './delegation';
 import { antigravityHookAdapter } from './hooks';
@@ -63,6 +64,7 @@ export const antigravityProvider: AgentProviderDescriptor = {
     },
     hooks: antigravityHookAdapter,
     readState: readAntigravityState,
+    readThroughput: readAntigravityThroughput,
     resumeArguments: (sessionId) => [...agentProviderCatalog.antigravity.resumeArgs, sessionId],
     /**
      * Antigravity chooses its own conversation id and reports it to the lifecycle hooks, so a fresh launch has no

@@ -235,12 +235,20 @@ function settleRead<T>(
     return undefined;
 }
 
-function withDatabase<T>(
+export function withAntigravityDatabase<T>(
     site: AntigravityStoreReadSite,
     path: string,
     read: (database: Database.Database) => T,
 ): T | undefined {
     return settleRead(site, readDatabase(path, read));
+}
+
+function withDatabase<T>(
+    site: AntigravityStoreReadSite,
+    path: string,
+    read: (database: Database.Database) => T,
+): T | undefined {
+    return withAntigravityDatabase(site, path, read);
 }
 
 function blob(value: unknown): Uint8Array | undefined {

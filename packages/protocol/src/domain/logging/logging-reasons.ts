@@ -70,14 +70,15 @@ export type BackgroundWorkSource = 'delivery-watch' | 'project-status-poll' | 'p
 
 /**
  * Closed set of Antigravity private stores and read paths whose failures `agent.antigravity_store_read_failed` names.
- * `conversation`, `usage`, `userSteps`, `head` read one `conversations/<id>.db`; `summary` and `title` read
- * `conversation_summaries.db`; `usageCommand` is the `agy usage` probe.
+ * `conversation`, `throughput`, `usage`, `userSteps`, `head` read one `conversations/<id>.db`; `summary` and `title`
+ * read `conversation_summaries.db`; `usageCommand` is the `agy usage` probe.
  */
 export type AntigravityStoreReadSite =
     | 'conversation'
     | 'head'
     | 'scratch'
     | 'summary'
+    | 'throughput'
     | 'title'
     | 'usage'
     | 'usageCommand'

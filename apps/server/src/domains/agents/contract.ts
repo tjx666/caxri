@@ -7,6 +7,7 @@ import type {
     AgentActivityState,
     AgentProvider,
     AgentSnapshot,
+    AgentThroughput,
     ProcessState,
 } from '@caxri/protocol';
 
@@ -340,9 +341,19 @@ export interface AgentProviderDescriptor {
     /**
      * Creates a fresh, stateful reader that measures each model response's output throughput from this provider's
      * transcript lines. A provider whose transcript records no per-response usage and timing omits this, and the status
-     * bar shows no throughput for it.
+     * bar shows no throughput for it unless it provides `readThroughput`.
      */
     createThroughputScanner?(this: void): ThroughputLineScanner;
+    /**
+     * Reads output throughput directly from a conversation store that is not a line-oriented transcript, such as
+     * Antigravity's SQLite database. Providers with `createThroughputScanner` are read incrementally through their
+     * transcript file instead.
+     */
+    readThroughput?(
+        this: void,
+        agentSessionId: string,
+        environment: AgentEnvironment,
+    ): Promise<AgentThroughput | null>;
 }
 
 /**
