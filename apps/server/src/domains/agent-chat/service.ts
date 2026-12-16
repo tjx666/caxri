@@ -97,6 +97,7 @@ export class AgentChatService {
             interrupt: (id) => this.interrupt(id, 'usageGuard'),
             start: (id) => this.start(id),
             deliver: (id, deliver) => this.enqueue(id, deliver),
+            configure: (id, change) => this.configure(id, change),
         });
         this.maintenance = new ChatIdleMaintenance({
             database: options.database,

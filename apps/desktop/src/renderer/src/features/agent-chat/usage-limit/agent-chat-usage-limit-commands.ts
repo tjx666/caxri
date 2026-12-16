@@ -66,6 +66,34 @@ export async function bypassAgentChatUsageGuard(terminalId: string): Promise<voi
 }
 
 /**
+ * Continues this Chat on `model`, another quota group's model of its own provider (`agentChat.continueWithModel`, issue
+ * #4339): the usage-limit card's "Continue with {model}" for the failed turn `turnId`, the 5-hour guard card's "Compact
+ * and continue with {model}" (`compact`), or that card's "Continue with {model}" once the group is used up and nothing
+ * is left to compact with (`switch`). The switch arrives on the Chat's snapshot, so nothing is returned; a failure is a
+ * toast.
+ */
+export async function continueAgentChatWithModel(
+    terminalId: string,
+    model: string,
+    via: 'compact' | 'switch' | { turnId: string },
+): Promise<void> {
+    await tryCommand(
+        translate(
+            via === 'compact'
+                ? 'agentChat.usageGuard.compactAndSwitchFailed'
+                : 'agentChat.usageLimit.continueWithModelFailed',
+        ),
+        () =>
+            caxri.request('agentChat.continueWithModel', {
+                terminalId,
+                model,
+                ...(via === 'compact' && { compact: true }),
+                ...(typeof via === 'object' && { turnId: via.turnId }),
+            }),
+    );
+}
+
+/**
  * Ends the Chat's wait for the limit to reset (`cancel`), or continues it now (`continueNow`). A failure is a toast;
  * the notice follows the Chat's projection either way.
  */

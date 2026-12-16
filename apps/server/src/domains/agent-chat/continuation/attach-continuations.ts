@@ -22,7 +22,7 @@ export function bindProjectionUsageLimitWaits(
             const guard = usage?.view(terminalId);
             // A guard that lifted before the stop landed leaves nothing to wait for.
             if (provider && guard)
-                waits.observeGuardStop(terminalId, provider, turnId, guard.resetsAt);
+                waits.observeGuardStop(terminalId, provider, turnId, guard.resetsAt, guard.window);
         },
         observeFailure: (notice) => {
             const provider = database.getTerminal(terminalId)?.provider;
@@ -46,12 +46,15 @@ export function attachChatContinuations(
         interrupt(terminalId: string): Promise<void>;
         start(terminalId: string): Promise<void>;
         deliver(terminalId: string, deliver: ChatStateDelivery): Promise<void>;
+        configure(terminalId: string, change: { model: string }): Promise<void>;
     },
 ): void {
     coordinators.usage?.attach({
         states: host.states,
         interrupt: (id) => host.interrupt(id),
         start: (id) => host.start(id),
+        deliver: (id, deliver) => host.deliver(id, deliver),
+        configure: (id, change) => host.configure(id, change),
     });
     coordinators.usageLimitWaits?.attach({
         states: host.states,

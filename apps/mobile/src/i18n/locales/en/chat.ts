@@ -91,6 +91,8 @@ export const chat = {
     'chat.disabled.send.offline': 'Reconnect to send messages.',
     'chat.disabled.send.usageGuard':
         'Weekly usage is nearly used up. Hand off from the card above.',
+    'chat.disabled.send.sessionGuard':
+        '5-hour usage is nearly used up. Continue from the card above.',
     'chat.disabled.settings.offline': 'Reconnect to change the model and permissions.',
     'chat.dock.collapse': 'Fold the goal, activity, and queue into one row',
     'chat.dock.expand': 'Show the goal, activity, and queue rows',
@@ -201,6 +203,27 @@ export const chat = {
     'chat.usageGuard.resetDays': '{{days}}d {{hours}}h',
     'chat.usageGuard.resetHours': '{{hours}}h {{minutes}}m',
     'chat.usageGuard.used': 'This account already wrote a hand-off this week',
+    'chat.usageGuard.sessionHeadline': '{{group}} models are at {{percent}}% of their 5-hour limit',
+    'chat.usageGuard.sessionDetail':
+        'Caxri paused new requests, keeping the rest to compact this conversation before switching models.',
+    'chat.usageGuard.sessionDetailUsedUp': 'Caxri paused new requests to these models.',
+    'chat.usageGuard.compactAndSwitch': 'Compact and continue with {{model}}',
+    'chat.usageGuard.compactAndSwitchHint':
+        'Compacts this conversation on the current model while its cache is warm, then continues on {{model}}.',
+    'chat.usageGuard.compacting': 'Compacting…',
+    'chat.usageGuard.compactAndSwitchFailed': "Couldn't compact and switch models",
+    'chat.usageGuard.sessionContinueAnywayHint':
+        'Resumes requests on {{group}} models until the 5-hour limit resets. This spends the allowance reserved for compacting.',
+    'chat.usageLimit.guardStopped':
+        '{{provider}} is close to its weekly limit, so Caxri stopped this turn',
+    'chat.usageLimit.guardStoppedSession':
+        '{{provider}} is close to its 5-hour limit, so Caxri stopped this turn',
+    'chat.usageLimit.continueWithModel': 'Continue with {{model}}',
+    'chat.usageLimit.continueWithModelHint':
+        'Switches this Chat to {{model}}, whose limit still has room, and continues the turn.',
+    'chat.usageLimit.continueWithModelFailed': "Couldn't switch models",
+    'chat.usageLimit.auto.sessionGuard':
+        "Won't continue automatically while 5-hour usage is at the guard",
     'chat.usageLimit.auto.cancel': 'Cancel',
     'chat.usageLimit.auto.cancelFailed': "Couldn't cancel the automatic continuation",
     'chat.usageLimit.auto.cancelHint': 'Stops waiting; the Chat stays as it is.',

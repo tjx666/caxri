@@ -337,7 +337,8 @@ export async function invokeMobileAgentChatRequest(
         case 'mobile.agentChat.dismissUsageNotice':
         case 'mobile.agentChat.usageLimitWait':
         case 'mobile.agentChat.generateHandoff':
-        case 'mobile.agentChat.bypassUsageGuard': {
+        case 'mobile.agentChat.bypassUsageGuard':
+        case 'mobile.agentChat.continueWithModel': {
             return invokeMobileAgentChatUsageRequest(request, terminal, {
                 domainService,
                 forward,

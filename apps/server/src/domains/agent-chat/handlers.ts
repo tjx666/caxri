@@ -29,6 +29,7 @@ export function createAgentChatHandlers(
     DomainHandlers,
     | 'agentChat.askSideQuestion'
     | 'agentChat.bypassUsageGuard'
+    | 'agentChat.continueWithModel'
     | 'agentChat.configure'
     | 'agentChat.continuationTargets'
     | 'agentChat.continueInAgent'
@@ -104,6 +105,14 @@ export function createAgentChatHandlers(
         },
         'agentChat.bypassUsageGuard': ({ terminalId }) => {
             usage().bypassGuard(terminalId);
+            return null;
+        },
+        'agentChat.continueWithModel': async ({ terminalId, model, turnId, compact }) => {
+            await usage().continueWithModel(
+                terminalId,
+                { model, ...(turnId !== undefined && { turnId }), ...(compact && { compact }) },
+                (id) => agentChat.delegation.observeHumanInput(id),
+            );
             return null;
         },
         'agentChat.read': ({ terminalId }) => agentChat.read(terminalId),

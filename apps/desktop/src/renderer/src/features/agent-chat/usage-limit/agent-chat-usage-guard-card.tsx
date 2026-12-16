@@ -24,7 +24,9 @@ import {
 import { agentChatChevronMotion } from '../transcript/agent-chat-disclosure';
 import { AgentChatAutoContinueActions } from './agent-chat-auto-continue-actions';
 import { AgentChatAutoContinueLine } from './agent-chat-auto-continue-line';
+import { agentChatUsageGuardDetailKey } from './agent-chat-continuation';
 import { AgentChatContinueInAgent } from './agent-chat-continue-in-agent';
+import { AgentChatContinueWithModel } from './agent-chat-continue-with-model';
 import {
     bypassAgentChatUsageGuard,
     generateAgentChatHandoff,
@@ -79,6 +81,10 @@ function HandoffDocument({ document }: { document: AgentChatHandoff }) {
  * keep the transcript short. The action buttons and the auto-continue line they cancel stay below the fold: while the
  * guard blocks sending they are the only way forward, so folding never hides them. The row replaces the context alerts,
  * whose Compact and new-Chat actions the guard refuses too.
+ *
+ * A 5-hour guard (`window: 'session'`, issue #4339) covers one model group of the account instead: its reserve is kept
+ * for one compaction, so the card offers "Compact and continue with {model}" on another group's model in place of the
+ * hand-off.
  */
 export function AgentChatUsageGuardCard({
     guard,
@@ -95,6 +101,8 @@ export function AgentChatUsageGuardCard({
     const [hasToggled, setToggled] = useState(false);
     const bodyId = useId();
     const providerName = resolveAgentIcon(guard.provider).label;
+    const isSession = guard.window === 'session';
+    const group = guard.group ?? providerName;
     const offer = agentChatUsageGuardOffer(
         guard,
         agentProviderCatalog[guard.provider].capabilities.chatSideQuestion,
@@ -118,6 +126,7 @@ export function AgentChatUsageGuardCard({
             className="flex min-w-0 flex-col border-0 border-b border-solid border-border px-3 py-2 text-[12px] leading-5"
             data-agent-chat-composer-strip-row=""
             data-agent-chat-usage-guard={guard.handoff}
+            data-agent-chat-usage-guard-window={guard.window}
         >
             <button
                 aria-controls={bodyId}
@@ -129,10 +138,15 @@ export function AgentChatUsageGuardCard({
             >
                 <Gauge aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning" />
                 <span className="min-w-0 flex-1 text-warning">
-                    {t('agentChat.usageGuard.headline', {
-                        provider: providerName,
-                        percent: Math.floor(guard.usedPercent),
-                    })}
+                    {isSession
+                        ? t('agentChat.usageGuard.sessionHeadline', {
+                              group,
+                              percent: Math.floor(guard.usedPercent),
+                          })
+                        : t('agentChat.usageGuard.headline', {
+                              provider: providerName,
+                              percent: Math.floor(guard.usedPercent),
+                          })}
                 </span>
                 <ChevronRight
                     aria-hidden
@@ -151,7 +165,7 @@ export function AgentChatUsageGuardCard({
             >
                 <div className="flex min-w-0 flex-col gap-2 pt-0.5 pl-5.5">
                     <div className="text-muted">
-                        {t('agentChat.usageGuard.detail', {
+                        {t(agentChatUsageGuardDetailKey(guard), {
                             reset: localizedLimitReset(guard.resetsAt, now, t),
                         })}
                         {offer.used && ` ${t('agentChat.usageGuard.used')}`}
@@ -162,10 +176,27 @@ export function AgentChatUsageGuardCard({
             {/* Outside the fold: Stop waiting cancels this wait, so the line it names stays next to the button. */}
             {guard.autoContinue && (
                 <div className="pt-1.5 pl-5.5">
-                    <AgentChatAutoContinueLine autoContinue={guard.autoContinue} />
+                    <AgentChatAutoContinueLine
+                        autoContinue={guard.autoContinue}
+                        guardWindow={guard.window}
+                    />
                 </div>
             )}
             <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1.5 pl-5.5">
+                {offer.compactAndSwitch && guard.switchModel && (
+                    <AgentChatContinueWithModel
+                        switchModel={guard.switchModel}
+                        terminalId={terminalId}
+                        via="compact"
+                    />
+                )}
+                {offer.switchOnly && guard.switchModel && (
+                    <AgentChatContinueWithModel
+                        switchModel={guard.switchModel}
+                        terminalId={terminalId}
+                        via="switch"
+                    />
+                )}
                 {offer.generate && (
                     <Tooltip
                         content={t('agentChat.usageGuard.generateTooltip', {
@@ -198,9 +229,13 @@ export function AgentChatUsageGuardCard({
                     turnId={undefined}
                 />
                 <Tooltip
-                    content={t('agentChat.usageGuard.continueAnywayTooltip', {
-                        provider: providerName,
-                    })}
+                    content={
+                        isSession
+                            ? t('agentChat.usageGuard.sessionContinueAnywayTooltip', { group })
+                            : t('agentChat.usageGuard.continueAnywayTooltip', {
+                                  provider: providerName,
+                              })
+                    }
                 >
                     <Button
                         aria-disabled={isBypassing || undefined}

@@ -7,6 +7,12 @@ export const agentChatUsageLimit: TranslatedNamespace<typeof source> = {
     'agentChat.usageLimit.weekly': '{{provider}} 的每周额度已用完',
     'agentChat.usageLimit.unknown': '{{provider}} 的额度已用完',
     'agentChat.usageLimit.guardStopped': '{{provider}} 的每周额度即将用完，Caxri 已停止这一回合',
+    'agentChat.usageLimit.guardStoppedSession':
+        '{{provider}} 的 5 小时额度即将用完，Caxri 已停止这一回合',
+    'agentChat.usageLimit.continueWithModel': '用 {{model}} 继续',
+    'agentChat.usageLimit.continueWithModelTooltip':
+        '把此对话切换到额度仍有剩余的 {{model}}，并继续这一回合',
+    'agentChat.usageLimit.continueWithModelFailed': '无法切换模型',
     'agentChat.usageLimit.continueIn': '在 {{provider}} 中继续',
     'agentChat.usageLimit.continueElsewhere': '在其他 Agent 中继续',
     'agentChat.usageLimit.chooseAgent': '选择其他 Agent',
@@ -26,6 +32,7 @@ export const agentChatUsageLimit: TranslatedNamespace<typeof source> = {
     'agentChat.usageLimit.auto.skipped.attemptsUsed':
         '已连续自动继续 {{count}} 次仍遇到限额，不再自动继续',
     'agentChat.usageLimit.auto.skipped.usageGuard': '每周额度即将用完，不会自动继续',
+    'agentChat.usageLimit.auto.skipped.sessionGuard': '5 小时额度即将用完，不会自动继续',
     'agentChat.usageLimit.auto.continueNow': '立即继续',
     'agentChat.usageLimit.auto.continue': '继续',
     'agentChat.usageLimit.auto.cancel': '不再等待',
@@ -39,6 +46,8 @@ export const agentChatUsageLimit: TranslatedNamespace<typeof source> = {
     'agentChat.usageLimit.unavailable.usageLimitedUntil': '每周额度即将用完，{{reset}}',
     'agentChat.message.sendBlockedUsageGuard': '每周额度即将用完，请在下方交接',
     'agentChat.queue.pausedUsageGuard': '队列已暂停 · 每周额度即将用完',
+    'agentChat.message.sendBlockedSessionGuard': '5 小时额度即将用完，请在下方继续',
+    'agentChat.queue.pausedSessionGuard': '队列已暂停 · 5 小时额度即将用完',
     'agentChat.creditsNotice.credits': '{{provider}} 每周额度已用 {{percent}}%：新请求改用积分继续',
     'agentChat.creditsNotice.creditsLeft':
         '{{provider}} 每周额度已用 {{percent}}%：新请求改用积分继续，剩余 {{balance}}',
@@ -69,4 +78,15 @@ export const agentChatUsageLimit: TranslatedNamespace<typeof source> = {
     'agentChat.usageGuard.failed.unavailable': '交接未能开始。在其他 Agent 中继续仍会带上这段对话',
     'agentChat.usageGuard.failed.empty': '交接文档为空。在其他 Agent 中继续仍会带上这段对话',
     'agentChat.usageGuard.continuedIn': '已在此继续',
+    'agentChat.usageGuard.sessionHeadline': '{{group}} 模型的 5 小时额度已用 {{percent}}%',
+    'agentChat.usageGuard.sessionDetail':
+        'Caxri 已暂停新请求（{{reset}}），剩余额度留给切换模型前压缩这段对话。',
+    'agentChat.usageGuard.sessionDetailUsedUp': 'Caxri 已暂停这些模型的新请求（{{reset}}）。',
+    'agentChat.usageGuard.compactAndSwitch': '压缩后用 {{model}} 继续',
+    'agentChat.usageGuard.compactAndSwitchTooltip':
+        '趁缓存仍有效，先用当前模型压缩这段对话，再改用 {{model}} 继续',
+    'agentChat.usageGuard.compacting': '正在压缩…',
+    'agentChat.usageGuard.compactAndSwitchFailed': '无法压缩并切换模型',
+    'agentChat.usageGuard.sessionContinueAnywayTooltip':
+        '在 5 小时额度重置前恢复 {{group}} 模型的请求，会用掉为压缩预留的额度',
 };

@@ -4,6 +4,8 @@ import type { AntigravityUsageAnswer } from '../../../../agents';
 import {
     ANTIGRAVITY_PLAN_LIMITS_REFRESH_MS,
     ANTIGRAVITY_PLAN_LIMITS_RETRY_MS,
+    antigravityFallbackModel,
+    antigravityGuardFallbackModel,
     AntigravityPlanLimits,
     antigravityUsageLimit,
 } from '../plan-limits';
@@ -96,5 +98,67 @@ describe('antigravityUsageLimit', () => {
         expect(antigravityUsageLimit(undefined, 'gemini-3.8-flash')).toEqual({
             window: 'unknown',
         });
+    });
+});
+
+describe('antigravityFallbackModel (issue #4339)', () => {
+    const model = (id: string, displayName: string) => ({ id, displayName, efforts: [] });
+    const MODELS = [
+        model('gemini-4-neon', 'Gemini 4 Neon'),
+        model('claude-sonnet-5-5', 'Claude Sonnet 5.5'),
+        model('claude-opus-5-5', 'Claude Opus 5.5'),
+    ];
+    const windows = (gemini: number, claude: number) => ({
+        windows: [
+            { windowMinutes: 300, usedPercent: gemini, scope: 'session' as const, group: 'Gemini' },
+            {
+                windowMinutes: 300,
+                usedPercent: claude,
+                scope: 'session' as const,
+                group: 'Claude & GPT',
+            },
+        ],
+    });
+
+    it('prefers Claude Opus from the other group while that group has room', () => {
+        expect(antigravityFallbackModel(windows(100, 30), 'gemini-4-neon', MODELS)).toEqual({
+            model: 'claude-opus-5-5',
+            displayName: 'Claude Opus 5.5',
+        });
+    });
+
+    it('offers the other group back when the Claude group ran out', () => {
+        expect(antigravityFallbackModel(windows(10, 100), 'claude-opus-5-5', MODELS)).toEqual({
+            model: 'gemini-4-neon',
+            displayName: 'Gemini 4 Neon',
+        });
+    });
+
+    it('offers nothing when the other group is at its guard or no group is named', () => {
+        expect(antigravityFallbackModel(windows(100, 97), 'gemini-4-neon', MODELS)).toBeUndefined();
+        expect(
+            antigravityFallbackModel(
+                { windows: [{ windowMinutes: 300, usedPercent: 100 }] },
+                'gemini-4-neon',
+                MODELS,
+            ),
+        ).toBeUndefined();
+    });
+});
+
+describe('antigravityGuardFallbackModel (issue #4339)', () => {
+    it('offers a model outside the guarded group before any reading, Opus first', () => {
+        const models = [
+            { id: 'gemini-4-neon', displayName: 'Gemini 4 Neon', efforts: [] },
+            { id: 'claude-sonnet-5-5', displayName: 'Claude Sonnet 5.5', efforts: [] },
+            { id: 'claude-opus-5-5', displayName: 'Claude Opus 5.5', efforts: [] },
+        ];
+        expect(antigravityGuardFallbackModel('Gemini', 'gemini-4-neon', models)).toEqual({
+            model: 'claude-opus-5-5',
+            displayName: 'Claude Opus 5.5',
+        });
+        expect(
+            antigravityGuardFallbackModel('Gemini', 'gemini-4-neon', models.slice(0, 1)),
+        ).toBeUndefined();
     });
 });

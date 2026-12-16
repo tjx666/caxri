@@ -23,10 +23,11 @@ export const AgentChatUsageButtons = ({
 }: {
     blockedReason: string | undefined;
     buttons: readonly AgentChatUsageButton[];
-    onPress: (action: AgentChatUsageAction) => void;
+    onPress: (button: AgentChatUsageButton) => void;
     pending: AgentChatUsageAction | undefined;
     /**
-     * The Agent's name, for the hints that say whose allowance an action spends.
+     * The Agent's name, for the hints that say whose allowance an action spends, and the model group's name where the
+     * usage reading names none.
      */
     provider: string;
     testID: string;
@@ -37,22 +38,30 @@ export const AgentChatUsageButtons = ({
     return (
         <View style={styles.root}>
             <View style={styles.row}>
-                {buttons.map((button) => (
-                    <Button
-                        accessibilityHint={button.hint ? t(button.hint, { provider }) : undefined}
-                        isBusy={pending === button.action}
-                        isDisabled={
-                            blockedReason !== undefined ||
-                            (pending !== undefined && pending !== button.action)
-                        }
-                        key={button.action}
-                        label={t(button.label)}
-                        onPress={() => onPress(button.action)}
-                        testID={`${testID}-${AGENT_CHAT_USAGE_ACTION_IDS[button.action]}`}
-                        theme={theme}
-                        variant={button.isPrimary ? 'primary' : 'outline'}
-                    />
-                ))}
+                {buttons.map((button) => {
+                    const parameters = { group: provider, provider, ...button.params };
+                    const isBusy = pending === button.action;
+                    return (
+                        <Button
+                            accessibilityHint={button.hint ? t(button.hint, parameters) : undefined}
+                            isBusy={isBusy}
+                            isDisabled={
+                                blockedReason !== undefined ||
+                                (pending !== undefined && pending !== button.action)
+                            }
+                            key={button.action}
+                            label={
+                                isBusy && button.busyLabel
+                                    ? t(button.busyLabel)
+                                    : t(button.label, parameters)
+                            }
+                            onPress={() => onPress(button)}
+                            testID={`${testID}-${AGENT_CHAT_USAGE_ACTION_IDS[button.action]}`}
+                            theme={theme}
+                            variant={button.isPrimary ? 'primary' : 'outline'}
+                        />
+                    );
+                })}
             </View>
             {blockedReason ? (
                 <Text style={[styles.reason, { color: theme.muted }]} testID={`${testID}-blocked`}>

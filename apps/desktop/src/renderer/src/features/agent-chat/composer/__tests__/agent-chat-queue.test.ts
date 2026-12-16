@@ -124,6 +124,16 @@ describe('agentChatQueueHeader', () => {
             text: 'Queue paused · weekly limit nearly reached',
             resumeLabel: 'Resume',
         });
+        expect(
+            agentChatQueueHeader(
+                {
+                    queuePaused: true,
+                    queuePauseReason: 'usageGuard',
+                    usageGuard: { window: 'session' },
+                },
+                translate,
+            )?.text,
+        ).toBe('Queue paused · 5-hour limit nearly reached');
     });
 
     it('heads a waiting queue with nothing', () => {

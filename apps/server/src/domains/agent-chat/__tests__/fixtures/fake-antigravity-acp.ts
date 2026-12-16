@@ -67,6 +67,7 @@ fs.mkdirSync(stateDirectory, { recursive: true });
 const MODELS = [
     { value: 'gemini-fake-flash', name: 'Gemini Fake Flash' },
     { value: 'gemini-fake-pro', name: 'Gemini Fake Pro' },
+    { value: 'claude-fake-opus', name: 'Claude Fake Opus' },
 ];
 const LEVELS = ['low', 'medium', 'high'];
 
@@ -440,9 +441,15 @@ function printModels(): void {
 }
 
 /**
- * `agy usage --json`: the shape `agy` 1.5.28 prints for a signed-in account.
+ * `agy usage --json`: the shape `agy` 1.5.28 prints for a signed-in account. A `usage.json` in the state directory
+ * replaces the answer verbatim, so a dev-app check can put a model group at its 5-hour guard or used up.
  */
 function printUsage(): void {
+    const override = path.join(stateDirectory, 'usage.json');
+    if (fs.existsSync(override)) {
+        process.stdout.write(`${fs.readFileSync(override, 'utf8').trim()}\n`);
+        return;
+    }
     const resetTime = new Date(Date.now() + 3 * 3_600_000).toISOString();
     const buckets = [{ window: '5h', remaining_fraction: 0.6, reset_time: resetTime }];
     process.stdout.write(

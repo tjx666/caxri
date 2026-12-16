@@ -103,7 +103,7 @@ export function AgentChatComposerStrip({
     snapshot:
         | Pick<
               AgentChatSnapshot,
-              'goal' | 'goalUsage' | 'plan' | 'queuePauseReason' | 'tasks' | 'turns'
+              'goal' | 'goalUsage' | 'plan' | 'queuePauseReason' | 'tasks' | 'turns' | 'usageGuard'
           >
         | undefined;
     terminalId: string;
@@ -184,6 +184,7 @@ export function AgentChatComposerStrip({
                             snapshot={{
                                 queuePaused: isQueuePaused,
                                 queuePauseReason: snapshot?.queuePauseReason,
+                                usageGuard: snapshot?.usageGuard,
                             }}
                             terminalId={terminalId}
                             onAction={onQueueAction}

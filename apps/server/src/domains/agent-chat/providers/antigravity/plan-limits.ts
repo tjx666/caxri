@@ -1,5 +1,10 @@
-import type { AgentChatUsageLimit, UsageLimit } from '@caxri/protocol';
-import { isUsageQuotaGroupForModel } from '@caxri/protocol';
+import type {
+    AgentChatModel,
+    AgentChatModelSwitch,
+    AgentChatUsageLimit,
+    UsageLimit,
+} from '@caxri/protocol';
+import { AGENT_SESSION_GUARD_PERCENT, isUsageQuotaGroupForModel } from '@caxri/protocol';
 
 import type { AntigravityUsageAnswer } from '../../../agents';
 
@@ -31,6 +36,10 @@ export class AntigravityPlanLimits {
     constructor(
         private readonly run: () => Promise<AntigravityUsageAnswer>,
         private readonly now: () => number = Date.now,
+        /**
+         * Hears every signed-in reading, so the usage guards see the quota a running Chat reads (issue #4339).
+         */
+        private readonly onReading?: (reading: PlanLimitsReading) => void,
     ) {}
 
     private async refresh(): Promise<PlanLimitsReading | undefined> {
@@ -47,6 +56,7 @@ export class AntigravityPlanLimits {
             }
             this.readAt = this.now();
             this.reading = answer.status === 'signedIn' ? answer.limit : undefined;
+            if (this.reading) this.onReading?.(this.reading);
             return this.reading;
         } finally {
             this.inFlight = undefined;
@@ -62,6 +72,75 @@ export class AntigravityPlanLimits {
         this.inFlight ??= this.refresh();
         return this.inFlight;
     }
+}
+
+/**
+ * Whether a quota group covers `model`, by its id or its display name (`Claude Opus 5.5`).
+ */
+function isGroupFor(group: string | undefined, model: Pick<AgentChatModel, 'displayName' | 'id'>) {
+    return (
+        isUsageQuotaGroupForModel(group, model.id) ||
+        isUsageQuotaGroupForModel(group, model.displayName)
+    );
+}
+
+/**
+ * The model of another quota group a Chat on `currentModel` can continue on (issue #4339): one whose group has room in
+ * every window, below the 5-hour guard and short of a used-up weekly window. Claude Opus comes first, as the strongest
+ * model of the group that is not Gemini; otherwise the first such model `agy` lists. `undefined` when the reading names
+ * no groups or every other group is short of quota too.
+ */
+export function antigravityFallbackModel(
+    reading: Pick<UsageLimit, 'windows'> | undefined,
+    currentModel: string | undefined,
+    models: readonly AgentChatModel[] | undefined,
+): AgentChatModelSwitch | undefined {
+    const windows = (reading?.windows ?? []).filter((window) => window.group !== undefined);
+    if (!models || windows.length === 0) return undefined;
+    const current = models.find((model) => model.id === currentModel) ?? {
+        id: currentModel ?? '',
+        displayName: currentModel ?? '',
+    };
+    const groups = new Set(windows.map((window) => window.group!));
+    const hasRoom = (group: string) =>
+        windows.every(
+            (window) =>
+                window.group !== group ||
+                window.usedPercent <
+                    (window.scope === 'session' ? AGENT_SESSION_GUARD_PERCENT : 100),
+        );
+    const candidates = models.filter((model) => {
+        const own = [...groups].filter((group) => isGroupFor(group, model));
+        return (
+            own.length > 0 &&
+            own.every((group) => !isGroupFor(group, current)) &&
+            own.every((group) => hasRoom(group))
+        );
+    });
+    const isOpus = (model: AgentChatModel) =>
+        /opus/iu.test(model.id) || /opus/iu.test(model.displayName);
+    const chosen = candidates.find(isOpus) ?? candidates.at(0);
+    return chosen && { model: chosen.id, displayName: chosen.displayName };
+}
+
+/**
+ * The model a 5-hour guard card offers before Server Core has read the quota in this lifetime: a restart keeps the
+ * guard (`app_state`) but not the reading, and a Chat the guard holds never starts a turn that would read it. Any model
+ * outside the guarded group, Claude Opus first; the switch itself fails with `USAGE_LIMITED` if that group is held
+ * too.
+ */
+export function antigravityGuardFallbackModel(
+    guardedGroup: string | undefined,
+    currentModel: string | undefined,
+    models: readonly AgentChatModel[] | undefined,
+): AgentChatModelSwitch | undefined {
+    const candidates = (models ?? []).filter(
+        (model) => model.id !== currentModel && !isGroupFor(guardedGroup, model),
+    );
+    const chosen =
+        candidates.find((model) => /opus/iu.test(model.id) || /opus/iu.test(model.displayName)) ??
+        candidates.at(0);
+    return chosen && { model: chosen.id, displayName: chosen.displayName };
 }
 
 /**

@@ -25,7 +25,13 @@ import type { CaxriDatabase } from '../../db';
 import { resolveTerminalExecutable } from '../../terminal';
 import type { AgentUsageGuards, UsageGuardPath } from '../../usage';
 import { requireChatTerminal } from '../chat-launch';
-import type { ChatStates } from '../chat-states';
+import type { ChatStateDelivery, ChatStates } from '../chat-states';
+import type { ChatModelSwitchRequest } from '../model-choice/chat-model-switch';
+import { continueChatWithModel } from '../model-choice/chat-model-switch';
+import {
+    antigravityFallbackModel,
+    antigravityGuardFallbackModel,
+} from '../providers/antigravity/plan-limits';
 import type { AgentChatServiceOptions } from '../service-options';
 import { trackSideQuestion } from '../side-question/chat-side-question';
 import { buildContinuationBrief } from './continuation-brief';
@@ -61,6 +67,11 @@ export interface ContinuationChatHost {
     states: ChatStates;
     interrupt(terminalId: string, by: 'usageGuard'): Promise<void>;
     start(terminalId: string): Promise<void>;
+    /**
+     * Runs `deliver` on the Chat's send chain, without the guard's admission.
+     */
+    deliver(terminalId: string, deliver: ChatStateDelivery): Promise<void>;
+    configure(terminalId: string, change: { model: string }): Promise<void>;
 }
 
 /**
@@ -154,24 +165,16 @@ export class ChatUsageContinuation {
     private sync(provider: AgentProvider): void {
         const chat = this.chat;
         if (!chat) return;
-        for (const terminalId of chat.states.terminalIds()) {
-            if (this.database.getTerminal(terminalId)?.provider !== provider) continue;
-            const state = chat.states.get(terminalId);
-            if (!state) continue;
-            const view = this.view(terminalId);
-            chat.states.apply(terminalId, [{ op: 'state', state: { usageGuard: view ?? null } }]);
-            if (view) {
-                chat.states.networkRetries?.cancel(terminalId, 'usageGuard');
-                state.followUps.pause('usageGuard');
-                if (state.projection.snapshot.activeTurnId)
-                    void chat.interrupt(terminalId, 'usageGuard').catch(() => {});
-            } else {
-                // The wait of a turn the guard stopped ends here when the queue it releases continues the Chat itself.
-                const isReleasing = state.followUps.pausedFor === 'usageGuard';
-                chat.states.usageLimitWaits?.guardLifted(terminalId, isReleasing);
-                if (isReleasing) state.followUps.resume();
-            }
-        }
+        for (const terminalId of chat.states.terminalIds())
+            if (this.database.getTerminal(terminalId)?.provider === provider)
+                this.syncTerminal(terminalId);
+    }
+
+    /**
+     * The model a Chat runs on, which decides whether a model group's 5-hour guard holds it.
+     */
+    private model(terminalId: string): string | undefined {
+        return this.chat?.states.get(terminalId)?.projection.snapshot.model;
     }
 
     private publish(terminalId: string): void {
@@ -218,6 +221,29 @@ export class ChatUsageContinuation {
         this.publish(terminalId);
     }
 
+    /**
+     * Brings one open Chat in line with the guard its account and model meet (see {@link sync}). Also runs after the
+     * Chat switched models, which can move it out of a model group's 5-hour guard or into one.
+     */
+    syncTerminal(terminalId: string): void {
+        const chat = this.chat;
+        const state = chat?.states.get(terminalId);
+        if (!chat || !state) return;
+        const view = this.view(terminalId);
+        chat.states.apply(terminalId, [{ op: 'state', state: { usageGuard: view ?? null } }]);
+        if (view) {
+            chat.states.networkRetries?.cancel(terminalId, 'usageGuard');
+            state.followUps.pause('usageGuard');
+            if (state.projection.snapshot.activeTurnId)
+                void chat.interrupt(terminalId, 'usageGuard').catch(() => {});
+        } else {
+            // The wait of a turn the guard stopped ends here when the queue it releases continues the Chat itself.
+            const isReleasing = state.followUps.pausedFor === 'usageGuard';
+            chat.states.usageLimitWaits?.guardLifted(terminalId, isReleasing);
+            if (isReleasing) state.followUps.resume();
+        }
+    }
+
     attach(chat: ContinuationChatHost): void {
         this.chat = chat;
     }
@@ -240,7 +266,14 @@ export class ChatUsageContinuation {
      * Refuses an ordinary model request of this Chat with `USAGE_LIMITED` while its account is at the weekly guard.
      */
     assert(terminalId: string, path: UsageGuardPath): void {
-        this.options.guards.assertAdmitted(this.provider(terminalId), path);
+        this.options.guards.assertAdmitted(this.provider(terminalId), path, this.model(terminalId));
+    }
+
+    /**
+     * Refuses switching this Chat to `model` while that model meets a guard of its own.
+     */
+    assertModel(terminalId: string, model: string): void {
+        this.options.guards.assertAdmitted(this.provider(terminalId), 'chat_send', model);
     }
 
     /**
@@ -248,7 +281,10 @@ export class ChatUsageContinuation {
      */
     isBlocked(terminalId: string): boolean {
         const terminal = this.database.getTerminal(terminalId);
-        return Boolean(terminal?.provider && this.options.guards.current(terminal.provider));
+        return Boolean(
+            terminal?.provider &&
+            this.options.guards.currentFor(terminal.provider, this.model(terminalId)),
+        );
     }
 
     /**
@@ -264,8 +300,17 @@ export class ChatUsageContinuation {
     view(terminalId: string): AgentChatUsageGuard | undefined {
         const terminal = this.database.getTerminal(terminalId);
         if (!terminal?.provider) return undefined;
-        const guard = this.options.guards.current(terminal.provider);
+        const model = this.model(terminalId);
+        const guard = this.options.guards.currentFor(terminal.provider, model);
         if (!guard) return undefined;
+        const models = this.chat?.states.get(terminalId)?.projection.snapshot.models;
+        const windows = this.options.guards.windows(terminal.provider);
+        const switchModel =
+            guard.window !== 'session'
+                ? undefined
+                : windows
+                  ? antigravityFallbackModel({ windows }, model, models)
+                  : antigravityGuardFallbackModel(guard.group, model, models);
         const document = this.options.guards.document(terminal.provider, terminalId);
         const continuedIn = this.continuation(
             continuationDelegationId(terminalId, `guard:${guard.resetsAt}`),
@@ -273,6 +318,7 @@ export class ChatUsageContinuation {
         const wait = this.chat?.states.usageLimitWaits?.guardWait(terminalId);
         return {
             ...guard,
+            ...(switchModel && { switchModel }),
             ...(document && { document }),
             ...(continuedIn && { continuedIn }),
             ...(wait && { autoContinue: wait.autoContinue, autoContinueTurnId: wait.turnId }),
@@ -336,7 +382,7 @@ export class ChatUsageContinuation {
             ? snapshot.items.find((item) => item.id === `${turnId}:error`)
             : undefined;
         const usageLimit = notice?.type === 'notice' ? notice.usageLimit : undefined;
-        const guard = this.options.guards.current(terminal.provider);
+        const guard = this.options.guards.currentFor(terminal.provider, snapshot.model);
         let key: string;
         if (origin === 'manual') {
             // A compaction rewrites the provider's record too, so it counts as a running turn.
@@ -459,7 +505,32 @@ export class ChatUsageContinuation {
      * The guard card's "Continue anyway": admits the account's requests for the rest of the window. Every Chat of the
      * account hears it through the guard's subscription, which resumes the queues the guard paused.
      */
+    /**
+     * The usage cards' "Continue with {model}"; see {@link continueChatWithModel}. `onHumanInput` records the click as
+     * the user's input, as a message would.
+     */
+    continueWithModel(
+        terminalId: string,
+        request: ChatModelSwitchRequest,
+        onHumanInput: (terminalId: string) => void,
+    ): Promise<void> {
+        const chat = this.chat;
+        if (!chat) throw new CaxriError('UNAVAILABLE', 'Agent Chat is not ready');
+        return continueChatWithModel(
+            {
+                states: chat.states,
+                logger: this.logger,
+                usage: this,
+                deliver: (id, deliver) => chat.deliver(id, deliver),
+                configure: (id, change) => chat.configure(id, change),
+                observeHumanInput: onHumanInput,
+            },
+            terminalId,
+            request,
+        );
+    }
+
     bypassGuard(terminalId: string): void {
-        this.options.guards.bypass(this.provider(terminalId));
+        this.options.guards.bypass(this.provider(terminalId), this.model(terminalId));
     }
 }

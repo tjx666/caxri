@@ -6,11 +6,17 @@ import {
     agentChatAutoContinueLabel,
     agentChatContinuationChoice,
     agentChatContinuationUnavailableLabel,
+    agentChatUsageGuardDetailKey,
     agentChatUsageLimitHeadline,
 } from '../agent-chat-continuation';
 
 const NOW = Date.parse('2026-03-02T10:00:00.000Z');
-const GUARD = { provider: 'claude', usedPercent: 99.4, resetsAt: NOW + 3_600_000 } as const;
+const GUARD = {
+    provider: 'claude',
+    window: 'weekly',
+    usedPercent: 99.4,
+    resetsAt: NOW + 3_600_000,
+} as const;
 
 describe('agentChatContinuationChoice', () => {
     it('defaults to the first Agent that can take over and lists the others with why not', () => {
@@ -46,7 +52,40 @@ describe('agentChatContinuationChoice', () => {
     });
 });
 
+describe('agentChatUsageGuardDetailKey', () => {
+    it('keeps the compaction promise only while the 5-hour group has budget left', () => {
+        expect(agentChatUsageGuardDetailKey({ window: 'session', usedPercent: 97.2 })).toBe(
+            'agentChat.usageGuard.sessionDetail',
+        );
+        expect(
+            translate(agentChatUsageGuardDetailKey({ window: 'session', usedPercent: 100 }), {
+                reset: 'resets in 2h',
+            }),
+        ).toBe('Caxri paused new requests to these models, resets in 2h.');
+        expect(agentChatUsageGuardDetailKey({ window: 'weekly', usedPercent: 100 })).toBe(
+            'agentChat.usageGuard.detail',
+        );
+    });
+});
+
 describe('agentChatUsageLimitHeadline', () => {
+    it('names the window of the usage guard that stopped the turn', () => {
+        expect(
+            agentChatUsageLimitHeadline(
+                { window: 'session', trigger: 'usageGuard' },
+                'Antigravity',
+                translate,
+            ),
+        ).toBe('Antigravity is close to its 5-hour limit, so Caxri stopped this turn');
+        expect(
+            agentChatUsageLimitHeadline(
+                { window: 'weekly', trigger: 'usageGuard' },
+                'Codex',
+                translate,
+            ),
+        ).toBe('Codex is close to its weekly limit, so Caxri stopped this turn');
+    });
+
     it('names the window the provider used up', () => {
         expect(agentChatUsageLimitHeadline({ window: 'session' }, 'Claude', translate)).toBe(
             'Claude used up its 5-hour limit',
@@ -68,6 +107,15 @@ describe('agentChatSendBlock', () => {
                 'running',
             ),
         ).toBe('usageGuard');
+        expect(
+            agentChatSendBlock(
+                {
+                    status: 'ready',
+                    usageGuard: { ...GUARD, window: 'session', handoff: 'available' },
+                },
+                'running',
+            ),
+        ).toBe('sessionGuard');
         expect(agentChatSendBlock({ status: 'ready' }, 'running')).toBeUndefined();
     });
 });
@@ -100,5 +148,15 @@ describe('agentChatAutoContinueLabel', () => {
                 translate,
             ),
         ).toBe("Won't continue automatically: the limit resets more than 24 hours from now");
+    });
+
+    it('names the window of the usage guard that skipped the wait', () => {
+        const skipped = { status: 'skipped', reason: 'usageGuard' } as const;
+        expect(agentChatAutoContinueLabel(skipped, NOW, translate)).toBe(
+            "Won't continue automatically while the weekly limit is nearly reached",
+        );
+        expect(agentChatAutoContinueLabel(skipped, NOW, translate, 'session')).toBe(
+            "Won't continue automatically while the 5-hour limit is nearly reached",
+        );
     });
 });

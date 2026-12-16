@@ -1,4 +1,4 @@
-import { rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createMobileAcceptanceFixture } from './mobile-acceptance-fixture';
@@ -149,6 +149,86 @@ export async function executeMobileChatUsageGuardHandoffScenario(
         });
     } finally {
         await rm(hold, { force: true });
+        await fixture.stop();
+    }
+}
+
+/**
+ * Puts the fake `agy`'s Gemini models at `geminiUsedPercent` of their 5-hour window (the Claude and GPT group stays
+ * nearly unused), in the `agy usage --json` shape the fake prints verbatim from `usage.json` in its state directory.
+ */
+async function writeAntigravityUsage(fixture: Fixture, geminiUsedPercent: number): Promise<void> {
+    const directory = join(fixture.testDirectory, 'antigravity-sessions');
+    const reset = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+    const bucket = (window: string, usedPercent: number, hours: number) => ({
+        window,
+        remaining_fraction: 1 - usedPercent / 100,
+        reset_time: reset(hours),
+    });
+    const groups = [
+        {
+            name: 'Gemini Models',
+            buckets: [bucket('5h', geminiUsedPercent, 2.4), bucket('weekly', 30, 100)],
+        },
+        {
+            name: 'Claude and GPT models',
+            buckets: [bucket('5h', 5, 4.9), bucket('weekly', 2, 70)],
+        },
+    ];
+    await mkdir(directory, { recursive: true });
+    await writeFile(
+        join(directory, 'usage.json'),
+        JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: { groups } } }),
+    );
+}
+
+/**
+ * `MOB-CHAT-USAGE-ACT-04` (#4339): an Antigravity Chat whose Gemini models reached 97.5% of their 5-hour window shows
+ * the 5-hour guard card on the phone with Compact and continue with Claude Fake Opus. Tapping it compacts on the
+ * current model, switches the Chat to the other group's model, and the guard card leaves.
+ */
+export async function executeMobileChatSessionGuardCompactScenario(
+    environment: MobileAgentScenarioEnvironment,
+    artifacts: string[],
+): Promise<void> {
+    const { serial } = environment;
+    const fixture = await createMobileAcceptanceFixture({
+        chatProvider: 'antigravity',
+        mode: 'agent-chat',
+        serial,
+    });
+    try {
+        await writeAntigravityUsage(fixture, 97.5);
+        // A tool call makes Server Core read the plan limits, which arms the Gemini group's 5-hour guard.
+        const chat = await openChatAfter(fixture, serial, 'read the notes');
+        await waitForMobile(
+            () => chat.read(),
+            (snapshot) => snapshot.usageGuard?.window === 'session',
+            60_000,
+        );
+        await waitForCheck(serial, 'agent-chat-usage-guard-compact-and-switch', 60_000);
+        await waitForCheck(serial, 'agent-chat-usage-guard-continue-anyway');
+        // A 5-hour guard keeps its reserve for the compaction, not a hand-off.
+        await waitForNoCheck(serial, 'agent-chat-usage-guard-generate-handoff');
+        await capture(environment, 'guard', artifacts);
+
+        await tapMobileCheck(serial, 'agent-chat-usage-guard-compact-and-switch');
+        const switched = await waitForMobile(
+            () => chat.read(),
+            (snapshot) =>
+                snapshot.model === 'claude-fake-opus' &&
+                snapshot.usageGuard === undefined &&
+                !snapshot.activeTurnId,
+            120_000,
+        );
+        await waitForNoCheck(serial, 'agent-chat-usage-guard', 60_000);
+        await capture(environment, 'switched', artifacts);
+        await finish(environment, artifacts, {
+            guard: 'session-compact-and-switch',
+            model: switched.model,
+            status: 'passed',
+        });
+    } finally {
         await fixture.stop();
     }
 }

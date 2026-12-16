@@ -408,6 +408,7 @@ describe('Agent Chat model', () => {
         const NOW = Date.parse('2026-03-02T10:00:00.000Z');
         const usageGuard = {
             provider: 'claude' as const,
+            window: 'weekly' as const,
             usedPercent: 99.6,
             resetsAt: NOW + (2 * 24 + 3) * 3_600_000,
             handoff: 'available' as const,
@@ -420,6 +421,12 @@ describe('Agent Chat model', () => {
         expect(agentChatDisabledReason({ ...input, snapshot: guarded })).toBe(
             'Weekly usage is nearly used up. Hand off from the card above.',
         );
+        expect(
+            agentChatDisabledReason({
+                ...input,
+                snapshot: { ...base, usageGuard: { ...usageGuard, window: 'session' } },
+            }),
+        ).toBe('5-hour usage is nearly used up. Continue from the card above.');
         // The model and permission level spend no usage, so they stay changeable.
         expect(
             agentChatDisabledReason({ ...input, action: 'configure', snapshot: guarded }),

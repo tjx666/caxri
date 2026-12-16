@@ -217,6 +217,7 @@ describe('AgentChatService with a fake Antigravity ACP agent', () => {
         expect(ready.models?.map((model) => [model.id, model.efforts])).toEqual([
             ['gemini-fake-flash', ['low', 'medium', 'high']],
             ['gemini-fake-pro', ['low', 'medium', 'high']],
+            ['claude-fake-opus', ['low', 'medium', 'high']],
         ]);
         await service.configure(terminal.id, { model: 'gemini-fake-pro', effort: 'low' });
         expect(service.read(terminal.id)).toMatchObject({

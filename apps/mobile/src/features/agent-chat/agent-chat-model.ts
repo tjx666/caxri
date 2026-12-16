@@ -229,9 +229,13 @@ export const agentChatDisabledReason = (
 ): string | undefined => {
     const kind = agentChatDisabledReasonKind(input);
     if (kind !== undefined) return t(DISABLED_REASONS[input.action ?? 'send'][kind]);
-    // The weekly usage guard refuses model requests only; the model and permission level stay changeable.
+    // The usage guard refuses model requests only; the model and permission level stay changeable.
     if ((input.action ?? 'send') === 'send' && input.snapshot?.usageGuard)
-        return t('chat.disabled.send.usageGuard');
+        return t(
+            input.snapshot.usageGuard.window === 'session'
+                ? 'chat.disabled.send.sessionGuard'
+                : 'chat.disabled.send.usageGuard',
+        );
     return undefined;
 };
 

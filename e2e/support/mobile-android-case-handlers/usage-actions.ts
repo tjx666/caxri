@@ -1,4 +1,5 @@
 import {
+    executeMobileChatSessionGuardCompactScenario,
     executeMobileChatUsageGuardHandoffScenario,
     executeMobileChatUsageGuardOfflineScenario,
     executeMobileChatUsageLimitContinueScenario,
@@ -9,4 +10,5 @@ export const handlers = {
     'MOB-CHAT-USAGE-ACT-01': executeMobileChatUsageLimitContinueScenario,
     'MOB-CHAT-USAGE-ACT-02': executeMobileChatUsageGuardHandoffScenario,
     'MOB-CHAT-USAGE-ACT-03': executeMobileChatUsageGuardOfflineScenario,
+    'MOB-CHAT-USAGE-ACT-04': executeMobileChatSessionGuardCompactScenario,
 } satisfies Record<string, MobileAndroidCaseHandler>;
