@@ -25,7 +25,7 @@ until Apply. A custom span may end before today, so the report bounds both ends 
 `start` and `end`, echoed as `rangeStart` and `rangeEnd`).
 
 The scope, Agent, and range filters (with the custom span's days) are remembered on this device and restored the next time the page opens; a
-Session-narrowed open still forces all time without overwriting the remembered range. Each row in Most expensive
+Session-narrowed open still forces all time and all Agents without overwriting the remembered range or Agent. Each row in Most expensive
 Sessions has a filter button that narrows the page to that Session.
 
 ## What it shows

@@ -33,7 +33,11 @@ import {
     usageRangeLabel,
     usageScanCaption,
 } from './usage-metrics';
-import { useUsagePageRequestStore } from './usage-page-request';
+import {
+    resolveUsageSessionFilters,
+    usageSessionFilterOverrideForRequest,
+    useUsagePageRequestStore,
+} from './usage-page-request';
 import { usageSessionFilterTitle } from './usage-presentation';
 import { UsageRangePicker } from './usage-range-picker';
 import { UsageSections } from './usage-sections';
@@ -215,40 +219,53 @@ function UsageHeading({
 }
 
 /**
- * The page's range and Session filter, seeded from and kept in step with requests the status bar usage chip leaves in
- * `useUsagePageRequestStore`.
+ * The page's Agent, range, and Session filter, seeded from and kept in step with requests the status bar usage chip
+ * leaves in `useUsagePageRequestStore`.
  */
 function useUsageSessionFilter() {
     const pendingRequest = useUsagePageRequestStore((state) => state.pending);
     const consumeRequest = useUsagePageRequestStore((state) => state.consumeUsagePageRequest);
     /**
-     * A Session filter opens on all time: the status bar chip it comes from totals the whole conversation, so a shorter
-     * window would greet the user with smaller figures than the ones they clicked. The initializers read the pending
-     * request so the first report already carries the filter instead of loading the unfiltered page first. Without a
-     * Session request the page opens on the range the user last picked; the Session's all-time view is not remembered.
+     * A Session filter opens on all time and all Agents: the status bar chip it comes from totals the whole
+     * conversation, so a shorter remembered window or a different remembered Agent filter would greet the user with
+     * smaller or empty figures. The initializer reads the pending request so the first report already carries the
+     * override instead of loading the unfiltered page first. Without a Session request the page opens on the filters
+     * the user last picked; the Session's temporary overrides are not remembered.
      */
+    const rememberedAgent = useUsageFilterStore((state) => state.agent);
     const rememberedRange = useUsageFilterStore((state) => state.range);
     const custom = useUsageFilterStore((state) => state.custom);
-    const [range, setPageRange] = useState<UsageRange>(
-        pendingRequest?.sessionId ? 'all' : rememberedRange,
+    const [override, setOverride] = useState(() =>
+        usageSessionFilterOverrideForRequest(pendingRequest),
     );
-    const setRange = (next: UsageRange, nextCustom?: UsageCustomRange) => {
-        setPageRange(next);
-        rememberUsageFilters(nextCustom ? { range: next, custom: nextCustom } : { range: next });
-    };
-    const [sessionId, setSessionId] = useState(pendingRequest?.sessionId);
     // A request arriving while the page is open is applied during render, React's pattern for state derived from a
     // changed input; the effect below only empties the store so a later mount does not apply it again.
     const [appliedRequest, setAppliedRequest] = useState(pendingRequest);
     if (pendingRequest && pendingRequest !== appliedRequest) {
         setAppliedRequest(pendingRequest);
-        setSessionId(pendingRequest.sessionId);
-        if (pendingRequest.sessionId) setPageRange('all');
+        setOverride(usageSessionFilterOverrideForRequest(pendingRequest));
     }
     useEffect(() => {
         if (pendingRequest) consumeRequest();
     }, [consumeRequest, pendingRequest]);
-    return { custom, range, setRange, sessionId, setSessionId };
+    const setAgent = (next: UsageAgentFilter) => {
+        setOverride((current) =>
+            current.agent === undefined ? current : { ...current, agent: undefined },
+        );
+        rememberUsageFilters({ agent: next });
+    };
+    const setRange = (next: UsageRange, nextCustom?: UsageCustomRange) => {
+        setOverride((current) =>
+            current.range === undefined ? current : { ...current, range: undefined },
+        );
+        rememberUsageFilters(nextCustom ? { range: next, custom: nextCustom } : { range: next });
+    };
+    const clearSession = () => setOverride((current) => ({ ...current, sessionId: undefined }));
+    const { agent, range, sessionId } = resolveUsageSessionFilters(
+        { agent: rememberedAgent, range: rememberedRange },
+        override,
+    );
+    return { agent, clearSession, custom, range, sessionId, setAgent, setRange };
 }
 
 /**
@@ -260,10 +277,9 @@ function useUsageSessionFilter() {
 export function UsageWorkbenchPage() {
     const { t } = useTranslation();
     const scope = useUsageFilterStore((state) => state.scope);
-    const agent = useUsageFilterStore((state) => state.agent);
     const setScope = (next: UsageScope) => rememberUsageFilters({ scope: next });
-    const setAgent = (next: UsageAgentFilter) => rememberUsageFilters({ agent: next });
-    const { custom, range, setRange, sessionId, setSessionId } = useUsageSessionFilter();
+    const { agent, clearSession, custom, range, sessionId, setAgent, setRange } =
+        useUsageSessionFilter();
     const query = useUsageReport(usageReportParameters({ agent, custom, range, scope, sessionId }));
     const report = query.data;
     /**
@@ -288,7 +304,7 @@ export function UsageWorkbenchPage() {
                         sessionReportRow={report?.sessions.find(
                             (row) => row.sessionId === sessionId,
                         )}
-                        onClearSession={() => setSessionId(undefined)}
+                        onClearSession={clearSession}
                     />
                     <p className="mt-1 mb-0 text-[11px] leading-[1.45] text-muted">
                         {isShowingPreviousSelection ? (
