@@ -15,8 +15,8 @@ export type UsageAgentFilter = AgentProvider | typeof ALL_AGENTS;
  * The Usage page's last scope, Agent, and range choice (with a custom range's days), remembered on this device so
  * reopening the tab shows the slice the user was reading instead of resetting to Caxri, All Agents, and 30 days.
  * Presentation state only: the Server never sees it. A Session filter is not remembered; it comes from an explicit
- * request (the status bar usage chip or a Most expensive Sessions row) and opens on all time without overwriting the
- * remembered range.
+ * request (the status bar usage chip or a Most expensive Sessions row) and opens on all time and all Agents without
+ * overwriting the remembered range or Agent.
  */
 export interface UsageFilters {
     agent: UsageAgentFilter;

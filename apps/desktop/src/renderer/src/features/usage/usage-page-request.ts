@@ -1,15 +1,60 @@
+import type { UsageRange } from '@caxri/protocol';
 import { usageTabPath } from '@caxri/protocol';
 
 import { createStore } from '../../lib/store';
 import { getBootstrap } from '../../stores/selectors';
 import { openEditorTab } from '../editor/document-commands';
+import type { UsageAgentFilter, UsageFilters } from './usage-filter-store';
+import { ALL_AGENTS } from './usage-filter-store';
 
 /**
  * What the opener asked the Usage page to show. `sessionId` narrows the report to one Caxri Session (the status bar's
  * usage chip); its absence asks for the whole report, clearing a Session filter an earlier request left on the page.
  */
-interface UsagePageRequest {
+export interface UsagePageRequest {
     readonly sessionId?: string;
+}
+
+/**
+ * Temporary page-local overrides applied by a Session-narrowed open so the clicked Session's full usage is visible
+ * without overwriting the user's remembered Agent or range filter in `useUsageFilterStore`.
+ */
+export interface UsageSessionFilterOverride {
+    readonly agent?: UsageAgentFilter;
+    readonly range?: UsageRange;
+    readonly sessionId: string | undefined;
+}
+
+/**
+ * Builds the page-local Session override for a pending open request. A Session-narrowed open forces all time and all
+ * Agents so a remembered shorter window or different Agent filter never hides the clicked Session's usage; an
+ * unfiltered open clears both the Session and any temporary overrides so remembered filters apply again.
+ */
+export function usageSessionFilterOverrideForRequest(
+    request: UsagePageRequest | undefined,
+): UsageSessionFilterOverride {
+    if (request?.sessionId) {
+        return {
+            agent: ALL_AGENTS,
+            range: 'all',
+            sessionId: request.sessionId,
+        };
+    }
+    return { sessionId: undefined };
+}
+
+/**
+ * Combines the user's remembered filters with any active Session-open temporary overrides.
+ */
+export function resolveUsageSessionFilters(
+    remembered: Pick<UsageFilters, 'agent' | 'range'>,
+    override: UsageSessionFilterOverride,
+): { agent: UsageAgentFilter; range: UsageRange; sessionId: string | undefined } {
+    return {
+        agent: override.agent ?? remembered.agent,
+        range: override.range ?? remembered.range,
+        sessionId: override.sessionId,
+    };
 }
 
 interface UsagePageRequestState {
