@@ -153,6 +153,14 @@ describe('antigravityUsage', () => {
             lastResponseAt: 5,
         });
     });
+
+    it('omits lastResponseAt when respondedAt is null (session/load replay)', () => {
+        expect(antigravityUsage(undefined, { used: 220_000, size: 1_048_576 }, null)).toEqual({
+            totalTokens: 220_000,
+            contextWindow: 1_048_576,
+            cacheTtlMinutes: 60,
+        });
+    });
 });
 
 describe('antigravity session modes', () => {

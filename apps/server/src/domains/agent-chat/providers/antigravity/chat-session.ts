@@ -350,7 +350,9 @@ class AntigravityChatSession extends AcpChatSession {
 
     protected openingState(opened: unknown): Partial<AgentChatSnapshot> {
         const configOptions = isRecord(opened) ? opened.configOptions : undefined;
-        const usage = this.context && antigravityUsage(undefined, this.context);
+        // `session/load` replays `usage_update` without a timestamp; leave `lastResponseAt` unset so resuming an old
+        // conversation does not look like a warm cache and trigger idle compaction or an away recap.
+        const usage = this.context && antigravityUsage(undefined, this.context, null);
         return {
             ...antigravityConfigState(configOptions),
             models: antigravityModels(configOptions),
@@ -367,7 +369,12 @@ class AntigravityChatSession extends AcpChatSession {
         if (this.activeTurn?.isCompaction) return;
         this.context = { used, size };
         if (this.updates.isReplaying) return;
-        const usage = antigravityUsage(undefined, this.context);
+        // Only a live turn establishes a new response time; an out-of-band update while idle keeps whatever timestamp
+        // the Chat already had (or leaves it unset after a replay).
+        const respondedAt = this.activeTurn
+            ? Date.now()
+            : (this.options.read().usage?.lastResponseAt ?? null);
+        const usage = antigravityUsage(undefined, this.context, respondedAt);
         if (usage) this.updates.applyState({ usage });
     }
 
