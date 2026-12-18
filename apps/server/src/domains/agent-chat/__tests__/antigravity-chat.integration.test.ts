@@ -464,10 +464,24 @@ describe('AgentChatService with a fake Antigravity ACP agent', () => {
         ]);
         // agy replays no turn ends, so a replayed turn reads as completed rather than cut off.
         expect(resumed.turns.map((turn) => turn.status)).toEqual(['completed']);
+        // `session/load` replays `usage_update` without a timestamp: keep the context meter's count, but leave
+        // `lastResponseAt` unset so resuming an old conversation does not trigger idle compaction.
+        expect(resumed.usage).toEqual({
+            totalTokens: 850,
+            contextWindow: 1_000_000,
+            cacheTtlMinutes: 60,
+        });
         expect((await sessionOpens()).map((open) => open.method)).toEqual([
             'session/new',
             'session/load',
         ]);
+
+        // A live turn after resume restores `lastResponseAt`.
+        await service.send(terminal.id, { text: 'follow up' });
+        const afterFollowUp = await until(
+            (snapshot) => snapshot.turns.length === 2 && !snapshot.activeTurnId,
+        );
+        expect(afterFollowUp.usage?.lastResponseAt).toBeTypeOf('number');
     });
 
     it("appends Caxri's instructions to agy's system prompt on every open", async () => {

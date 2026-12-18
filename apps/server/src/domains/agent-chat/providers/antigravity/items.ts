@@ -157,7 +157,7 @@ const ANTIGRAVITY_CACHE_TTL_MINUTES = 60;
 export function antigravityUsage(
     result: unknown,
     context: { used: number; size: number } | undefined,
-    respondedAt = Date.now(),
+    respondedAt: number | null = Date.now(),
 ): AgentChatSnapshot['usage'] {
     const usage = isRecord(result) && isRecord(result.usage) ? result.usage : undefined;
     return acpUsage(

@@ -439,14 +439,16 @@ export function acpListedModels(
 }
 
 /**
- * Context usage from a `session/prompt` result. `totalTokens` is the conversation's token count after the turn; the
- * cache lifetime is the provider's estimate, since no ACP agent reports one.
+ * Context usage from a `session/prompt` result or `usage_update`. `totalTokens` is the conversation's token count; the
+ * cache lifetime is the provider's estimate, since no ACP agent reports one. Pass `null` for `respondedAt` when the
+ * usage comes from a `session/load` replay whose response time is unknown, so `lastResponseAt` is omitted rather than
+ * fabricated as now.
  */
 export function acpUsage(
     totalTokens: unknown,
     contextWindow: number | undefined,
     cacheTtlMinutes: number,
-    respondedAt = Date.now(),
+    respondedAt: number | null = Date.now(),
 ): AgentChatSnapshot['usage'] {
     if (typeof totalTokens !== 'number' || !Number.isFinite(totalTokens) || totalTokens < 0)
         return undefined;
@@ -454,6 +456,6 @@ export function acpUsage(
         totalTokens: Math.trunc(totalTokens),
         ...(contextWindow !== undefined && { contextWindow }),
         cacheTtlMinutes,
-        lastResponseAt: respondedAt,
+        ...(respondedAt !== null && { lastResponseAt: respondedAt }),
     };
 }
