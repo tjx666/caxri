@@ -419,6 +419,10 @@ test('Workbench Root selector authorizes a linked worktree when hooks are disabl
     });
     try {
         const sessionId = await createProjectSession(running.page, 'shell');
+        const tab = running.page.locator('.work-tab[data-terminal-id]');
+        const directory = tab.locator('.tab-detail');
+        await pageRequest(running.page, 'session.setPinned', { sessionId, pinned: true });
+        await expect(directory).toHaveText('owner');
         const selector = running.page.getByRole('combobox', {
             name: 'Switch Workbench Root from owner, branch main',
         });
@@ -466,6 +470,11 @@ test('Workbench Root selector authorizes a linked worktree when hooks are disabl
             .click();
 
         await expectWorkbenchRoot(running.page, sessionId, worktree, 'feature/manual');
+        await expect(directory).toHaveText('manual-worktree');
+        await directory.hover();
+        await expect(running.page.locator('.tooltip-popup')).toContainText(worktree);
+        await pageRequest(running.page, 'session.setPinned', { sessionId, pinned: false });
+        await expect(directory).toHaveCount(0);
         const authorizedSelector = running.page.getByRole('combobox', {
             name: 'Switch Workbench Root from manual-worktree, branch feature/manual',
         });

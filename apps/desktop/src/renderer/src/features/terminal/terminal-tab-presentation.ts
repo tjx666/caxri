@@ -1,5 +1,6 @@
-import type { TerminalRecord } from '@caxri/protocol';
-import { isChatTerminal } from '@caxri/protocol';
+import type { SessionRecord, TerminalRecord } from '@caxri/protocol';
+import { isChatTerminal, isPinnedSession } from '@caxri/protocol';
+import { pathBasename } from '@caxri/utils';
 
 import type { Translate } from '../../i18n';
 
@@ -18,4 +19,21 @@ export function terminalTabTooltip(
     return terminal.provider && isChatTerminal(terminal)
         ? t('terminal.tab.chatTooltip', { title })
         : title;
+}
+
+/**
+ * The Workbench Root can change while an existing Terminal keeps its original cwd.
+ */
+export function terminalTabPresentation(
+    title: string,
+    terminal: Pick<TerminalRecord, 'provider' | 'surface'>,
+    t: Translate,
+    session: Pick<SessionRecord, 'pinnedAt' | 'rootPath'> | undefined,
+) {
+    const tooltip = terminalTabTooltip(title, terminal, t);
+    if (!session || !isPinnedSession(session)) return { labelTooltip: tooltip };
+    return {
+        detail: pathBasename(session.rootPath),
+        labelTooltip: `${tooltip}\n${session.rootPath}`,
+    };
 }
