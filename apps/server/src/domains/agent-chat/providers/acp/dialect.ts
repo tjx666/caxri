@@ -1,6 +1,8 @@
 import type {
+    AgentChatCommand,
     AgentChatItem,
     AgentChatPatchOperation,
+    AgentChatPlan,
     AgentChatSnapshot,
     AgentChatTurn,
     AgentChatUsageLimit,
@@ -91,6 +93,29 @@ export interface AcpDialect {
      * rather than the compacted context size (Antigravity). Suppresses those frames and clears stale usage on finish.
      */
     compactionUsageIsStale?: boolean;
+    /**
+     * Whether a completed `/compact` turn was a no-op (such as Antigravity replying "Nothing to compact"), so existing
+     * context usage stays intact instead of being cleared.
+     */
+    isNoOpCompaction?: (turnItems: readonly AgentChatItem[]) => boolean;
+    /**
+     * Whether a `tool_call` or `tool_call_update` id belongs to a forwarded child session and should be ignored in the
+     * parent Chat timeline (Antigravity 1.5.21+ `<child-uuid>:<call-id>`).
+     */
+    shouldIgnoreToolCallId?: (toolCallId: string, sessionId: string | undefined) => boolean;
+    /**
+     * Intercepts a provider-specific checklist tool call (such as Antigravity's `update_steps`) and projects it onto
+     * `snapshot.plan` instead of rendering a generic tool call row. Returns `{ handled: true, plan? }` to suppress the
+     * generic row even before steps arrive.
+     */
+    toolCallPlan?: (
+        call: AcpToolCall,
+        turnId: string | undefined,
+    ) => { handled: true; plan?: AgentChatPlan } | undefined;
+    /**
+     * Provider-specific slash command filtering and tagging over `available_commands_update`.
+     */
+    commands?: (available: unknown) => AgentChatCommand[];
     /**
      * Extracts an in-band fatal error from a turn's items when the agent reports a failure as a plain warning chunk and
      * still resolves `session/prompt` with `end_turn` (Antigravity `⚠ <error>`).

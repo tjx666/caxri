@@ -12,7 +12,7 @@ import { readAntigravityConversation } from './conversation-database';
 import { antigravityDelegationAdapter } from './delegation';
 import { antigravityHookAdapter } from './hooks';
 import { generateAntigravityLowCostText } from './low-cost-generation';
-import { antigravityConversationPath } from './paths';
+import { antigravityConversationPath, locateAntigravityTranscript } from './paths';
 import { antigravityActionAdapter } from './skills/actions';
 import { readAntigravityState } from './state';
 
@@ -63,6 +63,7 @@ export const antigravityProvider: AgentProviderDescriptor = {
         );
     },
     hooks: antigravityHookAdapter,
+    locateTranscript: locateAntigravityTranscript,
     readState: readAntigravityState,
     readThroughput: readAntigravityThroughput,
     resumeArguments: (sessionId) => [...agentProviderCatalog.antigravity.resumeArgs, sessionId],

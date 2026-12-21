@@ -7,8 +7,12 @@ status: current
 
 Caxri hosts Google's Antigravity CLI (`agy`) as a managed Agent Terminal, or runs it as an Agent
 Chat over its `agy acp` subcommand (see [Chat](#chat)). Both use the installed CLI and its existing
-authentication; Caxri does not install `agy` or call a Gemini API. The verified baseline is `agy`
-1.4.11 on macOS arm64.
+authentication; Caxri does not install `agy` or call a Gemini API. When resolving `agy` on `PATH`,
+Caxri skips the Antigravity Desktop/IDE launcher inside `Antigravity.app` so it finds the
+standalone CLI instead. Managed `agy` spawns set `AGY_CLI_DISABLE_AUTO_UPDATE=true` (and helper
+probes also set `NO_BROWSER=true`) so background self-updates or OAuth popups cannot interrupt a
+running Session or corrupt JSON output. The verified baseline is `agy` 1.4.11 (Terminal) and 1.6.1
+(Chat) on macOS arm64.
 
 ## Terminal launch
 
@@ -52,9 +56,14 @@ tells it apart from the main one, and any identity signal rebinds the Terminal.
 Native rename and Agent messaging are unavailable. Messaging stays off as for Grok Build, yet an
 `agy` Terminal can still start a delegation through the `caxri` CLI. Agent Actions discover
 Antigravity skills from built-in, global (`~/.gemini/antigravity-cli/builtin/skills`,
-`~/.gemini/antigravity-cli/skills`, `~/.gemini/config/skills`, `~/.agents/skills`), and workspace
-(`.agent/skills`, `.agents/skills`) directories plus global and workspace `skills.json` manifests
-(`entries`, `inherits`, `include_only`, `exclude`); see `providers/antigravity/skills/actions.ts`.
+`~/.gemini/antigravity-cli/skills`, `~/.gemini/antigravity/skills`, `~/.gemini/config/skills`,
+`~/.agents/skills`), installed plugins (`~/.gemini/config/plugins/`), and workspace
+(`_agents/skills`, `.agent/skills`, `.agents/skills`) directories plus global and workspace
+`skills.json` manifests (`entries`, `inherits`, `include_only`, `exclude`); see
+`providers/antigravity/skills/actions.ts`. For bound conversations that have written
+`~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`, `locateTranscript`
+exposes that file to Continue in new Chat, Copy Transcript Path, and Terminal Info without making
+it a resume requirement for older DB-only conversations.
 
 ## Delegation
 
@@ -148,10 +157,10 @@ binding's selection, or the user's own launch arguments) are applied after start
 `session/set_config_option`, layered over the global default and under the Chat's own picker choice;
 see the model bullets below.
 
-Chat needs `agy` 1.5.0 or later, the release that added `agy acp`. A start fails as
-`unsupported_version` ("update the CLI") when `initialize` reports an older `agentInfo.version`, or
-when the handshake fails and `agy --version` names an older release, which has no ACP server to
-answer it.
+Chat needs `agy` 1.5.1 or later (1.5.0 added `agy acp` with an editor allowlist; 1.5.1 opened full
+model access to all ACP clients). A start fails as `unsupported_version` ("update the CLI") when
+`initialize` reports an older `agentInfo.version`, or when the handshake fails and `agy --version`
+names an older release, which has no ACP server to answer it.
 
 - `agy acp` picks the conversation id in `session/new`. The Chat binds it when its first turn
   starts, so a Chat that never ran a turn has no conversation to resume. Resume uses
@@ -161,13 +170,18 @@ answer it.
   `initialize` advertises `agentCapabilities._meta.antigravity.systemPrompt.append`. A real `agy`
   1.5.14 probe advertised it and followed the appended text.
 - The model and thinking level are the `model` and `thought_level` config options, changed through
-  `session/set_config_option`. `agy acp` also lists every model and level pair as a model; Caxri
-  shows the config options instead.
+  `session/set_config_option`. `agy acp` sends `thought_level` only for whichever model is active,
+  so Caxri derives each model family's own supported efforts from `models.availableModels` returned
+  by `session/new` / `session/load`, keeping models without levels (such as Orchestrator) from
+  borrowing another model's efforts. If a combined model + effort change fails on `thought_level`,
+  Caxri rolls back to the previous model.
 - The global default is the `model` key of `~/.gemini/antigravity-cli/settings.json`, which `agy`'s
   own `/model` writes as a name from `agy models` with the level inside it
-  (`Gemini 3.8 Flash (High)`; a model listed once, such as `Claude Sonnet 4.6 (Thinking)`, has no
-  level). Settings › Agents › Default model reads and writes that key against the cached model list,
-  refreshing from `agy models` whenever the cache is empty or the `agy` binary fingerprint changes
+  (`Gemini Neon (XHigh)`; a model listed once, such as `Orchestrator (Carbon)`, has no
+  level). Settings › Agents › Default model reads and writes that key against the cached model list
+  (stripping ANSI control sequences and matching effort case such as `XHigh`), reports `--model`
+  and `--effort` from `agents.antigravity.launch.args` as overrides,
+  refreshes from `agy models` whenever the cache is empty or the `agy` binary fingerprint changes
   (for example after an upgrade), and checks the name against `agy models` before saving. `agy acp`
   ignores the key (agy 1.5.14), so a Chat applies the default itself once it starts, then the
   launch's `--model` and `--effort`, then its own picker choice on top; see
@@ -177,20 +191,30 @@ answer it.
   rejects a model switch on an idle process with `Unknown model ID` (excluding internal
   `MODEL_PLACEHOLDER_*` enums), Caxri recycles the idle `agy acp` process once and retries the
   switch.
-- `/goal` is marked as Antigravity's native goal command (`goal: true`) when `agy acp` advertises it
-  in `available_commands_update`. Starting `/goal <objective>` tracks `snapshot.goal` (`pausable:
-false`) for that turn and clears it when the turn ends; `/goal clear` interrupts and clears it.
+- `/logout` is withheld from `available_commands_update` so a Chat command cannot wipe the shared
+  machine-wide login. `/goal` is marked as Antigravity's native goal command (`goal: true`) only
+  when `agy acp` advertises a single unambiguous built-in `goal` command. Starting `/goal
+<objective>` tracks `snapshot.goal` (`pausable: false`) for that turn and clears it when the turn
+  ends; `/goal clear` interrupts and clears it.
 - During `/compact`, `agy acp` emits a `usage_update` carrying the pre-compaction summarization
   token total; Caxri suppresses `usage_update` frames during compaction and clears the stale context
-  reading when compaction finishes.
-- `agy acp` (1.5.20+) can frame fatal turn errors (404, network issues, unknown model key, quota) as
-  a plain `agent_message_chunk` (`\n⚠ <error>\n`) while still resolving `session/prompt` with
-  `end_turn`. Caxri promotes a sole warning reply (or a trailing fatal/quota warning after partial
-  text) to a failed turn, and runs the quota handler when it matches a usage-limit message.
-- Tool calls carry Antigravity's own tool name (`view_file`, `run_command`, ...) and PascalCase
-  input; `providers/antigravity/items.ts` maps them to the names every Chat surface uses. A rejected
-  command goes back to `in_progress`, so only the Chat's record of the user's answer marks it
-  declined.
+  reading when compaction finishes, unless `agy` replies "Nothing to compact" (in which case the
+  current context reading stays intact).
+- `agy acp` (1.5.20+) can frame fatal turn errors (404, 4xx/5xx RPC failures, network issues,
+  executor errors, unknown model key, quota) as a plain `agent_message_chunk` (`\n⚠ <error>\n`)
+  while still resolving `session/prompt` with `end_turn` (or `refusal`). Caxri promotes a sole
+  warning reply (excluding `agy`'s automatic retry chunk `⚠ Model produced invalid output.`) or a
+  trailing fatal/quota warning after partial text to a failed turn, and runs the quota handler when
+  it matches a usage-limit message.
+- Tool calls carry Antigravity's own tool name (`view_file`, `run_command`, `call_mcp_tool`,
+  `mcp_*`, Swarm tools, ...) and PascalCase input; `providers/antigravity/tools.ts` maps them to
+  the names every Chat surface uses, marks `run_command` failed when `rawOutput.exitCode` (or
+  `Command exited with code N`) is non-zero even though `agy` settles it as `completed`, projects
+  `update_steps` calls onto `snapshot.plan` instead of noisy tool rows, and filters out forwarded
+  child tool calls (`<child-uuid>:<call-id>` emitted by `agy` 1.5.21+) since `AntigravityTasks`
+  tracks subagents and Swarms separately (forwarded child permission requests still surface to the
+  user). A rejected command goes back to `in_progress`, so only
+  the Chat's record of the user's answer marks it declined.
 - Context usage is the latest `usage_update` (`used` of `size` tokens), applied as it arrives and
   after a `session/load` replay; without one it falls back to the prompt result's
   `usage.totalTokens`. The cache notice assumes the Gemini API's default 60-minute cache lifetime,

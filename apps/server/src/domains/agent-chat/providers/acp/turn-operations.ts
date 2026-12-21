@@ -12,8 +12,13 @@ import {
     parseAgentChatGoalArguments,
 } from '@caxri/protocol';
 
-import { clip, closeDanglingItem, startedTurnOperation } from '../../chat-items';
-import type { ChatLifecycleEvent } from '../../chat-provider';
+import {
+    clip,
+    closeDanglingItem,
+    endedSessionOperations,
+    startedTurnOperation,
+} from '../../chat-items';
+import type { AgentChatExit, ChatLifecycleEvent, ChatProcessEnd } from '../../chat-provider';
 import { chatTextDigest } from '../../chat-turn-answer';
 import type { AcpDialect } from './dialect';
 
@@ -138,6 +143,24 @@ export interface AcpTurnEnd {
     usage?: AgentChatSnapshot['usage'];
 }
 
+export function resolveAcpCompactionOutcome(
+    dialect: Pick<AcpDialect, 'compactionUsageIsStale' | 'isNoOpCompaction'>,
+    snapshot: AgentChatSnapshot,
+    turnId: string,
+    isCompaction: boolean,
+    status: AgentChatTurn['status'],
+): { isCompletedCompaction: boolean; isNoOpCompaction: boolean; isClearUsage: boolean } {
+    const isCompletedCompaction = status === 'completed' && isCompaction;
+    const isNoOpCompaction = Boolean(
+        isCompletedCompaction &&
+        dialect.isNoOpCompaction?.(snapshot.items.filter((item) => item.turnId === turnId)),
+    );
+    const isClearUsage = Boolean(
+        isCompletedCompaction && !isNoOpCompaction && dialect.compactionUsageIsStale,
+    );
+    return { isCompletedCompaction, isNoOpCompaction, isClearUsage };
+}
+
 /**
  * Resolves in-band warning errors into a failed turn status and optional usage-limit metadata when the agent finished
  * `session/prompt` with `end_turn` after streaming an in-band warning chunk.
@@ -149,7 +172,11 @@ export function resolveAcpTurnOutcome(
     status: AgentChatTurn['status'],
     details: AcpTurnDetails,
 ): { status: AgentChatTurn['status']; details: AcpTurnDetails } {
-    if (status !== 'completed' || details.error || !dialect.inBandTurnError)
+    if (
+        (status !== 'completed' && status !== 'failed') ||
+        details.error ||
+        !dialect.inBandTurnError
+    )
         return { status, details };
     const inBandError = dialect.inBandTurnError(
         snapshot.items.filter((item) => item.turnId === turnId),
@@ -261,6 +288,41 @@ export function refinedUsageLimitOperations(
     if (notice?.type !== 'notice' || !notice.usageLimit) return [];
     const refined = { ...notice.usageLimit, ...usageLimit };
     return [{ op: 'upsertItem', item: { ...notice, usageLimit: refined } }];
+}
+
+/**
+ * Patch operations applied when an ACP child process exits: closes active turns/items and clears any active goal.
+ */
+export function endedAcpSessionOperations(
+    snapshot: AgentChatSnapshot,
+    hasGoal: boolean,
+): AgentChatPatchOperation[] {
+    return [
+        ...endedSessionOperations(snapshot),
+        ...(hasGoal ? [{ op: 'state' as const, state: { goal: null } }] : []),
+    ];
+}
+
+/**
+ * Exit summary reported to the owning service when an ACP process ends.
+ */
+export function acpSessionExitReport(input: {
+    end: ChatProcessEnd;
+    requested: boolean;
+    activeTurnId: string | null | undefined;
+    turns: number;
+    rejectedRequests: number;
+    counters?: { serverRequests: number; droppedFrames: number };
+}): AgentChatExit {
+    return {
+        end: input.end,
+        requested: input.requested,
+        ...(input.activeTurnId && { activeTurnId: input.activeTurnId }),
+        turns: input.turns,
+        serverRequests: input.counters?.serverRequests ?? 0,
+        rejectedRequests: input.rejectedRequests,
+        droppedFrames: input.counters?.droppedFrames ?? 0,
+    };
 }
 
 /**

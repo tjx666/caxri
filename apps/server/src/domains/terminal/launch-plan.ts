@@ -244,6 +244,10 @@ export class TerminalLaunchPlanner {
                       ...resolved.agent,
                       environment: {
                           ...providerEnvironment,
+                          ...(resolved.agent.provider === 'antigravity' &&
+                              providerEnvironment?.AGY_CLI_DISABLE_AUTO_UPDATE === undefined && {
+                                  AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+                              }),
                           TERM: 'xterm-256color',
                           COLORTERM: 'truecolor',
                           ...(await this.options.lifecycleEnvironment?.(

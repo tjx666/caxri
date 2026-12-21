@@ -84,6 +84,16 @@ export const settingsAgents = {
         'Review the current working tree',
     'settings.agentActionsEditor.builtInDescription.codex./status':
         'Show session configuration and token usage',
+    'settings.agentActionsEditor.builtInDescription.antigravity./model':
+        'Choose the active model and thinking level',
+    'settings.agentActionsEditor.builtInDescription.antigravity./compact':
+        'Summarize the conversation to free context',
+    'settings.agentActionsEditor.builtInDescription.antigravity./usage':
+        'Show context usage and account quota',
+    'settings.agentActionsEditor.builtInDescription.antigravity./review':
+        'Review the current changes',
+    'settings.agentActionsEditor.builtInDescription.antigravity./goal':
+        'Run until an objective is finished',
     'settings.agentActionsEditor.show': 'Show {{invocation}}',
     'settings.agentActionsEditor.descriptionFor': 'Description for {{invocation}}',
     'settings.agentActionsEditor.optionalDescription': 'Optional description',

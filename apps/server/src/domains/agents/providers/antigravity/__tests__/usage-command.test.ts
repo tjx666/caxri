@@ -117,8 +117,30 @@ describe('readAntigravityUsage', () => {
         expect(run).toHaveBeenCalledWith(
             '/bin/agy',
             ANTIGRAVITY_USAGE_ARGUMENTS,
-            expect.objectContaining({ timeout: 20_000 }),
+            expect.objectContaining({
+                timeout: 20_000,
+                env: {
+                    AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+                    NO_BROWSER: 'true',
+                },
+            }),
         );
+    });
+
+    it('treats API-key billing errors as unknown rather than signedOut', () => {
+        expect(
+            parseAntigravityUsage(
+                '',
+                NOW,
+                'Error: Usage limits are unavailable when authenticating with GEMINI_API_KEY.',
+            ),
+        ).toEqual({ status: 'unknown' });
+        expect(
+            parseAntigravityUsage(
+                '{"status":"ERROR","error":"Usage is unavailable with API key authentication"}',
+                NOW,
+            ),
+        ).toEqual({ status: 'unknown' });
     });
 
     it('runs the agy usage subcommand rather than /usage through print mode', () => {

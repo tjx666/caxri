@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 type EmitUpdate = (payload: Record<string, unknown>, isRecorded?: boolean) => void;
 
 export const FAKE_ANTIGRAVITY_COMMANDS = [
+    { name: 'logout', description: 'Sign out of Antigravity', input: null },
     { name: 'compact', description: 'Compact conversation', input: null },
     {
         name: 'goal',
@@ -21,6 +22,7 @@ export async function fakeAntigravityCommandReply(
     if (text.includes('in-band error'))
         return '\n⚠ NOT_FOUND (code 404): Requested entity was not found.\n';
     if (text.includes('in-band quota')) return '\n⚠ You have exhausted your quota on this model.\n';
+    if (text.trim() === '/compact noop') return 'Nothing to compact.';
     if (text.trim() === '/compact') {
         update({ sessionUpdate: 'usage_update', used: 950_000, size: 1_000_000 });
         return 'Compacted.';

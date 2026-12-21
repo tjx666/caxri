@@ -179,6 +179,77 @@ describe('Antigravity defaults', () => {
         ]);
     });
 
+    it('reads and writes XHigh thinking level case-insensitively and strips ANSI from agy models', async () => {
+        const neonModels: AgentChatModel[] = [
+            {
+                id: 'gemini-4-neon',
+                displayName: 'Gemini Neon',
+                efforts: ['low', 'medium', 'high', 'xhigh'],
+                defaultEffort: 'high',
+            },
+        ];
+        const neonNames = ['Gemini Neon (High)', 'Gemini Neon (XHigh)'];
+        expect(antigravityChoiceFromName('Gemini Neon (XHigh)', neonModels)).toEqual({
+            model: 'gemini-4-neon',
+            effort: 'xhigh',
+        });
+
+        const path = join(await temporaryDirectory(), 'settings.json');
+        await writeAntigravityFileDefaults(path, neonModels, neonNames, {
+            model: 'gemini-4-neon',
+            effort: 'xhigh',
+        });
+        expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({
+            model: 'Gemini Neon (XHigh)',
+        });
+
+        expect(
+            parseAntigravityModelsOutput(
+                '\u{1B}[2KFetching available models...\n\u{1B}[32mgemini-4-neon-xhigh\u{1B}[0m\tGemini Neon (XHigh)\n',
+            ),
+        ).toEqual([
+            {
+                id: 'gemini-4-neon',
+                displayName: 'Gemini Neon',
+                efforts: ['xhigh'],
+            },
+        ]);
+    });
+
+    it('reports --model and --effort launch args as overrides for Antigravity defaults', async () => {
+        const directory = await temporaryDirectory();
+        const database = new CaxriDatabase(join(directory, 'state.db'));
+        onTestFinished(() => database.close());
+        const service = new AgentChatDefaultsService({
+            database,
+            logger: { write: vi.fn() } as unknown as StructuredLogger,
+            agentEnvironment: { homeDirectory: directory, variables: {} },
+            launchSettings: (provider) => ({
+                ...defaultAgentProviderSettings[provider].launch,
+                args:
+                    provider === 'antigravity'
+                        ? ['--model', 'gemini-4-neon', '--effort=xhigh']
+                        : [],
+            }),
+            resolveExecutable: () => Promise.resolve('/bin/agy'),
+            environment: () => Promise.resolve({}),
+            antigravity: {
+                fingerprint: () => Promise.resolve('/bin/agy:1:1'),
+                listModels: () => Promise.resolve(models),
+            },
+        });
+
+        const reading = await service.read('antigravity');
+        expect(reading.overrides).toEqual([
+            { key: 'model', source: 'launchArgs', value: 'gemini-4-neon' },
+            { key: 'effort', source: 'launchArgs', value: 'xhigh' },
+        ]);
+        expect(await service.resolve('antigravity')).toEqual({
+            model: 'gemini-4-neon',
+            effort: 'xhigh',
+        });
+    });
+
     it('refreshes Antigravity models when cache is empty, binary fingerprint changes, or prior probe failed', async () => {
         const directory = await temporaryDirectory();
         const database = new CaxriDatabase(join(directory, 'state.db'));

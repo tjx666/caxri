@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { NETWORK_ERROR_CONTINUE_PROMPT } from '../../../continuation/transient-network-error';
 import { USAGE_LIMIT_CONTINUE_PROMPT } from '../../../continuation/usage-limit-continue-prompt';
 import type { AcpToolCall } from '../../acp/items';
-import { mapAcpPermission, mapAcpToolCall, mergeAcpToolCall } from '../../acp/items';
 import { AcpUpdates } from '../../acp/updates';
 import {
+    antigravityCommands,
     antigravityConfigState,
     antigravityInBandError,
     antigravityMode,
@@ -13,12 +13,13 @@ import {
     antigravityPermission,
     antigravityProposedPlan,
     antigravitySystemPromptMeta,
-    antigravityToolPresentation,
     antigravityUsage,
     antigravityUsageLimitError,
-    isAntigravityBackgroundTaskCall,
+    extractAntigravityModelEfforts,
+    isAntigravityNoOpCompaction,
     isAntigravityUnknownModelIdError,
 } from '../items';
+import { antigravityToolPresentation } from '../tools';
 
 /**
  * The `configOptions` shape `agy acp` 1.4.11 returns from `session/new`.
@@ -44,65 +45,6 @@ const CONFIG_OPTIONS = [
         options: ['low', 'medium', 'high'].map((value) => ({ value, name: value })),
     },
 ];
-
-function call(update: Record<string, unknown>) {
-    const merged = mergeAcpToolCall(undefined, { toolCallId: 'call-1', ...update });
-    if (!merged) throw new Error('Expected a tool call');
-    return merged;
-}
-
-describe('antigravityToolPresentation', () => {
-    it('names a tool by its Antigravity identifier and reads its PascalCase subject', () => {
-        expect(
-            mapAcpToolCall(
-                call({
-                    name: 'view_file',
-                    title: 'Read README.md',
-                    kind: 'read',
-                    status: 'completed',
-                    rawInput: { AbsolutePath: '/repo/README.md' },
-                }),
-                't1',
-                false,
-                antigravityToolPresentation,
-            ),
-        ).toMatchObject({ name: 'Read', summary: '/repo/README.md', status: 'completed' });
-    });
-
-    it('keeps an unknown tool identifier as its name', () => {
-        expect(
-            mapAcpToolCall(
-                call({ name: 'browser_subagent', title: 'Browse', kind: 'other' }),
-                undefined,
-                false,
-                antigravityToolPresentation,
-            ),
-        ).toMatchObject({ name: 'browser_subagent' });
-    });
-
-    it('reads a shell command from CommandLine and asks for it as a command', () => {
-        const command = call({
-            name: 'run_command',
-            title: 'git status',
-            kind: 'execute',
-            rawInput: { CommandLine: 'git status --short', Cwd: '/repo' },
-        });
-        expect(mapAcpToolCall(command, 't1', false, antigravityToolPresentation)).toMatchObject({
-            type: 'command',
-            command: 'git status --short',
-        });
-        expect(
-            mapAcpPermission(
-                command,
-                [
-                    { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
-                    { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
-                ],
-                antigravityToolPresentation,
-            ),
-        ).toMatchObject({ kind: 'command', command: 'git status --short' });
-    });
-});
 
 describe('Antigravity config options', () => {
     it('lists each model once with the thinking levels as its efforts', () => {
@@ -249,7 +191,9 @@ describe('antigravityUsageLimitError', () => {
         ['45m0s', 45 * 60_000],
         ['1.5s', 1500],
         ['500ms', 500],
-    ])('reads the Go duration %s', (duration, ms) => {
+        ['3d', 3 * 86_400_000],
+        ['1d 2h', (24 + 2) * 3_600_000],
+    ])('reads the duration %s', (duration, ms) => {
         expect(
             antigravityUsageLimitError(`Individual quota reached. Resets in ${duration}.`, now),
         ).toEqual({
@@ -258,8 +202,29 @@ describe('antigravityUsageLimitError', () => {
         });
     });
 
+    it('reads resets after phrasing, expanded quota phrases, and credits exhaustion without fake resets', () => {
+        expect(
+            antigravityUsageLimitError(
+                'Third-party usage limit reached. Quota will reset after 45m.',
+                now,
+            ),
+        ).toEqual({ window: 'unknown', resetsAt: now + 45 * 60_000 });
+        expect(
+            antigravityUsageLimitError('You have exhausted your capacity on this model.', now),
+        ).toEqual({ window: 'unknown' });
+        expect(
+            antigravityUsageLimitError(
+                'AI credits balance is too low to continue. Resets in 2h.',
+                now,
+            ),
+        ).toEqual({ window: 'unknown' });
+        expect(
+            antigravityUsageLimitError('Context window quota exceeded for this prompt.', now),
+        ).toBeUndefined();
+    });
+
     it('leaves the reset unknown when the duration does not parse', () => {
-        expect(antigravityUsageLimitError('Individual quota reached. Resets in 3d.', now)).toEqual({
+        expect(antigravityUsageLimitError('Individual quota reached. Resets in 3w.', now)).toEqual({
             window: 'unknown',
         });
     });
@@ -346,49 +311,6 @@ describe('antigravitySystemPromptMeta', () => {
         ],
     ])('adds nothing with %s', (_case, initialized, instructions) => {
         expect(antigravitySystemPromptMeta(initialized, instructions)).toBeUndefined();
-    });
-});
-
-describe('isAntigravityBackgroundTaskCall', () => {
-    const baseCall = {
-        id: 'call-1',
-        title: 'bun run watch.ts',
-        kind: 'execute',
-        status: 'in_progress',
-        rawInput: { CommandLine: 'bun run watch.ts' },
-        content: [],
-    };
-
-    it('detects the background task placeholder in content blocks or rawOutput', () => {
-        expect(
-            isAntigravityBackgroundTaskCall({
-                ...baseCall,
-                content: [
-                    {
-                        type: 'content',
-                        content: {
-                            type: 'text',
-                            text: 'Tool is running as a background task with task id: abc/task-1',
-                        },
-                    },
-                ],
-            }),
-        ).toBe(true);
-        expect(
-            isAntigravityBackgroundTaskCall({
-                ...baseCall,
-                rawOutput: 'Tool is running as a background task with task id: abc/task-2',
-            }),
-        ).toBe(true);
-        expect(
-            isAntigravityBackgroundTaskCall({
-                ...baseCall,
-                rawOutput: {
-                    output: 'Tool is running as a background task with task id: abc/task-3',
-                },
-            }),
-        ).toBe(true);
-        expect(isAntigravityBackgroundTaskCall(baseCall)).toBe(false);
     });
 });
 
@@ -545,5 +467,130 @@ describe('antigravityConfigState models refresh', () => {
                 },
             ],
         });
+    });
+
+    it('derives per-model thinking levels from models.availableModels so unlevelled models stay empty', () => {
+        const efforts = extractAntigravityModelEfforts({
+            models: {
+                availableModels: [
+                    { modelId: 'gemini-4-neon-low', name: 'Gemini Neon (Low)' },
+                    { modelId: 'gemini-4-neon-high', name: 'Gemini Neon (High)' },
+                    { modelId: 'gemini-4-neon-xhigh', name: 'Gemini Neon (XHigh)' },
+                    { modelId: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+                    { modelId: 'claude-opus-5-5:high', name: 'Claude Opus 5.5 (High)' },
+                ],
+            },
+        });
+        const models = antigravityModels(
+            [
+                {
+                    id: 'model',
+                    currentValue: 'gemini-4-neon',
+                    options: [
+                        { value: 'gemini-4-neon', name: 'Gemini Neon' },
+                        { value: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+                        { value: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+                    ],
+                },
+                {
+                    id: 'thought_level',
+                    currentValue: 'high',
+                    options: [
+                        { value: 'low', name: 'Low' },
+                        { value: 'high', name: 'High' },
+                        { value: 'xhigh', name: 'XHigh' },
+                    ],
+                },
+            ],
+            efforts,
+        );
+        expect(models).toEqual([
+            {
+                id: 'gemini-4-neon',
+                displayName: 'Gemini Neon',
+                efforts: ['low', 'high', 'xhigh'],
+                defaultEffort: 'high',
+            },
+            {
+                id: 'gemini-pro-orchestrator-neon',
+                displayName: 'Orchestrator (Neon)',
+                efforts: [],
+            },
+            {
+                id: 'claude-opus-5-5',
+                displayName: 'Claude Opus 5.5',
+                efforts: ['high'],
+            },
+        ]);
+    });
+});
+
+describe('Antigravity ACP commands and error classification', () => {
+    it('withholds /logout and disambiguates native /goal in available commands', () => {
+        expect(
+            antigravityCommands([
+                { name: 'logout', description: 'Sign out' },
+                {
+                    name: 'goal',
+                    description: 'Run until the specified goal is completely finished.',
+                },
+                { name: 'compact', description: 'Compact' },
+            ]),
+        ).toEqual([
+            {
+                name: 'goal',
+                description: 'Run until the specified goal is completely finished.',
+                goal: true,
+            },
+            { name: 'compact', description: 'Compact' },
+        ]);
+
+        // Duplicate goal commands (custom skill alongside built-in) are not tagged as native goal.
+        expect(
+            antigravityCommands([
+                {
+                    name: 'goal',
+                    description: 'Run until the specified goal is completely finished.',
+                },
+                { name: 'goal', description: 'Custom team goal skill' },
+            ]),
+        ).toEqual([
+            { name: 'goal', description: 'Run until the specified goal is completely finished.' },
+        ]);
+    });
+
+    it('ignores retry notices, ignores backtick-quoted warnings, and detects no-op compaction', () => {
+        const message = (text: string) => ({
+            id: 'm1',
+            turnId: 't1',
+            type: 'agentMessage' as const,
+            text,
+            streaming: false,
+        });
+        expect(
+            antigravityInBandError([message('\n⚠ Model produced invalid output.\n')]),
+        ).toBeUndefined();
+        expect(
+            antigravityInBandError([
+                message('\n⚠ Model produced invalid output.\nHere is the real answer.\n'),
+            ]),
+        ).toBeUndefined();
+        expect(
+            antigravityInBandError([
+                message('\n⚠ Model produced invalid output.\n⚠ PERMISSION_DENIED (code 403): no'),
+            ]),
+        ).toBe('PERMISSION_DENIED (code 403): no');
+        expect(
+            antigravityInBandError([
+                message('Checked parser:\n⚠ `request failed (code 500)` is handled'),
+            ]),
+        ).toBeUndefined();
+        expect(
+            antigravityInBandError([
+                message('Working...\n⚠ PERMISSION_DENIED (code 403): access denied'),
+            ]),
+        ).toBe('PERMISSION_DENIED (code 403): access denied');
+        expect(isAntigravityNoOpCompaction([message('Nothing to compact.')])).toBe(true);
+        expect(isAntigravityNoOpCompaction([message('Compacted.')])).toBe(false);
     });
 });

@@ -48,7 +48,13 @@ const command = (invocation: string, description: string, argumentHint?: string)
  */
 export const defaultAgentActions: Record<AgentProvider, readonly AgentAction[]> = {
     grok: [],
-    antigravity: [],
+    antigravity: [
+        command('/model', 'Choose the active model and thinking level'),
+        command('/compact', 'Summarize the conversation to free context', '[instructions]'),
+        command('/usage', 'Show context usage and account quota'),
+        command('/review', 'Review the current changes', '[target]'),
+        command('/goal', 'Run until an objective is finished', '[objective]'),
+    ],
     claude: [
         command('/model', 'Choose the active model'),
         command('/compact', 'Summarize the conversation to free context', '[instructions]'),

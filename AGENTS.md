@@ -15,8 +15,8 @@ reason when work departs from one. For example, a Source Control commit button c
 for Agents to drive", while a capability only Claude Code and Codex support may ship without
 waiting for Grok Build.
 
-- **Product**: keep pace with the hosted Agents, Claude Code and Codex first; one experience across
-  Agents, where a missing provider capability is a gap rather than a blocker; out-of-the-box
+- **Product**: keep pace with the hosted Agents, Antigravity, Claude Code, and Codex first; one
+  experience across Agents, where a missing provider capability is a gap rather than a blocker; out-of-the-box
   subscription automation that does not interrupt the user; attention first, so the interface shows
   only what a person still needs to see; built for Agents to drive, with no manual commit workflow
   (the pull request merge button is the exception); Chat as the core mode, with the Terminal surface

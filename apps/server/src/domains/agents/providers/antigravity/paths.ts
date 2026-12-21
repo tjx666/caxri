@@ -1,6 +1,8 @@
 import { join } from 'node:path';
 
 import type { AgentEnvironment } from '../../contract';
+import { isOpaqueAgentSessionId } from '../../contract';
+import type { AgentTranscriptLocation } from '../../transcript-security';
 
 /**
  * Antigravity keeps its CLI state under `~/.gemini/antigravity-cli` and reads no environment variable that relocates
@@ -25,4 +27,27 @@ export function antigravityConversationPath(
     conversationId: string,
 ): string {
     return join(antigravityStateDirectory(environment), 'conversations', `${conversationId}.db`);
+}
+
+/**
+ * Locates Antigravity's per-conversation JSONL transcript (`brain/<id>/.system_generated/logs/transcript.jsonl`),
+ * enabling Continue in new Chat, Copy Transcript Path, and the Terminal Info transcript link. Implemented via
+ * `locateTranscript` rather than `transcriptPath` so older DB-only conversations without a JSONL log still resume.
+ */
+export function locateAntigravityTranscript(
+    context: { agentSessionId: string; cwd: string },
+    environment: AgentEnvironment,
+    signal?: AbortSignal,
+): Promise<AgentTranscriptLocation | undefined> {
+    signal?.throwIfAborted();
+    if (!isOpaqueAgentSessionId(context.agentSessionId)) return Promise.resolve(undefined);
+    const brainRoot = join(antigravityStateDirectory(environment), 'brain');
+    const systemRoot = join(brainRoot, context.agentSessionId, '.system_generated');
+    const logsRoot = join(systemRoot, 'logs');
+    return Promise.resolve({
+        anchorRoot: brainRoot,
+        baseRoot: systemRoot,
+        root: logsRoot,
+        path: join(logsRoot, 'transcript.jsonl'),
+    });
 }

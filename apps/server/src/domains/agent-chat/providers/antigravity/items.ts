@@ -1,4 +1,5 @@
 import type {
+    AgentChatCommand,
     AgentChatItem,
     AgentChatModel,
     AgentChatPermission,
@@ -7,136 +8,149 @@ import type {
 } from '@caxri/protocol';
 
 import { isRecord, stringField } from '../../chat-items';
-import type { AcpToolCall, AcpToolPresentation } from '../acp/items';
-import {
-    acpConfigChoices,
-    acpConfigValue,
-    acpContentText,
-    acpToolSubject,
-    acpUsage,
-} from '../acp/items';
+import type { AcpToolCall } from '../acp/items';
+import { acpCommands, acpConfigChoices, acpConfigValue, acpUsage } from '../acp/items';
 
 /**
- * Antigravity's dialect of ACP (`agy acp`): its tool names, the `model` and `thought_level` config options that carry
- * the model and its effort, its session modes, its plan artifact, and its usage report. Inputs are untrusted JSON.
- * Verified against `agy` 1.5.14.
+ * Antigravity's dialect of ACP (`agy acp`): the `model` and `thought_level` config options that carry the model and its
+ * effort, its session modes, its plan artifact, its commands, its usage report, and its error/quota classification.
+ * Tool presentation and checklist projection live in `./tools.ts`. Inputs are untrusted JSON.
  */
 
-/**
- * Antigravity's own tool identifiers, which `agy acp` sends as a tool call's non-standard `name`, mapped to the tool
- * names every Chat surface already presents.
- */
-const ANTIGRAVITY_TOOL_NAMES: Readonly<Record<string, string>> = {
-    view_file: 'Read',
-    read_file: 'Read',
-    write_to_file: 'Write',
-    write_file: 'Write',
-    create_file: 'Write',
-    replace_file_content: 'Edit',
-    multi_replace_file_content: 'Edit',
-    edit_file: 'Edit',
-    list_dir: 'LS',
-    run_command: 'Bash',
-    grep_search: 'Grep',
-    find_by_name: 'Glob',
-    command_status: 'BashOutput',
-    search_web: 'WebSearch',
-    read_url_content: 'WebFetch',
-    ask_question: 'AskUserQuestion',
-};
+const ANTIGRAVITY_EFFORT_ORDER = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+const ANTIGRAVITY_COLON_EFFORT = /^(.+):(none|low|medium|high|xhigh|max)$/iu;
+const ANTIGRAVITY_HYPHEN_EFFORT = /^(.+)-(none|low|medium|high|xhigh|max)$/iu;
 
 /**
- * Antigravity names tool arguments in PascalCase (`CommandLine`, `AbsolutePath`).
+ * Extracts each model family's supported thinking levels from `session/new` or `session/load`'s
+ * `models.availableModels`. `agy acp` sends `thought_level` in `configOptions` only for whichever model is active right
+ * now, so reading the flat `availableModels` catalog keeps Orchestrator and Claude from borrowing Gemini's levels (and
+ * keeps Gemini's levels intact when another model is active). Precedent: Orca `antigravity-model-families.ts`, Paseo
+ * `perModelThinkingOptions`.
  */
-const ANTIGRAVITY_SUBJECT_FIELDS = [
-    'CommandLine',
-    'AbsolutePath',
-    'TargetFile',
-    'Path',
-    'DirectoryPath',
-    'SearchPath',
-    'Pattern',
-    'Query',
-    'Url',
-] as const;
-
-/**
- * Maps an Antigravity tool identifier (`run_command`, `view_file`, ...) to the shared Chat tool name.
- */
-export function antigravityToolName(rawName: string): string {
-    return ANTIGRAVITY_TOOL_NAMES[rawName] ?? rawName;
-}
-
-/**
- * Placeholder `agy` emits when `run_command` exceeds `WaitMsBeforeAsync` and moves into its own background task
- * manager: the original tool call never updates again and completion arrives later as an internal system message.
- */
-const BACKGROUND_TASK_NOTICE = /Tool is running as a background task with task id:/iu;
-
-/**
- * Whether an `execute` tool call has already moved into `agy`'s asynchronous background task manager and therefore must
- * not hold the current turn open.
- */
-export function isAntigravityBackgroundTaskCall(call: AcpToolCall): boolean {
-    if (BACKGROUND_TASK_NOTICE.test(acpContentText(call.content))) return true;
-    if (typeof call.rawOutput === 'string' && BACKGROUND_TASK_NOTICE.test(call.rawOutput))
-        return true;
-    if (isRecord(call.rawOutput)) {
-        for (const value of Object.values(call.rawOutput)) {
-            if (typeof value === 'string' && BACKGROUND_TASK_NOTICE.test(value)) return true;
-        }
+export function extractAntigravityModelEfforts(
+    opened: unknown,
+): ReadonlyMap<string, readonly string[]> {
+    const modelsRecord = isRecord(opened) && isRecord(opened.models) ? opened.models : undefined;
+    const available = Array.isArray(modelsRecord?.availableModels)
+        ? modelsRecord.availableModels
+        : [];
+    const exactIds = new Set<string>();
+    for (const entry of available) {
+        if (!isRecord(entry)) continue;
+        const id = stringField(entry.modelId);
+        if (id) exactIds.add(id);
     }
-    return false;
+    const effortsByModel = new Map<string, Set<string>>();
+    for (const id of exactIds) {
+        const colonMatch = ANTIGRAVITY_COLON_EFFORT.exec(id);
+        if (colonMatch?.[1] && colonMatch[2]) {
+            const base = colonMatch[1];
+            const set = effortsByModel.get(base) ?? new Set<string>();
+            set.add(colonMatch[2].toLowerCase());
+            effortsByModel.set(base, set);
+            continue;
+        }
+        const hyphenMatch = ANTIGRAVITY_HYPHEN_EFFORT.exec(id);
+        if (hyphenMatch?.[1] && hyphenMatch[2] && !exactIds.has(hyphenMatch[1])) {
+            const base = hyphenMatch[1];
+            const set = effortsByModel.get(base) ?? new Set<string>();
+            set.add(hyphenMatch[2].toLowerCase());
+            effortsByModel.set(base, set);
+            continue;
+        }
+        if (!effortsByModel.has(id)) effortsByModel.set(id, new Set<string>());
+    }
+    const result = new Map<string, readonly string[]>();
+    for (const [id, set] of effortsByModel) {
+        result.set(
+            id,
+            ANTIGRAVITY_EFFORT_ORDER.filter((level) => set.has(level)),
+        );
+    }
+    return result;
 }
 
-export const antigravityToolPresentation: AcpToolPresentation = {
-    nameAndSubject: (call) => {
-        const subject = acpToolSubject(call.rawInput, ANTIGRAVITY_SUBJECT_FIELDS);
-        const name =
-            (call.toolName ? antigravityToolName(call.toolName) : undefined) ??
-            (call.title || call.kind);
-        return { name, ...(subject && { subject }) };
-    },
-    /**
-     * Antigravity titles a shell call with the command itself; the raw input carries it as `CommandLine`.
-     */
-    shellCommand: (call) => stringField(call.rawInput.CommandLine) ?? call.title,
-    /**
-     * A declined command goes back to `in_progress` and the turn ends without it, so only the Chat's own record of the
-     * user's answer marks it declined.
-     */
-    isRejected: () => false,
-};
-
 /**
- * The models a `configOptions` list offers, each with the thinking levels its `thought_level` option lists. `agy acp`
- * also lists every model and level pair in `models`, which the picker would show as separate models.
+ * The models a `configOptions` list offers, each with its own thinking levels when `perModelEfforts` was learned from
+ * `models.availableModels`, otherwise falling back to the active `thought_level` option.
  */
-export function antigravityModels(configOptions: unknown): AgentChatModel[] {
-    const efforts = acpConfigChoices(configOptions, 'thought_level').map(({ value }) => value);
+export function antigravityModels(
+    configOptions: unknown,
+    perModelEfforts?: ReadonlyMap<string, readonly string[]>,
+): AgentChatModel[] {
+    const activeModel = acpConfigValue(configOptions, 'model');
+    const activeEfforts = acpConfigChoices(configOptions, 'thought_level').map(
+        ({ value }) => value,
+    );
     const current = acpConfigValue(configOptions, 'thought_level');
-    const defaultEffort = current && efforts.includes(current) ? current : undefined;
-    return acpConfigChoices(configOptions, 'model').map(({ value, name }) => ({
-        id: value,
-        displayName: name,
-        efforts,
-        ...(defaultEffort && { defaultEffort }),
-    }));
+    const hasPerModel = Boolean(perModelEfforts && perModelEfforts.size > 0);
+    return acpConfigChoices(configOptions, 'model').map(({ value, name }) => {
+        let efforts: string[];
+        if (hasPerModel) {
+            if (value === activeModel && activeEfforts.length > 0) efforts = activeEfforts;
+            else efforts = [...(perModelEfforts?.get(value) ?? [])];
+        } else {
+            efforts = activeEfforts;
+        }
+        const effortSet = new Set(efforts);
+        const defaultEffort =
+            current && (!hasPerModel || value === activeModel) && effortSet.has(current)
+                ? current
+                : undefined;
+        return {
+            id: value,
+            displayName: name,
+            efforts,
+            ...(defaultEffort && { defaultEffort }),
+        };
+    });
 }
 
 /**
  * The model and effort a `configOptions` list (a `session/new`, `session/load`, or `session/set_config_option` result,
  * or a `config_option_update`) reports as current.
  */
-export function antigravityConfigState(configOptions: unknown): Partial<AgentChatSnapshot> {
+export function antigravityConfigState(
+    configOptions: unknown,
+    perModelEfforts?: ReadonlyMap<string, readonly string[]>,
+): Partial<AgentChatSnapshot> {
     const model = acpConfigValue(configOptions, 'model');
     const effort = acpConfigValue(configOptions, 'thought_level');
-    const models = antigravityModels(configOptions);
+    const models = antigravityModels(configOptions, perModelEfforts);
     return {
         ...(model && { model }),
         ...(effort && { effort }),
         ...(models.length > 0 && { models }),
     };
+}
+
+const NATIVE_GOAL_DESCRIPTION = /^run until the specified goal is completely finished\.?$/iu;
+
+/**
+ * Filters and tags Antigravity's `available_commands_update`: withholds `/logout` so a Chat command cannot wipe the
+ * shared machine-wide sign-in, and tags `/goal` as native only when unambiguous (a single `goal` command matching
+ * Antigravity's built-in description). Precedent: Orca `antigravity-dialect.ts`.
+ */
+export function antigravityCommands(available: unknown): AgentChatCommand[] {
+    const rawEntries = Array.isArray(available) ? available : [];
+    const goalCount = rawEntries.filter(
+        (entry) =>
+            isRecord(entry) &&
+            stringField(entry.name)?.replace(/^\//u, '').toLowerCase() === 'goal',
+    ).length;
+    return acpCommands(available)
+        .filter((command) => command.name !== 'logout')
+        .map((command) => {
+            if (
+                goalCount === 1 &&
+                command.name === 'goal' &&
+                (!command.description || NATIVE_GOAL_DESCRIPTION.test(command.description.trim()))
+            ) {
+                return { ...command, goal: true as const };
+            }
+            return command;
+        });
 }
 
 /**
@@ -229,55 +243,81 @@ export function antigravityProposedPlan(call: AcpToolCall): string | undefined {
 }
 
 /**
- * Go duration units as `time.Duration.String` prints them, `ms` before `m` so `500ms` is not read as minutes.
+ * Duration units as `time.Duration.String` and Antigravity reset notices print them (`d`, `h`, `m`, `s`, `ms`), `ms`
+ * before `m` so `500ms` is not read as minutes.
  */
 const GO_DURATION_UNIT_MS: Readonly<Record<string, number>> = {
     ms: 1,
     s: 1000,
     m: 60_000,
     h: 3_600_000,
+    d: 86_400_000,
 };
 
 /**
- * The milliseconds a Go duration such as `2h21m53s` or `45.5s` spans, or undefined when it is not one.
+ * The milliseconds a duration such as `2h21m53s`, `1d 2h`, `2h 15m`, or `45.5s` spans, or undefined when it is not one.
  */
 function goDurationMs(text: string): number | undefined {
+    const compact = text.replaceAll(/\s+/gu, '');
     let total = 0;
     let matched = '';
-    for (const [part, value, unit] of text.matchAll(/(\d+(?:\.\d+)?)(ms|[hms])/gu)) {
+    for (const [part, value, unit] of compact.matchAll(/(\d+(?:\.\d+)?)(ms|[dhms])/gu)) {
         total += Number(value) * (GO_DURATION_UNIT_MS[unit] ?? 0);
         matched += part;
     }
-    return matched === text && total > 0 ? Math.round(total) : undefined;
+    return matched === compact && total > 0 ? Math.round(total) : undefined;
 }
 
+const CONTEXT_QUOTA_FALSE_POSITIVE = /\bcontext\s+(?:window|limit|length)\b/iu;
+const CREDITS_EXHAUSTED =
+    /ai credits balance(?: is too low)?|credits balance is too low|prepaid balance is insufficient/iu;
+const QUOTA_EXHAUSTED =
+    /exhausted your quota|exhausted your capacity|quota exhausted|quota reached|third-party usage limit reached|usage limit reached|out of quota|resource_exhausted/iu;
+
 /**
- * The used-up limit a failed prompt reports when Antigravity refuses the turn on a used-up quota, rather than an outage
- * or a rate limit it retries itself: its `You have exhausted your quota on this model.`, its subscription's `Individual
- * quota reached. Please upgrade your subscription to increase your limits. Resets in 2h21m53s.`, or the Gemini API's
- * `RESOURCE_EXHAUSTED`. The reset the message names (a Go duration from `now`) lets the Chat wait for it before `agy -p
- * /usage` names the window; undefined for any other failure.
+ * The used-up limit a failed prompt reports when Antigravity refuses the turn on a used-up quota or exhausted prepaid
+ * credits, rather than an outage, context-window overflow, or a rate limit it retries itself. Supports contiguous Go
+ * durations (`2h21m53s`) and spaced/day resets (`1d 2h`, `after 45m`). Credits exhaustion carries no scheduled reset.
  */
 export function antigravityUsageLimitError(
     message: string,
     now: number = Date.now(),
 ): AgentChatUsageLimit | undefined {
-    if (!/exhausted your quota|quota exhausted|quota reached|resource_exhausted/iu.test(message))
-        return undefined;
-    const duration = /resets in ((?:\d+(?:\.\d+)?(?:ms|[hms]))+)/iu.exec(message)?.[1];
-    const resetsInMs = duration ? goDurationMs(duration) : undefined;
+    if (CONTEXT_QUOTA_FALSE_POSITIVE.test(message)) return undefined;
+    if (CREDITS_EXHAUSTED.test(message)) return { window: 'unknown' };
+    if (!QUOTA_EXHAUSTED.test(message)) return undefined;
+    const duration = /resets?\s+(?:in|after)\s+((?:\d+(?:\.\d+)?(?:ms|[dhms])\s*)+)/iu.exec(
+        message,
+    )?.[1];
+    const resetsInMs = duration ? goDurationMs(duration.trim()) : undefined;
     return { window: 'unknown', ...(resetsInMs !== undefined && { resetsAt: now + resetsInMs }) };
 }
 
 const SOLE_WARNING_LINE = /^⚠\u{FE0F}?\s+(\S[\s\S]*)$/u;
+/**
+ * Automatic retry chunk `agy` 1.5+ emits while retrying an empty/malformed model reply; not a fatal turn failure.
+ * Precedent: Orca `antigravity-dialect.ts`.
+ */
+const RETRY_WARNING_NOTICE = /^model produced invalid output\.?$/iu;
 const FATAL_IN_BAND_ERROR =
-    /\bNOT_FOUND\b.+\b404\b|Requested entity was not found|agent executor error:|unknown model key|model not found|Unknown model ID:|plan model not specified|network issue connecting to the server|unavailable \(code 503\)|internal error/iu;
+    /\bNOT_FOUND\b.+\b404\b|Requested entity was not found|agent executor error:|failed to construct executor:|unknown model key|model not found|Unknown model ID:|plan model not specified|network issue connecting to the server|unavailable \(code 503\)|internal error|request failed \(code [45]\d\d\)|request failed with (?:status|empty body)|(?:PERMISSION_DENIED|INVALID_ARGUMENT|DEADLINE_EXCEEDED|FAILED_PRECONDITION)\s*\(code [45]\d\d\)|corrupted thought signature|stream was interrupted/iu;
+
+/**
+ * Whether a completed `/compact` turn was a no-op (`Nothing to compact`), so existing context usage stays intact
+ * instead of being cleared. Precedent: Orca PR #73918.
+ */
+export function isAntigravityNoOpCompaction(turnItems: readonly AgentChatItem[]): boolean {
+    return turnItems.some(
+        (item) => item.type === 'agentMessage' && /\bnothing to compact\b/iu.test(item.text),
+    );
+}
 
 /**
  * `agy acp` (1.5.20+) converts some fatal turn errors (404, network issues, unknown model key, quota) into a plain
  * `agent_message_chunk` framed as `\n⚠ <error>\n` and still resolves `session/prompt` with `end_turn`. Promotes a sole
- * warning reply unconditionally, and a trailing warning after partial text when it matches a fatal error pattern (or a
- * quota error). Ordinary warnings followed by real text stay untouched. Precedent: cmux `acpmux`.
+ * warning reply unconditionally (excluding `agy`'s automatic retry notice), and a trailing warning after partial text
+ * when it matches a fatal error pattern (or a quota error). Ordinary warnings followed by real text stay untouched.
+ * Precedent: cmux `acpmux`, Orca `antigravity-dialect.ts`, T3 Code `AntigravityTurnOutcome.ts`.
  */
 export function antigravityInBandError(turnItems: readonly AgentChatItem[]): string | undefined {
     const messages = turnItems.filter(
@@ -296,7 +336,11 @@ export function antigravityInBandError(turnItems: readonly AgentChatItem[]): str
     const soleMatch = SOLE_WARNING_LINE.exec(trimmed);
     if (soleMatch?.[1]) {
         const errorText = soleMatch[1].trim();
-        if (
+        const firstNewline = errorText.indexOf('\n');
+        const firstLine = firstNewline === -1 ? errorText : errorText.slice(0, firstNewline).trim();
+        if (RETRY_WARNING_NOTICE.test(firstLine)) {
+            if (firstNewline === -1) return undefined;
+        } else if (
             messages.length === 1 ||
             (!trimmed.includes('\n') &&
                 (FATAL_IN_BAND_ERROR.test(errorText) || antigravityUsageLimitError(errorText)))
@@ -306,9 +350,11 @@ export function antigravityInBandError(turnItems: readonly AgentChatItem[]): str
     }
     const lastNewline = trimmed.lastIndexOf('\n');
     if (lastNewline !== -1) {
-        const trailingMatch = SOLE_WARNING_LINE.exec(trimmed.slice(lastNewline + 1));
-        if (trailingMatch?.[1]) {
+        const trailingLine = trimmed.slice(lastNewline + 1);
+        const trailingMatch = SOLE_WARNING_LINE.exec(trailingLine);
+        if (trailingMatch?.[1] && !trailingLine.includes('`')) {
             const errorText = trailingMatch[1].trim();
+            if (RETRY_WARNING_NOTICE.test(errorText)) return undefined;
             if (FATAL_IN_BAND_ERROR.test(errorText) || antigravityUsageLimitError(errorText)) {
                 return errorText;
             }

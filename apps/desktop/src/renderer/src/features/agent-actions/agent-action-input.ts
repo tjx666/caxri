@@ -33,7 +33,10 @@ const agentActionRunSuffixSteps: Record<
     Record<AgentAction['kind'], readonly AgentActionRunSuffixStep[]>
 > = {
     grok: { command: [], skill: [] },
-    antigravity: { command: [], skill: [] },
+    antigravity: {
+        command: [{ suffix: '\r' }],
+        skill: [{ suffix: '\r' }],
+    },
     claude: {
         command: [{ suffix: '\r' }],
         skill: [{ suffix: '\r' }],

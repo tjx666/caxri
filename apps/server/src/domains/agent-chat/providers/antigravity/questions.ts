@@ -49,21 +49,59 @@ function choiceLabel(title: string): string {
 
 function formChoices(list: unknown): FormChoice[] {
     const entries: unknown[] = Array.isArray(list) ? list : [];
+    const used = new Set<string>();
     return entries.slice(0, 20).flatMap((entry) => {
         if (!isRecord(entry) || !Object.hasOwn(entry, 'const')) return [];
         const title = stringField(entry.title) ?? String(entry.const);
-        return title ? [{ value: entry.const, label: choiceLabel(title) }] : [];
+        if (!title) return [];
+        const base = choiceLabel(title);
+        let label = base;
+        let suffixNumber = 2;
+        while (used.has(label)) {
+            const suffix = ` (${suffixNumber})`;
+            label = `${clip(base, 200 - suffix.length)}${suffix}`;
+            suffixNumber += 1;
+        }
+        used.add(label);
+        return [{ value: entry.const, label }];
     });
 }
 
+const NUMBERED_QUESTION_KEY = /^q(\d+)$/iu;
+
 /**
- * The questions a form's `requestedSchema` asks, in property order. A `<key>_other` property belongs to the question
- * `<key>` rather than asking one of its own; a property that is neither a choice nor free text is skipped.
+ * Sorts `qN` schema keys numerically (`q1`, `q2`, ..., `q10`) before any non-numbered keys, because `agy` emits schema
+ * properties in lexical order where `q10` precedes `q2`. Precedent: T3 Code `AntigravityProtocol.ts`.
+ */
+function orderedPropertyEntries(properties: Json): Array<[string, unknown]> {
+    return Object.entries(properties)
+        .map((entry, index) => {
+            const match = NUMBERED_QUESTION_KEY.exec(entry[0]);
+            return {
+                entry,
+                index,
+                order: match?.[1] ? Number(match[1]) : undefined,
+            };
+        })
+        .toSorted((left, right) => {
+            if (left.order !== undefined && right.order !== undefined)
+                return left.order - right.order || left.index - right.index;
+            if (left.order !== undefined) return -1;
+            if (right.order !== undefined) return 1;
+            return left.index - right.index;
+        })
+        .map(({ entry }) => entry);
+}
+
+/**
+ * The questions a form's `requestedSchema` asks, with `qN` keys in numeric order. A `<key>_other` property belongs to
+ * the question `<key>` rather than asking one of its own; a property that is neither a choice nor free text is
+ * skipped.
  */
 function formQuestions(schema: unknown): FormQuestion[] {
     const properties = isRecord(schema) && isRecord(schema.properties) ? schema.properties : {};
     const questions: FormQuestion[] = [];
-    for (const [key, field] of Object.entries(properties)) {
+    for (const [key, field] of orderedPropertyEntries(properties)) {
         if (questions.length >= MAX_AGENT_CHAT_QUESTIONS) break;
         if (!isRecord(field)) continue;
         if (key.endsWith('_other') && isRecord(properties[key.slice(0, -'_other'.length)]))

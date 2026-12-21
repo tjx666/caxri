@@ -117,8 +117,13 @@ export async function prepareChatLaunch(
             `${agentProviderCatalog[provider].displayName} CLI was not found`,
         );
     }
-    const environment = await (options.environment?.() ??
+    const baseEnvironment = await (options.environment?.() ??
         agentCommandEnvironment(options.agentEnvironment));
+    // Prevent `agy acp` from triggering background self-updates mid-session (Orca / Paseo).
+    const environment: NodeJS.ProcessEnv =
+        provider === 'antigravity' && baseEnvironment.AGY_CLI_DISABLE_AUTO_UPDATE === undefined
+            ? { ...baseEnvironment, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }
+            : baseEnvironment;
     try {
         await assertTerminalWorkingDirectory(cwd, expectedWorkingDirectory);
     } catch {

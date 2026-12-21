@@ -5,9 +5,9 @@ status: current
 
 # Install Caxri with a coding agent
 
-This page is written for a coding agent (Claude Code, Codex, Grok Build, or similar) installing
-Caxri on its user's Mac. A person can follow the same steps by hand. The README's one-line
-instruction points here:
+This page is written for a coding agent (Antigravity, Claude Code, Codex, Grok Build, or similar)
+installing Caxri on its user's Mac. A person can follow the same steps by hand. The README's
+one-line instruction points here:
 
 > Install Caxri for me by following
 > <https://raw.githubusercontent.com/tjx666/caxri/main/docs/install.md>
@@ -37,12 +37,12 @@ If either check fails, stop and tell the user Caxri does not support this Mac.
 Caxri runs the Agent CLIs the user already has; it does not bundle one. Check which are installed:
 
 ```bash
-for cli in claude codex grok; do command -v "$cli" >/dev/null && echo "$cli: installed" || echo "$cli: missing"; done
+for cli in agy claude codex grok; do command -v "$cli" >/dev/null && echo "$cli: installed" || echo "$cli: missing"; done
 ```
 
-If none is installed, tell the user Caxri needs at least one Agent CLI (Claude Code, Codex, or Grok
-Build), installed and signed in following its vendor's instructions. Installation can still
-continue.
+If none is installed, tell the user Caxri needs at least one Agent CLI (Antigravity `agy`, Claude
+Code, Codex, or Grok Build), installed and signed in following its vendor's instructions.
+Installation can still continue.
 
 Also check the optional delivery CLIs. Caxri reads pull request, issue, acceptance, and deployment
 status through them; each one only adds information, and a missing one hides just its own rows:
@@ -148,23 +148,23 @@ If `settings.jsonc` already exists, this is a reinstall: edit only the chosen ke
 everything else. A value of the wrong type makes Caxri reject the file at launch, so use exactly the
 types listed here.
 
-| Setting                                           | Values (default first)                             | Effect                                                  |
-| ------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------- |
-| `workbench.language`                              | `null` (follow macOS), `"en"`, `"zh-CN"`           | Interface language                                      |
-| `session.defaultAgent`                            | `null`, `"claude"`, `"codex"`, `"grok"`, `"shell"` | Agent a new Session starts with                         |
-| `session.openAgentsInChat`                        | `true`, `false`                                    | Open Agents in Chat; `false` opens them as a Terminal   |
-| `terminal.fontSize`                               | `13` (integer)                                     | Terminal font size                                      |
-| `terminal.fontFamily`                             | `null`, any CSS font list                          | Terminal font                                           |
-| `editor.fontSize`                                 | `13` (integer)                                     | Editor font size                                        |
-| `workbench.fontFamily`                            | `null`, any CSS font list                          | Interface font                                          |
-| `window.zoomLevel`                                | `0` (integer)                                      | Whole-window zoom; each step is about 20%               |
-| `workbench.externalEditor`                        | `"code"`, any editor command                       | Command that opens files in an external editor          |
-| `agents.notifications.enabled`                    | `true`, `false`                                    | System notifications for Agent turns                    |
-| `agents.notifications.completionThresholdSeconds` | `15` (integer)                                     | Notify about a finished turn only when it ran this long |
-| `primarySidebar.autoCollapseProjects`             | `"30m"`, `"off"`, `"2h"`                           | Collapse Projects with no activity for this long        |
-| `statusBar.usage.limitWindows`                    | `"auto"`, `"fiveHour"`, `"weekly"`, `"both"`       | Which Agent usage limits the status bar shows           |
-| `agentChat.autoContinueAtUsageLimit`              | `true`, `false`                                    | Continue a Chat automatically once a usage limit resets |
-| `terminal.idleSuspension.enabled`                 | `true`, `false`                                    | Suspend Agents idle in the background to save memory    |
+| Setting                                           | Values (default first)                                              | Effect                                                  |
+| ------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------- |
+| `workbench.language`                              | `null` (follow macOS), `"en"`, `"zh-CN"`                            | Interface language                                      |
+| `session.defaultAgent`                            | `null`, `"antigravity"`, `"claude"`, `"codex"`, `"grok"`, `"shell"` | Agent a new Session starts with                         |
+| `session.openAgentsInChat`                        | `true`, `false`                                                     | Open Agents in Chat; `false` opens them as a Terminal   |
+| `terminal.fontSize`                               | `13` (integer)                                                      | Terminal font size                                      |
+| `terminal.fontFamily`                             | `null`, any CSS font list                                           | Terminal font                                           |
+| `editor.fontSize`                                 | `13` (integer)                                                      | Editor font size                                        |
+| `workbench.fontFamily`                            | `null`, any CSS font list                                           | Interface font                                          |
+| `window.zoomLevel`                                | `0` (integer)                                                       | Whole-window zoom; each step is about 20%               |
+| `workbench.externalEditor`                        | `"code"`, any editor command                                        | Command that opens files in an external editor          |
+| `agents.notifications.enabled`                    | `true`, `false`                                                     | System notifications for Agent turns                    |
+| `agents.notifications.completionThresholdSeconds` | `15` (integer)                                                      | Notify about a finished turn only when it ran this long |
+| `primarySidebar.autoCollapseProjects`             | `"30m"`, `"off"`, `"2h"`                                            | Collapse Projects with no activity for this long        |
+| `statusBar.usage.limitWindows`                    | `"auto"`, `"fiveHour"`, `"weekly"`, `"both"`                        | Which Agent usage limits the status bar shows           |
+| `agentChat.autoContinueAtUsageLimit`              | `true`, `false`                                                     | Continue a Chat automatically once a usage limit resets |
+| `terminal.idleSuspension.enabled`                 | `true`, `false`                                                     | Suspend Agents idle in the background to save memory    |
 
 Everything else, including the color theme, is easier to change in **Settings** after launch. The
 theme picker offers Dracula (the default), Solarized Light, and other built-in palettes.

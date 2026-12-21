@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { constants } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import process from 'node:process';
@@ -80,6 +81,23 @@ type RunFile = (
  * {@link execFileInProcessGroup}.
  */
 const runFile: RunFile = execFileInProcessGroup;
+
+/**
+ * Antigravity Desktop/IDE installs a VS Code-style GUI launcher also named `agy` inside `Antigravity.app`. Skip it
+ * during PATH discovery so the standalone `agy` CLI (typically in `~/.local/bin/agy`) is resolved instead. Precedent:
+ * Kooky `AgentTemplate.swift`, Agent Sessions `AntigravityCLIEnvironment.swift`.
+ */
+const ANTIGRAVITY_IDE_APP_SEGMENT = '/Antigravity.app/';
+
+async function isAntigravityIdeLauncher(candidate: string): Promise<boolean> {
+    if (candidate.includes(ANTIGRAVITY_IDE_APP_SEGMENT)) return true;
+    try {
+        const resolved = await realpath(candidate);
+        return resolved.includes(ANTIGRAVITY_IDE_APP_SEGMENT);
+    } catch {
+        return false;
+    }
+}
 
 async function isExecutable(path: string): Promise<boolean> {
     return isAccessible(path, constants.X_OK);
@@ -282,7 +300,10 @@ export class ExecutableResolver {
             // Directories are searched in PATH order and the first executable match wins, so this
             // loop cannot be parallelized with Promise.all without changing which match is picked.
             // eslint-disable-next-line no-await-in-loop -- ordered first-match search, see comment above
-            if (await isExecutable(candidate)) return candidate;
+            if (!(await isExecutable(candidate))) continue;
+            // eslint-disable-next-line no-await-in-loop -- check symlink target only for matching `agy` binaries
+            if (name === 'agy' && (await isAntigravityIdeLauncher(candidate))) continue;
+            return candidate;
         }
         return undefined;
     }

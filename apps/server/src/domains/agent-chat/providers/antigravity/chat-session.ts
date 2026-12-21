@@ -36,6 +36,7 @@ import type { AcpToolCall } from '../acp/items';
 import { AcpChatSession, TURN_REQUEST_TIMEOUT_MS } from '../acp/session';
 import { refinedUsageLimitOperations } from '../acp/turn-operations';
 import {
+    antigravityCommands,
     antigravityConfigState,
     antigravityInBandError,
     antigravityMode,
@@ -43,10 +44,10 @@ import {
     antigravityPermission,
     antigravityProposedPlan,
     antigravitySystemPromptMeta,
-    antigravityToolPresentation,
     antigravityUsage,
     antigravityUsageLimitError,
-    isAntigravityBackgroundTaskCall,
+    extractAntigravityModelEfforts,
+    isAntigravityNoOpCompaction,
     isAntigravityUnknownModelIdError,
 } from './items';
 import {
@@ -56,6 +57,12 @@ import {
 } from './plan-limits';
 import { antigravityQuestions, mapAntigravityQuestion } from './questions';
 import { AntigravityTasks, resolveAntigravityBrainDirectory } from './tasks';
+import {
+    antigravityToolCallPlan,
+    antigravityToolPresentation,
+    isAntigravityBackgroundTaskCall,
+    isAntigravityChildToolCallId,
+} from './tools';
 
 const REPLAY_USER_ITEM_PATTERN = /^history:([1-9]\d*):user$/u;
 
@@ -121,6 +128,12 @@ class AntigravityChatSession extends AcpChatSession {
      */
     private hasRecycledForStaleModel = false;
 
+    /**
+     * Per-model thinking levels parsed from `session/new` or `session/load`'s `models.availableModels`, so models that
+     * support different effort sets keep their own levels regardless of which model is currently active.
+     */
+    private modelEfforts: ReadonlyMap<string, readonly string[]> | undefined;
+
     constructor(options: AgentChatSessionHost) {
         super(
             options,
@@ -145,12 +158,20 @@ class AntigravityChatSession extends AcpChatSession {
                     call.kind === 'execute' &&
                     call.rawInput.IsDaemon !== true &&
                     !isAntigravityBackgroundTaskCall(call),
-                // `agy acp` first shipped in 1.5.0 (its changelog); an older `agy` has no ACP server at all.
-                minimumVersion: '1.5.0',
+                // `agy acp` opened full model access to third-party ACP clients in 1.5.1 (1.5.0 allowlisted editors).
+                minimumVersion: '1.5.1',
                 // `agy` runs `/goal <objective>` natively for that single prompt turn without ACP goal events.
                 nativeGoal: true,
-                // `agy` emits a pre-compaction `usage_update` during `/compact`; suppress and clear it on finish.
+                commands: antigravityCommands,
+                // `agy` 1.5.21+ relays child subagent/workflow tool calls onto the root ACP stream; drop them here
+                // since `AntigravityTasks` projects child work separately.
+                shouldIgnoreToolCallId: isAntigravityChildToolCallId,
+                // `agy acp` updates checklists via `update_steps` tool calls instead of ACP `plan` updates.
+                toolCallPlan: antigravityToolCallPlan,
+                // `agy` emits a pre-compaction `usage_update` during `/compact`; suppress and clear it on finish,
+                // unless `agy` reported "Nothing to compact".
                 compactionUsageIsStale: true,
+                isNoOpCompaction: isAntigravityNoOpCompaction,
                 // `agy acp` frames some fatal turn errors as `\n⚠ <error>\n` chunks with `end_turn`.
                 inBandTurnError: antigravityInBandError,
                 // `agy acp`'s `session/load` replays only text chunks for user messages; restore image placeholders
@@ -227,7 +248,10 @@ class AntigravityChatSession extends AcpChatSession {
                 throw new CaxriError('UNAVAILABLE', failure);
             }
         }
-        const state = antigravityConfigState(isRecord(result) ? result.configOptions : undefined);
+        const state = antigravityConfigState(
+            isRecord(result) ? result.configOptions : undefined,
+            this.modelEfforts,
+        );
         this.options.apply([
             {
                 op: 'state',
@@ -348,14 +372,20 @@ class AntigravityChatSession extends AcpChatSession {
         return this.sessionMeta ? { ...parameters, _meta: this.sessionMeta } : parameters;
     }
 
+    protected override configState(configOptions: unknown): Partial<AgentChatSnapshot> {
+        return antigravityConfigState(configOptions, this.modelEfforts);
+    }
+
     protected openingState(opened: unknown): Partial<AgentChatSnapshot> {
+        const extracted = extractAntigravityModelEfforts(opened);
+        if (extracted.size > 0) this.modelEfforts = extracted;
         const configOptions = isRecord(opened) ? opened.configOptions : undefined;
         // `session/load` replays `usage_update` without a timestamp; leave `lastResponseAt` unset so resuming an old
         // conversation does not look like a warm cache and trigger idle compaction or an away recap.
         const usage = this.context && antigravityUsage(undefined, this.context, null);
         return {
-            ...antigravityConfigState(configOptions),
-            models: antigravityModels(configOptions),
+            ...antigravityConfigState(configOptions, this.modelEfforts),
+            models: antigravityModels(configOptions, this.modelEfforts),
             ...(usage && { usage }),
         };
     }
@@ -492,14 +522,34 @@ class AntigravityChatSession extends AcpChatSession {
     }
 
     async configure({ model, effort }: AgentChatModelChange): Promise<void> {
+        const previousModel = this.options.read().model;
+        const shouldRollbackModel = Boolean(
+            model && effort && previousModel && previousModel !== model.id,
+        );
         if (model)
             await this.setConfig('model', model.id, `Antigravity could not switch to ${model.id}`);
-        if (effort)
-            await this.setConfig(
-                'thought_level',
-                effort,
-                `Antigravity could not use ${effort} thinking`,
-            );
+        if (effort) {
+            try {
+                await this.setConfig(
+                    'thought_level',
+                    effort,
+                    `Antigravity could not use ${effort} thinking`,
+                );
+            } catch (error) {
+                if (shouldRollbackModel && previousModel) {
+                    try {
+                        await this.setConfig(
+                            'model',
+                            previousModel,
+                            `Antigravity could not restore ${previousModel}`,
+                        );
+                    } catch {
+                        // Best-effort rollback; surface the original thinking-level failure.
+                    }
+                }
+                throw error;
+            }
+        }
     }
 
     /**

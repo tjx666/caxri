@@ -1,6 +1,8 @@
 import type {
+    AgentChatCommand,
     AgentChatItem,
     AgentChatPatchOperation,
+    AgentChatPlan,
     AgentChatSnapshot,
     AgentChatTurn,
 } from '@caxri/protocol';
@@ -14,8 +16,35 @@ import {
     MAX_TRACKED_TURNS,
 } from '../../chat-items';
 import { isHiddenContinuePrompt } from '../../continuation/transient-network-error';
+import type { AcpDialect } from './dialect';
 import type { AcpToolCall, AcpToolPresentation } from './items';
 import { acpCommands, acpToolCallId, mapAcpPlan, mapAcpToolCall, mergeAcpToolCall } from './items';
+
+/**
+ * Picks the dialect-owned update hooks that `AcpChatSession` forwards verbatim to `AcpUpdates`.
+ */
+export function acpDialectUpdates(
+    dialect: AcpDialect,
+): Pick<
+    AcpUpdatesHost,
+    | 'commands'
+    | 'displayText'
+    | 'nativeGoal'
+    | 'presentation'
+    | 'shouldIgnoreToolCallId'
+    | 'toolCallPlan'
+> {
+    return {
+        presentation: dialect.presentation,
+        ...(dialect.nativeGoal && { nativeGoal: true }),
+        ...(dialect.commands && { commands: dialect.commands }),
+        ...(dialect.shouldIgnoreToolCallId && {
+            shouldIgnoreToolCallId: dialect.shouldIgnoreToolCallId,
+        }),
+        ...(dialect.toolCallPlan && { toolCallPlan: dialect.toolCallPlan }),
+        ...(dialect.displayText && { displayText: dialect.displayText }),
+    };
+}
 
 type Json = Record<string, unknown>;
 
@@ -45,11 +74,31 @@ export interface AcpUpdatesHost {
      * The running turn's id, which live items belong to.
      */
     activeTurnId: () => string | undefined;
+    /**
+     * The active ACP session id, used to distinguish forwarded child tool calls from the root session.
+     */
+    sessionId?: () => string | undefined;
     presentation: AcpToolPresentation;
     /**
      * Whether `available_commands_update` marks `/goal` as the provider's native goal command.
      */
     nativeGoal?: boolean;
+    /**
+     * Provider-specific slash command filtering and tagging over `available_commands_update`.
+     */
+    commands?: (available: unknown) => AgentChatCommand[];
+    /**
+     * Whether a tool call id belongs to a forwarded child session and should be ignored in the parent timeline.
+     */
+    shouldIgnoreToolCallId?: (toolCallId: string, sessionId: string | undefined) => boolean;
+    /**
+     * Intercepts a checklist tool call (such as Antigravity's `update_steps`) into `snapshot.plan` without rendering a
+     * generic tool call row.
+     */
+    toolCallPlan?: (
+        call: AcpToolCall,
+        turnId: string | undefined,
+    ) => { handled: true; plan?: AgentChatPlan } | undefined;
     /**
      * What the user typed, when the provider replays a user message wrapped for the model.
      */
@@ -79,7 +128,9 @@ function isTokenCount(value: unknown): value is number {
 }
 
 export function stopReasonStatus(stopReason: unknown): AgentChatTurn['status'] {
-    return stopReason === 'cancelled' ? 'interrupted' : 'completed';
+    if (stopReason === 'cancelled') return 'interrupted';
+    if (stopReason === 'refusal') return 'failed';
+    return 'completed';
 }
 
 /**
@@ -306,11 +357,19 @@ export class AcpUpdates {
      * `undefined` for an update without a call id.
      */
     upsertToolCall(update: Json): AcpToolCall | undefined {
-        const previous = this.toolCalls.get(acpToolCallId(update) ?? '');
+        const id = acpToolCallId(update);
+        if (!id) return undefined;
+        const previous = this.toolCalls.get(id);
         const merged = mergeAcpToolCall(previous, update);
         if (!merged) return undefined;
         const turnId = previous?.turnId ?? this.currentTurnId();
         this.toolCalls.set(merged.id, { ...merged, ...(turnId && { turnId }) });
+        const planProjection = this.host.toolCallPlan?.(merged, turnId);
+        if (planProjection?.handled) {
+            if (!this.replay && planProjection.plan)
+                this.emit([{ op: 'state', state: { plan: planProjection.plan } }]);
+            return merged;
+        }
         this.closeStreaming();
         this.emit([
             {
@@ -325,6 +384,17 @@ export class AcpUpdates {
         ]);
         if (!this.replay) this.host.onToolCall?.(merged, this.declined.has(merged.id));
         return merged;
+    }
+
+    /**
+     * Resolves a `session/request_permission`'s `toolCall` payload: keeps forwarded child calls out of the parent
+     * timeline while still returning a merged `AcpToolCall` so the permission card reaches the user.
+     */
+    resolvePermissionToolCall(toolCall: Json): AcpToolCall | undefined {
+        const id = acpToolCallId(toolCall);
+        if (id && this.host.shouldIgnoreToolCallId?.(id, this.host.sessionId?.()))
+            return mergeAcpToolCall(undefined, toolCall);
+        return this.upsertToolCall(toolCall);
     }
 
     /**
@@ -365,6 +435,8 @@ export class AcpUpdates {
             }
             case 'tool_call':
             case 'tool_call_update': {
+                const id = acpToolCallId(update);
+                if (id && this.host.shouldIgnoreToolCallId?.(id, this.host.sessionId?.())) return;
                 this.upsertToolCall(update);
                 return;
             }
@@ -381,9 +453,11 @@ export class AcpUpdates {
                         {
                             op: 'state',
                             state: {
-                                commands: acpCommands(update.availableCommands, {
-                                    ...(this.host.nativeGoal && { nativeGoal: true }),
-                                }),
+                                commands: this.host.commands
+                                    ? this.host.commands(update.availableCommands)
+                                    : acpCommands(update.availableCommands, {
+                                          ...(this.host.nativeGoal && { nativeGoal: true }),
+                                      }),
                             },
                         },
                     ]);

@@ -7,7 +7,7 @@ status: current
 
 **Open Usage** (View menu, Command Palette, `usage.open`) opens a Workbench tab that answers what Agents cost,
 what they produced, and when they worked. It covers the typical questions people answer with `ccusage` or CodexBar,
-broken down by Agent (Claude Code, Codex, Grok Build). The scope toggle picks what counts:
+broken down by Agent (Antigravity, Claude Code, Codex, Grok Build). The scope toggle picks what counts:
 
 - **Caxri** (default): only Agent Sessions started in a Caxri Session, archived and deleted Sessions included.
 - **This Mac**: every Agent transcript on the machine, adding conversations run in a plain terminal or another app.
@@ -38,8 +38,8 @@ Sessions has a filter button that narrows the page to that Session.
   nothing for a single conversation.
 - Breakdowns by Agent, model, Project (linked worktrees roll up into their owning Project), and Session, plus the
   merged pull requests.
-- The latest plan rate-limit windows: Codex's from its transcripts, Claude Code's from a running Chat (see
-  [Plan limits](#plan-limits)).
+- The latest plan rate-limit windows: Codex's from its transcripts, Claude Code's from a running
+  Chat, and Antigravity's from `agy usage --json` (see [Plan limits](#plan-limits)).
 
 In the **This Mac** scope, an Agent Session run outside Caxri belongs to the Project whose root contains its working
 directory (rolled up to the owning Project like a linked worktree), or else to an "Outside Caxri" group. It has no
@@ -83,7 +83,7 @@ Server Core owns everything below; the page only renders `usage.report`.
    estimate.
 4. **Outside Caxri** (This Mac scope only). Each report lists the providers' transcript directories
    (`~/.claude/projects/*/<id>.jsonl`, `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl` plus `archived_sessions`,
-   `$GROK_HOME/sessions/<cwd>/<id>/updates.jsonl`), skips every Agent Session already in the ledger, and keeps one
+   `$GROK_HOME/sessions/<cwd>/<id>/updates.jsonl`, and `~/.gemini/antigravity-cli/conversations/*.db`), skips every Agent Session already in the ledger, and keeps one
    content-free aggregate per file in `external_agent_usage` by the same fingerprint rule. Files are read newest first
    in the background: a first scan of years of history takes about a minute, so the report waits at most a second,
    answers with what is cached, and reports how many transcripts remain; the page refreshes every two seconds until
@@ -107,6 +107,9 @@ Server Core owns everything below; the page only renders `usage.report`.
   `thread_settings_applied`: requests at `priority` (Codex fast mode) or `flex` are priced at the multiple of the list
   price LiteLLM's `*_priority` and `*_flex` rates state.
 - **Grok Build** reports exact per-prompt usage on `turn_completed`, deduplicated by prompt ID.
+- **Antigravity** records one `gen_metadata` row per billed model call in its WAL SQLite
+  conversation database (`~/.gemini/antigravity-cli/conversations/<id>.db`), priced from the Gemini
+  API list-price snapshot (see [Antigravity](antigravity.md#conversation-database)).
 
 A billed unit (Claude `message.id` plus `requestId`, Grok prompt ID) can appear in more than one file:
 `claude --resume <id> --fork-session` and a Grok resume or fork copy the earlier records, IDs and timestamps

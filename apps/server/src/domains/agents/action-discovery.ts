@@ -300,7 +300,12 @@ export async function discoverAgentActions(
     const referenceOnly = new Map<string, AgentAction>();
     const files = new Map<string, string>();
     let isPartial = false;
-    const results = await mapWithConcurrency(roots, 4, (root) => scanRoot(root, adapter));
+    // Scan global roots before project roots so project-scoped skills always win over global plugins/configs.
+    const orderedRoots = [
+        ...roots.filter((root) => root.scope === 'global'),
+        ...roots.filter((root) => root.scope !== 'global'),
+    ];
+    const results = await mapWithConcurrency(orderedRoots, 4, (root) => scanRoot(root, adapter));
     for (const result of results) {
         isPartial ||= result.partial;
         // A later root overrides an earlier one, whichever of the two lists the same invocation lands in.

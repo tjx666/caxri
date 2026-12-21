@@ -4,7 +4,7 @@ import type { AgentChatItem } from '@caxri/protocol';
 import { MAX_AGENT_CHAT_TEXT_LENGTH } from '@caxri/protocol';
 
 import { clip, isRecord, stringField } from '../../../chat-items';
-import { antigravityToolName } from '../items';
+import { antigravityToolName } from '../tools';
 
 /**
  * Pure codecs for Antigravity's `.system_generated/logs/transcript.jsonl` records: parent-session directives that
