@@ -55,13 +55,22 @@ export interface AcpToolCall {
 }
 
 /**
- * How a provider presents its tool calls: the name and subject of a generic tool row, the command of a shell call, and
- * whether a failed call was the user's rejection.
+ * How a provider presents its tool calls: the name and subject of a generic tool row, the command of a shell call,
+ * whether a failed call was the user's rejection, and optional shell exit-code/output fallbacks.
  */
 export interface AcpToolPresentation {
     nameAndSubject: (call: AcpToolCall) => { name: string; subject?: string };
     shellCommand: (call: AcpToolCall) => string;
     isRejected: (call: AcpToolCall) => boolean;
+    /**
+     * Shell exit code extracted from provider-specific `rawOutput` or text when the provider settles non-zero commands
+     * with ACP `status: 'completed'`.
+     */
+    commandExitCode?: (call: AcpToolCall) => number | undefined;
+    /**
+     * Fallback shell output when `call.content` carries no text blocks.
+     */
+    commandOutput?: (call: AcpToolCall) => string | undefined;
 }
 
 const TOOL_CALL_ID_LENGTH = 200;
@@ -194,12 +203,19 @@ export function mapAcpToolCall(
     presentation: AcpToolPresentation,
 ): AgentChatItem {
     const base = { id: call.id, ...(turnId && { turnId: clip(turnId, 200) }) };
-    const status: AgentChatItemStatus =
+    let status: AgentChatItemStatus =
         isDeclined || presentation.isRejected(call) ? 'declined' : itemStatus(call.status);
-    const output = acpContentText(call.content);
+    const contentOutput = acpContentText(call.content);
     if (call.kind === 'execute') {
+        if (status === 'completed') {
+            const exitCode = presentation.commandExitCode?.(call);
+            if (typeof exitCode === 'number' && exitCode !== 0 && Number.isFinite(exitCode)) {
+                status = 'failed';
+            }
+        }
         // The pending call's content is the command's description; output replaces it once the command runs.
         const description = stringField(call.rawInput.description);
+        const output = contentOutput || (presentation.commandOutput?.(call) ?? '');
         return {
             ...base,
             type: 'command',
@@ -208,6 +224,7 @@ export function mapAcpToolCall(
             output: output === description ? '' : tail(output, MAX_AGENT_CHAT_OUTPUT_LENGTH),
         };
     }
+    const output = contentOutput;
     const changes = diffChanges(call.content);
     if (changes.length > 0) return { ...base, type: 'fileChange', status, changes };
     const { name, subject } = presentation.nameAndSubject(call);

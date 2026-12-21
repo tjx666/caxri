@@ -93,6 +93,41 @@ describe('mapAntigravityQuestion', () => {
         expect(mapAntigravityQuestion('call_3', undefined).questions).toEqual([]);
         expect(mapAntigravityQuestion('call_3', { properties: [] }).questions).toEqual([]);
     });
+
+    it('sorts qN keys numerically and disambiguates duplicate choice labels', () => {
+        const schema = {
+            properties: {
+                q10: {
+                    type: 'string',
+                    title: 'Tenth',
+                    oneOf: [{ const: 'a', title: 'A' }],
+                },
+                q2: {
+                    type: 'string',
+                    title: 'Second',
+                    oneOf: [
+                        { const: 'first', title: 'Same' },
+                        { const: 'second', title: 'Same' },
+                    ],
+                },
+                q1: {
+                    type: 'string',
+                    title: 'First',
+                    oneOf: [{ const: 'x', title: 'X' }],
+                },
+            },
+        };
+        const mapped = mapAntigravityQuestion('call_4', schema);
+        expect(mapped.questions.map((question) => question.id)).toEqual(['q1', 'q2', 'q10']);
+        expect(mapped.questions[1]?.options.map((option) => option.label)).toEqual([
+            'Same',
+            'Same (2)',
+        ]);
+        expect(antigravityQuestionAnswers(schema, { q2: ['Same (2)'] })).toEqual({
+            action: 'accept',
+            content: { q2: 'second' },
+        });
+    });
 });
 
 describe('antigravityQuestionAnswers', () => {

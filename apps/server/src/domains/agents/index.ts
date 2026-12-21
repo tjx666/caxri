@@ -72,6 +72,7 @@ export {
 } from './providers/antigravity/paths';
 export type { AntigravityUsageAnswer } from './providers/antigravity/usage-command';
 export {
+    ANTIGRAVITY_HELPER_ENVIRONMENT,
     ANTIGRAVITY_USAGE_ARGUMENTS,
     parseAntigravityUsage,
     readAntigravityUsage,

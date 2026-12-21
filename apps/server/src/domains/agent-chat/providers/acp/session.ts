@@ -9,12 +9,7 @@ import type {
 } from '@caxri/protocol';
 import { CaxriError } from '@caxri/protocol';
 
-import {
-    endedSessionOperations,
-    isRecord,
-    slashCommandPrompt,
-    stringField,
-} from '../../chat-items';
+import { isRecord, slashCommandPrompt, stringField } from '../../chat-items';
 import { chatPermissionState } from '../../chat-permissions';
 import type {
     AgentChatProviderSession,
@@ -40,18 +35,21 @@ import { createAcpConnection, openAcpConversation } from './session-open';
 import { routeAcpMessage } from './steer';
 import type { AcpPromptBlock, AcpTurnDetails } from './turn-operations';
 import {
+    acpSessionExitReport,
+    endedAcpSessionOperations,
     finishedTurnEvent,
     finishedTurnOperations,
     isNativeGoalClearCommand,
     nativeGoalObjective,
     promptBlocks,
     proposedPlanItem,
+    resolveAcpCompactionOutcome,
     resolveAcpTurnOutcome,
     startedAcpTurnOperations,
     startedTurnEvent,
     userMessageItem,
 } from './turn-operations';
-import { AcpUpdates, stopReasonStatus } from './updates';
+import { acpDialectUpdates, AcpUpdates, stopReasonStatus } from './updates';
 
 export const TURN_REQUEST_TIMEOUT_MS = 30_000;
 /**
@@ -110,12 +108,11 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
             (event) => options.onTurnHold?.(event),
         );
         this.updates = new AcpUpdates({
+            ...acpDialectUpdates(dialect),
             apply: (operations) => options.apply(operations),
             activeTurnId: () => this.activeTurn?.id,
-            presentation: dialect.presentation,
-            ...(dialect.nativeGoal && { nativeGoal: true }),
-            ...(dialect.displayText && { displayText: dialect.displayText }),
-            ...(dialect.configState && { configState: dialect.configState }),
+            sessionId: () => this.sessionId,
+            configState: (configOptions) => this.configState(configOptions),
             onToolCall: (call, isDeclined) => {
                 this.showProposedPlan(call);
                 this.runningTools.observe(call, !isDeclined && this.activeTurn !== undefined);
@@ -133,15 +130,10 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         });
     }
 
-    /**
-     * Shows the plan a finished plan-mode tool call proposes as a proposed-plan reply, which `agentChat.implementPlan`
-     * builds from.
-     */
     private showProposedPlan(call: AcpToolCall): void {
-        if (call.status !== 'completed' || !this.dialect.proposedPlan) return;
         const turnId = this.activeTurn?.id;
-        if (!turnId || this.options.read().planMode !== true) return;
-        const plan = this.dialect.proposedPlan(call);
+        if (!turnId || call.status !== 'completed' || this.options.read().planMode !== true) return;
+        const plan = this.dialect.proposedPlan?.(call);
         if (!plan) return;
         this.updates.closeStreaming();
         this.options.apply([{ op: 'upsertItem', item: proposedPlanItem(call.id, turnId, plan) }]);
@@ -164,7 +156,7 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         const isRejected = this.requests.handleServerRequest(
             connection,
             request,
-            (toolCall) => this.updates.upsertToolCall(toolCall),
+            (toolCall) => this.updates.resolvePermissionToolCall(toolCall),
             this.activeTurn?.id,
         );
         if (isRejected) this.rejectedRequests += 1;
@@ -209,8 +201,14 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         const durationMs = Date.now() - turn.startedAt;
         const snapshot = this.options.read();
         const resolved = resolveAcpTurnOutcome(this.dialect, snapshot, turnId, status, details);
-        const isCompletedCompaction = resolved.status === 'completed' && turn.isCompaction;
-        const isClearUsage = Boolean(isCompletedCompaction && this.dialect.compactionUsageIsStale);
+        const { isCompletedCompaction, isNoOpCompaction, isClearUsage } =
+            resolveAcpCompactionOutcome(
+                this.dialect,
+                snapshot,
+                turnId,
+                turn.isCompaction,
+                resolved.status,
+            );
         if (isClearUsage) this.onCompactionFinished?.();
         const reported = isClearUsage ? undefined : this.usage(resolved.details.result);
         const usage = reported && withCacheRewriteEstimate(reported, snapshot.model);
@@ -219,7 +217,7 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
             turnId,
             status: resolved.status,
             durationMs,
-            isCompaction: turn.isCompaction,
+            isCompaction: turn.isCompaction && !isNoOpCompaction,
             ...(turn.goalObjective && { clearGoal: true }),
             ...(isClearUsage && { clearUsage: true }),
         };
@@ -268,30 +266,26 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
 
     private onEnd(end: ChatProcessEnd): void {
         const snapshot = this.options.read();
-        const { activeTurnId } = snapshot;
         const turn = this.activeTurn;
         this.activeTurn = undefined;
         this.updates.dropStreaming();
         this.runningTools.clear();
         this.onSessionEnded?.();
         const unanswered = this.requests.drain();
-        this.options.apply([
-            ...endedSessionOperations(snapshot),
-            ...(turn?.goalObjective ? [{ op: 'state' as const, state: { goal: null } }] : []),
-        ]);
+        this.options.apply(endedAcpSessionOperations(snapshot, Boolean(turn?.goalObjective)));
         this.requests.resolveAttention(unanswered);
         const waiting = turn?.onFinished ?? [];
         for (const settle of waiting) settle();
-        const counters = this.connection?.counters;
-        this.options.onExit({
-            end,
-            requested: this.requested,
-            ...(activeTurnId && { activeTurnId }),
-            turns: this.turnCount,
-            serverRequests: counters?.serverRequests ?? 0,
-            rejectedRequests: this.rejectedRequests,
-            droppedFrames: counters?.droppedFrames ?? 0,
-        });
+        this.options.onExit(
+            acpSessionExitReport({
+                end,
+                requested: this.requested,
+                activeTurnId: snapshot.activeTurnId,
+                turns: this.turnCount,
+                rejectedRequests: this.rejectedRequests,
+                counters: this.connection?.counters,
+            }),
+        );
     }
 
     private async open(): Promise<'resumed' | 'started'> {
@@ -405,6 +399,13 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
      * the protocol version is read.
      */
     protected onInitialized?(initialized: Json): void;
+
+    /**
+     * Maps `config_option_update` payloads onto snapshot state.
+     */
+    protected configState(configOptions: unknown): Partial<AgentChatSnapshot> | undefined {
+        return this.dialect.configState?.(configOptions);
+    }
 
     /**
      * The Chat state a `session/new` or `session/load` result reports: the model, its choices, and the effort.

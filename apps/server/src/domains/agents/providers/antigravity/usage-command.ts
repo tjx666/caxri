@@ -25,6 +25,20 @@ export const ANTIGRAVITY_USAGE_ARGUMENTS = ['usage', '--json'] as const;
  */
 const SIGNED_OUT_PATTERN = /authenticat|log ?in|sign ?in/iu;
 
+/**
+ * API-key billing carries no subscription quota; do not mistake it for a signed-out account (Paseo / Agent Sessions).
+ */
+const API_KEY_AUTH_PATTERN = /GEMINI_API_KEY|api[ _-]?key/iu;
+
+/**
+ * Helper-process flags keeping `agy` background probes from launching auto-updates or browser OAuth prompts. Precedent:
+ * Paseo PR #12865, Orca `antigravity-usage-command.ts`, Synara `antigravity.ts`.
+ */
+export const ANTIGRAVITY_HELPER_ENVIRONMENT: Readonly<Record<string, string>> = {
+    AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+    NO_BROWSER: 'true',
+};
+
 const USAGE_TIMEOUT_MS = 20_000;
 
 type Json = Record<string, unknown>;
@@ -119,6 +133,7 @@ export function parseAntigravityUsage(
     try {
         answer = JSON.parse(stdout);
     } catch {
+        if (API_KEY_AUTH_PATTERN.test(stderr)) return { status: 'unknown' };
         if (SIGNED_OUT_PATTERN.test(stderr)) return { status: 'signedOut' };
         reportStoreReadFailure('usageCommand', 'parse');
         return { status: 'unknown' };
@@ -128,8 +143,9 @@ export function parseAntigravityUsage(
         return { status: 'unknown' };
     }
     if (answer.status !== 'SUCCESS') {
-        if (SIGNED_OUT_PATTERN.test(stringField(answer.error) ?? ''))
-            return { status: 'signedOut' };
+        const errorText = stringField(answer.error) ?? '';
+        if (API_KEY_AUTH_PATTERN.test(errorText)) return { status: 'unknown' };
+        if (SIGNED_OUT_PATTERN.test(errorText)) return { status: 'signedOut' };
         reportStoreReadFailure('usageCommand', 'shape');
         return { status: 'unknown' };
     }
@@ -162,7 +178,7 @@ export async function readAntigravityUsage(
     try {
         ({ stdout, stderr } = await run(options.executable, ANTIGRAVITY_USAGE_ARGUMENTS, {
             ...(options.cwd !== undefined && { cwd: options.cwd }),
-            ...(options.env && { env: options.env }),
+            env: { ...ANTIGRAVITY_HELPER_ENVIRONMENT, ...options.env },
             maxBuffer: 256 * 1024,
             timeout: USAGE_TIMEOUT_MS,
         }));

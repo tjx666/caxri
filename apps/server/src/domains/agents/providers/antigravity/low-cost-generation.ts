@@ -9,6 +9,7 @@ import { prepareLowCostSandbox } from '../../low-cost-sandbox';
 import { agentCommandEnvironment, assertAgentRenameVersion } from '../../rename';
 import { runAgentTextCommand } from '../../text-generation';
 import { readAntigravityScratchConversations } from './conversation-database';
+import { ANTIGRAVITY_HELPER_ENVIRONMENT } from './usage-command';
 
 /**
  * The first `agy` whose headless stream reads a prompt from stdin, reports the conversation id, and deletes a named
@@ -134,10 +135,14 @@ export async function generateAntigravityLowCostText(
         ANTIGRAVITY_LOW_COST_GENERATION_MINIMUM_VERSION,
     );
     const scratchTemplate = join(tmpdir(), ANTIGRAVITY_SCRATCH_FOLDER_PREFIX);
-    const [environment, isolatedDirectory] = await Promise.all([
+    const [baseEnvironment, isolatedDirectory] = await Promise.all([
         agentCommandEnvironment(context.environment),
         mkdtemp(scratchTemplate),
     ]);
+    const environment: NodeJS.ProcessEnv = {
+        ...ANTIGRAVITY_HELPER_ENVIRONMENT,
+        ...baseEnvironment,
+    };
     try {
         const sandbox = await prepareLowCostSandbox({
             projectDirectory: context.cwd,

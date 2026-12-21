@@ -207,6 +207,28 @@ describe('ExecutableResolver', () => {
 
         await expect(resolver.resolve(names[0])).resolves.toBe(directExecutable);
     });
+
+    it('skips the Antigravity IDE launcher inside Antigravity.app when resolving agy', async () => {
+        const root = await mkdtemp(join(tmpdir(), 'caxri-executable-resolver-'));
+        temporaryDirectories.push(root);
+        const ideBin = join(root, 'Antigravity.app', 'Contents', 'Resources', 'bin');
+        const cliBin = join(root, 'local-bin');
+        await mkdir(ideBin, { recursive: true });
+        await mkdir(cliBin, { recursive: true });
+        const ideLauncher = join(ideBin, 'agy');
+        const cliBinary = join(cliBin, 'agy');
+        await writeFile(ideLauncher, '#!/bin/sh\n');
+        await writeFile(cliBinary, '#!/bin/sh\n');
+        await chmod(ideLauncher, 0o700);
+        await chmod(cliBinary, 0o700);
+
+        const resolver = new ExecutableResolver(
+            () => ({ PATH: `${ideBin}:${cliBin}`, SHELL: '/bin/zsh' }),
+            vi.fn(() => Promise.resolve({ stdout: '', stderr: '' })),
+        );
+
+        await expect(resolver.resolve('agy')).resolves.toBe(cliBinary);
+    });
 });
 
 function loginShellOutput(path: string, variables: Record<string, string>): string {

@@ -530,7 +530,7 @@ describe('AgentChatService with a fake Antigravity ACP agent', () => {
         expect(snapshot.failure?.reason).toBe('resume_failed');
     });
 
-    it('asks for an update when an agy older than 1.5.0 has no ACP server', async () => {
+    it('asks for an update when an agy older than 1.5.1 has no ACP server', async () => {
         vi.stubEnv('FAKE_ANTIGRAVITY_VERSION', '1.4.11');
         installedVersion.value = 'agy 1.4.11';
         const { until } = await fixture({ provider: 'antigravity' });
@@ -548,8 +548,8 @@ describe('AgentChatService with a fake Antigravity ACP agent', () => {
         });
     });
 
-    it('asks for an update when the ACP server reports a version older than 1.5.0', async () => {
-        vi.stubEnv('FAKE_ANTIGRAVITY_VERSION', '0.9.0');
+    it('asks for an update when the ACP server reports a version older than 1.5.1', async () => {
+        vi.stubEnv('FAKE_ANTIGRAVITY_VERSION', '1.5.0');
         const { until } = await fixture({ provider: 'antigravity' });
         await expect(until((snapshot) => snapshot.status === 'failed')).resolves.toMatchObject({
             failure: { reason: 'unsupported_version' },

@@ -149,4 +149,91 @@ describe('antigravityActionAdapter', () => {
         expect(invocations).not.toContain('/gamma');
         expect(invocations).toContain('/local-only');
     });
+
+    it('discovers installed plugin skills, _agents/skills, and ~/.gemini/antigravity/skills respecting enable overrides', async () => {
+        const home = await temporaryDirectory('caxri-agy-home-');
+        const project = await temporaryDirectory('caxri-agy-project-');
+
+        await writeSkill(
+            join(home, '.gemini', 'antigravity', 'skills'),
+            'legacy-global',
+            'Legacy global skill',
+        );
+        await writeSkill(join(project, '_agents', 'skills'), 'non-dot-local', 'Non-dot workspace');
+
+        const pluginsDirectory = join(home, '.gemini', 'config', 'plugins');
+        await writeSkill(join(pluginsDirectory, 'enabled-plugin', 'skills'), 'plug-a', 'Plugin A');
+        await writeSkill(
+            join(pluginsDirectory, 'enabled-plugin', 'skills'),
+            'shared-override',
+            'Plugin version',
+        );
+        await writeSkill(
+            join(project, '.agents', 'skills'),
+            'shared-override',
+            'Workspace version',
+        );
+        await mkdir(join(pluginsDirectory, 'enabled-plugin', '.antigravity-plugin'), {
+            recursive: true,
+        });
+        await writeFile(
+            join(pluginsDirectory, 'enabled-plugin', '.antigravity-plugin', 'plugin.json'),
+            JSON.stringify({ skills: ['./extra-skills'] }),
+        );
+        await writeSkill(
+            join(pluginsDirectory, 'enabled-plugin', 'extra-skills'),
+            'plug-extra',
+            'Plugin extra',
+        );
+
+        await writeSkill(
+            join(pluginsDirectory, 'disabled-plugin', 'skills'),
+            'plug-disabled',
+            'Disabled plugin',
+        );
+        await writeFile(
+            join(pluginsDirectory, 'disabled-plugin', 'plugin.json'),
+            JSON.stringify({ disabled: true }),
+        );
+
+        await writeSkill(
+            join(pluginsDirectory, 'reenabled-plugin', 'skills'),
+            'plug-reenabled',
+            'Re-enabled plugin',
+        );
+        await writeFile(
+            join(pluginsDirectory, 'reenabled-plugin', 'plugin.json'),
+            JSON.stringify({ disabled: true }),
+        );
+        await writeFile(
+            join(home, '.gemini', 'config', 'config.json'),
+            JSON.stringify({ plugins: { 'reenabled-plugin': { enabled: true } } }),
+        );
+
+        const roots = [
+            ...antigravityActionAdapter.roots(
+                { cwd: project, projectRoot: project },
+                { homeDirectory: home, variables: {} },
+            ),
+            ...((await antigravityActionAdapter.extraRoots?.(
+                { cwd: project, projectRoot: project },
+                { homeDirectory: home, variables: {} },
+            )) ?? []),
+        ];
+        const result = await discoverAgentActions(antigravityActionAdapter, roots);
+        const invocations = result.actions.map((action) => action.invocation);
+
+        expect(invocations).toContain('/legacy-global');
+        expect(invocations).toContain('/non-dot-local');
+        expect(invocations).toContain('/plug-a');
+        expect(invocations).toContain('/plug-extra');
+        expect(invocations).toContain('/plug-reenabled');
+        expect(invocations).not.toContain('/plug-disabled');
+        expect(
+            result.actions.find((action) => action.invocation === '/shared-override'),
+        ).toMatchObject({
+            description: 'Workspace version',
+            source: 'project',
+        });
+    });
 });

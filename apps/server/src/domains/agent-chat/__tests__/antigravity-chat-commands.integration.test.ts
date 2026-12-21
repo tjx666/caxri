@@ -34,6 +34,7 @@ describe('Antigravity ACP commands, in-band errors, and stale model recovery', (
             name: 'goal',
             goal: true,
         });
+        expect(ready.commands?.some((command) => command.name === 'logout')).toBe(false);
 
         await service.runCommand(terminal.id, 'goal', 'Ship all fixes');
         expect(service.read(terminal.id).goal).toMatchObject({
@@ -92,6 +93,29 @@ describe('Antigravity ACP commands, in-band errors, and stale model recovery', (
         expect(phases.indexOf('compactionStarted')).toBeLessThan(
             phases.indexOf('compactionFinished'),
         );
+    });
+
+    it('preserves context usage when /compact replies Nothing to compact', async () => {
+        const { service, terminal, until } = await fixture({ provider: 'antigravity' });
+        await until(
+            (snapshot) =>
+                snapshot.status === 'ready' &&
+                Boolean(snapshot.commands?.some((command) => command.name === 'compact')),
+        );
+        await service.send(terminal.id, { text: 'hello' });
+        const afterFirst = await until(
+            (snapshot) => snapshot.turns.length === 1 && snapshot.turns[0].status === 'completed',
+        );
+        expect(afterFirst.usage?.totalTokens).toBe(850);
+
+        await service.runCommand(terminal.id, 'compact', 'noop');
+        const afterNoOp = await until(
+            (snapshot) => snapshot.turns.length === 2 && snapshot.turns[1].status === 'completed',
+        );
+        expect(afterNoOp.usage?.totalTokens).toBe(850);
+        expect(
+            afterNoOp.items.some((item) => item.type === 'notice' && item.kind === 'compacted'),
+        ).toBe(false);
     });
 
     it('promotes in-band warning error chunks to failed turns and detects quota warnings', async () => {
