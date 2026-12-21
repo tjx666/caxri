@@ -127,6 +127,45 @@ describe('Delegation into a new Session from an ordinary Agent', () => {
         expect(database.listSessions()).toHaveLength(before);
     });
 
+    it.each(['unused', 'bound', 'restarted'])(
+        'replaces only an unused failed Chat on a Terminal retry (%s)',
+        async (state) => {
+            const { database, service, agentAuthority, request } = await fixture(true);
+            const failed = await service.create(randomUUID(), agentAuthority, {
+                ...request,
+                provider: 'codex',
+                independent: true,
+                surface: 'chat',
+            });
+            expect(failed.failure).toBe('launch_failed');
+            const { sessionId } = failed;
+            const shouldKeep = state !== 'unused';
+            if (state === 'restarted') {
+                service.bindChatLaunch(failed.terminalId!, 'manual-restart');
+                expect(database.agentDelegations.get(failed.delegationId)?.hasLostTarget).toBe(
+                    true,
+                );
+            } else if (state === 'bound')
+                database.rebindAgentSession(failed.terminalId!, 'codex', 'existing-thread');
+            const retry = await service.create(randomUUID(), agentAuthority, {
+                sessionId,
+                projectId: request.projectId,
+                provider: 'codex',
+                prompt: 'Retry',
+                surface: 'pty',
+            });
+            expect(database.listTerminals(sessionId).map((t) => t.id)).toEqual(
+                shouldKeep ? [failed.terminalId, retry.terminalId] : [retry.terminalId],
+            );
+            expect(database.getSession(sessionId)?.primaryAgentTerminalId).toBe(
+                shouldKeep ? failed.terminalId : retry.terminalId,
+            );
+            expect(database.agentDelegations.get(failed.delegationId)?.receipt.failure).toBe(
+                'launch_failed',
+            );
+        },
+    );
+
     it('creates a visible Session in another added Project and keeps working there', async () => {
         const { database, service, agentAuthority, callerSessionId, project, request } =
             await fixture();

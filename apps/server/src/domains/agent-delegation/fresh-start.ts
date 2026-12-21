@@ -95,5 +95,46 @@ export async function startFreshTask(
         },
     );
     if (dispatched.status === 'failed') host.fail(id, dispatchLaunchFailure(dispatched.failure));
+    if (dispatched.status === 'running' && input.surface === 'pty')
+        await retireFailedChat(host, record);
     return undefined;
+}
+
+/**
+ * A caller can retry a failed Chat in a new PTY with a different delegation ID and prompt. Only retire the original
+ * primary after the replacement is running in the same caller turn.
+ */
+async function retireFailedChat(host: ExactResumeHost, record: StoredAgentDelegation) {
+    const { database, closeFailedChat } = host.options;
+    const { sessionId, terminalId, callerTerminalId, provider } = record.receipt;
+    if (!closeFailedChat || !callerTerminalId || !terminalId || !record.callerTurnId) return;
+    const primary = database.getSession(sessionId)?.primaryAgentTerminalId;
+    if (!primary || primary === terminalId) return;
+    await closeFailedChat(primary, () => {
+        const chat = database.getTerminal(primary);
+        const replacement = database.getTerminal(terminalId);
+        if (
+            host.isDeleting(sessionId) ||
+            chat?.surface !== 'chat' ||
+            chat.kind !== provider ||
+            chat.lastProcessState !== 'failed' ||
+            chat.agentSessionId ||
+            replacement?.sessionId !== sessionId ||
+            replacement.lastAgentProcessState !== 'running' ||
+            database.getSession(sessionId)?.primaryAgentTerminalId !== primary ||
+            database.listTerminals(sessionId).length !== 2
+        )
+            return false;
+        const previous = database.agentDelegations.forTerminal(primary);
+        const first = previous[0];
+        return (
+            previous.length === 1 &&
+            first.receipt.failure === 'launch_failed' &&
+            !first.turnId &&
+            !first.hasHumanIntervention &&
+            !first.hasLostTarget &&
+            first.receipt.callerTerminalId === callerTerminalId &&
+            first.callerTurnId === record.callerTurnId
+        );
+    });
 }

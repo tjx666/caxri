@@ -326,7 +326,19 @@ export async function createDomainServices(
         terminals,
     });
     const approvalRoots = new ProjectRootResolver(database);
+    const terminalLifecycle = createTerminalLifecycleHandlers({
+        agentChat,
+        coordinator,
+        createAndStartTerminal,
+        createChatTerminal,
+        database,
+        mobileTerminalMutations,
+        sendFullStateChange,
+        terminals,
+        transcripts,
+    });
     const agentCommands = createAgentCommandRuntime({
+        closeFailedChat: terminalLifecycle.closeFailedChat,
         agentChat,
         usageGuards: agentRuntime.usageGuards,
         logger,
@@ -508,17 +520,7 @@ export async function createDomainServices(
             introspection.records.session(query, principal),
         'session.workSummary': () => introspection.records.workSummary(),
         ...terminalInputs,
-        ...createTerminalLifecycleHandlers({
-            agentChat,
-            coordinator,
-            createAndStartTerminal,
-            createChatTerminal,
-            database,
-            mobileTerminalMutations,
-            sendFullStateChange,
-            terminals,
-            transcripts,
-        }),
+        ...terminalLifecycle.handlers,
         ...relaunchHandlers,
         ...terminalSupervision.handlers,
         'terminal.queryForPrincipal': ({ principal, query }) =>
