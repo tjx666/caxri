@@ -18,6 +18,8 @@ import type { CaxriDatabase } from '../../db';
 import type { TerminalManagerOptions } from '../../terminal';
 import { resolveTerminalExecutable } from '../../terminal';
 import {
+    antigravityDefaultOverrides,
+    antigravityLaunchDefaults,
     listAntigravityModelNames,
     listAntigravityModels,
     readAntigravityFileDefaults,
@@ -143,7 +145,7 @@ export class AgentChatDefaultsService {
             const models = await this.antigravityModels();
             return {
                 file: await readAntigravityFileDefaults(path, models),
-                launch: {},
+                launch: antigravityLaunchDefaults(args),
                 environment,
                 models,
                 path,
@@ -239,9 +241,21 @@ export class AgentChatDefaultsService {
     async read(provider: AgentChatDefaultsProvider): Promise<AgentChatDefaults> {
         const reading = await this.readProvider(provider);
         let overrides: AgentChatDefaults['overrides'] = [];
-        if (provider === 'claude')
-            overrides = claudeDefaultOverrides(reading.launch, reading.environment);
-        else if (provider === 'codex') overrides = codexDefaultOverrides(reading.launch);
+        switch (provider) {
+            case 'claude': {
+                overrides = claudeDefaultOverrides(reading.launch, reading.environment);
+                break;
+            }
+            case 'codex': {
+                overrides = codexDefaultOverrides(reading.launch);
+                break;
+            }
+            case 'antigravity': {
+                overrides = antigravityDefaultOverrides(reading.launch);
+                // No default
+                break;
+            }
+        }
         const builtInModel =
             provider === 'claude'
                 ? reading.models.find((model) => model.id === 'default')?.id

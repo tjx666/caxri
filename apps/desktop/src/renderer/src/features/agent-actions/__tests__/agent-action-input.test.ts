@@ -27,11 +27,14 @@ describe('agent action input', () => {
         ]);
     });
 
-    it('runs commands with Return for both providers', () => {
+    it('runs commands with Return for supported providers', () => {
         expect(agentActionTerminalInputSteps('claude', action(), 'run')).toEqual([
             { data: '/review\r' },
         ]);
         expect(agentActionTerminalInputSteps('codex', action(), 'run')).toEqual([
+            { data: '/review\r' },
+        ]);
+        expect(agentActionTerminalInputSteps('antigravity', action(), 'run')).toEqual([
             { data: '/review\r' },
         ]);
     });
@@ -46,6 +49,13 @@ describe('agent action input', () => {
         expect(agentActionTerminalInputSteps('claude', skill, 'run')).toEqual([
             { data: '$review\r' },
         ]);
+        expect(
+            agentActionTerminalInputSteps(
+                'antigravity',
+                action({ invocation: '/review', kind: 'skill' }),
+                'run',
+            ),
+        ).toEqual([{ data: '/review\r' }]);
     });
 
     it('blocks immediate execution for actions with required arguments', () => {

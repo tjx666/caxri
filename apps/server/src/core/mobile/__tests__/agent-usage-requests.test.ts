@@ -242,4 +242,57 @@ describe('mobile Agent usage requests', () => {
             limit: { provider: 'grok', observedAt: 1, windows: [] },
         });
     });
+
+    it('refreshes limits and measures output speed for active Antigravity terminals', async () => {
+        const antigravityLimit: UsageLimit = {
+            provider: 'antigravity',
+            observedAt: 2_000,
+            windows: [
+                {
+                    windowMinutes: 300,
+                    usedPercent: 20,
+                    resetsAt: 9_000,
+                    scope: 'session',
+                    group: 'Gemini',
+                },
+            ],
+        };
+        const domain = domainFixture({
+            sessions: [session('ag-1', { sessionActivityAt: 30, title: 'AGY task' })],
+            terminals: [terminal('term-agy', 'ag-1', 'antigravity')],
+            throughputByTerminal: {
+                'term-agy': throughput({
+                    provider: 'antigravity',
+                    samples: [
+                        {
+                            outputTokens: 1_200,
+                            durationMs: 20_000,
+                            completedAt: 8_000,
+                            model: 'gemini-4-neon',
+                        },
+                    ],
+                }),
+            },
+            limits: [antigravityLimit],
+        });
+        const read = createMobileAgentUsageRequests({ fetch: offlineFetch });
+        const result = await read(domain.domainService, principal);
+        expect(domain.request).toHaveBeenCalledWith('terminal.agentUsage', {
+            terminalId: 'term-agy',
+        });
+        const antigravity = result.providers.find((entry) => entry.provider === 'antigravity');
+        expect(antigravity).toEqual({
+            provider: 'antigravity',
+            limit: antigravityLimit,
+            throughput: {
+                outputTokens: 4_200,
+                durationMs: 100_000,
+                responseCount: 3,
+                lastResponseAt: 8_000,
+                model: 'gemini-4-neon',
+                sessionId: 'ag-1',
+                sessionTitle: 'AGY task',
+            },
+        });
+    });
 });

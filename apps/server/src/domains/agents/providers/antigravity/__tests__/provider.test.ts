@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { resolveSafeAgentTranscriptPath } from '../../../transcript-security';
 import { antigravityProvider } from '../provider';
 
 const directories: string[] = [];
@@ -131,5 +132,23 @@ describe('Antigravity state probe', () => {
                 empty,
             ),
         ).toBeUndefined();
+    });
+
+    it('locates the brain JSONL transcript safely under brain/<id>/.system_generated/logs', async () => {
+        const { state, environment } = await home();
+        const logsDirectory = join(state, 'brain', conversationId, '.system_generated', 'logs');
+        await mkdir(logsDirectory, { recursive: true });
+        const transcriptFile = join(logsDirectory, 'transcript.jsonl');
+        await writeFile(transcriptFile, '{"type":"user","content":"hi"}\n');
+
+        const location = await antigravityProvider.locateTranscript!(
+            { agentSessionId: conversationId, cwd: environment.homeDirectory },
+            environment,
+        );
+        expect(location).toBeDefined();
+        expect(await resolveSafeAgentTranscriptPath(location!)).toMatchObject({
+            exists: true,
+            path: transcriptFile,
+        });
     });
 });

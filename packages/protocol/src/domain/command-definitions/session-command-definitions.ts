@@ -166,7 +166,17 @@ export const sessionCommandDefinitions: CommandDefinition[] = [
         category: 'Session',
         description:
             'Find Agent conversations in Caxri or only on this machine by title, ID, folder, or message',
-        keywords: ['conversation', 'transcript', 'history', 'claude', 'codex', 'grok', 'resume'],
+        keywords: [
+            'conversation',
+            'transcript',
+            'history',
+            'claude',
+            'codex',
+            'grok',
+            'antigravity',
+            'agy',
+            'resume',
+        ],
         nativeMenu: { menu: 'session', group: 4, order: 1 },
     },
     {

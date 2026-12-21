@@ -118,13 +118,17 @@ export function mobileServiceStatus(status: AgentProviderStatus): AgentProviderS
 }
 
 /**
- * Every provider the screen lists: the fixed pair first, then any other that has reported a plan limit.
+ * Every provider the screen lists: the fixed pair first, then any other that reported a plan limit or measured speed.
  */
-function mobileAgentUsageProviders(limits: readonly UsageLimit[]): AgentProvider[] {
+function mobileAgentUsageProviders(
+    limits: readonly UsageLimit[],
+    measured: ReadonlyArray<{ provider: AgentProvider; throughput?: MobileAgentThroughput }>,
+): AgentProvider[] {
     return [
         ...new Set<AgentProvider>([
             ...MOBILE_AGENT_USAGE_PROVIDERS,
             ...limits.map(({ provider }) => provider),
+            ...measured.flatMap(({ provider, throughput }) => (throughput ? [provider] : [])),
         ]),
     ];
 }
@@ -205,13 +209,21 @@ export function createMobileAgentUsageRequests(options: {
                 terminals: terminals.terminals,
                 ...(grantedProjectIds && { grantedProjectIds }),
             });
-        const fixed = await Promise.all(
-            MOBILE_AGENT_USAGE_PROVIDERS.map(async (provider) => {
+        const probedProviders = [
+            ...new Set<AgentProvider>([
+                ...MOBILE_AGENT_USAGE_PROVIDERS,
+                ...terminals.terminals.flatMap((terminal) =>
+                    terminal.kind === 'shell' ? [] : [terminal.kind],
+                ),
+            ]),
+        ];
+        const measured = await Promise.all(
+            probedProviders.map(async (provider) => {
                 const sources = sourcesOf(provider);
                 const newest = sources.at(0);
                 const [throughput] = await Promise.all([
                     readThroughput(domainService, sources),
-                    // Read for its side effect only: it asks a running Claude Code Chat to refresh the plan reading.
+                    // Read for its side effect only: asks a running Chat or standing reader to refresh plan limits.
                     newest &&
                         orNull(
                             domainService.request('terminal.agentUsage', {
@@ -225,9 +237,9 @@ export function createMobileAgentUsageRequests(options: {
         const limits = (await orNull(domainService.request('usage.limits', {}))) ?? [];
         return {
             providers: await Promise.all(
-                mobileAgentUsageProviders(limits).map(async (provider) => {
+                mobileAgentUsageProviders(limits, measured).map(async (provider) => {
                     const limit = limits.find((reading) => reading.provider === provider);
-                    const throughput = fixed.find(
+                    const throughput = measured.find(
                         (entry) => entry.provider === provider,
                     )?.throughput;
                     const serviceStatus = await orNull(readServiceStatus(provider));

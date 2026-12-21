@@ -1,9 +1,13 @@
-import type { AgentChatModel } from '@caxri/protocol';
+import { stripVTControlCharacters } from 'node:util';
+
+import type { AgentChatDefaultOverride, AgentChatModel } from '@caxri/protocol';
 import { CaxriError } from '@caxri/protocol';
 import { readBoundedRegularFileText } from '@caxri/system';
 
+import { ANTIGRAVITY_HELPER_ENVIRONMENT } from '../../agents';
 import { atomicWriteUserConfig } from '../../atomic-file';
 import { runExternalCommand } from '../../executables';
+import { antigravityChatSettings } from '../launch-settings';
 import type { AgentChatDefaultChoice } from './stored-choice';
 
 /**
@@ -23,9 +27,10 @@ function isRecord(value: unknown): value is Json {
 }
 
 /**
- * The thinking level as `agy` spells it inside a model name: `high` is `High`.
+ * The thinking level as `agy` spells it inside a model name: `high` is `High`, `xhigh` is `XHigh`.
  */
 function levelName(effort: string): string {
+    if (effort.toLowerCase() === 'xhigh') return 'XHigh';
     return effort.charAt(0).toUpperCase() + effort.slice(1);
 }
 
@@ -63,14 +68,40 @@ export function antigravityChoiceFromName(
     models: readonly AgentChatModel[],
 ): AgentChatDefaultChoice {
     if (!name) return {};
+    const lowered = name.toLowerCase();
     for (const model of models) {
         if (model.displayName === name) return { model: model.id };
         const effort = model.efforts.find(
-            (candidate) => `${model.displayName} (${levelName(candidate)})` === name,
+            (candidate) =>
+                `${model.displayName} (${levelName(candidate)})`.toLowerCase() === lowered,
         );
         if (effort) return { model: model.id, effort };
     }
     return {};
+}
+
+/**
+ * The model and effort Antigravity's configured launch arguments name (`--model`, `--effort`).
+ */
+export function antigravityLaunchDefaults(arguments_: readonly string[]): AgentChatDefaultChoice {
+    const { choice } = antigravityChatSettings({
+        executable: 'agy',
+        args: [...arguments_],
+    });
+    return choice;
+}
+
+/**
+ * Launch-argument overrides above `~/.gemini/antigravity-cli/settings.json` for Settings › Agents › Default model.
+ */
+export function antigravityDefaultOverrides(
+    launch: AgentChatDefaultChoice,
+): AgentChatDefaultOverride[] {
+    const overrides: AgentChatDefaultOverride[] = [];
+    if (launch.model) overrides.push({ key: 'model', source: 'launchArgs', value: launch.model });
+    if (launch.effort)
+        overrides.push({ key: 'effort', source: 'launchArgs', value: launch.effort });
+    return overrides;
 }
 
 export async function readAntigravityFileDefaults(
@@ -91,7 +122,7 @@ const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'];
  */
 export function parseAntigravityModelsOutput(stdout: string): AgentChatModel[] {
     const grouped = new Map<string, { displayName: string; efforts: Set<string> }>();
-    for (const rawLine of stdout.split('\n')) {
+    for (const rawLine of stripVTControlCharacters(stdout).split('\n')) {
         const tabIndex = rawLine.indexOf('\t');
         if (tabIndex === -1) continue;
         const id = rawLine.slice(0, tabIndex).trim();
@@ -127,6 +158,7 @@ export function parseAntigravityModelsOutput(stdout: string): AgentChatModel[] {
  */
 export async function listAntigravityModels(executable: string): Promise<AgentChatModel[]> {
     const { stdout } = await runExternalCommand(executable, ['models'], {
+        env: ANTIGRAVITY_HELPER_ENVIRONMENT,
         timeout: 20_000,
         maxBuffer: 256 * 1024,
     });
@@ -139,10 +171,11 @@ export async function listAntigravityModels(executable: string): Promise<AgentCh
  */
 export async function listAntigravityModelNames(executable: string): Promise<string[]> {
     const { stdout } = await runExternalCommand(executable, ['models'], {
+        env: ANTIGRAVITY_HELPER_ENVIRONMENT,
         timeout: 20_000,
         maxBuffer: 256 * 1024,
     });
-    return stdout
+    return stripVTControlCharacters(stdout)
         .split('\n')
         .map((line) => line.split('\t', 2)[1]?.trim())
         .filter((name): name is string => Boolean(name));
@@ -176,14 +209,16 @@ export async function writeAntigravityFileDefaults(
         const effort =
             (change.effort === undefined ? current.effort : (change.effort ?? undefined)) ??
             model.defaultEffort;
-        const listed = new Set(names);
+        const listedByLower = new Map(names.map((entry) => [entry.toLowerCase(), entry] as const));
         const levelled =
             effort && model.efforts.includes(effort)
                 ? `${model.displayName} (${levelName(effort)})`
                 : undefined;
-        const name = [levelled, model.displayName].find(
-            (candidate) => candidate !== undefined && listed.has(candidate),
-        );
+        const name = [levelled, model.displayName]
+            .map((candidate) =>
+                candidate === undefined ? undefined : listedByLower.get(candidate.toLowerCase()),
+            )
+            .find((candidate): candidate is string => candidate !== undefined);
         if (!name)
             throw new CaxriError(
                 'UNAVAILABLE',
