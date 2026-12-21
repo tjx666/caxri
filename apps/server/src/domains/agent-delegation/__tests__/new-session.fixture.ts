@@ -18,7 +18,7 @@ import { AgentDelegationService } from '../service';
  * A Server whose `newSession` delegations create real Sessions: Caxri Bot, an ordinary Agent in another Project, and
  * the owner, with a folder-adding step wired like production. `events` collects what the Server would emit.
  */
-export async function newSessionFixture() {
+export async function newSessionFixture(shouldFailChat = false) {
     const directory = await mkdtemp(join(tmpdir(), 'caxri-delegation-new-session-'));
     const database = new CaxriDatabase(join(directory, 'state.db'));
     onTestFinished(async () => {
@@ -51,9 +51,29 @@ export async function newSessionFixture() {
     const service = new AgentDelegationService({
         database,
         logger,
+        callerTurnId: () => 'caller-turn',
+        hasAgentChat: () => true,
+        closeFailedChat: (id, isEligible) => {
+            if (isEligible()) database.closeTerminal(id);
+            return Promise.resolve();
+        },
         dispatch: {
             start: (_id, _principal, input, options) => {
-                options?.prepared(database.createTerminal(input.sessionId, 'claude'));
+                const terminal = database.createTerminal(
+                    input.sessionId,
+                    input.provider,
+                    undefined,
+                    options?.surface,
+                );
+                options?.prepared(terminal);
+                if (shouldFailChat && options?.surface === 'chat') {
+                    database.updateTerminalState(terminal.id, 'failed', 'spawn_failed');
+                    database.updateAgentProcessState(terminal.id, 'failed');
+                    return Promise.resolve({ status: 'failed' } as Awaited<
+                        ReturnType<AgentDispatchService['start']>
+                    >);
+                }
+                database.updateAgentProcessState(terminal.id, 'running');
                 return Promise.resolve({ status: 'running' } as Awaited<
                     ReturnType<AgentDispatchService['start']>
                 >);

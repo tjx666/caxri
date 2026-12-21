@@ -9,7 +9,7 @@ import type { createTerminalCreation } from './creation';
 import type { TerminalManager } from './manager';
 
 interface TerminalLifecycleHandlerOptions {
-    agentChat: Pick<AgentChatService, 'close'>;
+    agentChat: Pick<AgentChatService, 'close' | 'delegation' | 'isLive'>;
     coordinator: Pick<
         AgentCoordinator,
         'forgetTerminal' | 'probeSessionPrimaryAgent' | 'probeTerminal'
@@ -31,14 +31,12 @@ interface TerminalLifecycleHandlerOptions {
  * Creating and closing a Terminal on either surface. A Chat is created without a PTY and its provider starts on the
  * first read; closing one ends its provider process alongside the record.
  */
-export function createTerminalLifecycleHandlers(
-    options: TerminalLifecycleHandlerOptions,
-): Pick<
-    DomainHandlers,
-    'terminal.close' | 'terminal.create' | 'terminal.createInExternalDirectory'
-> {
-    const { agentChat, coordinator, database, sendFullStateChange, terminals } = options;
-    return {
+export function createTerminalLifecycleHandlers(options: TerminalLifecycleHandlerOptions) {
+    const { agentChat, coordinator, sendFullStateChange } = options;
+    const handlers: Pick<
+        DomainHandlers,
+        'terminal.close' | 'terminal.create' | 'terminal.createInExternalDirectory'
+    > = {
         'terminal.create': async ({ sessionId, kind, cwd, surface }) => {
             const terminal =
                 surface === 'chat'
@@ -59,16 +57,44 @@ export function createTerminalLifecycleHandlers(
             sendFullStateChange('terminal.create');
             return terminal;
         },
-        'terminal.close': ({ terminalId }) =>
-            options.mobileTerminalMutations.run(terminalId, () => {
-                const sessionId = database.getTerminal(terminalId)?.sessionId;
-                coordinator.forgetTerminal(terminalId);
-                options.transcripts.forgetTerminal(terminalId);
-                void agentChat.close(terminalId);
-                terminals.close(terminalId);
-                if (sessionId) coordinator.probeSessionPrimaryAgent(sessionId);
-                sendFullStateChange('terminal.close');
-                return null;
-            }),
+        'terminal.close': ({ terminalId }) => closeTerminal(options, terminalId),
     };
+    return {
+        handlers,
+        closeFailedChat: async (id: string, isEligible: () => boolean) => {
+            await closeTerminal(options, id, () => {
+                const snapshot = agentChat.delegation.snapshot(id);
+                return (
+                    snapshot?.status === 'failed' &&
+                    snapshot.failure?.reason === 'handshake_failed' &&
+                    snapshot.turns.length === 0 &&
+                    !agentChat.isLive(id) &&
+                    agentChat.delegation.inputEpoch(id) === 0 &&
+                    isEligible()
+                );
+            });
+        },
+    };
+}
+
+/**
+ * Serialize automatic replacement with manual restarts and recheck eligibility after acquiring the lock.
+ */
+function closeTerminal(
+    options: TerminalLifecycleHandlerOptions,
+    terminalId: string,
+    isEligible?: () => boolean,
+) {
+    const { agentChat, coordinator, database, sendFullStateChange, terminals } = options;
+    return options.mobileTerminalMutations.run(terminalId, () => {
+        if (isEligible && !isEligible()) return null;
+        const sessionId = database.getTerminal(terminalId)?.sessionId;
+        coordinator.forgetTerminal(terminalId);
+        options.transcripts.forgetTerminal(terminalId);
+        void agentChat.close(terminalId);
+        terminals.close(terminalId);
+        if (sessionId) coordinator.probeSessionPrimaryAgent(sessionId);
+        sendFullStateChange('terminal.close');
+        return null;
+    });
 }

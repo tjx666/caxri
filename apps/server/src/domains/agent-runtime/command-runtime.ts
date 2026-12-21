@@ -54,6 +54,7 @@ export function createAgentCommandRuntime(
          * follow-ups, stops, and answer go through it.
          */
         agentChat?: DelegationChats;
+        closeFailedChat?: (terminalId: string, isEligible: () => boolean) => Promise<void>;
         /**
          * What approval handling borrows from the composition root; without it a delegated Chat's permission requests
          * are never covered.
@@ -119,6 +120,7 @@ export function createAgentCommandRuntime(
         hasLifecycleHooks: (provider) =>
             options.settings()['agents.providers'][provider].hooks.enabled,
         isChatTerminal: (terminalId) => chatOf(terminalId) !== undefined,
+        closeFailedChat: options.closeFailedChat,
         isChatLive: (terminalId) => chatOf(terminalId)?.isLive(terminalId) === true,
         claimChatUsageLimitWait: (terminalId) =>
             options.agentChat?.states?.usageLimitWaits?.claimForDelegationRetry(terminalId) ??

@@ -74,6 +74,10 @@ export interface AgentDelegationServiceOptions extends DelegationTranscriptReade
      */
     isChatLive?(terminalId: string): boolean;
     /**
+     * Recheck ownership under the Terminal mutation lock before retiring an empty failed Chat.
+     */
+    closeFailedChat?: (terminalId: string, isEligible: () => boolean) => Promise<void>;
+    /**
      * How many requests a Chat Terminal's projection lists as pending now. A Chat child stays blocked until the last
      * one is resolved, so a resolution while others remain does not unblock the task.
      */
