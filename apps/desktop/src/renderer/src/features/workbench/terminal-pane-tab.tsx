@@ -17,11 +17,11 @@ import {
     useTerminalProgress,
 } from '../terminal/terminal-progress';
 import { terminalTabMenuEntries } from '../terminal/terminal-tab-menu';
-import { terminalTabTooltip } from '../terminal/terminal-tab-presentation';
+import { terminalTabPresentation } from '../terminal/terminal-tab-presentation';
 import { selectPaneTab } from './pane-actions';
 import { PANE_TAB_DRAG_TYPE } from './pane-drop-zone';
 import { paneTabMenu } from './pane-tab-menu';
-import { usePaneViewSessionId } from './pane-view-session';
+import { usePaneViewSession } from './pane-view-session';
 
 /**
  * What every pane tab receives from `PaneTabEntry`, whatever resource it holds.
@@ -60,12 +60,14 @@ export function TerminalPaneTab({
     terminal,
 }: PaneTabProperties & { isOnlySessionTerminal: boolean; terminal: TerminalRecord }) {
     const { t } = useTranslation();
-    const paneLayout = useSessionState(usePaneViewSessionId())?.paneLayout;
+    const session = usePaneViewSession();
+    const paneLayout = useSessionState(session?.id)?.paneLayout;
     const progress = useTerminalProgress(terminal.id);
     const isCompacting = terminal.agentOperation === 'compacting';
     const ProgressIcon =
         progress?.kind === 'error' ? CircleAlert : progress?.kind === 'paused' ? Pause : undefined;
     const title = terminalDisplayTitle(terminal);
+    const { detail, labelTooltip } = terminalTabPresentation(title, terminal, t, session);
     return (
         <WorkTab
             active={active}
@@ -111,9 +113,10 @@ export function TerminalPaneTab({
             }
             closable={closable}
             closeLabel={t('workbench.tab.closeTerminal')}
+            detail={detail}
             icon={terminal.kind}
             label={terminalTabLabel(title)}
-            labelTooltip={terminalTabTooltip(title, terminal, t)}
+            labelTooltip={labelTooltip}
             showActiveAccent={showActiveAccent}
             showTrailingSeparator={showTrailingSeparator}
             tabId={workTabId(tab.id)}
