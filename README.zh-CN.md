@@ -4,11 +4,12 @@
 
 ![Caxri 桌面端在三个项目中运行 Claude Code 与 Codex 会话，旁边是配对的 Caxri 移动端，列出需要关注的会话](docs/assets/readme-hero.png)
 
-Caxri 是一款 Agent 开发环境（Agent Development Environment，ADE）：在一个桌面应用里，用你已在使用的编码 Agent（Claude
+Caxri 是一款 Agent 开发环境（Agent Development Environment，ADE）：在一个桌面应用里，用你已在使用的编码 Agent（Antigravity `agy`、Claude
 Code、Codex 和 Grok Build）构建软件。你可以同时运行很多 Agent，一眼看出哪个在等你，审阅它改了什么，日常重度使用 Agent
 带来的各种琐事则交给 Caxri 处理。Agent 变化很快，所以 Caxri 频繁发布，随之调整。
 
-**支持：** Claude Code、Codex 和 Grok Build。Caxri 运行你自己安装的 Agent CLI，沿用它们已有的登录状态；它不捆绑任何 Agent
+**支持：** Antigravity（`agy`）、Claude Code、Codex 和 Grok Build。其中 **Antigravity、Claude Code 和 Codex 是 Caxri
+第一优先支持的 harness**，会紧跟它们的 CLI 演进快速适配，同时支持 Grok Build。Caxri 运行你自己安装的 Agent CLI，沿用它们已有的登录状态；它不捆绑任何 Agent
 或订阅，也不需要注册 Caxri 账号。每支持一个 Agent 都意味着持续的维护成本，所以 Caxri 先覆盖日常在用的这几个，其他 Agent
 按需求加入；想用的 Agent 请[提交 Issue](https://github.com/tjx666/caxri/issues/new/choose)。界面提供英文和简体中文。
 
@@ -17,11 +18,11 @@ Code、Codex 和 Grok Build）构建软件。你可以同时运行很多 Agent�
 
 ## 亮点
 
-- **所有 Agent，同一套用法。** Claude Code、Codex 和 Grok Build 共用同样的会话、对话界面、通知和用量统计，换 Agent
+- **所有 Agent，同一套用法。** Antigravity（`agy`）、Claude Code、Codex 和 Grok Build 共用同样的会话、对话界面、通知和用量统计，换 Agent
   不用重新学一个工具。
 - **对话与终端，同时在手。** 一个会话里可以同时打开多个 Agent 对话和终端。每个 Agent 既能以易读的对话（Chat）打开，也能以它真正的终端界面打开，两者随时切换，对话不丢失。
-- **为重度 Agent 用户而做。** 整天跑 Agent 的琐事由 Caxri 自动处理：在提示缓存过期前压缩空闲对话，用量限额重置后自动恢复
-  Agent，挂起闲置的后台 Agent，并实时显示 Agent 的输出速度（tok/s）。用量就在状态栏：悬停查看套餐限额，点击打开按 Agent 展示 token 和成本的用量页。
+- **为重度 Agent 用户而做。** 整天跑 Agent 的琐事由 Caxri 自动处理：在提示缓存过期前压缩空闲对话（并对长 Antigravity 对话主动及时压缩以节省 Gemini 配额），用量限额重置后自动恢复
+  Agent，某个 Antigravity 配额组用完时一键切到另一配额组的模型继续，挂起闲置的后台 Agent，并实时显示 Agent 的输出速度（tok/s）。用量就在状态栏：悬停查看套餐限额，点击打开按 Agent 展示 token 和成本的用量页。
 - **谁在等你，一目了然。** 每个会话都会报告等待中、已完成或失败。活动视图跨所有项目列出等你处理的会话，桌面通知会提醒你，配对的手机上也能看到同一份列表。
 - **需要时才有 worktree。** 直接在项目里开始对话，不必先指定 worktree。worktree 归在所属项目下面；Agent
   在对话中途创建或进入某个 worktree 时，会话的文件、编辑器和 Git 视图会自动切过去。
@@ -44,10 +45,10 @@ Code、Codex 和 Grok Build）构建软件。你可以同时运行很多 Agent�
 
 ## Caxri 与其他工具的区别
 
-- **直接在终端里运行 Claude Code 或 Codex。** Caxri 运行的是同样的 CLI，使用它们自己的登录状态，Agent
+- **直接在终端里运行 Antigravity、Claude Code 或 Codex。** Caxri 运行的是同样的 CLI，使用它们自己的登录状态，Agent
   本身没有任何变化。它补上的是外围的一切：持久的会话、易读的对话、跨多个 Agent 的关注提醒、用量自动化和审阅工具。
 - **Conductor、Superset、Orca 等并行 Agent 工作台。** 它们同样借助 Git worktree 并行运行多个 Agent，并提供 diff
-  审阅。Caxri 的侧重点是：Claude Code、Codex 和 Grok Build 之间统一的工作流；对话和终端都是一等模式；围绕套餐限额和提示缓存的自动化；以及只显示仍需要你处理的内容。它也不会要求你在开始对话前先选好 worktree。
+  审阅。Caxri 的侧重点是：Antigravity、Claude Code、Codex 和 Grok Build 之间统一的工作流；对话和终端都是一等模式；围绕套餐限额和提示缓存的自动化；以及只显示仍需要你处理的内容。它也不会要求你在开始对话前先选好 worktree。
 - **Cursor 等 AI IDE。** Caxri 不是 IDE，不会取代你的编辑器。它完全从头开发，不是 VS Code 的分支，但编辑器、状态栏和命令面板会让
   VS Code 用户很快上手。编辑器和源代码管理视图保持轻量，用于查看 Agent 做了什么。
 - **运行按钮和任务启动器。** Caxri 不提供提交、推送、构建或运行脚本的按钮。把这些固定流程写成 skill，交给 Agent 执行即可。Caxri
@@ -58,7 +59,7 @@ Code、Codex 和 Grok Build）构建软件。你可以同时运行很多 Agent�
 ## 系统要求
 
 - 运行 macOS 13（Ventura）或更高版本的 Apple 芯片 Mac。
-- 至少安装并登录一个受支持的 Agent CLI（Claude Code、Codex 或 Grok Build）。请先确认它能在终端中正常使用。Shell 会话不需要 Agent CLI。
+- 至少安装并登录一个受支持的 Agent CLI（Antigravity `agy`、Claude Code、Codex 或 Grok Build）。请先确认它能在终端中正常使用。Shell 会话不需要 Agent CLI。
 
 发布版本目前仅支持 Apple 芯片；Intel Mac 可以从源码构建 Caxri（见
 [CONTRIBUTING.md](CONTRIBUTING.md)）。其他桌面平台暂未支持。远程 SSH 主机可以是 Linux 或 macOS。
@@ -75,7 +76,7 @@ curl -fsSL https://raw.githubusercontent.com/tjx666/caxri/main/install.sh | bash
 `/Applications/Caxri.app`（安装失败会保留旧版本）；只清除 Caxri 自身的下载隔离属性。再次运行即可更新，
 你的项目、会话和设置不会被改动。
 
-或者把下面这段话粘贴给你的编码 Agent（Claude Code、Codex、Grok Build 或类似工具）：
+或者把下面这段话粘贴给你的编码 Agent（Antigravity、Claude Code、Codex、Grok Build 或类似工具）：
 
 ```text
 Install Caxri for me by following https://raw.githubusercontent.com/tjx666/caxri/main/docs/install.md
@@ -126,9 +127,9 @@ caxri --help
 ## Caxri 会在你的 Mac 上改动什么
 
 - **Agent hook 条目（默认关闭）。** 除非你开启生命周期 hook，否则 Caxri 不会改动你的 Agent 配置。对话从不需要它们。在终端中运行的
-  Agent 用它们报告何时开始、等待或结束，使会话状态、未读标记和通知保持准确；Grok Build 必须开启它们才能在终端中运行。缺少 hook 的终端
-  Agent 会提示你开启。开启后，Caxri 只会在 `~/.claude/settings.json`、`~/.codex/hooks.json` 或
-  `~/.grok/hooks/caxri.json` 中添加带有自身标记的条目。在 Caxri 之外，这些条目会立即退出，并且只接收生命周期阶段，从不接收提示词或回复内容。可以在**设置
+  Agent 用它们报告何时开始、等待或结束，使会话状态、未读标记和通知保持准确；Grok Build 和 Antigravity 必须开启它们才能在终端中运行。缺少 hook 的终端
+  Agent 会提示你开启。开启后，Caxri 只会在 `~/.claude/settings.json`、`~/.codex/hooks.json`、`~/.grok/hooks/caxri.json` 或
+  `~/.gemini/config/hooks.json` 中添加带有自身标记的条目。在 Caxri 之外，这些条目会立即退出，并且只接收生命周期阶段，从不接收提示词或回复内容。可以在**设置
   → Agent**中按 Agent 关闭，这会移除 Caxri 的条目；你自己的 hook 保持不变。
 - **用于 Claude 窗口的后台任务（Claude Pro）。** **保持 5 小时窗口滚动**（设置 → Agent → Claude）对 Claude Pro
   账户默认开启，对 Max 默认关闭。开启后，Caxri 会在 `~/Library/LaunchAgents` 下注册一个按用户运行的 launchd 任务（名称以

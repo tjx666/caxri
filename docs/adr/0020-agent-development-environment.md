@@ -23,8 +23,9 @@ them needs a stated reason.
 
 ## Product principles
 
-1. **Keep pace with the Agents.** When Claude Code, Codex, or another hosted Agent changes, Caxri
-   adapts quickly. Claude Code and Codex are the first-priority Agents; others follow.
+1. **Keep pace with the Agents.** When Antigravity, Claude Code, Codex, or another hosted Agent
+   changes, Caxri adapts quickly. Antigravity, Claude Code, and Codex are the first-priority
+   Agents; others follow.
 2. **One experience across Agents.** The same action works the same way for every Agent. This is a
    principle, not a parity gate: when an Agent lacks a capability, that Agent goes without the
    feature for now rather than holding it back for the others.

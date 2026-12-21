@@ -5,15 +5,18 @@ English | [简体中文](README.zh-CN.md)
 ![Caxri on the desktop running Claude Code and Codex Sessions across three Projects, beside the paired Caxri mobile app listing which Sessions need attention](docs/assets/readme-hero.png)
 
 Caxri is an Agent Development Environment (ADE): one desktop app where you build software through
-the coding Agents you already use, Claude Code, Codex and Grok Build. Run many Agents side by side,
-see at a glance which one needs you, review what it changed, and let Caxri handle the chores that
-come with heavy daily Agent use. Agents change quickly, so Caxri ships often and adapts with them.
+the coding Agents you already use, Antigravity (`agy`), Claude Code, Codex and Grok Build. Run many
+Agents side by side, see at a glance which one needs you, review what it changed, and let Caxri
+handle the chores that come with heavy daily Agent use. Agents change quickly, so Caxri ships often
+and adapts with them.
 
-**Works with:** Claude Code, Codex and Grok Build. Caxri runs your own installed Agent CLIs and
-their existing sign-in; it does not bundle an Agent or a subscription, and it needs no Caxri
-account. Every supported Agent is ongoing maintenance, so Caxri covers the ones used daily and
-adds others on request; [open an issue](https://github.com/tjx666/caxri/issues/new/choose) for the
-Agent you want. The interface is available in English and Simplified Chinese.
+**Works with:** Antigravity (`agy`), Claude Code, Codex and Grok Build. **Antigravity, Claude Code,
+and Codex are Caxri's first-priority harnesses**, receiving fast adaptation as their CLIs evolve,
+with Grok Build supported alongside them. Caxri runs your own installed Agent CLIs and their
+existing sign-in; it does not bundle an Agent or a subscription, and it needs no Caxri account.
+Every supported Agent is ongoing maintenance, so Caxri covers the ones used daily and adds others
+on request; [open an issue](https://github.com/tjx666/caxri/issues/new/choose) for the Agent you
+want. The interface is available in English and Simplified Chinese.
 
 **Caxri is a preview.** It ships often and has no compatibility commitment yet, so an update may
 require resetting your local data: the profile in `~/Library/Application Support/Caxri` (see
@@ -23,15 +26,16 @@ compatibility commitment explicitly.
 
 ## Highlights
 
-- **One workflow for every Agent.** Claude Code, Codex and Grok Build share the same Sessions,
-  conversation view, notifications and usage tracking, so switching Agents does not mean learning
-  a new tool.
+- **One workflow for every Agent.** Antigravity (`agy`), Claude Code, Codex and Grok Build share
+  the same Sessions, conversation view, notifications and usage tracking, so switching Agents does
+  not mean learning a new tool.
 - **Chat and Terminal, side by side.** One Session can hold several Agent conversations and
   Terminals at once. Each Agent opens as a readable Chat or as its real terminal interface, and can
   switch between the two without losing the conversation.
 - **Made for heavy Agent users.** Caxri automates the chores of running Agents all day: it compacts
-  idle conversations before their prompt cache expires, resumes Agents after a usage limit resets,
-  parks idle background Agents,
+  idle conversations before their prompt cache expires (and eagerly compacts long Antigravity Chats
+  to protect Gemini quota), resumes Agents after a usage limit resets, offers to switch Antigravity
+  to another quota group's model when one group runs out, parks idle background Agents,
   and shows live output speed (tok/s). Usage sits in the status bar: hover it for your plan limits,
   click it for a Usage page with tokens and cost per Agent.
 - **Know who needs you.** Every Session reports waiting, completed or failed. An Activity view lists
@@ -68,14 +72,15 @@ compatibility commitment explicitly.
 
 ## How Caxri compares
 
-- **Running Claude Code or Codex directly in a terminal.** Caxri runs those same CLIs with their
-  own sign-in, so nothing about the Agent changes. It adds everything around them: durable
-  Sessions, a readable Chat, attention across many Agents, usage automation and review tools.
+- **Running Antigravity, Claude Code or Codex directly in a terminal.** Caxri runs those same CLIs
+  with their own sign-in, so nothing about the Agent changes. It adds everything around them:
+  durable Sessions, a readable Chat, attention across many Agents, usage automation and review
+  tools.
 - **Parallel-agent workbenches such as Conductor, Superset and Orca.** These also run several
-  Agents in parallel with Git worktrees and diff review. Caxri focuses on one workflow across Claude
-  Code, Codex and Grok Build, Chat and Terminal both as first-class modes, automation around plan
-  limits and prompt caches, and showing only what still needs you. It also does not ask you to pick
-  a worktree before a conversation starts.
+  Agents in parallel with Git worktrees and diff review. Caxri focuses on one workflow across
+  Antigravity, Claude Code, Codex and Grok Build, Chat and Terminal both as first-class modes,
+  automation around plan limits and prompt caches, and showing only what still needs you. It also
+  does not ask you to pick a worktree before a conversation starts.
 - **AI IDEs such as Cursor.** Caxri is not an IDE and does not replace your editor. It is built from
   scratch rather than forked from VS Code, though its editor, status bar and Command Palette will
   feel familiar to VS Code users. The editor and Source Control view stay light, for checking what
@@ -89,8 +94,8 @@ New here? Read [Getting started](docs/getting-started.md) for the model in five 
 ## Requirements
 
 - An Apple Silicon Mac running macOS 13 (Ventura) or later.
-- At least one supported Agent CLI (Claude Code, Codex or Grok Build) installed and signed in. Check
-  that it works in Terminal first. Shell Sessions work without one.
+- At least one supported Agent CLI (Antigravity `agy`, Claude Code, Codex or Grok Build) installed
+  and signed in. Check that it works in Terminal first. Shell Sessions work without one.
 - Optional: `gh`, `linear`, `lh`, and `vc`, signed in, for pull request, issue, acceptance, and
   deployment status. See [Install](docs/install.md#delivery-clis).
 
@@ -111,7 +116,7 @@ the published SHA-256, replaces `/Applications/Caxri.app` only once the new copy
 failed install keeps the previous app), and clears macOS's download quarantine on Caxri alone. Run
 it again to update; your Projects, Sessions and settings are never touched.
 
-Or paste this into your coding agent (Claude Code, Codex, Grok Build, or similar):
+Or paste this into your coding agent (Antigravity, Claude Code, Codex, Grok Build, or similar):
 
 ```text
 Install Caxri for me by following https://raw.githubusercontent.com/tjx666/caxri/main/docs/install.md
@@ -176,9 +181,10 @@ The full manual is [docs/cli.md](docs/cli.md).
 - **Agent hook entries (off by default).** Caxri does not touch your Agent configs unless you turn
   on lifecycle hooks. Chats never need them. An Agent running in a Terminal uses them to report
   when it starts, waits or finishes, so its Session status, unread marks and notifications stay
-  accurate; Grok Build needs them to run in a Terminal at all. A Terminal Agent without them offers
-  to turn them on. When on, Caxri adds only its own marked entries to `~/.claude/settings.json`,
-  `~/.codex/hooks.json` or `~/.grok/hooks/caxri.json`. Outside Caxri those entries exit
+  accurate; Grok Build and Antigravity need them to run in a Terminal at all. A Terminal Agent
+  without them offers to turn them on. When on, Caxri adds only its own marked entries to
+  `~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.grok/hooks/caxri.json` or
+  `~/.gemini/config/hooks.json`. Outside Caxri those entries exit
   immediately, and they receive lifecycle phases, never prompt or response content. Turn them off
   per Agent in **Settings → Agents**, which removes Caxri's entries; your own hooks stay.
 - **A background job for Claude windows (Claude Pro).** **Keep 5-hour windows rolling** (Settings → Agents → Claude)
