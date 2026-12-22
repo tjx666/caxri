@@ -286,9 +286,13 @@ Then write the task to a file and run
   never queued. On `turn_changed` use `--follow-up`. On `delivery_unknown` read the transcript before
   sending again; reuse the same `--operation-id` only to repeat the same text safely.
 - The user sees which Session created the new one. Keep what you created tidy:
-  `caxri agent session rename <session-id> --title <title> --json` when its subject changes, and
-  `agent session archive <session-id>` once its work is done and reported (`unarchive` restores it).
-  These accept only Sessions created from your own Session; never archive the user's Sessions.
+  `caxri agent session rename <session-id> --title <title> --json` when its subject changes (this
+  accepts only Sessions created from your own Session), and `caxri agent session archive <session-id> --json`
+  once its work is done and reported (`caxri agent session unarchive <session-id> --json` restores
+  it). `archive` and `unarchive` also reach any other visible Session in a top-level Project (find
+  IDs with `caxri session list --json`) when the user explicitly asks you to archive or restore
+  their Sessions. Never archive the user's Sessions without being asked, and you cannot archive your
+  own Session.
 
 ## Read the Session that started your task
 

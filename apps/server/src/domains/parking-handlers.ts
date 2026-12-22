@@ -1,4 +1,5 @@
 import type {
+    AgentSessionOperation,
     FullStateChangeReason,
     Principal,
     SessionArchiveWorktreeChoice,
@@ -177,20 +178,25 @@ function createSessionParkingHandlers(
 }
 
 /**
- * Admits an Agent to manage one Session its own Session created. Everything else is `NOT_FOUND`, the way the Caxri
- * Bot's other Session-scoped requests treat a Session outside their reach, so an Agent cannot probe which Sessions
- * exist.
+ * Admits an Agent to manage a Session:
  *
- * Caxri Bot is held to `requireBotSession`: a Session it created but the user took back, or one the user handed over,
- * is the user's again even though its creator column still names Caxri Bot. That holds for any Terminal in Caxri Bot's
- * Session (a leftover one after Caxri Bot was recreated, say). Any other Agent qualifies through `createdBySessionId`
- * alone, so every Agent in the creating Session shares the right, and a relaunch keeps it. The Project must still be
- * visible: hiding it takes its Sessions out of every Agent's reach.
+ * - `rename` stays scoped to Sessions the caller's own Session created (`createdBySessionId`), so an Agent never replaces
+ *   titles the user gave their own Sessions.
+ * - `archive` and `unarchive` reach any other visible Session in a top-level Project, matching `agent.session.send`:
+ *   archiving is reversible, and refusing the user's other Sessions blocked an Agent asked to tidy or migrate them. The
+ *   caller's own Session is refused with `VALIDATION` because archiving it would park the calling Agent mid-turn.
+ *
+ * Caxri Bot is held to `requireBotSession` for every action: a Session it created but the user took back, or one the
+ * user handed over, is the user's again even though its creator column still names Caxri Bot. That holds for any
+ * Terminal in Caxri Bot's Session (a leftover one after Caxri Bot was recreated, say). Hiding a Project, or targeting a
+ * worktree Project or Caxri Bot's hidden system Session, always fails as `NOT_FOUND`, so an Agent cannot probe outside
+ * the visible top-level list.
  */
 function authorizeAgentSessionManagement(
     database: CaxriDatabase,
     authority: { principal: Principal; callerTerminalId: string },
     sessionId: string,
+    action: AgentSessionOperation['action'],
 ): void {
     const caller = database.getTerminal(authority.callerTerminalId);
     if (!caller || authority.principal.kind !== 'agent')
@@ -202,16 +208,23 @@ function authorizeAgentSessionManagement(
         requireBotSession(database, sessionId);
         return;
     }
+    if ((action === 'archive' || action === 'unarchive') && caller.sessionId === sessionId)
+        throw new CaxriError(
+            'VALIDATION',
+            action === 'archive'
+                ? 'This is your own Session; archiving it would stop your Agent mid-turn'
+                : 'This is your own Session; it is already open',
+        );
     const session = database.getSession(sessionId);
     const project =
         session &&
         database.listVisibleProjects().find((candidate) => candidate.id === session.projectId);
-    if (
-        !session ||
-        !project ||
-        session.createdBySessionId !== caller.sessionId ||
-        !isTopLevelProject(project)
-    )
+    if (!session || !project || !isTopLevelProject(project))
+        throw new CaxriError(
+            'NOT_FOUND',
+            action === 'rename' ? 'Session was not created by this Agent' : 'Session not found',
+        );
+    if (action === 'rename' && session.createdBySessionId !== caller.sessionId)
         throw new CaxriError('NOT_FOUND', 'Session was not created by this Agent');
 }
 
@@ -244,7 +257,7 @@ export function createSessionHandlers(
             signal,
             finalizeDurably,
         ) => {
-            authorizeAgentSessionManagement(database, authority, sessionId);
+            authorizeAgentSessionManagement(database, authority, sessionId, operation.action);
             if (operation.action === 'rename') {
                 // Admission above already proved the caller Terminal exists.
                 const callerSessionId = database.getTerminal(authority.callerTerminalId)!.sessionId;

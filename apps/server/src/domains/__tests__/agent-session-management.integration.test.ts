@@ -124,32 +124,103 @@ describe('agent.session management', () => {
     it.each([
         ['a Session the user created', 'user'],
         ['a Session another Session created', 'other'],
-        ["the caller's own Session", 'own'],
+    ] as const)(
+        'archives and restores %s in a visible top-level Project, while refusing rename',
+        async (_label, target) => {
+            const { database, manage, rename, agent, project } = await fixture();
+            const other = database.createSession(project.id, null).session.id;
+            const sessionId =
+                target === 'user'
+                    ? database.createSession(project.id, null).session.id
+                    : createBackgroundSession(database, project.id, 'Other', other);
+
+            await expect(
+                manage({ ...agent, sessionId, operation: { action: 'rename', title: 'Hijack' } }),
+            ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+            expect(rename).not.toHaveBeenCalled();
+
+            await manage({ ...agent, sessionId, operation: { action: 'archive' } });
+            expect(database.getSession(sessionId)?.archivedAt).toBeDefined();
+            await manage({ ...agent, sessionId, operation: { action: 'unarchive' } });
+            expect(database.getSession(sessionId)?.archivedAt).toBeUndefined();
+        },
+    );
+
+    it.each(['archive', 'unarchive'] as const)(
+        "refuses %s on the caller's own Session as VALIDATION",
+        async (action) => {
+            const { database, manage, agent, caller } = await fixture();
+            await expect(
+                manage({ ...agent, sessionId: caller.session.id, operation: { action } }),
+            ).rejects.toMatchObject({ code: 'VALIDATION' });
+            expect(database.getSession(caller.session.id)?.archivedAt).toBeUndefined();
+        },
+    );
+
+    it.each([
         ['a Session in a hidden Project', 'hidden'],
-    ] as const)('refuses %s as NOT_FOUND', async (_label, target) => {
+        ['a Session in a nested worktree Project', 'worktree'],
+        ["Caxri Bot's hidden Session", 'bot'],
+        ['a missing Session', 'missing'],
+    ] as const)('refuses archive and unarchive for %s as NOT_FOUND', async (_label, target) => {
         const { database, manage, agent, caller, project } = await fixture();
-        const other = database.createSession(project.id, null).session.id;
         const sessionId = {
-            user: () => database.createSession(project.id, null).session.id,
-            other: () => createBackgroundSession(database, project.id, 'Other', other),
-            own: () => caller.session.id,
             hidden: () => {
                 const id = createBackgroundSession(database, project.id, 'X', caller.session.id);
                 database.hideProject(project.id);
                 return id;
             },
+            worktree: () => {
+                const id = database.createSession(project.id, null).session.id;
+                const original = database.listVisibleProjects.bind(database);
+                vi.spyOn(database, 'listVisibleProjects').mockImplementation(() =>
+                    original().map((candidate) =>
+                        candidate.id === project.id
+                            ? { ...candidate, ownerProjectId: caller.session.projectId }
+                            : candidate,
+                    ),
+                );
+                return id;
+            },
+            bot: () => database.caxriBotRows()!.sessionId,
+            missing: () => 'missing-session-id',
         }[target]();
 
-        await expect(
-            manage({ ...agent, sessionId, operation: { action: 'archive' } }),
-        ).rejects.toMatchObject({ code: 'NOT_FOUND' });
-        expect(database.getSession(sessionId)?.archivedAt).toBeUndefined();
+        await Promise.all(
+            (['archive', 'unarchive'] as const).map((action) =>
+                expect(
+                    manage({ ...agent, sessionId, operation: { action } }),
+                ).rejects.toMatchObject({ code: 'NOT_FOUND' }),
+            ),
+        );
+        if (target !== 'missing')
+            expect(database.getSession(sessionId)?.archivedAt).toBeUndefined();
+    });
+
+    it("refuses rename on the caller's own Session and hidden Projects as NOT_FOUND", async () => {
+        const { database, manage, agent, caller, project } = await fixture();
+        const hiddenSessionId = createBackgroundSession(
+            database,
+            project.id,
+            'Hidden',
+            caller.session.id,
+        );
+        database.hideProject(project.id);
+
+        await Promise.all(
+            [caller.session.id, hiddenSessionId].map((sessionId) =>
+                expect(
+                    manage({ ...agent, sessionId, operation: { action: 'rename', title: 'Nope' } }),
+                ).rejects.toMatchObject({ code: 'NOT_FOUND' }),
+            ),
+        );
     });
 
     it('holds Caxri Bot to the Sessions it still owns', async () => {
         const { database, manage, botAgent, project } = await fixture();
         const owned = createBotSession(database, project.id, undefined, 'Owned');
         const takenBack = createBotSession(database, project.id, undefined, 'Taken back');
+        const userSession = database.createSession(project.id, null).session.id;
         const rows = database.caxriBotRows()!;
         // Take Back removes the Session from Caxri Bot's record; its creator column still names Caxri Bot.
         database.setAppState('caxriBot', {
@@ -163,6 +234,9 @@ describe('agent.session management', () => {
         expect(database.getSession(owned)?.archivedAt).toBeDefined();
         await expect(
             manage({ ...botAgent, sessionId: takenBack, operation: { action: 'archive' } }),
+        ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        await expect(
+            manage({ ...botAgent, sessionId: userSession, operation: { action: 'archive' } }),
         ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
 
