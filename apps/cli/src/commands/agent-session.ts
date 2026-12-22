@@ -90,9 +90,10 @@ async function sendParameters(tokens: readonly string[]) {
 }
 
 /**
- * Tidying up the Sessions an Agent's own Session created with `agent delegate create --new-session` (the Server refuses
- * every other Session, so these never reach the user's own work), plus `send`, which relays a message the user asked
- * for into any of the user's Sessions.
+ * Session actions for a managed Agent: `rename` tidies up Sessions the caller's own Session created with `agent
+ * delegate create --new-session`; `archive` and `unarchive` reach any other visible Session in a top-level Project
+ * (never the caller's own); `send` relays a message the user asked for into any other visible Session; and `transcript`
+ * reads the creating Session's discussion.
  */
 export const AGENT_SESSION_COMMANDS: RemoteCommandDefinition[] = [
     {
@@ -110,7 +111,7 @@ export const AGENT_SESSION_COMMANDS: RemoteCommandDefinition[] = [
         path: ['agent', 'session', 'archive'],
         method: 'agent.session.archive',
         summary:
-            'Archive a Session your Session created once its work is done; the user can restore it from Archived Sessions.',
+            'Archive another visible Session when the user asks, or a Session your Session created once its work is done; the user can restore it from Archived Sessions.',
         usage: '<session-id>',
         parseParams: sessionTarget('archive'),
         quietIdKey: 'sessionId',
@@ -120,7 +121,7 @@ export const AGENT_SESSION_COMMANDS: RemoteCommandDefinition[] = [
         kind: 'remote',
         path: ['agent', 'session', 'unarchive'],
         method: 'agent.session.unarchive',
-        summary: 'Restore an archived Session your Session created to the top of its Project.',
+        summary: 'Restore another visible archived Session to the top of its Project.',
         usage: '<session-id>',
         parseParams: sessionTarget('unarchive'),
         quietIdKey: 'sessionId',

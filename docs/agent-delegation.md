@@ -136,15 +136,18 @@ caxri agent delegate create --project <project-id> --new-session --title "Fix lo
   Session under its creator, gives a `consult` Session no row of its own while a Session above it
   is listed, and gives `handoff` and `independent` Sessions ordinary rows ([issue #3572](https://github.com/tjx666/caxri/issues/3572); see
   [Sidebar rows](#sidebar-rows)).
-- The creating Agent can keep the sidebar tidy without Caxri Bot's board:
+- Agents can manage sidebar Sessions without Caxri Bot's board:
   `caxri agent session rename <session-id> --title <title>`, `agent session archive <session-id>`,
-  and `agent session unarchive <session-id>`. Any Agent in the creating Session may manage it,
-  because the Session, not one Terminal, created it. Every other Session, including the caller's own
-  and the user's, returns `NOT_FOUND`. Caxri Bot manages only Sessions it still owns, so
-  Take Back revokes this as well (`apps/server/src/domains/parking-handlers.ts`).
-- `caxri agent session send <session-id> --text <message>` is the one Session command that reaches
-  any visible Session, not only those the caller created: it relays a message the user asked an
-  Agent to pass on, so the user never copies text between Sessions. A Chat receives it through the
+  and `agent session unarchive <session-id>`. `rename` stays limited to Sessions the caller's own
+  Session created (any Agent in the creating Session may rename it; every other Session returns
+  `NOT_FOUND`). `archive` and `unarchive` reach any other visible Session in a top-level Project so
+  an Agent can archive or restore Sessions when the user asks; the caller's own Session fails with
+  `VALIDATION` (archiving it would park the calling Agent mid-turn), and hidden or nested Projects
+  return `NOT_FOUND`. Caxri Bot manages only Sessions it still owns for every action, so Take Back
+  revokes this as well (`apps/server/src/domains/parking-handlers.ts`).
+- `caxri agent session send <session-id> --text <message>` also reaches any visible active Session,
+  not only those the caller created: it relays a message the user asked an Agent to pass on, so the
+  user never copies text between Sessions. A Chat receives it through the
   composer's `steer` delivery, the same as the user pressing Enter there (an idle Chat starts a turn,
   a running one takes it in after its current tool call); a Terminal Agent receives a submit pinned
   to its current launch. The text arrives after a `[Caxri] Relayed from Session "<title>"` line and

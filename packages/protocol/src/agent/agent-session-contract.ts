@@ -141,8 +141,9 @@ const agentSessionTranscriptParametersSchema = sessionTargetSchema.extend({
 });
 
 /**
- * One management step on a Session an Agent created. Archive and restore are the sidebar's own reversible operations;
- * restore puts the Session back at the top of its Project, where the user sees it again.
+ * One management step on a Session. `rename` stays scoped to Sessions the caller's own Session created; `archive` and
+ * `unarchive` run the sidebar's reversible operations on any other visible Session in a top-level Project (restore puts
+ * the Session back at the top of its Project, where the user sees it again).
  */
 const agentSessionOperationSchema = z.discriminatedUnion('action', [
     z.strictObject({ action: z.literal('rename'), title: sessionRenameTitleSchema }),
@@ -151,10 +152,10 @@ const agentSessionOperationSchema = z.discriminatedUnion('action', [
 ]);
 
 /**
- * Lets an Agent tidy up the Sessions its own Session created through `agent delegate create --new-session`: give one a
- * better title, archive it when the work is done, or restore it. Any other Session, including the caller's own and
- * every Session the user created, is `NOT_FOUND`. Caxri Bot is held to the Sessions it still owns, so a Session the
- * user took back or handed over stays out of reach.
+ * Lets an Agent rename Sessions its own Session created through `agent delegate create --new-session`, and archive or
+ * restore any other visible Session in a top-level Project (the caller's own Session is refused with `VALIDATION`, and
+ * hidden, nested, or missing Sessions are `NOT_FOUND`). Caxri Bot stays held to the Sessions it still owns, so a
+ * Session the user took back or handed over stays out of reach.
  */
 export const agentSessionMethods = {
     'agent.session.rename': {

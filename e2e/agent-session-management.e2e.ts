@@ -13,15 +13,17 @@ import { chooseContextMenuItem } from './support/native-context-menu.ts';
 
 /**
  * An ordinary Agent starts work in a new Session through the real CLI, then tidies it up: renames it, archives it, and
- * restores it. Its own Session stays out of reach. The Workbench opens the creating Session from the new Session's
- * context menu.
+ * restores it. It also archives and restores another user-created Session, while its own Session stays out of reach.
+ * The Workbench opens the creating Session from the new Session's context menu.
  */
 test('an Agent manages the Session it created, and the Workbench opens the creator', async () => {
     /**
-     * The Agent's attempts to archive its own Session and to read it as a creator are refused on purpose.
+     * The Agent's attempts to archive its own Session (`VALIDATION`) and to read it as a creator (`NOT_FOUND`) are
+     * refused on purpose.
      */
     allowE2EErrors([
-        { source: 'server-core', event: 'ipc.request_failed', code: 'NOT_FOUND', count: 2 },
+        { source: 'server-core', event: 'ipc.request_failed', code: 'VALIDATION', count: 1 },
+        { source: 'server-core', event: 'ipc.request_failed', code: 'NOT_FOUND', count: 1 },
     ]);
     const directory = await mkdtemp(join(tmpdir(), 'caxri-agent-session-e2e-'));
     const userData = join(directory, 'profile');
@@ -60,7 +62,13 @@ process.stdin.on('data', chunk => {
   const read = cli(['agent','session','transcript',context.endpoint.sessionId]);
   const archived = cli(['agent','session','archive',receipt.sessionId]);
   const unarchived = cli(['agent','session','unarchive',receipt.sessionId]);
-  fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify({created:0,sessionId:receipt.sessionId,waited:waited.status,renamed:renamed.status,ownRefused:own.status!==0,transcriptRefused:read.status!==0&&(read.stdout+read.stderr).includes('NOT_FOUND'),delegationId:receipt.delegationId,archived:archived.status,unarchived:unarchived.status}));
+  const list = cli(['session','list']);
+  const listed = list.status === 0 ? JSON.parse(list.stdout).sessions : [];
+  const peer = listed.find(item => item.title === 'User peer');
+  const peerArchived = peer ? cli(['agent','session','archive',peer.id]).status : -1;
+  const peerUnarchived = peer ? cli(['agent','session','unarchive',peer.id]).status : -1;
+  const peerReArchived = peer ? cli(['agent','session','archive',peer.id]).status : -1;
+  fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify({created:0,sessionId:receipt.sessionId,peerSessionId:peer?.id,waited:waited.status,renamed:renamed.status,ownRefused:own.status!==0&&(own.stdout+own.stderr).includes('VALIDATION'),transcriptRefused:read.status!==0&&(read.stdout+read.stderr).includes('NOT_FOUND'),delegationId:receipt.delegationId,archived:archived.status,unarchived:unarchived.status,peerArchived,peerUnarchived,peerReArchived}));
 });
 process.stdin.resume();
 process.stdout.write('Synthetic caller ready\r\n');
@@ -83,8 +91,17 @@ process.stdout.write('Synthetic caller ready\r\n');
         });
         await expect(running.page.locator('.xterm-rows')).toContainText('Synthetic caller ready');
         const context = JSON.parse(await readFile(contextPath, 'utf8')) as {
-            endpoint: { terminalId: string };
+            endpoint: { projectId: string; terminalId: string };
         };
+        const peer = await pageRequest<{ session: { id: string } }>(
+            running.page,
+            'session.create',
+            { projectId: context.endpoint.projectId, defaultAgent: 'shell' },
+        );
+        await pageRequest(running.page, 'session.rename', {
+            sessionId: peer.session.id,
+            title: 'User peer',
+        });
         await pageRequest(running.page, 'terminal.input', {
             terminalId: context.endpoint.terminalId,
             data: 'delegate\r',
@@ -109,11 +126,18 @@ process.stdout.write('Synthetic caller ready\r\n');
                 transcriptRefused: true,
                 archived: 0,
                 unarchived: 0,
+                peerArchived: 0,
+                peerUnarchived: 0,
+                peerReArchived: 0,
             });
-        const { sessionId, delegationId } = JSON.parse(await readFile(resultPath, 'utf8')) as {
+        const { sessionId, delegationId, peerSessionId } = JSON.parse(
+            await readFile(resultPath, 'utf8'),
+        ) as {
             sessionId: string;
             delegationId: string;
+            peerSessionId: string;
         };
+        expect(peerSessionId).toBe(peer.session.id);
         // The new Session's task file names its creator and the command that reads the creator's discussion.
         const taskFile = await readFile(
             join(userData, 'delegations', delegationId, 'task.md'),
@@ -133,6 +157,9 @@ process.stdout.write('Synthetic caller ready\r\n');
         expect(
             state.sessions.find((session) => session.id === callerSessionId)?.archivedAt,
         ).toBeUndefined();
+        expect(
+            state.sessions.find((session) => session.id === peerSessionId)?.archivedAt,
+        ).toBeDefined();
 
         await pageRequest(running.page, 'session.select', { sessionId });
         await expect
