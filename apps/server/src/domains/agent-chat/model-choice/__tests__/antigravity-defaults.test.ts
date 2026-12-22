@@ -304,4 +304,227 @@ describe('Antigravity defaults', () => {
         expect((await service.read('antigravity')).models).toEqual(probedModels);
         expect(probeCalls).toBe(3);
     });
+
+    it('resolves renamed display names and raw model IDs against model.id without cross-version guessing', async () => {
+        const renamedModels: AgentChatModel[] = [
+            {
+                id: 'gemini-4-neon',
+                displayName: 'Gemini Neon',
+                efforts: ['low', 'medium', 'high', 'xhigh'],
+                defaultEffort: 'high',
+            },
+            {
+                id: 'gemini-4-carbon',
+                displayName: 'Gemini Carbon',
+                efforts: ['low', 'medium', 'high'],
+                defaultEffort: 'high',
+            },
+            {
+                id: 'gemini-pro-orchestrator-neon',
+                displayName: 'Orchestrator (Neon)',
+                efforts: [],
+            },
+            {
+                id: 'claude-opus-5-5',
+                displayName: 'Claude Opus 5.5',
+                efforts: ['low', 'medium', 'high'],
+            },
+        ];
+
+        // Legacy display names whose normalized slug still matches model.id
+        expect(antigravityChoiceFromName('Gemini 4 Neon (Medium)', renamedModels)).toEqual({
+            model: 'gemini-4-neon',
+            effort: 'medium',
+        });
+        expect(antigravityChoiceFromName('Gemini 4 Neon (XHigh)', renamedModels)).toEqual({
+            model: 'gemini-4-neon',
+            effort: 'xhigh',
+        });
+        expect(antigravityChoiceFromName('Gemini 4 Neon', renamedModels)).toEqual({
+            model: 'gemini-4-neon',
+        });
+        expect(antigravityChoiceFromName('Gemini 4 Carbon (Low)', renamedModels)).toEqual({
+            model: 'gemini-4-carbon',
+            effort: 'low',
+        });
+
+        // Raw agy models / ACP identifiers
+        expect(antigravityChoiceFromName('gemini-4-neon-medium', renamedModels)).toEqual({
+            model: 'gemini-4-neon',
+            effort: 'medium',
+        });
+        expect(antigravityChoiceFromName('gemini-4-neon:medium', renamedModels)).toEqual({
+            model: 'gemini-4-neon',
+            effort: 'medium',
+        });
+        expect(antigravityChoiceFromName('gemini-4-neon', renamedModels)).toEqual({
+            model: 'gemini-4-neon',
+        });
+        expect(antigravityChoiceFromName('gemini-pro-orchestrator-neon', renamedModels)).toEqual({
+            model: 'gemini-pro-orchestrator-neon',
+        });
+        expect(antigravityChoiceFromName('Orchestrator (Neon)', renamedModels)).toEqual({
+            model: 'gemini-pro-orchestrator-neon',
+        });
+
+        // Different version or unsupported effort never mis-matches
+        expect(antigravityChoiceFromName('Gemini 3 Neon (Medium)', renamedModels)).toEqual({});
+        expect(antigravityChoiceFromName('Gemini 4 Neon (Unsupported)', renamedModels)).toEqual({});
+        expect(antigravityChoiceFromName('Gemini 4 Carbon (XHigh)', renamedModels)).toEqual({});
+
+        // Changing only effort migrates the saved legacy display name to the current spelling
+        const path = join(await temporaryDirectory(), 'settings.json');
+        await writeFile(path, '{"model":"Gemini 4 Neon (Medium)"}');
+        await writeAntigravityFileDefaults(
+            path,
+            renamedModels,
+            ['Gemini Neon (Low)', 'Gemini Neon (Medium)', 'Gemini Neon (High)'],
+            { effort: 'low' },
+        );
+        expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({
+            model: 'Gemini Neon (Low)',
+        });
+    });
+
+    it('refreshes stale cached Antigravity display names before writing defaults after an upgrade', async () => {
+        const directory = await temporaryDirectory();
+        const stateDirectory = join(directory, '.gemini', 'antigravity-cli');
+        await mkdir(stateDirectory, { recursive: true });
+        const settingsPath = join(stateDirectory, 'settings.json');
+        await writeFile(settingsPath, JSON.stringify({ model: 'Gemini 4 Neon (Medium)' }));
+        const executable = join(directory, 'agy');
+        const rows = [
+            'gemini-4-neon-low\tGemini Neon (Low)',
+            'gemini-4-neon-medium\tGemini Neon (Medium)',
+            'gemini-4-neon-high\tGemini Neon (High)',
+        ].join(String.raw`\n`);
+        await writeFile(
+            executable,
+            `#!/bin/sh\n[ "$1" = models ] && printf 'Fetching available models...\\n${rows}\\n'\n`,
+        );
+        await chmod(executable, 0o755);
+
+        const database = new CaxriDatabase(join(directory, 'state.db'));
+        onTestFinished(() => database.close());
+        // Simulate stale app state persisted before agy dropped "4" from display names.
+        database.setAppState('agentChatModels', {
+            antigravity: [
+                {
+                    id: 'gemini-4-neon',
+                    displayName: 'Gemini 4 Neon',
+                    efforts: ['low', 'medium', 'high'],
+                    defaultEffort: 'high',
+                },
+            ],
+        });
+
+        const service = new AgentChatDefaultsService({
+            database,
+            logger: { write: vi.fn() } as unknown as StructuredLogger,
+            agentEnvironment: { homeDirectory: directory, variables: {} },
+            launchSettings: (provider) => ({
+                ...defaultAgentProviderSettings[provider].launch,
+                args: [],
+            }),
+            resolveExecutable: () => Promise.resolve(executable),
+            environment: () => Promise.resolve({}),
+        });
+
+        expect(await service.write('antigravity', { effort: 'low' })).toMatchObject({
+            provider: 'antigravity',
+            model: 'gemini-4-neon',
+            effort: 'low',
+        });
+        const written = await readFile(settingsPath, 'utf8');
+        expect(JSON.parse(written)).toEqual({
+            model: 'Gemini Neon (Low)',
+        });
+    });
+
+    it('reconciles server-side display name renames with a single agy models call and handles cold model/effort resets', async () => {
+        const directory = await temporaryDirectory();
+        const stateDirectory = join(directory, '.gemini', 'antigravity-cli');
+        await mkdir(stateDirectory, { recursive: true });
+        const settingsPath = join(stateDirectory, 'settings.json');
+        await writeFile(settingsPath, JSON.stringify({ model: 'Gemini 4 Neon (Medium)' }));
+        const callLog = join(directory, 'calls.log');
+        const executable = join(directory, 'agy');
+        const rows = [
+            'gemini-4-neon-low\tGemini Neon (Low)',
+            'gemini-4-neon-medium\tGemini Neon (Medium)',
+            'gemini-4-neon-high\tGemini Neon (High)',
+        ].join(String.raw`\n`);
+        await writeFile(
+            executable,
+            `#!/bin/sh\necho "$1" >> "${callLog}"\n[ "$1" = models ] && printf 'Fetching available models...\\n${rows}\\n'\n`,
+        );
+        await chmod(executable, 0o755);
+
+        const database = new CaxriDatabase(join(directory, 'state.db'));
+        onTestFinished(() => database.close());
+        const service = new AgentChatDefaultsService({
+            database,
+            logger: { write: vi.fn() } as unknown as StructuredLogger,
+            agentEnvironment: { homeDirectory: directory, variables: {} },
+            launchSettings: (provider) => ({
+                ...defaultAgentProviderSettings[provider].launch,
+                args: [],
+            }),
+            resolveExecutable: () => Promise.resolve(executable),
+            environment: () => Promise.resolve({}),
+        });
+
+        // In-process ACP models observed before a server-side display name rename (same binary fingerprint).
+        service.observeModels('antigravity', [
+            {
+                id: 'gemini-4-neon',
+                displayName: 'Gemini 4 Neon',
+                efforts: ['low', 'medium', 'high'],
+                defaultEffort: 'medium',
+            },
+        ]);
+
+        // Writing invokes `agy models` once, reconciles the renamed displayName, and preserves cached defaultEffort.
+        const afterEffortChange = await service.write('antigravity', { effort: 'low' });
+        expect(afterEffortChange).toMatchObject({
+            model: 'gemini-4-neon',
+            effort: 'low',
+        });
+        expect(afterEffortChange.models).toEqual([
+            {
+                id: 'gemini-4-neon',
+                displayName: 'Gemini Neon',
+                efforts: ['low', 'medium', 'high'],
+                defaultEffort: 'medium',
+            },
+        ]);
+        expect((await readFile(callLog, 'utf8')).trim().split('\n')).toEqual(['models']);
+
+        // Resetting effort (`{ effort: null }`) uses the preserved `defaultEffort` ('medium').
+        await service.write('antigravity', { effort: null });
+        const afterReset = await readFile(settingsPath, 'utf8');
+        expect(JSON.parse(afterReset)).toEqual({ model: 'Gemini Neon (Medium)' });
+
+        // Cold cache with no ACP-reported `defaultEffort`: selecting a levelled model falls back to `High`.
+        const coldDatabase = new CaxriDatabase(join(directory, 'cold.db'));
+        onTestFinished(() => coldDatabase.close());
+        await writeFile(settingsPath, '{}');
+        const coldService = new AgentChatDefaultsService({
+            database: coldDatabase,
+            logger: { write: vi.fn() } as unknown as StructuredLogger,
+            agentEnvironment: { homeDirectory: directory, variables: {} },
+            launchSettings: (provider) => ({
+                ...defaultAgentProviderSettings[provider].launch,
+                args: [],
+            }),
+            resolveExecutable: () => Promise.resolve(executable),
+            environment: () => Promise.resolve({}),
+        });
+        await coldService.write('antigravity', { model: 'gemini-4-neon' });
+        const afterColdModel = await readFile(settingsPath, 'utf8');
+        expect(JSON.parse(afterColdModel)).toEqual({ model: 'Gemini Neon (High)' });
+        await coldService.write('antigravity', { effort: null });
+        const afterColdReset = await readFile(settingsPath, 'utf8');
+        expect(JSON.parse(afterColdReset)).toEqual({ model: 'Gemini Neon (High)' });
+    });
 });

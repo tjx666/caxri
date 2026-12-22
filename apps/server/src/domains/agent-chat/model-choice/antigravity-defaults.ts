@@ -58,24 +58,65 @@ async function readSettings(path: string): Promise<Json> {
     return parsed;
 }
 
+const EFFORT_ORDER = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
+const LEVELLED_NAME_PATTERN = /^(.+\S)\s+\(([^()]+)\)$/u;
+const ID_EFFORT_SUFFIX_PATTERN = /^(.+)[-:](none|low|medium|high|xhigh|max)$/iu;
+
+function normalizeModelSlug(value: string): string {
+    return value
+        .trim()
+        .toLowerCase()
+        .replaceAll(/[^a-z0-9]+/gu, '-')
+        .replaceAll(/^-+|-+$/gu, '');
+}
+
+function findModelEffort(model: AgentChatModel, effort: string): string | undefined {
+    const lowered = effort.toLowerCase();
+    return model.efforts.find((candidate) => candidate.toLowerCase() === lowered);
+}
+
 /**
- * The Chat model and effort an `agy` model name stands for, matched against the models a Chat listed: the name itself
- * (`Claude Sonnet 4.6 (Thinking)`), or a model's name with one of its levels (`Gemini 3.8 Flash (High)`). A name no
- * listed model matches is not a choice the Chat can apply.
+ * The Chat model and effort an `agy` model name stands for, matched against the models a Chat listed: first by display
+ * name (`Claude Sonnet 4.6 (Thinking)`) or display name with one of its levels (`Gemini Neon (High)`), then by model ID
+ * or a normalized slug against `model.id` so a saved display name from an older `agy` release (`Gemini 4 Neon (Medium)`
+ * -> `gemini-4-neon`) or a raw `agy models` identifier (`gemini-4-neon-medium`) still resolves. A name no listed model
+ * matches is not a choice the Chat can apply.
  */
 export function antigravityChoiceFromName(
     name: string | undefined,
     models: readonly AgentChatModel[],
 ): AgentChatDefaultChoice {
-    if (!name) return {};
-    const lowered = name.toLowerCase();
+    const trimmed = name?.trim();
+    if (!trimmed) return {};
+    const lowered = trimmed.toLowerCase();
     for (const model of models) {
-        if (model.displayName === name) return { model: model.id };
+        if (model.displayName.toLowerCase() === lowered) return { model: model.id };
         const effort = model.efforts.find(
             (candidate) =>
                 `${model.displayName} (${levelName(candidate)})`.toLowerCase() === lowered,
         );
         if (effort) return { model: model.id, effort };
+    }
+    for (const model of models) {
+        if (model.id.toLowerCase() === lowered) return { model: model.id };
+    }
+    const split = LEVELLED_NAME_PATTERN.exec(trimmed) ?? ID_EFFORT_SUFFIX_PATTERN.exec(trimmed);
+    if (split?.[1] && split[2]) {
+        const baseSlug = normalizeModelSlug(split[1]);
+        const rawEffort = split[2];
+        if (baseSlug) {
+            for (const model of models) {
+                if (normalizeModelSlug(model.id) !== baseSlug) continue;
+                const effort = findModelEffort(model, rawEffort);
+                if (effort) return { model: model.id, effort };
+            }
+        }
+    }
+    const fullSlug = normalizeModelSlug(trimmed);
+    if (fullSlug) {
+        for (const model of models) {
+            if (normalizeModelSlug(model.id) === fullSlug) return { model: model.id };
+        }
     }
     return {};
 }
@@ -112,9 +153,6 @@ export async function readAntigravityFileDefaults(
     return antigravityChoiceFromName(typeof model === 'string' ? model : undefined, models);
 }
 
-const EFFORT_SUFFIXES = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
-const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'];
-
 /**
  * Parses `agy models` stdout (`<id>\t<displayName>` rows) into grouped Chat models. Levelled rows such as
  * `gemini-4-neon-high\tGemini 4 Neon (High)` fold into one `gemini-4-neon` model with its supported efforts; unlevelled
@@ -128,14 +166,9 @@ export function parseAntigravityModelsOutput(stdout: string): AgentChatModel[] {
         const id = rawLine.slice(0, tabIndex).trim();
         const displayName = rawLine.slice(tabIndex + 1).trim();
         if (!id || !displayName) continue;
-        const suffixMatch = /^(.+)-(low|medium|high|xhigh|max)$/u.exec(id);
-        const levelMatch = /^(.+\S)\s+\(([^()]+)\)$/u.exec(displayName);
-        if (
-            suffixMatch &&
-            levelMatch &&
-            EFFORT_SUFFIXES.has(suffixMatch[2]) &&
-            levelMatch[2].toLowerCase() === suffixMatch[2]
-        ) {
+        const suffixMatch = /^(.+)-(none|low|medium|high|xhigh|max)$/u.exec(id);
+        const levelMatch = LEVELLED_NAME_PATTERN.exec(displayName);
+        if (suffixMatch && levelMatch && levelMatch[2].toLowerCase() === suffixMatch[2]) {
             const baseId = suffixMatch[1];
             const baseName = levelMatch[1].trim();
             const existing = grouped.get(baseId);
@@ -152,33 +185,61 @@ export function parseAntigravityModelsOutput(stdout: string): AgentChatModel[] {
     }));
 }
 
+interface AntigravityModelCatalog {
+    models: AgentChatModel[];
+    names: string[];
+}
+
+function parseAntigravityModelNames(stdout: string): string[] {
+    return stripVTControlCharacters(stdout)
+        .split('\n')
+        .map((line) => line.split('\t', 2)[1]?.trim())
+        .filter((name): name is string => Boolean(name));
+}
+
+/**
+ * Keeps each model's ACP-reported `defaultEffort` across `agy models` refreshes whenever the refreshed model still
+ * accepts that effort (`agy models` lists levels without marking the default).
+ */
+export function preserveAntigravityDefaultEfforts(
+    probed: readonly AgentChatModel[],
+    cached: readonly AgentChatModel[],
+): AgentChatModel[] {
+    const defaultEfforts = new Map(
+        cached
+            .filter((model) => model.defaultEffort !== undefined)
+            .map((model) => [model.id, model.defaultEffort] as const),
+    );
+    return probed.map((model) => {
+        const defaultEffort = defaultEfforts.get(model.id);
+        if (!defaultEffort || model.defaultEffort !== undefined) return model;
+        if (!new Set(model.efforts).has(defaultEffort)) return model;
+        return { ...model, defaultEffort };
+    });
+}
+
+/**
+ * Queries `agy models` once and returns both the grouped Chat models and the exact display names `agy` accepts in its
+ * settings file.
+ */
+export async function listAntigravityCatalog(executable: string): Promise<AntigravityModelCatalog> {
+    const { stdout } = await runExternalCommand(executable, ['models'], {
+        env: ANTIGRAVITY_HELPER_ENVIRONMENT,
+        timeout: 20_000,
+        maxBuffer: 256 * 1024,
+    });
+    return {
+        models: parseAntigravityModelsOutput(stdout),
+        names: parseAntigravityModelNames(stdout),
+    };
+}
+
 /**
  * Lists Antigravity's available Chat models by running `agy models`, so Settings can refresh after an `agy` upgrade
  * without waiting for a new Chat session.
  */
 export async function listAntigravityModels(executable: string): Promise<AgentChatModel[]> {
-    const { stdout } = await runExternalCommand(executable, ['models'], {
-        env: ANTIGRAVITY_HELPER_ENVIRONMENT,
-        timeout: 20_000,
-        maxBuffer: 256 * 1024,
-    });
-    return parseAntigravityModelsOutput(stdout);
-}
-
-/**
- * The names `agy models` lists, one `<id>\t<name>` row per model after a progress line. They are the only spellings
- * `agy` accepts in its settings file.
- */
-export async function listAntigravityModelNames(executable: string): Promise<string[]> {
-    const { stdout } = await runExternalCommand(executable, ['models'], {
-        env: ANTIGRAVITY_HELPER_ENVIRONMENT,
-        timeout: 20_000,
-        maxBuffer: 256 * 1024,
-    });
-    return stripVTControlCharacters(stdout)
-        .split('\n')
-        .map((line) => line.split('\t', 2)[1]?.trim())
-        .filter((name): name is string => Boolean(name));
+    return (await listAntigravityCatalog(executable)).models;
 }
 
 /**
@@ -210,11 +271,21 @@ export async function writeAntigravityFileDefaults(
             (change.effort === undefined ? current.effort : (change.effort ?? undefined)) ??
             model.defaultEffort;
         const listedByLower = new Map(names.map((entry) => [entry.toLowerCase(), entry] as const));
+        const effortSet = new Set(model.efforts);
         const levelled =
-            effort && model.efforts.includes(effort)
+            effort && effortSet.has(effort)
                 ? `${model.displayName} (${levelName(effort)})`
                 : undefined;
-        const name = [levelled, model.displayName]
+        // When no valid effort is resolved (e.g. cold `agy models` catalog without `defaultEffort` or `{ effort: null }`),
+        // prefer plain `displayName` for unlevelled models, then fall back to a listed level (`high` first).
+        const fallbackLevels =
+            levelled === undefined
+                ? [
+                      ...(effortSet.has('high') ? ['high'] : []),
+                      ...model.efforts.filter((candidate) => candidate !== 'high'),
+                  ].map((candidate) => `${model.displayName} (${levelName(candidate)})`)
+                : [];
+        const name = [levelled, model.displayName, ...fallbackLevels]
             .map((candidate) =>
                 candidate === undefined ? undefined : listedByLower.get(candidate.toLowerCase()),
             )
