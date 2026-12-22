@@ -20,8 +20,9 @@ import { resolveTerminalExecutable } from '../../terminal';
 import {
     antigravityDefaultOverrides,
     antigravityLaunchDefaults,
-    listAntigravityModelNames,
+    listAntigravityCatalog,
     listAntigravityModels,
+    preserveAntigravityDefaultEfforts,
     readAntigravityFileDefaults,
     writeAntigravityFileDefaults,
 } from './antigravity-defaults';
@@ -209,14 +210,63 @@ export class AgentChatDefaultsService {
                 executable,
             );
             if (probed.length > 0) {
-                this.observeModels('antigravity', probed);
+                const merged = preserveAntigravityDefaultEfforts(probed, cached);
+                this.observeModels('antigravity', merged);
                 if (fingerprint !== undefined) this.antigravityBinaryFingerprint = fingerprint;
-                return probed;
+                return merged;
             }
         } catch {
             // Keep the last cached models and leave the fingerprint unset so the next read can retry.
         }
         return cached;
+    }
+
+    /**
+     * Reconciles a live `agy models` catalog fetched during `write` with the cached catalog so a server-side display
+     * name rename (same binary fingerprint) or a binary upgrade updates cached names while preserving ACP-observed
+     * `defaultEffort` metadata and avoiding a second `agy models` invocation.
+     */
+    private reconcileAntigravityCatalog(
+        live: readonly AgentChatModel[],
+        fingerprint: string | undefined,
+    ): AgentChatModel[] {
+        const cached = this.cachedModels('antigravity');
+        const isNeedsFullRefresh =
+            cached.length === 0 ||
+            (!this.antigravityObservedInProcess &&
+                (fingerprint === undefined || fingerprint !== this.antigravityBinaryFingerprint)) ||
+            (this.antigravityBinaryFingerprint !== undefined &&
+                fingerprint !== undefined &&
+                fingerprint !== this.antigravityBinaryFingerprint);
+        if (isNeedsFullRefresh && live.length > 0) {
+            const merged = preserveAntigravityDefaultEfforts(live, cached);
+            this.observeModels('antigravity', merged);
+            if (fingerprint !== undefined) this.antigravityBinaryFingerprint = fingerprint;
+            return merged;
+        }
+        if (fingerprint !== undefined && this.antigravityBinaryFingerprint === undefined)
+            this.antigravityBinaryFingerprint = fingerprint;
+        if (live.length === 0) return cached;
+        const liveById = new Map(live.map((model) => [model.id, model] as const));
+        const updated = cached.map((model) => {
+            const current = liveById.get(model.id);
+            if (!current) return model;
+            const efforts = current.efforts.length > 0 ? current.efforts : model.efforts;
+            const defaultEffort =
+                model.defaultEffort && efforts.includes(model.defaultEffort)
+                    ? model.defaultEffort
+                    : undefined;
+            const next: AgentChatModel = {
+                ...model,
+                displayName: current.displayName,
+                efforts,
+            };
+            if (defaultEffort) next.defaultEffort = defaultEffort;
+            else delete next.defaultEffort;
+            return next;
+        });
+        this.observeModels('antigravity', updated);
+        return updated;
     }
 
     private async codexContext(): Promise<CodexDefaultsContext> {
@@ -287,14 +337,20 @@ export class AgentChatDefaultsService {
                     this.cachedModels('claude'),
                     change,
                 );
-            else if (provider === 'antigravity')
+            else if (provider === 'antigravity') {
+                const executable = await this.executable('antigravity');
+                const [catalog, fingerprint] = await Promise.all([
+                    listAntigravityCatalog(executable),
+                    (this.options.antigravity?.fingerprint ?? binaryFingerprint)(executable),
+                ]);
+                const models = this.reconcileAntigravityCatalog(catalog.models, fingerprint);
                 await writeAntigravityFileDefaults(
                     antigravitySettingsPath(this.options.agentEnvironment),
-                    this.cachedModels('antigravity'),
-                    await listAntigravityModelNames(await this.executable('antigravity')),
+                    models,
+                    catalog.names,
                     change,
                 );
-            else
+            } else
                 await (this.options.codex?.write ?? writeCodexDefaults)(await this.codexContext(), {
                     model: change.model,
                     effort: change.effort,
