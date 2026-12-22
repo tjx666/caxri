@@ -33,6 +33,7 @@
         "node-pty": "^1.1.0",
         "plist": "^5.0.0",
         "semver": "catalog:",
+        "smol-toml": "^1.9.1",
         "ws": "catalog:",
         "yaml": "^2.9.1",
         "zod": "catalog:"

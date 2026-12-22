@@ -127,6 +127,12 @@ export interface AgentLowCostGenerationContext {
 export interface AgentProviderLowCostGenerationContext extends AgentLowCostGenerationContext {
     environment: AgentEnvironment;
     executable: string;
+    /**
+     * The provider's configured launch arguments (Settings → Agent → Launch arguments). A provider whose isolated
+     * generation command would otherwise miss the user's model routing (Codex `-c model_provider=...`) reads them so
+     * the title is generated through the same account as the conversation.
+     */
+    launchArguments?: readonly string[];
     version: string;
 }
 

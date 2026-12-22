@@ -92,7 +92,8 @@ function createCliAdapter(
         }),
         ...(providerDescriptor.generateTitle && {
             async generateTitle(context: AgentLowCostGenerationContext): Promise<string> {
-                const executable = await discoverExecutable(provider, launchSettings().executable);
+                const launch = launchSettings();
+                const executable = await discoverExecutable(provider, launch.executable);
                 const version = executable ? await readVersion(provider, executable) : undefined;
                 if (!executable || !version)
                     throw new CaxriError('UNAVAILABLE', 'Title generation is unavailable');
@@ -100,6 +101,7 @@ function createCliAdapter(
                     ...context,
                     environment,
                     executable,
+                    launchArguments: launch.args,
                     version,
                 });
             },
