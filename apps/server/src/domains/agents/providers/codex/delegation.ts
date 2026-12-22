@@ -18,6 +18,32 @@ const booleanFlags = new Set([
     '--dangerously-bypass-approvals-and-sandbox',
 ]);
 
+const reasoningEffortOverride =
+    /^model_reasoning_effort=(?:low|medium|high|xhigh|max|ultra|"(?:low|medium|high|xhigh|max|ultra)")$/u;
+/**
+ * Selects a `[model_providers.<id>]` entry from the user's own Codex config: it changes which endpoint serves the
+ * model, not the child's authority, hooks, or completion evidence.
+ */
+const modelProviderOverride = /^model_provider=(?:[\w-]+|"[\w-]+")$/u;
+
+/**
+ * Returns each `-c`/`--config` value in launch order.
+ */
+function configOverrides(launchArguments: readonly string[]): string[] {
+    const arguments_ = expandLaunchArguments(launchArguments);
+    const values: string[] = [];
+    for (let index = 0; index < arguments_.length; index++) {
+        const flag = arguments_[index].split('=', 1)[0];
+        if (flag !== '-c' && flag !== '--config') continue;
+        values.push(
+            arguments_[index].includes('=')
+                ? arguments_[index].slice(flag.length + 1)
+                : (arguments_[++index] ?? ''),
+        );
+    }
+    return values;
+}
+
 function object(value: unknown): Record<string, unknown> | undefined {
     return value && typeof value === 'object' && !Array.isArray(value)
         ? (value as Record<string, unknown>)
@@ -133,27 +159,22 @@ export const codexDelegationAdapter: AgentDelegationAdapter = {
     createSessionId: () => {},
     validateLaunch: (launch) => {
         validateDelegationArguments(launch, valueFlags, booleanFlags);
-        const arguments_ = expandLaunchArguments(launch.args);
-        for (let index = 0; index < arguments_.length; index++) {
-            const argument = arguments_[index];
-            const flag = argument.split('=', 1)[0];
-            if (flag !== '-c' && flag !== '--config') continue;
-            const value = argument.includes('=')
-                ? argument.slice(flag.length + 1)
-                : arguments_[++index];
-            if (
-                !/^model_reasoning_effort=(?:low|medium|high|xhigh|max|ultra|"(?:low|medium|high|xhigh|max|ultra)")$/u.test(
-                    value,
-                )
-            )
+        for (const value of configOverrides(launch.args))
+            if (!reasoningEffortOverride.test(value) && !modelProviderOverride.test(value))
                 throw new CaxriError(
                     'CONFLICT',
-                    'Only model reasoning effort may be configured for delegation',
+                    'Only model reasoning effort and model provider may be configured for delegation',
                 );
-        }
     },
+    /**
+     * A preset or `--type` replaces the model and effort, but the user's `model_provider` routing stays: dropping it
+     * silently moves the child onto the ChatGPT login, which may be out of quota while the caller's relay still works.
+     */
     selectLaunch: (launch, selection) =>
         replaceDelegationArguments(launch, new Set(['--model', '-c', '--config']), [
+            ...configOverrides(launch.args).flatMap((value) =>
+                modelProviderOverride.test(value) ? ['-c', value] : [],
+            ),
             ...(selection.model ? ['--model', selection.model] : []),
             ...(selection.effort
                 ? ['-c', `model_reasoning_effort=${JSON.stringify(selection.effort)}`]

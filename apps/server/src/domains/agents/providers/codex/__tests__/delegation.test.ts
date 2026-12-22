@@ -170,6 +170,38 @@ describe('Codex delegation launch ownership', () => {
                 ).toThrow();
         },
     );
+    it('keeps the configured model provider when a preset replaces model and effort', () => {
+        const launch = {
+            executable: 'codex',
+            args: [
+                '--dangerously-bypass-approvals-and-sandbox',
+                '-c',
+                'model_provider=relay',
+                '--config=model_reasoning_effort="low"',
+            ],
+        };
+        expect(() => codexDelegationAdapter.validateLaunch(launch)).not.toThrow();
+        expect(
+            codexDelegationAdapter.selectLaunch(launch, {
+                provider: 'codex',
+                model: 'gpt-5.5',
+                effort: 'high',
+            }).args,
+        ).toEqual([
+            '--dangerously-bypass-approvals-and-sandbox',
+            '-c',
+            'model_provider=relay',
+            '--model',
+            'gpt-5.5',
+            '-c',
+            'model_reasoning_effort="high"',
+        ]);
+        const validate = (value: string) => () =>
+            codexDelegationAdapter.validateLaunch({ executable: 'codex', args: ['-c', value] });
+        expect(validate('model_provider="relay"')).not.toThrow();
+        expect(validate('model_provider=relay\nhooks.enabled=false')).toThrow();
+        expect(validate('model_providers.relay.base_url="https://example.com"')).toThrow();
+    });
     it('preserves the existing explicitly configured bypass without adding one', () => {
         const launch = {
             executable: 'codex',
