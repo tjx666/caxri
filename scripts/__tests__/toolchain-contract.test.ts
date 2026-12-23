@@ -402,4 +402,25 @@ describe('toolchain contract', () => {
             await rm(workspace, { force: true, recursive: true });
         }
     });
+
+    it('reads the exact Bun version from .bun-version in the Relay Docker build', async () => {
+        const bunVersion = (
+            await readFile(new URL('../../.bun-version', import.meta.url), 'utf8')
+        ).trim();
+        const relayDockerfile = await readFile(
+            new URL('../../apps/relay/Dockerfile', import.meta.url),
+            'utf8',
+        );
+        const relayDockerignore = await readFile(
+            new URL('../../apps/relay/Dockerfile.dockerignore', import.meta.url),
+            'utf8',
+        );
+
+        expect(bunVersion).toMatch(/^\d+\.\d+\.\d+$/u);
+        expect(relayDockerfile).toContain('COPY mise.toml .bun-version ./');
+        expect(relayDockerfile).toContain(String.raw`bun_version="$(tr -d '\r\n' < .bun-version)"`);
+        expect(relayDockerfile).toContain('"bun@$bun_version"');
+        expect(relayDockerfile).not.toMatch(/bun@\d/u);
+        expect(relayDockerignore.split(/\r?\n/u)).toContain('!.bun-version');
+    });
 });
