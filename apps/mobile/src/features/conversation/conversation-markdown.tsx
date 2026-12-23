@@ -8,6 +8,7 @@ import {
     fileReferenceTarget,
     proseFileReferences,
 } from '@caxri/markdown/file-reference';
+import { webLinkTarget } from '@caxri/markdown/prose-web-links';
 import type { ASTNode, RenderRules } from '@ronradtke/react-native-markdown-display';
 import Markdown from '@ronradtke/react-native-markdown-display';
 
@@ -406,18 +407,30 @@ export const ConversationMarkdown = memo(
                         </Text>
                     );
                 },
-                // Inline code that reads as a path (`src/a.ts:12`) is a tap away from the file it names.
-                code_inline: (node, _children, _parents, styles, inheritedStyles) => {
-                    const file = onOpenFile ? fileReferenceTarget(node.content) : undefined;
+                // Inline code that reads as a web URL (`https://...`) or path (`src/a.ts:12`) is a tap away from opening it.
+                code_inline: (node, _children, parents, styles, inheritedStyles) => {
+                    const isInsideLink = parents.some((parent) => parent.type === 'link');
+                    const href = isInsideLink ? undefined : webLinkTarget(node.content);
+                    const file =
+                        !isInsideLink && !href && onOpenFile
+                            ? fileReferenceTarget(node.content)
+                            : undefined;
+                    const isLink = Boolean(href ?? file);
                     return (
                         <Text
-                            accessibilityRole={file ? 'link' : undefined}
+                            accessibilityRole={isLink ? 'link' : undefined}
                             key={node.key}
-                            onPress={file && onOpenFile ? () => onOpenFile(file) : undefined}
+                            onPress={
+                                href
+                                    ? () => onLinkPress(href)
+                                    : file && onOpenFile
+                                      ? () => onOpenFile(file)
+                                      : undefined
+                            }
                             style={[
                                 inheritedStyles as TextStyle,
                                 styles.code_inline,
-                                file && fileStyle,
+                                isLink && fileStyle,
                             ]}
                         >
                             {node.content}

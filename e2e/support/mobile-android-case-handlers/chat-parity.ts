@@ -1,4 +1,7 @@
-import { executeMobileChatBareLinkScenario } from '../mobile-agent-chat-bare-link-scenario';
+import {
+    executeMobileChatBareLinkScenario,
+    executeMobileChatCodeLinkScenario,
+} from '../mobile-agent-chat-bare-link-scenario';
 import { executeMobileChatComposerImagesScenario } from '../mobile-agent-chat-composer-images-scenario';
 import { executeMobileChatComposerImeScenario } from '../mobile-agent-chat-composer-ime-scenario';
 import { executeMobileChatComposerMarkdownScenario } from '../mobile-agent-chat-composer-markdown-scenario';
@@ -19,6 +22,7 @@ export const handlers = {
     'MOB-CHAT-FILE-CHIP-01': executeMobileChatFileChipScenario,
     'MOB-CHAT-FILE-LINK-01': executeMobileChatFileLinkScenario,
     'MOB-CHAT-BARE-LINK-01': executeMobileChatBareLinkScenario,
+    'MOB-CHAT-CODE-LINK-01': executeMobileChatCodeLinkScenario,
     'MOB-CHAT-USER-LINK-01': executeMobileChatUserLinkScenario,
     'MOB-CHAT-USER-MARKDOWN-01': executeMobileChatUserMarkdownScenario,
     'MOB-CHAT-QUESTION-MARKDOWN-01': executeMobileChatQuestionMarkdownScenario,

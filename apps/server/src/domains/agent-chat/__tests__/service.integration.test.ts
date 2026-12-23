@@ -249,6 +249,16 @@ describe('AgentChatService with a fake Codex app-server', () => {
         });
     });
 
+    it('answers weblink code with the named page in backticks before a CJK full stop', async () => {
+        const { service, terminal, until } = await fixture();
+        await service.send(terminal.id, { text: 'weblink code http://10.0.2.2:8123/page' });
+        const done = await until((snapshot) => snapshot.turns.at(-1)?.status === 'completed');
+        expect(done.items.at(-1)).toMatchObject({
+            type: 'agentMessage',
+            text: `\`http://10.0.2.2:8123/page\`${FAKE_CODEX_BARE_LINK_SUFFIX}`,
+        });
+    });
+
     it('holds a quiet thought before the longstream reply, which an interrupt ends', async () => {
         const { service, terminal, until } = await fixture();
         await service.send(terminal.id, { text: 'longstream' });

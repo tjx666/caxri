@@ -52,11 +52,21 @@ describe('agentChatReferenceUrls', () => {
                     streaming: true,
                 },
             },
+            {
+                kind: 'item',
+                item: {
+                    id: 'a3',
+                    type: 'agentMessage',
+                    text: 'Backticked `https://github.com/acme/app/pull/99`.',
+                    streaming: false,
+                },
+            },
         ];
         expect(agentChatReferenceUrls(entries)).toEqual([
             'https://github.com/acme/app/issues/7',
             'https://github.com/acme/app/pull/12',
             'https://github.com/acme/app/pull/12',
+            'https://github.com/acme/app/pull/99',
         ]);
     });
 });

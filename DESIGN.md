@@ -1569,7 +1569,10 @@ between its images and its bubble as 28px round `--elevated` chips (glyph and na
 tooltip); clicking one opens the folder in Finder or reveals the file there. A web link leads with the site's favicon (the
 GitHub mark for GitHub, a globe when there is none, fading in only on first load), underlined only
 on hover; hovering it opens a 320px card naming the host with an Open action, then where the
-link leads (`owner/repo · #N` beside a pull request, issue, or discussion glyph for GitHub). A user
+link leads (`owner/repo · #N` beside a pull request, issue, or discussion glyph for GitHub). Inline
+code whose entire content is an `http(s)://` URL keeps its `--elevated` monospace chip and wears the
+same web-link treatment (site favicon, `--accent` color, underline on hover, hover card, and
+right-click menu). A user
 message that starts with a skill (`$name`) or command (`/name`) shows it as an `--accent` chip;
 clicking the chip opens a popover with that skill's rendered Markdown. A `/new-session` message is a card in the bubble's
 place: an `--accent` `MessageSquareShare` chip reading `New Session`, then the user's note (or a

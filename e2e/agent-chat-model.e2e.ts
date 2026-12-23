@@ -125,13 +125,22 @@ test('a Codex Chat switches its model, effort, and Fast mode and shows the conte
         await message.press('Enter');
         const guide = chat.getByRole('button', { name: 'the Markdown guide' });
         const faq = chat.getByRole('button', { name: 'https://example.com/faq' });
+        const codeDocumentation = chat.getByRole('button', { name: 'https://example.com/docs' });
         const issue = chat.getByRole('button', { name: 'the tracking issue' });
         await expect(guide).toBeVisible();
         await expect(faq).toBeVisible();
+        await expect(codeDocumentation).toBeVisible();
         // Both link forms lead with an icon kept out of the accessible name: GitHub's mark, else the site's icon or a globe.
         await expect(issue.locator('[data-link-icon="github"]')).toBeVisible();
         await expect(guide.locator('[data-link-icon]')).toHaveCount(1);
         await expect(faq.locator('[data-link-icon]')).toHaveCount(1);
+        await expect(codeDocumentation.locator('[data-link-icon]')).toHaveCount(1);
+        // Backtick-wrapped HTTP(S) URLs open the same hover card with the full address and an Open action.
+        await codeDocumentation.hover();
+        const linkCard = page.getByText('https://example.com/docs').last();
+        await expect(linkCard).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Open', exact: true })).toBeVisible();
+        await page.mouse.move(0, 0);
         await expect(strip.locator('[data-agent-chat-composer-strip-row]')).toBeHidden();
         await page.screenshot({ path: testInfo.outputPath('codex-chat-markdown.png') });
         // A quote offers Copy on hover, the way a code block does.

@@ -61,6 +61,27 @@ describe('conversationUserText', () => {
             },
         ]);
     });
+
+    it('hides backticks around a URL and keeps the code style on the link segment', () => {
+        const user = conversationUserText('open `https://a.dev/x`');
+        expect(user.kind === 'plain' ? user.blocks : []).toEqual([
+            {
+                runs: [
+                    { kind: 'text', styles: [], text: 'open ' },
+                    {
+                        kind: 'segment',
+                        segment: {
+                            kind: 'url',
+                            from: 6,
+                            text: 'https://a.dev/x',
+                            url: 'https://a.dev/x',
+                        },
+                        styles: ['code'],
+                    },
+                ],
+            },
+        ]);
+    });
 });
 
 describe('conversationUserListLine', () => {

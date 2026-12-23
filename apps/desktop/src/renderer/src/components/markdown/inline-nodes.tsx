@@ -24,7 +24,15 @@ export function InlineNodes({ nodes }: { nodes: readonly MarkdownInline[] }) {
 
 function InlineCode({ node }: { node: Extract<MarkdownInline, { type: 'code' }> }) {
     const { t } = useTranslation();
-    const { onOpenFile, onOpenFileInBrowser, onRevealFile, skills, variant } = useMarkdownContext();
+    const {
+        onOpenFile,
+        onOpenFileInBrowser,
+        onOpenUrl,
+        onRevealFile,
+        referenceTerminalId,
+        skills,
+        variant,
+    } = useMarkdownContext();
     /**
      * A transcript sits on the pane background, where a `--surface` chip reads as a hole; the lifted `--elevated` chip
      * matches how the Codex app sets code apart in its Dracula transcript. Compact hover cards already sit on
@@ -34,7 +42,7 @@ function InlineCode({ node }: { node: Extract<MarkdownInline, { type: 'code' }> 
         'rounded border-0 px-1 py-px font-mono text-foreground',
         variant === 'transcript' ? 'bg-elevated text-[12px]' : 'bg-surface text-[11px]',
     );
-    const { file } = node;
+    const { file, href } = node;
     /**
      * A skill name wins over a path reading: `/commit` parses as an absolute path, but next to a known skill it is the
      * invocation an Agent cites, and a skill name never carries the extension a bare file name needs.
@@ -42,6 +50,31 @@ function InlineCode({ node }: { node: Extract<MarkdownInline, { type: 'code' }> 
     const invocation = skills?.match(node.value);
     if (skills && invocation)
         return <skills.Reference className={className} code={node.value} invocation={invocation} />;
+    if (href) {
+        const summary = variant === 'transcript' ? linkSummary(href) : undefined;
+        if (summary)
+            return (
+                <WebLink
+                    className={cn(className, 'text-accent underline-offset-2 hover:underline')}
+                    href={href}
+                    referenceTerminalId={referenceTerminalId}
+                    summary={summary}
+                    onOpen={onOpenUrl}
+                >
+                    {node.value}
+                </WebLink>
+            );
+        return (
+            <Tooltip content={href}>
+                <InlineButton
+                    className={cn(className, LINK_CLASS_NAME)}
+                    onClick={() => onOpenUrl(href)}
+                >
+                    {node.value}
+                </InlineButton>
+            </Tooltip>
+        );
+    }
     if (!file || !onOpenFile) return <code className={className}>{node.value}</code>;
     /**
      * A cited path reads as code first and as a link on hover, so prose full of paths does not turn into a wall of

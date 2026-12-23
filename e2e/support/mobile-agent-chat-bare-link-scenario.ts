@@ -18,15 +18,10 @@ import { startMobileBrowserPage } from './mobile-browser-page-fixture';
  */
 const REPLY_LINE_HEIGHT_DP = 23;
 
-/**
- * `MOB-CHAT-BARE-LINK-01`: an Agent reply that writes a URL as plain text, followed directly by a CJK full stop, as
- * Desktop's Chat links it. A tap on the URL's first characters opens the page in the in-app browser, and the page's
- * fetch count proves the link stopped before the full stop: a link that swallowed it asks for another path, which the
- * page answers with a 404. Before the fix the URL rendered as plain text and the tap did nothing.
- */
-export async function executeMobileChatBareLinkScenario(
+async function executeMobileChatReplyLinkScenario(
     environment: MobileAgentScenarioEnvironment,
     artifacts: string[],
+    options: { kind: 'bare' | 'code'; screenshotName: string; linkResult: string },
 ): Promise<void> {
     const { serial } = environment;
     const page = await startMobileBrowserPage();
@@ -38,7 +33,7 @@ export async function executeMobileChatBareLinkScenario(
         if (!chat || !fixture.allowedSessionId) throw new Error('Chat fixture is unavailable');
         await tapMobileCheck(serial, `session-row-${fixture.allowedSessionId}`);
         await waitForCheck(serial, 'agent-chat-status-empty');
-        await chat.send({ text: `weblink bare ${page.url}` });
+        await chat.send({ text: `weblink ${options.kind} ${page.url}` });
         await waitForMobile(
             () => chat.read(),
             (snapshot) => agentText(snapshot).includes(page.url) && !snapshot.activeTurnId,
@@ -55,7 +50,7 @@ export async function executeMobileChatBareLinkScenario(
             15_000,
         );
         if (!paragraph) throw new Error('The reply paragraph is not on screen');
-        await capture(environment, 'bare-link-reply', artifacts);
+        await capture(environment, options.screenshotName, artifacts);
 
         const display = await mobileDisplayState(serial);
         const scale =
@@ -78,7 +73,7 @@ export async function executeMobileChatBareLinkScenario(
         await waitForCheck(serial, 'agent-chat');
 
         await finish(environment, artifacts, {
-            browser: 'opened-from-bare-url',
+            browser: options.linkResult,
             link: 'stops-before-cjk-full-stop',
             pageFetches: page.hits(),
             status: 'passed',
@@ -87,4 +82,36 @@ export async function executeMobileChatBareLinkScenario(
         await fixture?.stop();
         await page.close();
     }
+}
+
+/**
+ * `MOB-CHAT-BARE-LINK-01`: an Agent reply that writes a URL as plain text, followed directly by a CJK full stop, as
+ * Desktop's Chat links it. A tap on the URL's first characters opens the page in the in-app browser, and the page's
+ * fetch count proves the link stopped before the full stop: a link that swallowed it asks for another path, which the
+ * page answers with a 404. Before the fix the URL rendered as plain text and the tap did nothing.
+ */
+export async function executeMobileChatBareLinkScenario(
+    environment: MobileAgentScenarioEnvironment,
+    artifacts: string[],
+): Promise<void> {
+    await executeMobileChatReplyLinkScenario(environment, artifacts, {
+        kind: 'bare',
+        linkResult: 'opened-from-bare-url',
+        screenshotName: 'bare-link-reply',
+    });
+}
+
+/**
+ * `MOB-CHAT-CODE-LINK-01`: an Agent reply that wraps a URL in backticks, followed directly by a CJK full stop. A tap on
+ * the URL opens the page in the in-app browser and leaves the trailing full stop outside the request.
+ */
+export async function executeMobileChatCodeLinkScenario(
+    environment: MobileAgentScenarioEnvironment,
+    artifacts: string[],
+): Promise<void> {
+    await executeMobileChatReplyLinkScenario(environment, artifacts, {
+        kind: 'code',
+        linkResult: 'opened-from-inline-code-url',
+        screenshotName: 'code-link-reply',
+    });
 }
