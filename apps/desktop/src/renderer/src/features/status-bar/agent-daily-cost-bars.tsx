@@ -1,5 +1,10 @@
-import type { AgentProvider } from '@caxri/protocol';
-import { formatUsd } from '@caxri/protocol';
+import type { AgentProvider, UsageLimit } from '@caxri/protocol';
+import {
+    formatUsd,
+    formatWeeklyDailyTargetPercent,
+    formatWeeklyLimitPercent,
+    weeklyLimitDailyTargetPercent,
+} from '@caxri/protocol';
 
 import { Button } from '@/components/ui/button';
 import { usePolledQuery } from '@/hooks/use-polled-query';
@@ -7,7 +12,7 @@ import { usePolledQuery } from '@/hooks/use-polled-query';
 import { useTranslation } from '../../i18n';
 import { LOCAL_TIME_ZONE } from '../usage/usage-custom-range';
 import { useUsageFilterStore } from '../usage/usage-filter-store';
-import { dailyCostSeries } from './agent-usage-label';
+import { dailyCostSeries, dailyWeeklyLimitSeries } from './agent-usage-label';
 import { StatusBars } from './status-bars';
 
 /**
@@ -21,12 +26,21 @@ const REFRESH_INTERVAL_MS = 60_000;
 const DAY_BAR_WIDTH = 8;
 
 /**
- * The Agent's estimated spend per local day over the last week, today last, captioned with today's spend and the
- * busiest day. Counts every conversation of this Agent in the Usage page's remembered scope, so the bars agree with
- * that page's Activity chart. It lives inside the hover card so the report is only requested while the card is open;
+ * The Agent's trailing 7 local days in the usage hover card, today last. When the conversation has an active weekly
+ * quota window, draws each day's share of that limit with a dashed horizontal line at the window's daily average (1/7,
+ * ~14.3%), highlighting today in warning when it exceeds that pace. Otherwise charts estimated daily spend across the
+ * Usage page's remembered scope. It lives inside the hover card so the report is only requested while the card is open;
  * the TanStack cache makes the next hover instant.
  */
-export function AgentDailyCostBars({ provider }: { provider: AgentProvider }) {
+export function AgentDailyCostBars({
+    now,
+    provider,
+    weeklyWindow,
+}: {
+    now: number;
+    provider: AgentProvider;
+    weeklyWindow?: UsageLimit['windows'][number];
+}) {
     const { t } = useTranslation();
     const scope = useUsageFilterStore((state) => state.scope);
     const {
@@ -56,6 +70,44 @@ export function AgentDailyCostBars({ provider }: { provider: AgentProvider }) {
             </span>
         ) : (
             <span className="block h-6" />
+        );
+    }
+    if (weeklyWindow) {
+        const days = dailyWeeklyLimitSeries({
+            weeklyLimitActivity: report.weeklyLimitActivity,
+            provider,
+            window: weeklyWindow,
+            today: report.today,
+            now,
+        });
+        const dailyTarget = weeklyLimitDailyTargetPercent(weeklyWindow.windowMinutes);
+        const dailyTargetLabel = formatWeeklyDailyTargetPercent(dailyTarget);
+        const todayUsed = days.at(-1)?.usedPercent ?? 0;
+        return (
+            <StatusBars
+                barWidth={DAY_BAR_WIDTH}
+                bars={days.map((day, index) => ({
+                    key: day.date,
+                    label: `${day.date}: ${formatWeeklyLimitPercent(day.usedPercent)}`,
+                    tone:
+                        index === days.length - 1 && day.usedPercent > dailyTarget
+                            ? 'warning'
+                            : undefined,
+                    value: day.usedPercent,
+                }))}
+                caption={() =>
+                    t('statusBar.usage.dailyWeeklyLimitCaption', {
+                        today: formatWeeklyLimitPercent(todayUsed),
+                        daily: dailyTargetLabel,
+                    })
+                }
+                referenceLine={{
+                    label: t('statusBar.usage.dailyWeeklyLimitReference', {
+                        daily: dailyTargetLabel,
+                    }),
+                    value: dailyTarget,
+                }}
+            />
         );
     }
     const days = dailyCostSeries(report.activity, report.today);

@@ -23,13 +23,14 @@ import { ResetCreditAction } from '../usage/reset-credit/reset-credit-action';
 import { openUsagePageForTerminal } from '../usage/usage-page-request';
 import { AgentDailyCostBars } from './agent-daily-cost-bars';
 import {
+    activeWeeklyLimitWindow,
     agentUsageLabel,
     agentUsageLimitRows,
     agentUsageLimitTone,
     agentUsagePaceNote,
     agentUsageResetCreditsNote,
     agentUsageWarningReason,
-    DAILY_COST_DAYS,
+    dailyWeeklyLimitRowLabel,
 } from './agent-usage-label';
 import { useAgentUsageClock } from './hooks/use-agent-usage-clock';
 import { StatusItem } from './status-item';
@@ -85,6 +86,7 @@ export function AgentUsageStatus({ terminalId }: { terminalId: string }) {
     const isPaceDismissed = isPlanPaceDismissed(readout.limit, now);
     const limitTone = agentUsageLimitTone(readout, now, chipOptions, isPaceDismissed);
     const warningReason = agentUsageWarningReason(readout, now, chipOptions, t, isPaceDismissed);
+    const weeklyWindow = activeWeeklyLimitWindow(readout.limit, readout.models, now);
     const ariaLabel = warningReason
         ? t('statusBar.usage.ariaLabelWarning', { agent: agentName, label, reason: warningReason })
         : t('statusBar.usage.ariaLabel', { agent: agentName, label });
@@ -147,8 +149,14 @@ export function AgentUsageStatus({ terminalId }: { terminalId: string }) {
                               ]
                             : []),
                         {
-                            label: t('statusBar.usage.dailyCost', { count: DAILY_COST_DAYS }),
-                            value: <AgentDailyCostBars provider={readout.provider} />,
+                            label: dailyWeeklyLimitRowLabel(weeklyWindow, t),
+                            value: (
+                                <AgentDailyCostBars
+                                    now={now}
+                                    provider={readout.provider}
+                                    weeklyWindow={weeklyWindow}
+                                />
+                            ),
                         },
                         { label: t('statusBar.usage.models'), value: readout.models.join(', ') },
                         ...usageRows,

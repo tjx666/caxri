@@ -2,7 +2,9 @@ import type {
     AgentProvider,
     AgentUsageReadout,
     UsageLimit,
+    UsageReport,
     UsageResetCredits,
+    WeeklyLimitActivity,
 } from '@caxri/protocol';
 import { agentChatWorkflowMemberTaskId } from '@caxri/protocol';
 import { SingleFlight } from '@caxri/system';
@@ -12,10 +14,13 @@ import type { AgentEnvironment, AgentTranscriptIdentity } from '../agents';
 import { boundAgentIdentity, readClaudeSubagentToolUseId } from '../agents';
 import type { CaxriDatabase } from '../db';
 import type { UsageRecord } from './record';
+import { parseUsageRecord } from './record';
 import type { UsageTranscriptFiles } from './scanner';
 import { IncrementalUsageScan, UsageTranscriptLocator } from './scanner';
 import type { ModelPriceLookup } from './summary';
 import { summarizeUsage } from './summary';
+import type { UsageRecordContribution } from './weekly-limit-history/allocate';
+import { WeeklyLimitHistory } from './weekly-limit-history/store';
 
 const MAX_LIVE_SCANS = 32;
 
@@ -76,6 +81,7 @@ export class LiveAgentUsage {
      * {@link latestLimits} so a later transcript reading of the windows never drops them.
      */
     private readonly resetCredits = new Map<AgentProvider, UsageResetCredits>();
+    private readonly weeklyLimitHistory: WeeklyLimitHistory;
 
     constructor(
         private readonly database: CaxriDatabase,
@@ -88,6 +94,7 @@ export class LiveAgentUsage {
         private readonly onLimit?: (limit: UsageLimit) => void,
     ) {
         this.locator = new UsageTranscriptLocator(environment, new Map(), now);
+        this.weeklyLimitHistory = new WeeklyLimitHistory(database, now);
     }
 
     private async advance(
@@ -162,8 +169,37 @@ export class LiveAgentUsage {
         for (const limit of limits) {
             const latest = newerUsageLimit(this.latestLimits.get(limit.provider), limit);
             this.latestLimits.set(limit.provider, latest);
+            this.weeklyLimitHistory.observe(latest);
             this.onLimit?.(latest);
         }
+    }
+
+    /**
+     * Daily consumption shares for tracked weekly plan limits, allocating cross-day spans using the report's records
+     * (and lazily cached external records only when a span actually crosses midnight).
+     */
+    weeklyLimitsByDay(
+        report: Pick<UsageReport, 'provider' | 'timeZone' | 'today'>,
+        entries: ReadonlyArray<{ row: { provider: AgentProvider }; record?: UsageRecord }>,
+        outsideEntries?: ReadonlyArray<{ row: { provider: AgentProvider }; record?: UsageRecord }>,
+    ): WeeklyLimitActivity[] {
+        const toContribution = (entry: {
+            row: { provider: AgentProvider };
+            record?: UsageRecord;
+        }): UsageRecordContribution => ({ provider: entry.row.provider, record: entry.record });
+        return this.weeklyLimitHistory.buildActivity({
+            today: report.today,
+            timeZone: report.timeZone,
+            provider: report.provider,
+            entries: entries.map(toContribution),
+            outsideEntries: outsideEntries?.map(toContribution),
+            extraExternalEntries: () =>
+                this.database.agentSessionUsage.listExternal().map((row) => ({
+                    provider: row.provider,
+                    record: parseUsageRecord(row.usageJson),
+                })),
+            priceOf: this.priceOf,
+        });
     }
 
     /**

@@ -186,6 +186,14 @@ The phone reads the same figures through `mobile.agentChat.readUsage` (every pai
 sheet under Plan limits. That read returns the whole `terminal.agentUsage` readout, so the phone's Session usage sheet
 shows the conversation's tokens and estimated cost from it too (see [Mobile Conversation](mobile/conversation.md)).
 
+**Weekly daily-allowance chart.** When the active conversation's provider has a live weekly limit window (matched by
+model quota group for providers like Antigravity), the status bar hover card replaces the 7-day USD spend bars with each
+local day's consumed percentage of that weekly limit and draws a dashed horizontal line at the window's even daily share
+(`100 / (windowMinutes / 1440)`, so `1/7 ≈ 14.3%` for a 7-day week). Today's bar shifts to `--warning` once it exceeds
+that daily average. Server Core persists observed weekly deltas in `app_state` (`weeklyLimitHistory`, retained for 14
+days across restarts) and splits cross-day spans by hourly `costUsd` when fully priced, then `tokens` (covering unpriced
+models), and finally uniformly. Providers without a live weekly limit keep the existing 7-day estimated USD spend bars.
+
 **Pace reminder.** When a multi-day window (the weekly limit) has less left than an even pace would leave, both
 composers show a warning row above the input: `Weekly limit on track to run out: 40% left, resets in 4d 2h`. An even pace
 leaves `remaining time / window length` of the limit, so 5 of 7 days to go should leave about 71%. The row appears
