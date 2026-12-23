@@ -21,7 +21,7 @@ const ANTIGRAVITY_LOW_COST_GENERATION_MINIMUM_VERSION = '1.5.24';
  * Billed against the account's Gemini quota group, so naming never draws on the `Claude & GPT` group a Session may be
  * using for its own work.
  */
-const ANTIGRAVITY_LOW_COST_MODEL = 'gemini-4-neon-low';
+const ANTIGRAVITY_LOW_COST_MODEL = 'gemini-helium-low';
 
 /**
  * Every run's isolated folder starts with this, which is how a leftover run is recognized in `agy`'s history.

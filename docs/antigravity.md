@@ -136,7 +136,7 @@ state keeps a later probe's `agy` title from replacing it. Before naming complet
 still shows.
 
 Generation needs `agy` 1.5.24 or later. Each call runs `agy` headless
-(`--input-format stream-json --output-format stream-json`) on `gemini-4-neon-low` from a throwaway
+(`--input-format stream-json --output-format stream-json`) on `gemini-helium-low` from a throwaway
 `caxri-antigravity-text-*` folder under the system temporary directory, inside the low-cost sandbox
 that hides the Project, the global `GEMINI.md` and `AGENTS.md`, and `config/hooks.json` and
 `config/mcp_config.json`, so the user's hooks (Caxri's own Session hooks included) and MCP servers

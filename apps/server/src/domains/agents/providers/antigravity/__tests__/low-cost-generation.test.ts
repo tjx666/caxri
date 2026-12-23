@@ -129,8 +129,14 @@ process.stdin.on('end', () => {
             project: string;
         };
         expect(run.argv).toEqual(
-            expect.arrayContaining(['--input-format', 'stream-json', '--model']),
+            expect.arrayContaining([
+                '--input-format',
+                'stream-json',
+                '--model',
+                'gemini-helium-low',
+            ]),
         );
+        expect(run.argv[run.argv.indexOf('--model') + 1]).toBe('gemini-helium-low');
         expect(run.argv.join(' ')).not.toContain('session title fixture');
         const message = JSON.parse(run.input) as { event: string; message: { content: string } };
         expect(message.event).toBe('user');
