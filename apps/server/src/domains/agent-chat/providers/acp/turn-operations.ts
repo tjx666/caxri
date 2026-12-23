@@ -20,6 +20,7 @@ import {
 } from '../../chat-items';
 import type { AgentChatExit, ChatLifecycleEvent, ChatProcessEnd } from '../../chat-provider';
 import { chatTextDigest } from '../../chat-turn-answer';
+import { withCacheRewriteEstimate } from '../../chat-usage';
 import type { AcpDialect } from './dialect';
 
 /**
@@ -143,7 +144,7 @@ export interface AcpTurnEnd {
     usage?: AgentChatSnapshot['usage'];
 }
 
-export function resolveAcpCompactionOutcome(
+function resolveAcpCompactionOutcome(
     dialect: Pick<AcpDialect, 'compactionUsageIsStale' | 'isNoOpCompaction'>,
     snapshot: AgentChatSnapshot,
     turnId: string,
@@ -165,7 +166,7 @@ export function resolveAcpCompactionOutcome(
  * Resolves in-band warning errors into a failed turn status and optional usage-limit metadata when the agent finished
  * `session/prompt` with `end_turn` after streaming an in-band warning chunk.
  */
-export function resolveAcpTurnOutcome(
+function resolveAcpTurnOutcome(
     dialect: Pick<AcpDialect, 'inBandTurnError' | 'usageLimitError'>,
     snapshot: AgentChatSnapshot,
     turnId: string,
@@ -186,6 +187,63 @@ export function resolveAcpTurnOutcome(
     return {
         status: 'failed',
         details: { ...details, error: inBandError, ...(usageLimit && { usageLimit }) },
+    };
+}
+
+/**
+ * Resolves a finished ACP turn's status, compaction state, and billed usage into the single {@link AcpTurnEnd} record
+ * that drives snapshot operations and lifecycle events.
+ */
+export function resolveAcpFinishedTurn(input: {
+    dialect: Pick<
+        AcpDialect,
+        'compactionUsageIsStale' | 'inBandTurnError' | 'isNoOpCompaction' | 'usageLimitError'
+    >;
+    snapshot: AgentChatSnapshot;
+    turnId: string;
+    startedAt: number;
+    isCompaction: boolean;
+    goalObjective: string | undefined;
+    status: AgentChatTurn['status'];
+    details: AcpTurnDetails;
+    readUsage: (result: unknown) => AgentChatSnapshot['usage'];
+}): {
+    end: AcpTurnEnd;
+    isCompletedCompaction: boolean;
+    isClearUsage: boolean;
+    shouldFetchUsageLimit: boolean;
+} {
+    const durationMs = Date.now() - input.startedAt;
+    const resolved = resolveAcpTurnOutcome(
+        input.dialect,
+        input.snapshot,
+        input.turnId,
+        input.status,
+        input.details,
+    );
+    const { isCompletedCompaction, isNoOpCompaction, isClearUsage } = resolveAcpCompactionOutcome(
+        input.dialect,
+        input.snapshot,
+        input.turnId,
+        input.isCompaction,
+        resolved.status,
+    );
+    const reported = isClearUsage ? undefined : input.readUsage(resolved.details.result);
+    const usage = reported && withCacheRewriteEstimate(reported, input.snapshot.model);
+    return {
+        end: {
+            ...resolved.details,
+            turnId: input.turnId,
+            status: resolved.status,
+            durationMs,
+            isCompaction: input.isCompaction && !isNoOpCompaction,
+            ...(input.goalObjective && { clearGoal: true }),
+            ...(isClearUsage && { clearUsage: true }),
+            ...(usage && { usage }),
+        },
+        isCompletedCompaction,
+        isClearUsage,
+        shouldFetchUsageLimit: Boolean(resolved.details.usageLimit && !input.details.usageLimit),
     };
 }
 
@@ -220,17 +278,19 @@ export function startedAcpTurnOperations(
 }
 
 /**
- * What ending a turn applies: its dangling items closed, an error notice carrying any used-up limit, a compaction
- * notice, and the turn's status, duration, and usage.
+ * What ending a turn applies: its dangling items closed (except `keptRunningItemIds`, whose background task outlives
+ * the turn), an error notice carrying any used-up limit, a compaction notice, and the turn's status, duration, and
+ * usage.
  */
 export function finishedTurnOperations(
     snapshot: AgentChatSnapshot,
     end: AcpTurnEnd,
+    keptRunningItemIds?: ReadonlySet<string>,
 ): AgentChatPatchOperation[] {
     const { turnId, status, durationMs, usage } = end;
     const operations: AgentChatPatchOperation[] = [];
     for (const item of snapshot.items) {
-        if (item.turnId !== turnId) continue;
+        if (item.turnId !== turnId || keptRunningItemIds?.has(item.id)) continue;
         const closed = closeDanglingItem(item);
         if (closed) operations.push({ op: 'upsertItem', item: closed });
     }

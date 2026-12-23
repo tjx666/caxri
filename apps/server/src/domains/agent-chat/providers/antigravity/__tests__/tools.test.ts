@@ -3,11 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { mapAcpPermission, mapAcpToolCall, mergeAcpToolCall } from '../../acp/items';
 import { AcpUpdates } from '../../acp/updates';
 import {
+    antigravityBackgroundTaskId,
     antigravityCommandExitCode,
     antigravityToolCallPlan,
     antigravityToolPresentation,
     isAntigravityBackgroundTaskCall,
     isAntigravityChildToolCallId,
+    isAntigravityCommandCanceledTermination,
+    isAntigravityManageTaskKill,
 } from '../tools';
 
 function call(update: Record<string, unknown>) {
@@ -252,5 +255,60 @@ describe('Antigravity child calls, update_steps, and background commands', () =>
             }),
         ).toBe(true);
         expect(isAntigravityBackgroundTaskCall(baseCall)).toBe(false);
+        expect(
+            antigravityBackgroundTaskId({
+                ...baseCall,
+                rawOutput: 'Tool is running as a background task with task id: abc/task-42',
+            }),
+        ).toBe('abc/task-42');
+    });
+
+    it('detects manage_task kill calls and canceled command termination payloads', () => {
+        expect(
+            isAntigravityManageTaskKill(
+                call({
+                    name: 'manage_task',
+                    kind: 'other',
+                    status: 'completed',
+                    rawInput: { Action: 'kill', TaskId: 'root/task-1' },
+                }),
+            ),
+        ).toBe(true);
+        expect(
+            isAntigravityManageTaskKill(
+                call({
+                    name: 'manage_task',
+                    kind: 'other',
+                    status: 'completed',
+                    rawInput: { Action: 'status', TaskId: 'root/task-1' },
+                }),
+            ),
+        ).toBe(false);
+
+        const canceled = call({
+            name: 'run_command',
+            kind: 'execute',
+            status: 'failed',
+            rawOutput: {
+                exit_code: -1,
+                output: 'Command was terminated by signal or canceled.\n',
+            },
+        });
+        expect(
+            isAntigravityCommandCanceledTermination(canceled, antigravityCommandExitCode(canceled)),
+        ).toBe(true);
+
+        const regularFailure = call({
+            name: 'run_command',
+            kind: 'execute',
+            status: 'failed',
+            rawOutput: { exit_code: 1, output: 'Command exited with code 1.' },
+        });
+        expect(
+            isAntigravityCommandCanceledTermination(
+                regularFailure,
+                antigravityCommandExitCode(regularFailure),
+            ),
+        ).toBe(false);
     });
 });

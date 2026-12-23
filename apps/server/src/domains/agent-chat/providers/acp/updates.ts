@@ -113,6 +113,11 @@ export interface AcpUpdatesHost {
      */
     onToolCall?: (call: AcpToolCall, isDeclined: boolean) => void;
     /**
+     * Live assistant text or reasoning output arrived in the active turn, indicating any earlier `in_progress` tool
+     * call has already returned control to the model. A `session/load` replay reports none.
+     */
+    onAssistantProgress?: () => void;
+    /**
      * A `usage_update`: how many tokens the conversation's context holds (`used`) out of its window (`size`). A
      * `session/load` replay reports it too, so the reopened Chat shows the context it resumed with.
      */
@@ -195,6 +200,7 @@ export class AcpUpdates {
 
     private appendStreaming(type: StreamingText['type'], delta: string): void {
         if (!delta) return;
+        if (!this.replay) this.host.onAssistantProgress?.();
         const turnId = this.currentTurnId();
         const current = this.streaming;
         if (current?.type === type && current.turnId === turnId) {

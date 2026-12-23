@@ -5,6 +5,7 @@ import type {
     AgentChatPermission,
     AgentChatPermissionMode,
     AgentChatSnapshot,
+    AgentChatTurn,
 } from '@caxri/protocol';
 import { CaxriError } from '@caxri/protocol';
 
@@ -205,6 +206,7 @@ class AntigravityChatSession extends AcpChatSession {
                     homeDirectory: options.agentEnvironment.homeDirectory,
                 }),
             }),
+            onReleaseTurnHold: (callId) => this.releaseHeldToolCall(callId),
         });
     }
 
@@ -349,10 +351,21 @@ class AntigravityChatSession extends AcpChatSession {
     }
 
     protected onToolCall(call: AcpToolCall): void {
-        this.tasks.onToolCall(call);
+        this.tasks.onToolCall(call, this.activeTurn?.id);
         // A running turn reads the quota at most once per reuse window, so the 5-hour guard can stop it at its next
         // tool call once its model group reaches the guard, before `agy` refuses the group (issue #4339).
         void this.planLimits.read().catch(() => {});
+    }
+
+    protected onAssistantProgress(): void {
+        this.tasks.onAssistantProgress();
+    }
+
+    protected backgroundedTurnItems(
+        turnId: string,
+        status: AgentChatTurn['status'],
+    ): ReadonlySet<string> {
+        return this.tasks.onTurnFinished(turnId, status);
     }
 
     protected onSessionEnded(): void {
@@ -361,6 +374,10 @@ class AntigravityChatSession extends AcpChatSession {
 
     override readTaskHistory(taskId: string): Promise<ChatTaskHistory | undefined> {
         return this.tasks.readTaskHistory(taskId);
+    }
+
+    refreshTasks(): Promise<void> {
+        return this.tasks.pollNow();
     }
 
     protected onInitialized(initialized: Record<string, unknown>): void {

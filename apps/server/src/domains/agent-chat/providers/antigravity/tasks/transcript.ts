@@ -17,6 +17,16 @@ const CONVERSATION_ID_FIELD = /"conversationId"\s*:\s*"([A-Za-z0-9][A-Za-z0-9-]{
 const IDLE_MESSAGE_PATTERN = /Subagent\s+([A-Z0-9][A-Z0-9-]{0,127})\s+has gone idle\./iu;
 const SENDER_PATTERN = /\[Message\][^\n]*\bsender=([A-Za-z0-9][A-Za-z0-9-]{0,127})(?=\s|$)/u;
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu;
+const BACKGROUND_TASK_START_PATTERN =
+    /Tool is running as a background task with task id:\s*(?:[A-Z0-9][A-Z0-9-]{0,127}\/)?(task-\d{1,12})\b/iu;
+const BACKGROUND_TASK_LOGS_PATTERN = /^Task logs are available at:/mu;
+const BACKGROUND_TASK_SETTLED_PATTERN =
+    /Task id "(?:[A-Z0-9][A-Z0-9-]{0,127}\/)?(task-\d{1,12})" (finished|was canceled|failed) with result:/iu;
+const BACKGROUND_TASK_EXITED_PATTERN = /^\s*Command exited with code (-?\d+)\b/mu;
+const BACKGROUND_TASK_DURATION_PATTERN = /^\s*Duration:\s*([0-9hms.\u{B5}u]+)\s*$/mu;
+const GO_DURATION_PART_PATTERN = /(\d+(?:\.\d+)?)(ms|[smh])/giu;
+const TASK_KEY_EXTRACT_PATTERN = /(?:^|\/)(task-\d{1,12})$/u;
+const NON_SHELL_BACKGROUND_TOOLS = new Set(['schedule', 'run_workflow']);
 
 const BASENAME_SUBJECT_KEYS = new Set(['Path', 'path', 'AbsolutePath', 'TargetFile']);
 const SUBJECT_ARGUMENT_KEYS = [
@@ -53,6 +63,29 @@ export interface TranscriptEntry {
 export type ParentTranscriptDirective =
     | { kind: 'clearPendingLabels' }
     | { kind: 'pendingLabel'; label: string; expectedStepIndex?: number }
+    | {
+          kind: 'pendingShell';
+          command: string;
+          summary?: string;
+          isDaemon: boolean;
+          expectedStepIndex?: number;
+      }
+    | { kind: 'pendingNonShellTask'; expectedStepIndex?: number }
+    | { kind: 'killShell'; taskKey: string }
+    | {
+          kind: 'shellStarted';
+          taskKey: string;
+          description?: string;
+          hasLog: boolean;
+          stepIndex?: number;
+      }
+    | {
+          kind: 'shellSettled';
+          taskKey: string;
+          status: 'completed' | 'failed' | 'stopped';
+          exitCode?: number;
+          durationMs?: number;
+      }
     | { kind: 'spawned'; id: string; stepIndex?: number }
     | { kind: 'childMessage'; id: string }
     | { kind: 'wake'; id: string }
@@ -150,6 +183,58 @@ export function parseTranscriptLine(line: string): TranscriptEntry | undefined {
     };
 }
 
+/**
+ * Extracts `task-<N>` from a full `<conversationId>/task-<N>` or bare `task-<N>` identifier.
+ */
+export function extractAntigravityTaskKey(rawTaskId: string | undefined): string | undefined {
+    if (!rawTaskId) return undefined;
+    return TASK_KEY_EXTRACT_PATTERN.exec(rawTaskId.trim())?.[1];
+}
+
+function durationUnitMs(unit: string | undefined): number {
+    switch (unit) {
+        case 'h': {
+            return 3_600_000;
+        }
+        case 'm': {
+            return 60_000;
+        }
+        case 's': {
+            return 1_000;
+        }
+        case 'ms': {
+            return 1;
+        }
+        default: {
+            return 0;
+        }
+    }
+}
+
+function parseGoDurationMs(text: string): number | undefined {
+    const line = BACKGROUND_TASK_DURATION_PATTERN.exec(text)?.[1];
+    if (!line) return undefined;
+    let totalMs = 0;
+    let isMatched = false;
+    for (const part of line.matchAll(GO_DURATION_PART_PATTERN)) {
+        const amount = Number(part[1]);
+        if (!Number.isFinite(amount) || amount < 0) continue;
+        const unit = part[2]?.toLowerCase();
+        isMatched = true;
+        totalMs += amount * durationUnitMs(unit);
+    }
+    return isMatched ? Math.round(totalMs) : undefined;
+}
+
+function extractBackgroundTaskDescription(content: string): string | undefined {
+    const start = /^Task Description:\s*/mu.exec(content);
+    if (!start) return undefined;
+    const afterLabel = content.slice(start.index + start[0].length);
+    const terminator = /\n(?:Task logs are available at:|Log output:)/u.exec(afterLabel);
+    const raw = (terminator ? afterLabel.slice(0, terminator.index) : afterLabel).trim();
+    return raw ? clip(raw, 10_000) : undefined;
+}
+
 function directiveFromParentToolCall(
     call: TranscriptToolCall,
     index: number,
@@ -157,17 +242,45 @@ function directiveFromParentToolCall(
 ): ParentTranscriptDirective | undefined {
     const arguments_ = call.args;
     if (!arguments_) return undefined;
+    const expectedStepIndex = stepIndex === undefined ? undefined : stepIndex + 1 + index;
     if (call.name === 'invoke_subagent') {
         const label =
             unquoteTranscriptArgument(arguments_.Role).trim() ||
             unquoteTranscriptArgument(arguments_.TypeName).trim() ||
             'Subagent';
-        const expectedStepIndex = stepIndex === undefined ? undefined : stepIndex + 1 + index;
         return {
             kind: 'pendingLabel',
             label,
             ...(expectedStepIndex !== undefined && { expectedStepIndex }),
         };
+    }
+    if (call.name === 'run_command') {
+        const command = unquoteTranscriptArgument(arguments_.CommandLine).trim();
+        const summary = unquoteTranscriptArgument(arguments_.toolSummary).trim();
+        const rawDaemon = arguments_.IsDaemon;
+        const isDaemon =
+            rawDaemon === true || unquoteTranscriptArgument(rawDaemon).trim() === 'true';
+        return {
+            kind: 'pendingShell',
+            command,
+            ...(summary && { summary }),
+            isDaemon,
+            ...(expectedStepIndex !== undefined && { expectedStepIndex }),
+        };
+    }
+    if (call.name && NON_SHELL_BACKGROUND_TOOLS.has(call.name)) {
+        return {
+            kind: 'pendingNonShellTask',
+            ...(expectedStepIndex !== undefined && { expectedStepIndex }),
+        };
+    }
+    if (call.name === 'manage_task') {
+        const action = unquoteTranscriptArgument(arguments_.Action).trim().toLowerCase();
+        if (action === 'kill') {
+            const taskKey = extractAntigravityTaskKey(unquoteTranscriptArgument(arguments_.TaskId));
+            return taskKey ? { kind: 'killShell', taskKey } : undefined;
+        }
+        return undefined;
     }
     if (call.name === 'send_message') {
         const recipient = unquoteTranscriptArgument(arguments_.Recipient).trim();
@@ -192,7 +305,7 @@ function directiveFromParentToolCall(
 }
 
 /**
- * Extracts subagent lifecycle directives from one parent-session transcript entry.
+ * Extracts subagent and background-shell lifecycle directives from one parent-session transcript entry.
  */
 export function parseParentTranscriptEntry(entry: TranscriptEntry): ParentTranscriptDirective[] {
     if (entry.type === 'USER_INPUT') return [{ kind: 'clearPendingLabels' }];
@@ -218,6 +331,18 @@ export function parseParentTranscriptEntry(entry: TranscriptEntry): ParentTransc
                 id,
                 ...(entry.stepIndex !== undefined && { stepIndex: entry.stepIndex }),
             });
+            return directives;
+        }
+        const taskStart = BACKGROUND_TASK_START_PATTERN.exec(content);
+        if (taskStart?.[1]) {
+            const description = extractBackgroundTaskDescription(content);
+            directives.push({
+                kind: 'shellStarted',
+                taskKey: taskStart[1],
+                ...(description && { description }),
+                hasLog: BACKGROUND_TASK_LOGS_PATTERN.test(content),
+                ...(entry.stepIndex !== undefined && { stepIndex: entry.stepIndex }),
+            });
         }
         return directives;
     }
@@ -232,6 +357,35 @@ export function parseParentTranscriptEntry(entry: TranscriptEntry): ParentTransc
         ) {
             directives.push({ kind: 'stopAll' });
         } else {
+            const settledTask = BACKGROUND_TASK_SETTLED_PATTERN.exec(content);
+            if (settledTask?.[1] && settledTask[2]) {
+                const taskKey = settledTask[1];
+                const verb = settledTask[2].toLowerCase();
+                const exitMatch = BACKGROUND_TASK_EXITED_PATTERN.exec(content)?.[1];
+                const parsedExit = exitMatch === undefined ? undefined : Number(exitMatch);
+                const exitCode =
+                    parsedExit !== undefined && Number.isSafeInteger(parsedExit)
+                        ? parsedExit
+                        : undefined;
+                const durationMs = parseGoDurationMs(content);
+                const isCanceled =
+                    verb === 'was canceled' ||
+                    content.includes('Tool execution was canceled') ||
+                    content.includes('Command was terminated by signal or canceled.');
+                const status: 'completed' | 'failed' | 'stopped' = isCanceled
+                    ? 'stopped'
+                    : verb === 'failed' || (exitCode !== undefined && exitCode !== 0)
+                      ? 'failed'
+                      : 'completed';
+                directives.push({
+                    kind: 'shellSettled',
+                    taskKey,
+                    status,
+                    ...(exitCode !== undefined && { exitCode }),
+                    ...(durationMs !== undefined && { durationMs }),
+                });
+                return directives;
+            }
             const senderId = SENDER_PATTERN.exec(content)?.[1];
             if (senderId && senderId.toLowerCase() !== 'system')
                 directives.push({ kind: 'childMessage', id: senderId });
