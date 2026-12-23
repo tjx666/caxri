@@ -20,7 +20,7 @@ import { isMissingRepoRoot, MissingRepoRootCache } from './missing-root-cache';
 import { measureWorkingTreeLineStats, WORKING_TREE_NUMSTAT_ARGUMENTS } from './numstat';
 import { registerGitProjection } from './projection';
 import { sharedGitRequest } from './request-signal';
-import { ApprovedRootRealpaths } from './roots/approved-root-realpaths';
+import { ApprovedRootRealpaths, approvedRootsKey } from './roots/approved-root-realpaths';
 import type { RepoStatus } from './status';
 import { loadDetachedHead, parseGitStatus, RepoStatusStore } from './status';
 import { GitSummaryTelemetry } from './summary-telemetry';
@@ -387,7 +387,7 @@ export class GitRepoService {
         topologyGeneration: number,
         topologyWorktreeRoots: ReadonlySet<string>,
     ): Promise<RepoRoot[]> {
-        const approvedKey = [...approvedRoots].toSorted((a, b) => a.localeCompare(b)).join('\0');
+        const approvedKey = approvedRootsKey(approvedRoots);
         const discovered = await Promise.all(
             parents.map(async (parent) => {
                 const parentGeneration = this.statuses.generation(parent.rootPath);

@@ -49,6 +49,9 @@ describe('Project hiding', () => {
         );
         expect(database.listVisibleProjects().map(({ id }) => id)).toEqual([keeper.id]);
         expect(database.listVisibleSessions().map(({ id }) => id)).toEqual([keeperSession.id]);
+        expect(database.listWorkSummaryRows().sessions.map(({ id }) => id)).toEqual([
+            keeperSession.id,
+        ]);
         expect(database.getProject(project.id)?.hiddenAt).toBe(42);
         expect(database.listSessions(project.id)).toHaveLength(2);
     });

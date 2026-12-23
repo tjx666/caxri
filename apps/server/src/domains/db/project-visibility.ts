@@ -74,12 +74,7 @@ export function listVisibleProjects(database: CaxriDatabaseConnection): ProjectR
  * pull-request lookup, CLI queries) reads this instead of the full Session list.
  */
 export function listVisibleSessions(database: CaxriDatabaseConnection): SessionRecord[] {
-    const excludedProjectIds = new Set(
-        database.projects
-            .list()
-            .filter((project) => project.hiddenAt !== undefined)
-            .map((project) => project.id),
-    );
+    const excludedProjectIds = new Set(database.projects.listHiddenIds());
     const botProjectId = caxriBotProjectId(database);
     if (botProjectId) excludedProjectIds.add(botProjectId);
     const sessions = database.sessions.list();
@@ -166,12 +161,7 @@ export function listWorkSummaryRows(database: CaxriDatabaseConnection): {
     sessions: SessionRecord[];
     terminals: TerminalRecord[];
 } {
-    const excludedProjectIds = new Set(
-        database.projects
-            .list()
-            .filter((project) => project.hiddenAt !== undefined)
-            .map((project) => project.id),
-    );
+    const excludedProjectIds = new Set(database.projects.listHiddenIds());
     const botProjectId = caxriBotProjectId(database);
     if (botProjectId) excludedProjectIds.add(botProjectId);
     const rows = database.db

@@ -27,7 +27,20 @@ function isSameSummary(left: TerminalSubagentSummary, right: TerminalSubagentSum
  * Pure CRUD for `agent_chat_subagents`: the persisted subagent summaries the sidebar lists without starting a provider.
  */
 export class AgentChatSubagentsModel {
+    private listUnarchivedStatement?: ReturnType<AgentChatSubagentsModel['prepareListUnarchived']>;
+
     constructor(private readonly database: CaxriDrizzleDatabase) {}
+
+    private prepareListUnarchived() {
+        return this.database
+            .select({ subagent: agentChatSubagents })
+            .from(agentChatSubagents)
+            .innerJoin(terminals, eq(terminals.id, agentChatSubagents.terminalId))
+            .innerJoin(sessions, eq(sessions.id, terminals.sessionId))
+            .where(isNull(sessions.archivedAt))
+            .orderBy(asc(agentChatSubagents.terminalId), asc(agentChatSubagents.startedAt))
+            .prepare();
+    }
 
     list(terminalId: string): TerminalSubagentSummary[] {
         return this.database
@@ -49,16 +62,8 @@ export class AgentChatSubagentsModel {
      */
     listUnarchivedByTerminal(): Map<string, TerminalSubagentSummary[]> {
         const byTerminal = new Map<string, TerminalSubagentSummary[]>();
-        const rows = this.database
-            .select({ subagent: agentChatSubagents })
-            .from(agentChatSubagents)
-            .innerJoin(terminals, eq(terminals.id, agentChatSubagents.terminalId))
-            .innerJoin(sessions, eq(sessions.id, terminals.sessionId))
-            .where(isNull(sessions.archivedAt))
-            .orderBy(asc(agentChatSubagents.terminalId), asc(agentChatSubagents.startedAt))
-            .all()
-            .map(({ subagent }) => subagent);
-        for (const row of rows) {
+        this.listUnarchivedStatement ??= this.prepareListUnarchived();
+        for (const { subagent: row } of this.listUnarchivedStatement.all()) {
             const summaries = byTerminal.get(row.terminalId);
             if (summaries) summaries.push(toSummary(row));
             else byTerminal.set(row.terminalId, [toSummary(row)]);

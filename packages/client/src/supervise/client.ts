@@ -159,63 +159,88 @@ export class ServerClient {
         }
     }
 
+    private handleReplyEnvelope(reply: {
+        id: string | null;
+        ok: boolean;
+        result?: unknown;
+        error?: Parameters<typeof fromWireError>[0];
+    }): void {
+        if (!reply.id) throw new Error('Reply is missing its request ID');
+        const pending = this.pending.get(reply.id);
+        if (!pending) return;
+        clearTimeout(pending.timer);
+        this.pending.delete(reply.id);
+        if (reply.ok) pending.resolve(pending.parse(reply.result));
+        else pending.reject(fromWireError(reply.error));
+    }
+
     private receive(message: string): void {
         try {
             const raw = JSON.parse(message) as unknown;
-            const renewed = localServerLeaseRenewedSchema.safeParse(raw);
-            const revoked = localServerDesktopLeaseRevokedSchema.safeParse(raw);
-            const event = localServerEventSchema.safeParse(raw);
-            const streamTicket = localServerStreamTicketReplySchema.safeParse(raw);
-            if (streamTicket.success) {
-                const pending = this.pending.get(streamTicket.data.id);
-                if (pending) {
-                    clearTimeout(pending.timer);
-                    this.pending.delete(streamTicket.data.id);
-                    if (streamTicket.data.ok)
-                        pending.resolve(pending.parse(streamTicket.data.grant));
-                    else pending.reject(fromWireError(streamTicket.data.error));
+            if (typeof raw !== 'object' || raw === null) throw new Error('Unexpected Server frame');
+            const frameType = (raw as { type?: unknown }).type;
+            if (typeof frameType !== 'string') throw new Error('Unexpected Server frame type');
+            switch (frameType) {
+                case 'stream-ticket.reply': {
+                    const streamTicket = localServerStreamTicketReplySchema.parse(raw);
+                    const pending = this.pending.get(streamTicket.id);
+                    if (pending) {
+                        clearTimeout(pending.timer);
+                        this.pending.delete(streamTicket.id);
+                        if (streamTicket.ok) pending.resolve(pending.parse(streamTicket.grant));
+                        else pending.reject(fromWireError(streamTicket.error));
+                    }
+                    return;
                 }
-            } else if (renewed.success) {
-                if (
-                    !this.desktopLease ||
-                    renewed.data.lease.desktopId !== this.desktopLease.desktopId ||
-                    renewed.data.lease.generation !== this.desktopLease.generation
-                )
-                    throw new Error('Desktop lease renewal does not match this connection');
-                this.desktopLease = renewed.data.lease;
-            } else if (revoked.success) {
-                if (!this.desktopLease || revoked.data.generation !== this.desktopLease.generation)
-                    throw new Error('Desktop lease revocation does not match this connection');
-                this.closeReason = revoked.data.reason;
-                this.failPending();
-                this.socket.close(1000);
-                return;
-            } else if (event.success) {
-                notifyListenersThenRethrow(this.eventListeners, event.data.event);
-            } else {
-                const desktopCommand = localServerDesktopCommandSchema.safeParse(raw);
-                if (desktopCommand.success) {
+                case 'desktop-lease.renewed': {
+                    const renewed = localServerLeaseRenewedSchema.parse(raw);
+                    if (
+                        !this.desktopLease ||
+                        renewed.lease.desktopId !== this.desktopLease.desktopId ||
+                        renewed.lease.generation !== this.desktopLease.generation
+                    )
+                        throw new Error('Desktop lease renewal does not match this connection');
+                    this.desktopLease = renewed.lease;
+                    return;
+                }
+                case 'desktop-lease.revoked': {
+                    const revoked = localServerDesktopLeaseRevokedSchema.parse(raw);
+                    if (!this.desktopLease || revoked.generation !== this.desktopLease.generation)
+                        throw new Error('Desktop lease revocation does not match this connection');
+                    this.closeReason = revoked.reason;
+                    this.failPending();
+                    this.socket.close(1000);
+                    return;
+                }
+                case 'event': {
+                    const event = localServerEventSchema.parse(raw);
+                    notifyListenersThenRethrow(this.eventListeners, event.event);
+                    return;
+                }
+                case 'desktop-command': {
+                    const desktopCommand = localServerDesktopCommandSchema.parse(raw);
                     // `receive` is a synchronous socket data handler; the reply is written
                     // asynchronously from within `handleDesktopCommand` itself, so this call is
                     // intentionally fire-and-forget here.
-                    void this.handleDesktopCommand(desktopCommand.data);
+                    void this.handleDesktopCommand(desktopCommand);
                     return;
                 }
-                const runtimeReply = localServerDesktopOperationReplySchema.safeParse(raw);
-                const targetReply = localServerDesktopTargetReplySchema.safeParse(raw);
-                const { reply } = runtimeReply.success
-                    ? runtimeReply.data
-                    : targetReply.success
-                      ? targetReply.data
-                      : localServerReplySchema.parse(raw);
-                if (!reply.id) throw new Error('Reply is missing its request ID');
-                const pending = this.pending.get(reply.id);
-                if (pending) {
-                    clearTimeout(pending.timer);
-                    this.pending.delete(reply.id);
-                    if (reply.ok) pending.resolve(pending.parse(reply.result));
-                    else pending.reject(fromWireError(reply.error));
+                case 'desktop-runtime-reply': {
+                    this.handleReplyEnvelope(
+                        localServerDesktopOperationReplySchema.parse(raw).reply,
+                    );
+                    return;
                 }
+                case 'desktop-target.reply': {
+                    this.handleReplyEnvelope(localServerDesktopTargetReplySchema.parse(raw).reply);
+                    return;
+                }
+                case 'reply': {
+                    this.handleReplyEnvelope(localServerReplySchema.parse(raw).reply);
+                    return;
+                }
+                default:
+                    throw new Error('Unexpected Server frame type');
             }
         } catch {
             this.closeTransport();

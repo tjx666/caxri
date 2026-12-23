@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { CaxriRequest } from '../registry/methods.js';
+import type { CaxriMethod, CaxriRequest } from '../registry/methods.js';
 import { commandRecoveryFor, methods } from '../registry/methods.js';
 import type {
     DurableCommandReceiptStore,
@@ -42,6 +42,12 @@ export interface CommandAdapter {
         invocation: CommandInvocation,
     ): unknown;
     isAvailable?(): boolean;
+    /**
+     * Declares that the adapter already validated returned payloads against the protocol schema (or names the subset of
+     * methods whose producer constructs trusted, already-validated shapes). Methods declaring `projectResult` are still
+     * projected and validated.
+     */
+    readonly validatesResult?: boolean | ReadonlySet<CaxriMethod>;
 }
 
 export interface CommandDispatcherOptions {
@@ -123,15 +129,26 @@ function isAdapterAvailable(owner: CommandOwner, options: CommandDispatcherOptio
     return Boolean(adapter && adapter.isAvailable?.() !== false);
 }
 
+function isResultPrevalidated(adapter: CommandAdapter, method: CaxriMethod): boolean {
+    if (typeof adapter.validatesResult === 'boolean') return adapter.validatesResult;
+    return Boolean(adapter.validatesResult?.has(method));
+}
+
 function successfulReply(
     id: string,
     request: CaxriRequest,
     context: CommandExecutionContext,
     result: unknown,
+    isPrevalidated: boolean,
 ): CommandReplyEnvelope {
     const spec: MethodSpec = methods[request.method];
     const projected = spec.projectResult ? spec.projectResult(result, context.principal) : result;
-    return reply(id, parseCaxriResult(request.method, projected));
+    return reply(
+        id,
+        isPrevalidated && !spec.projectResult
+            ? projected
+            : parseCaxriResult(request.method, projected),
+    );
 }
 
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
@@ -240,24 +257,28 @@ export function createCommandDispatcher(options: CommandDispatcherOptions): Comm
         id: string,
         request: CaxriRequest,
         context: CommandExecutionContext,
-        persistDurableResult?: (result: unknown) => void,
+        persistDurableResult?: (result: unknown, isPrevalidated: boolean) => void,
     ): Promise<CommandReplyEnvelope> {
         const spec: MethodSpec = methods[request.method];
         if (!hasRequiredCapabilities(context, spec.requiredCapabilities))
             throw new CaxriError('FORBIDDEN', `Missing capability for ${request.method}`);
         const adapter = adapterFor(spec.owner, options);
+        const isPrevalidated = isResultPrevalidated(adapter, request.method);
         const result = await adapter.invoke(request, context, {
-            ...(persistDurableResult && { persistDurableResult }),
+            ...(persistDurableResult && {
+                persistDurableResult: (value: unknown) =>
+                    persistDurableResult(value, isPrevalidated),
+            }),
             requestId: id,
         });
-        return successfulReply(id, request, context, result);
+        return successfulReply(id, request, context, result, isPrevalidated);
     }
 
     async function executeSafely(
         id: string,
         request: CaxriRequest,
         context: CommandExecutionContext,
-        persistDurableResult?: (result: unknown) => void,
+        persistDurableResult?: (result: unknown, isPrevalidated: boolean) => void,
     ): Promise<CommandReplyEnvelope> {
         try {
             return await execute(id, request, context, persistDurableResult);
@@ -349,13 +370,14 @@ export function createCommandDispatcher(options: CommandDispatcherOptions): Comm
                         storedDuringExecution: boolean;
                     } = { storedDuringExecution: false };
                     const persistDurableResult = isDurable
-                        ? (result: unknown): void => {
+                        ? (result: unknown, isPrevalidated: boolean): void => {
                               const connection = context.connection!;
                               const commandReply = successfulReply(
                                   envelope.id,
                                   request,
                                   context,
                                   result,
+                                  isPrevalidated,
                               );
                               const storeStartedAt = performance.now();
                               try {

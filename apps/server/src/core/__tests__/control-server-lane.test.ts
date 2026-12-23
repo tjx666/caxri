@@ -306,7 +306,7 @@ const expectedLanes: Record<string, ControlLane> = {
     'session.markDone': 'ordered',
     'session.markDoneMany': 'ordered',
     'usage.dismissNotice': 'ordered',
-    'session.refreshDeliveryOnFocus': 'ordered',
+    'session.refreshDeliveryOnFocus': 'self-serialized',
     'session.reopenConversation': 'ordered',
     'session.reorder': 'ordered',
     'session.reorderPinned': 'ordered',

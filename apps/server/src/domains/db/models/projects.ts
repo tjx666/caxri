@@ -14,7 +14,7 @@ import {
     projectChatDefaultsSchema,
     projectIconSchema,
 } from '@caxri/protocol';
-import { asc, eq, sql } from 'drizzle-orm';
+import { asc, eq, isNotNull, sql } from 'drizzle-orm';
 
 import type { CaxriDrizzleDatabase } from '../connection';
 import { projects } from '../schema';
@@ -23,6 +23,7 @@ import { projects } from '../schema';
  * The stored Chat defaults, or none when the JSON is missing, empty, or from a shape this build does not read.
  */
 function chatDefaults(value: unknown): ProjectChatDefaults | undefined {
+    if (value === null || value === undefined) return undefined;
     const parsed = projectChatDefaultsSchema.safeParse(value);
     return parsed.success && Object.keys(parsed.data).length > 0 ? parsed.data : undefined;
 }
@@ -49,6 +50,8 @@ function projectRecord(row: typeof projects.$inferSelect): ProjectRecord {
  */
 export class ProjectsModel {
     private listStatement?: ReturnType<ProjectsModel['prepareList']>;
+    private hiddenIdsStatement?: ReturnType<ProjectsModel['prepareHiddenIds']>;
+    private rootPathsStatement?: ReturnType<ProjectsModel['prepareRootPaths']>;
 
     constructor(private readonly database: CaxriDrizzleDatabase) {}
 
@@ -60,6 +63,18 @@ export class ProjectsModel {
             .prepare();
     }
 
+    private prepareHiddenIds() {
+        return this.database
+            .select({ id: projects.id })
+            .from(projects)
+            .where(isNotNull(projects.hiddenAt))
+            .prepare();
+    }
+
+    private prepareRootPaths() {
+        return this.database.select({ rootPath: projects.rootPath }).from(projects).prepare();
+    }
+
     /**
      * Every Project, in running order. The statement is prepared once: this is read on each Git summary, Workbench Root
      * resolution, and work summary, and rebuilding the Drizzle query tree on every call (about 2,000 Projects, several
@@ -68,6 +83,22 @@ export class ProjectsModel {
     list(): ProjectRecord[] {
         this.listStatement ??= this.prepareList();
         return this.listStatement.all().map(projectRecord);
+    }
+
+    /**
+     * IDs of hidden Projects only, avoiding loading and mapping every Project record on hot visibility reads.
+     */
+    listHiddenIds(): string[] {
+        this.hiddenIdsStatement ??= this.prepareHiddenIds();
+        return this.hiddenIdsStatement.all().map((row) => row.id);
+    }
+
+    /**
+     * Every durable Project root path, avoiding mapping full Project records on every Git summary.
+     */
+    listRootPaths(): string[] {
+        this.rootPathsStatement ??= this.prepareRootPaths();
+        return this.rootPathsStatement.all().map((row) => row.rootPath);
     }
 
     get(id: string): ProjectRecord | undefined {

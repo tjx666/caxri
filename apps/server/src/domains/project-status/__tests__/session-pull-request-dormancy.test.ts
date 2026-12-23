@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ExternalStatusCliError } from '../../external-status/index';
-import { harness, pullRequestJson, session } from './session-pull-requests.fixture';
+import { gitSummary, harness, pullRequestJson, session } from './session-pull-requests.fixture';
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -74,6 +74,64 @@ describe('SessionPullRequestService dormant Sessions', () => {
         now += DAY_MS;
         await service.refresh();
         expect(ghCalls()).toBeGreaterThan(afterFirstSweep);
+    });
+
+    it('re-checks a dormant Session with no PR or a closed PR only once a day', async () => {
+        let now = 2 * DAY_MS;
+        const { runner, service } = await harness({
+            sessions: [
+                session({ id: 'no-pr', sessionActivityAt: 0, lastVisitedAt: 0 }),
+                session({ id: 'closed-pr', sessionActivityAt: 0, lastVisitedAt: 0 }),
+            ],
+            summary: (sessionId) =>
+                Promise.resolve(
+                    gitSummary(sessionId === 'closed-pr' ? 'feat/closed' : 'feat/none'),
+                ),
+            now: () => now,
+            gh: (arguments_) => {
+                if (arguments_[1] === 'list')
+                    return Promise.resolve(
+                        arguments_.some((argument) => argument === '--head=feat/closed')
+                            ? JSON.stringify([{ number: 9, state: 'CLOSED' }])
+                            : '[]',
+                    );
+                return Promise.resolve(pullRequestJson({ number: 9, state: 'CLOSED' }));
+            },
+        });
+        const ghCalls = () => runner.mock.calls.filter(([command]) => command === 'gh').length;
+
+        await service.refresh();
+        expect(service.snapshot().pullRequests['closed-pr']?.state).toBe('closed');
+        expect(service.snapshot().pullRequests['no-pr']).toBeUndefined();
+        const afterFirstSweep = ghCalls();
+        expect(afterFirstSweep).toBeGreaterThan(0);
+
+        now += 3 * 60 * 60_000;
+        await service.refresh();
+        expect(ghCalls()).toBe(afterFirstSweep);
+
+        now += DAY_MS;
+        await service.refresh();
+        expect(ghCalls()).toBeGreaterThan(afterFirstSweep);
+    });
+
+    it('does not trigger a background refresh from snapshot() when only deferred dormant Sessions expired', async () => {
+        let now = 2 * DAY_MS;
+        const { runner, service } = await harness({
+            sessions: [session({ sessionActivityAt: 0, lastVisitedAt: 0 })],
+            now: () => now,
+            gh: () => Promise.resolve('[]'),
+        });
+        const ghCalls = () => runner.mock.calls.filter(([command]) => command === 'gh').length;
+
+        await service.refresh();
+        const afterFirstSweep = ghCalls();
+
+        // Past the 5-minute missing TTL, but still inside the 24-hour dormant deferral.
+        now += 10 * 60_000;
+        service.snapshot();
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        expect(ghCalls()).toBe(afterFirstSweep);
     });
 
     it('keeps retrying a dormant Session whose last lookup failed, and honors a forced refresh', async () => {

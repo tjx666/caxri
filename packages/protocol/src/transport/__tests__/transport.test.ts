@@ -189,6 +189,30 @@ describe('createCaxriClient', () => {
         await expect(client.request('app.health')).rejects.toBeInstanceOf(CaxriError);
     });
 
+    it('skips result validation when the caller opts out for a prevalidated bridge', async () => {
+        const client = createCaxriClient(
+            {
+                negotiate: () => Promise.reject(new Error('not exercised')),
+                request: mockRequest<'app.health'>({
+                    protocolVersion: 2,
+                    id: 'r1',
+                    ok: true,
+                    result: { ready: 'prevalidated' },
+                }),
+                requestWithId: (_requestId, method, ...arguments_) =>
+                    mockRequest<'app.health'>({
+                        protocolVersion: 2,
+                        id: 'r1',
+                        ok: true,
+                        result: { ready: 'prevalidated' },
+                    })(method, ...arguments_),
+                onEvent: () => () => {},
+            },
+            { validateResult: false },
+        );
+        await expect(client.request('app.health')).resolves.toEqual({ ready: 'prevalidated' });
+    });
+
     it('cancels a caller-owned request identity when its AbortSignal fires', async () => {
         const reply = Promise.withResolvers<MethodReply<'app.health'>>();
         let requestId = '';

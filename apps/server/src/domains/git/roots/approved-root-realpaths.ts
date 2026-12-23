@@ -55,3 +55,19 @@ export class ApprovedRootRealpaths {
         return value;
     }
 }
+
+const approvedKeyCache = new WeakMap<readonly string[], string>();
+
+/**
+ * Reuses the sorted cache key while {@link ApprovedRootRealpaths} returns the same array instance, avoiding sorting and
+ * joining thousands of worktree paths on every `git.summary`.
+ */
+export function approvedRootsKey(approvedRoots: readonly string[]): string {
+    const cached = approvedKeyCache.get(approvedRoots);
+    if (cached !== undefined) return cached;
+    const key = [...approvedRoots]
+        .toSorted((left, right) => Number(left > right) - Number(left < right))
+        .join('\0');
+    approvedKeyCache.set(approvedRoots, key);
+    return key;
+}

@@ -29,5 +29,9 @@ describe('listProjects', () => {
 
         database.deleteProject(a.id);
         expect(database.listProjects().map(({ id }) => id)).toEqual([c.id, b.id]);
+        const byPath = (left: string, right: string) => left.localeCompare(right);
+        expect(database.listProjectRootPaths().toSorted(byPath)).toEqual(
+            [roots[1], roots[2]].toSorted(byPath),
+        );
     });
 });

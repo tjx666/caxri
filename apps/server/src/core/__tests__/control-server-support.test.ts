@@ -116,6 +116,38 @@ describe('Host request log sink', () => {
         expect(writes[0]?.[2]?.fields).not.toHaveProperty('blockedByMethod');
     });
 
+    it('does not warn on long duration for non-expiring long-poll operations, but still warns on long queue wait', () => {
+        const writes: ControlRequestLogWrite[] = [];
+        const options = {
+            logger: {
+                write: (...arguments_: ControlRequestLogWrite) => writes.push(arguments_),
+            },
+            requestQueueWarnMs: 100,
+            requestTotalWarnMs: 500,
+        };
+        const context = operatorContext('profile-1');
+        const request = { id: 'wait-1', method: 'agent.delegation.wait' };
+
+        logControlRequestOutcome(
+            options,
+            request,
+            { protocolVersion: CAXRI_PROTOCOL_VERSION, id: request.id, ok: true, result: {} },
+            context,
+            performance.now() - 10_000,
+            undefined,
+        );
+        logControlRequestOutcome(
+            options,
+            { id: 'wait-2', method: 'agent.delegation.wait' },
+            { protocolVersion: CAXRI_PROTOCOL_VERSION, id: 'wait-2', ok: true, result: {} },
+            context,
+            performance.now(),
+            { enqueuedAt: performance.now() - 250, queueDepth: 2 },
+        );
+
+        expect(writes.map(([level]) => level)).toEqual(['debug', 'warn']);
+    });
+
     it('keeps successful log reads out of their own source while retaining metrics and failures', () => {
         const writes: ControlRequestLogWrite[] = [];
         const metrics: unknown[][] = [];

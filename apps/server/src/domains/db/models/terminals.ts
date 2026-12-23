@@ -91,10 +91,20 @@ function chatPermissionColumns(permission: AgentChatPermission | undefined): {
  * surviving one's index. Every caller shares this one INSERT instead of duplicating it.
  */
 export class TerminalsModel {
+    private listAllStatement?: ReturnType<TerminalsModel['prepareListAll']>;
+
     constructor(
         private readonly database: CaxriDrizzleDatabase,
         private readonly usageLedger?: Pick<AgentSessionUsageModel, 'recordBindings'>,
     ) {}
+
+    private prepareListAll() {
+        return this.database
+            .select()
+            .from(terminals)
+            .orderBy(asc(terminals.sessionId), asc(terminals.orderIndex))
+            .prepare();
+    }
 
     /**
      * `(session_id, order_index)` is unique, so it alone defines a stable order.
@@ -107,11 +117,7 @@ export class TerminalsModel {
                   .where(eq(terminals.sessionId, sessionId))
                   .orderBy(asc(terminals.orderIndex))
                   .all()
-            : this.database
-                  .select()
-                  .from(terminals)
-                  .orderBy(asc(terminals.sessionId), asc(terminals.orderIndex))
-                  .all();
+            : (this.listAllStatement ??= this.prepareListAll()).all();
         return rows.map(mapTerminal);
     }
 

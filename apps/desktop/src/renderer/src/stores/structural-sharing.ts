@@ -27,33 +27,48 @@ function elementKey(value: unknown): string | undefined {
     return undefined;
 }
 
-function mergeArray(previous: readonly unknown[], next: readonly unknown[]): unknown[] {
+function buildKeyIndex(previous: readonly unknown[]): Map<string, unknown> {
     const byKey = new Map<string, unknown>();
     for (const value of previous) {
         const key = elementKey(value);
         if (key !== undefined && !byKey.has(key)) byKey.set(key, value);
     }
+    return byKey;
+}
+
+function mergeArray(previous: readonly unknown[], next: readonly unknown[]): unknown[] {
+    let byKey: Map<string, unknown> | undefined;
     let isIdentical = previous.length === next.length;
-    const merged = next.map((value, index) => {
+    const merged: unknown[] = Array.from({ length: next.length });
+    for (const [index, value] of next.entries()) {
+        const previousAtIndex = previous[index];
         const key = elementKey(value);
-        const candidate = key !== undefined ? (byKey.get(key) ?? previous[index]) : previous[index];
+        let candidate = previousAtIndex;
+        if (key !== undefined && key !== elementKey(previousAtIndex)) {
+            byKey ??= buildKeyIndex(previous);
+            candidate = byKey.get(key) ?? previousAtIndex;
+        }
         const result = mergeStructurally(candidate, value);
-        if (result !== previous[index]) isIdentical = false;
-        return result;
-    });
+        merged[index] = result;
+        if (result !== previousAtIndex) isIdentical = false;
+    }
     return isIdentical ? (previous as unknown[]) : merged;
 }
 
 function mergeObject(previous: PlainObject, next: PlainObject): PlainObject {
-    const nextKeys = Object.keys(next);
-    let isIdentical = nextKeys.length === Object.keys(previous).length;
+    let previousKeyCount = 0;
+    for (const key in previous) if (Object.hasOwn(previous, key)) previousKeyCount += 1;
+    let nextKeyCount = 0;
+    let isIdentical = true;
     const merged: PlainObject = {};
-    for (const key of nextKeys) {
+    for (const key in next) {
+        if (!Object.hasOwn(next, key)) continue;
+        nextKeyCount += 1;
         const value = mergeStructurally(previous[key], next[key]);
         merged[key] = value;
         if (!(value === previous[key] && Object.hasOwn(previous, key))) isIdentical = false;
     }
-    return isIdentical ? previous : merged;
+    return isIdentical && nextKeyCount === previousKeyCount ? previous : merged;
 }
 
 /**
