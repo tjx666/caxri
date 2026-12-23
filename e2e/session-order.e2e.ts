@@ -93,6 +93,17 @@ test('Session dragging preserves order across restart and yields only to subsequ
                 `.terminal-pane[data-terminal-id="${terminal.id}"] .terminal-surface[data-terminal-attached="true"]`,
             ),
         ).toBeVisible();
+        // Press in the 4px trailing sliver above SessionRowActions and drag toward Beta; must not start a Session drag.
+        const alphaBox = await alphaRow.boundingBox();
+        const betaBox = await running.page.locator(`[data-session-id="${b.id}"]`).boundingBox();
+        if (!alphaBox || !betaBox) throw new Error('Session row bounds missing');
+        await running.page.mouse.move(alphaBox.x + alphaBox.width - 10, alphaBox.y + 2);
+        await running.page.mouse.down();
+        await running.page.mouse.move(betaBox.x + 40, betaBox.y + 4, { steps: 6 });
+        await expect(alphaRow).toHaveCSS('opacity', '1');
+        await expect(running.page.locator('.session-drop-marker')).toHaveCount(0);
+        await running.page.mouse.up();
+        expect(await order()).toEqual([c.id, b.id, a.id]);
         await dragEvent(running.page, a.id, 'dragstart');
         await expect(running.page.locator('.session-activity-card')).toBeHidden();
         await dragEvent(running.page, b.id, 'dragover');

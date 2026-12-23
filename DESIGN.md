@@ -592,8 +592,10 @@ at a steady reading speed and holding at the end. While a title scrolls, its lef
 text slides under it and the right fade clears once the tail shows, so text dissolves at both edges.
 Leaving restores the fade; short names remain still.
 Reduced motion keeps titles static, with the full name available in the detail card. The `--elevated`
-selected fill, not dimmed neighbors, communicates selection. Project ordering uses the whole
-Project heading as its drag source. While dragging, dim only the source group and show a 2px
+selected fill, not dimmed neighbors, communicates selection. Project ordering uses the Project heading body as its drag source, excluding its disclosure chevron
+and the trailing hover-action band beside the borderless sidebar resize seam (12px vertical hit
+band; Session rows apply the same trailing-edge guard). While dragging, dim only the source group
+and show a 2px
 `--accent` insertion line with a circular leading cap between Project groups; Session rows are
 never Project drop targets. Sessions can be dragged within their owning Project, using a 2px
 `--accent` insertion line and dimming only the dragged row. Dragging freezes the visible Session

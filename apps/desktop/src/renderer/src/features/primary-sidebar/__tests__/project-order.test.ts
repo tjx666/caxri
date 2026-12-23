@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import type { DragEvent, PointerEvent } from 'react';
+
+import { describe, expect, it, vi } from 'vitest';
 
 import {
     adjacentProjectOrder,
@@ -6,12 +8,16 @@ import {
     createLatestProjectOrderQueue,
     createProjectOrderIntentTracker,
     hasProjectDragType,
+    isSidebarRowDragOriginBlocked,
+    isSidebarRowPointerDragBlocked,
     machineProjectIndex,
     PROJECT_DRAG_TYPE,
     projectMoveBetween,
     projectOrderAfterDrop,
     projectReorderTargets,
     resolveHeldProjectOrder,
+    SIDEBAR_ROW_TRAILING_DRAG_GUARD_PX,
+    sidebarRowDragGuardProperties,
     sortByProjectOrder,
 } from '../project-order';
 
@@ -225,5 +231,172 @@ describe('held project order', () => {
             total: 3,
         });
         expect(projectMoveBetween(['a', 'b'], ['a', 'b'])).toBeUndefined();
+    });
+});
+
+describe('sidebar row drag origin guard', () => {
+    it('blocks presses inside the trailing action band and allows the row body', () => {
+        expect(
+            isSidebarRowDragOriginBlocked({
+                clientX: 280 - SIDEBAR_ROW_TRAILING_DRAG_GUARD_PX + 0.1,
+                rowRight: 280,
+                rowWidth: 272,
+            }),
+        ).toBe(true);
+        expect(
+            isSidebarRowDragOriginBlocked({
+                clientX: 280 - SIDEBAR_ROW_TRAILING_DRAG_GUARD_PX,
+                rowRight: 280,
+                rowWidth: 272,
+            }),
+        ).toBe(false);
+        // At the minimum 180px sidebar width (164px row), the row body remains draggable.
+        expect(
+            isSidebarRowDragOriginBlocked({
+                clientX: 100,
+                rowRight: 172,
+                rowWidth: 164,
+            }),
+        ).toBe(false);
+    });
+
+    it('blocks presses on excluded interactive children regardless of horizontal position', () => {
+        expect(
+            isSidebarRowDragOriginBlocked({
+                clientX: 16,
+                isInteractiveChild: true,
+                rowRight: 280,
+                rowWidth: 272,
+            }),
+        ).toBe(true);
+    });
+
+    it('keeps abnormally narrow rows draggable', () => {
+        expect(
+            isSidebarRowDragOriginBlocked({
+                clientX: 30,
+                rowRight: SIDEBAR_ROW_TRAILING_DRAG_GUARD_PX,
+                rowWidth: SIDEBAR_ROW_TRAILING_DRAG_GUARD_PX,
+            }),
+        ).toBe(false);
+    });
+
+    it('filters DOM pointer events by primary button and closest excluded child', () => {
+        class FakeElement {
+            constructor(private readonly isExcluded: boolean) {}
+
+            closest(): Element | null {
+                return this.isExcluded ? ({} as Element) : null;
+            }
+        }
+        vi.stubGlobal('Element', FakeElement);
+        try {
+            const makeRow = (isExcludedChild: boolean) => ({
+                getBoundingClientRect: () => ({ right: 280, width: 272 }) as DOMRect,
+                target: new FakeElement(isExcludedChild),
+            });
+            const excluded = makeRow(true);
+            expect(
+                isSidebarRowPointerDragBlocked(
+                    {
+                        button: 0,
+                        clientX: 20,
+                        currentTarget: excluded,
+                        target: excluded.target,
+                    },
+                    '.project-disclosure, .project-heading-actions',
+                ),
+            ).toBe(true);
+
+            const body = makeRow(false);
+            expect(
+                isSidebarRowPointerDragBlocked(
+                    {
+                        button: 2,
+                        clientX: 275,
+                        currentTarget: body,
+                        target: body.target,
+                    },
+                    '.project-disclosure, .project-heading-actions',
+                ),
+            ).toBe(false);
+            expect(
+                isSidebarRowPointerDragBlocked({
+                    button: 0,
+                    clientX: 275,
+                    currentTarget: body,
+                    target: body.target,
+                }),
+            ).toBe(true);
+            expect(
+                isSidebarRowPointerDragBlocked({
+                    button: 0,
+                    clientX: 200,
+                    currentTarget: body,
+                    target: body.target,
+                }),
+            ).toBe(false);
+
+            const onDragStart = vi.fn();
+            const onDragEnd = vi.fn();
+            const handlers = sidebarRowDragGuardProperties<HTMLElement>({
+                interactiveChildSelector: '.project-disclosure, .project-heading-actions',
+                onDragEnd,
+                onDragStart,
+            });
+            const pointerEvent = (clientX: number, target: FakeElement) =>
+                ({
+                    button: 0,
+                    clientX,
+                    currentTarget: body,
+                    target,
+                }) as unknown as PointerEvent<HTMLElement>;
+            const dragEvent = () => {
+                const preventDefault = vi.fn();
+                return {
+                    event: {
+                        currentTarget: body,
+                        preventDefault,
+                    } as unknown as DragEvent<HTMLElement>,
+                    preventDefault,
+                };
+            };
+
+            // Blocked pointerdown prevents dragstart and consumes the block once.
+            handlers.onPointerDown(pointerEvent(275, body.target));
+            const blockedDrag = dragEvent();
+            handlers.onDragStart(blockedDrag.event);
+            expect(blockedDrag.preventDefault).toHaveBeenCalledTimes(1);
+            expect(onDragStart).not.toHaveBeenCalled();
+
+            // Allowed pointerdown invokes onDragStart without preventing default.
+            handlers.onPointerDown(pointerEvent(200, body.target));
+            const allowedDrag = dragEvent();
+            handlers.onDragStart(allowedDrag.event);
+            expect(allowedDrag.preventDefault).not.toHaveBeenCalled();
+            expect(onDragStart).toHaveBeenCalledTimes(1);
+
+            // pointerup, pointercancel, and dragend clear pending blocked state.
+            handlers.onPointerDown(pointerEvent(275, body.target));
+            handlers.onPointerUp(pointerEvent(275, body.target));
+            const afterUpDrag = dragEvent();
+            handlers.onDragStart(afterUpDrag.event);
+            expect(afterUpDrag.preventDefault).not.toHaveBeenCalled();
+
+            handlers.onPointerDown(pointerEvent(275, body.target));
+            handlers.onPointerCancel(pointerEvent(275, body.target));
+            const afterCancelDrag = dragEvent();
+            handlers.onDragStart(afterCancelDrag.event);
+            expect(afterCancelDrag.preventDefault).not.toHaveBeenCalled();
+
+            handlers.onPointerDown(pointerEvent(275, body.target));
+            handlers.onDragEnd(dragEvent().event);
+            expect(onDragEnd).toHaveBeenCalledTimes(1);
+            const afterEndDrag = dragEvent();
+            handlers.onDragStart(afterEndDrag.event);
+            expect(afterEndDrag.preventDefault).not.toHaveBeenCalled();
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 });
