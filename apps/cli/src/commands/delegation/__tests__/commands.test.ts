@@ -33,7 +33,12 @@ describe('delegation CLI', () => {
                 provider,
                 prompt: 'Synthetic task',
             });
-            await expect(command.parseParams(['Synthetic task'])).rejects.toThrow(/unique/u);
+            await expect(command.parseParams(['Synthetic task'])).rejects.toThrow(
+                /Unexpected positional argument.*--prompt-file/u,
+            );
+            await expect(command.parseParams(['Synthetic task'])).rejects.not.toThrow(
+                /Synthetic task/u,
+            );
             await writeFile(path, 'a'.repeat(16_385));
             await expect(command.parseParams(tokens)).rejects.toThrow(/16 KiB/u);
         },
@@ -58,6 +63,22 @@ describe('delegation CLI', () => {
             projectId: 'project',
             type: 'review',
         });
+        const withProjectPath = await command.parseParams([
+            ...base,
+            '--project-path',
+            '../other-repo',
+        ]);
+        expect(withProjectPath).toEqual({
+            projectPath: resolve('../other-repo'),
+            newSession: true,
+            type: 'review',
+            title: 'Review the retry fix',
+            prompt: 'Synthetic task',
+        });
+        expect(withProjectPath).not.toHaveProperty('projectId');
+        await expect(
+            command.parseParams([...base, '--project', 'project', '--project-path', '/a']),
+        ).rejects.toThrow(/not both/u);
         // A user who names the Agent overrides the type's binding.
         expect(
             await command.parseParams([...base, '--provider', 'claude', '--effort', 'high']),
@@ -78,6 +99,13 @@ describe('delegation CLI', () => {
             ].map((extra) =>
                 expect(command.parseParams([...base, ...extra])).rejects.toThrow(
                     new RegExp(`remove ${extra[0]}`, 'u'),
+                ),
+            ),
+        );
+        await Promise.all(
+            ['--follow-up', '--resume', '--continue-handover'].map((flag) =>
+                expect(command.parseParams([...base, flag, 'task-1'])).rejects.toThrow(
+                    new RegExp(`remove ${flag}.*drop --type`, 'u'),
                 ),
             ),
         );
@@ -214,16 +242,135 @@ describe('delegation CLI', () => {
         await expect(command.parseParams(base)).rejects.toThrow(
             /one of --session, --new-session or --type/u,
         );
+        const followUpArguments = [
+            ...base,
+            '--new-session',
+            '--title',
+            'Fix login retry',
+            '--follow-up',
+            'task-1',
+        ];
+        await expect(command.parseParams(followUpArguments)).rejects.toMatchObject({
+            code: 'VALIDATION',
+        });
+        await expect(command.parseParams(followUpArguments)).rejects.toThrow(
+            /cannot be combined with --follow-up.*remove --follow-up/u,
+        );
+    });
+
+    it('reports specific, actionable errors for unknown, missing-value, duplicate, and invalid options', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'caxri-delegation-cli-'));
+        onTestFinished(() => rm(directory, { recursive: true, force: true }));
+        const path = join(directory, 'task.md');
+        await writeFile(path, 'Synthetic task');
+        const command = DELEGATION_COMMANDS.find(
+            (item) => item.method === 'agent.delegation.create',
+        )!;
+        const base = [
+            '--project',
+            'project',
+            '--session',
+            'session',
+            '--provider',
+            'codex',
+            '--prompt-file',
+            path,
+        ];
+        await expect(command.parseParams([...base, '--foo', 'bar'])).rejects.toMatchObject({
+            code: 'VALIDATION',
+        });
+        await expect(command.parseParams([...base, '--foo', 'bar'])).rejects.toThrow(
+            /Unknown option: --foo\. Use --type/u,
+        );
+        await expect(command.parseParams([...base, '--foo=secret'])).rejects.toThrow(
+            /Unknown option: --foo\. Use --type/u,
+        );
+        await expect(command.parseParams([...base, '--foo=secret'])).rejects.not.toThrow(/secret/u);
+        await expect(command.parseParams([...base, '- pasted secret line'])).rejects.toThrow(
+            /Unknown option \(pass options as --flag <value>/u,
+        );
+        await expect(command.parseParams([...base, '- pasted secret line'])).rejects.not.toThrow(
+            /pasted secret/u,
+        );
+        await expect(command.parseParams([...base, '--provider=secret-agent'])).rejects.toThrow(
+            /Option --provider requires a space before its value.*not --provider=<value>/u,
+        );
+        await expect(command.parseParams([...base, '--provider=secret-agent'])).rejects.not.toThrow(
+            /secret-agent/u,
+        );
+        await expect(command.parseParams([...base, '--new-session=true'])).rejects.toThrow(
+            /Option --new-session takes no value/u,
+        );
+        await expect(command.parseParams([...base, '--title'])).rejects.toMatchObject({
+            code: 'VALIDATION',
+        });
+        await expect(command.parseParams([...base, '--title'])).rejects.toThrow(
+            /Option --title requires a value\. Use --type/u,
+        );
+        await expect(command.parseParams(['--title', '--prompt-file', path])).rejects.toThrow(
+            /Option --title requires a value\. Use --type/u,
+        );
+        await expect(command.parseParams(['--type', '--title', 'Fix'])).rejects.toThrow(
+            /Option --type requires a value\. Use --type/u,
+        );
+        await expect(command.parseParams([...base, '--provider', 'claude'])).rejects.toMatchObject({
+            code: 'VALIDATION',
+        });
+        await expect(command.parseParams([...base, '--provider', 'claude'])).rejects.toThrow(
+            /Duplicate option: --provider\. Use --type/u,
+        );
         await expect(
             command.parseParams([
-                ...base,
-                '--new-session',
+                '--type',
+                'review',
+                '--type',
+                'x-search',
                 '--title',
-                'Fix login retry',
-                '--follow-up',
-                'task-1',
+                'Review',
+                '--prompt-file',
+                path,
             ]),
-        ).rejects.toThrow();
+        ).rejects.toThrow(/Duplicate option: --type\. Use --type/u);
+        await expect(
+            command.parseParams([
+                '--project',
+                'project',
+                '--session',
+                'session',
+                '--provider',
+                'codex',
+            ]),
+        ).rejects.toThrow(/Missing required option --prompt-file <path>\. Use --type/u);
+        const missingProvider = [
+            '--project',
+            'project',
+            '--session',
+            'session',
+            '--prompt-file',
+            path,
+        ];
+        await expect(command.parseParams(missingProvider)).rejects.toMatchObject({
+            code: 'VALIDATION',
+        });
+        await expect(command.parseParams(missingProvider)).rejects.toThrow(
+            /Invalid delegation options:.*Use --type/u,
+        );
+        const unknownProvider = [
+            '--project',
+            'project',
+            '--session',
+            'session',
+            '--provider',
+            'unknown-agent',
+            '--prompt-file',
+            path,
+        ];
+        await expect(command.parseParams(unknownProvider)).rejects.toMatchObject({
+            code: 'VALIDATION',
+        });
+        await expect(command.parseParams(unknownProvider)).rejects.toThrow(
+            /Invalid delegation options:.*provider/u,
+        );
     });
 
     it('maps --surface terminal to pty and refuses it on a continuation or a bad value', async () => {
@@ -293,7 +440,7 @@ describe('delegation CLI', () => {
         ).rejects.toThrow(/not both/u);
         await expect(
             command.parseParams([...base, '--session', 'session', '--project-path', '/a']),
-        ).rejects.toThrow(/only with --new-session/u);
+        ).rejects.toThrow(/only with --new-session or --type.*Use --type/u);
         await expect(command.parseParams([...base, ...fresh])).rejects.toThrow(
             /--project or --project-path/u,
         );

@@ -86,3 +86,84 @@ it('lets a granted managed Agent delegate non-interactively while retaining owne
     expect(connect).not.toHaveBeenCalled();
     expect(io.writeStderr.mock.calls.flat().join('')).toContain('--yes');
 });
+
+it('exits 2 with VALIDATION JSON for option and schema errors before connecting', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'caxri-delegation-cli-'));
+    onTestFinished(() => rm(directory, { recursive: true, force: true }));
+    const path = join(directory, 'task.md');
+    await writeFile(path, 'Synthetic task');
+    const connect = vi.fn();
+    const cases = [
+        {
+            args: [
+                '--project',
+                'p',
+                '--session',
+                's',
+                '--provider',
+                'codex',
+                '--prompt-file',
+                path,
+                '--foo',
+                'bar',
+            ],
+            pattern: /Unknown option: --foo/u,
+        },
+        {
+            args: [
+                '--project',
+                'p',
+                '--new-session',
+                '--provider',
+                'codex',
+                '--prompt-file',
+                path,
+                '--title',
+            ],
+            pattern: /Option --title requires a value/u,
+        },
+        {
+            args: [
+                '--project',
+                'p',
+                '--session',
+                's',
+                '--provider',
+                'codex',
+                '--provider',
+                'claude',
+                '--prompt-file',
+                path,
+            ],
+            pattern: /Duplicate option: --provider/u,
+        },
+        {
+            args: ['--project', 'p', '--session', 's', '--prompt-file', path],
+            pattern: /Invalid delegation options:/u,
+        },
+    ];
+    await Promise.all(
+        cases.map(async (testCase) => {
+            const stderrChunks: string[] = [];
+            const exitCode = await runCli(
+                ['agent', 'delegate', 'create', ...testCase.args, '--json'],
+                {
+                    connect,
+                    io: {
+                        stdinIsTTY: false,
+                        stdoutIsTTY: false,
+                        stderrIsTTY: false,
+                        writeStdout: vi.fn(),
+                        writeStderr: (text) => stderrChunks.push(text),
+                    },
+                    environment: {},
+                },
+            );
+            expect(exitCode).toBe(2);
+            const error = JSON.parse(stderrChunks.join('')) as { code: string; message: string };
+            expect(error.code).toBe('VALIDATION');
+            expect(error.message).toMatch(testCase.pattern);
+        }),
+    );
+    expect(connect).not.toHaveBeenCalled();
+});
