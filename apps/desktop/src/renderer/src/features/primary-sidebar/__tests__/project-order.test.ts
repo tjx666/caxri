@@ -293,7 +293,7 @@ describe('sidebar row drag origin guard', () => {
         try {
             const makeRow = (isExcludedChild: boolean) => ({
                 getBoundingClientRect: () => ({ right: 280, width: 272 }) as DOMRect,
-                target: new FakeElement(isExcludedChild),
+                target: new FakeElement(isExcludedChild) as unknown as EventTarget,
             });
             const excluded = makeRow(true);
             expect(
@@ -344,7 +344,7 @@ describe('sidebar row drag origin guard', () => {
                 onDragEnd,
                 onDragStart,
             });
-            const pointerEvent = (clientX: number, target: FakeElement) =>
+            const pointerEvent = (clientX: number, target: EventTarget) =>
                 ({
                     button: 0,
                     clientX,
