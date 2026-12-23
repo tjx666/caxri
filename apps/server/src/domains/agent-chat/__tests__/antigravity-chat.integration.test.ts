@@ -97,6 +97,27 @@ describe('AgentChatService with a fake Antigravity ACP agent', () => {
         ]);
     });
 
+    it('resolves AGY_CLI_AUTO_COMPACT_OVERRIDE into compactWindow and autoCompactThreshold', async () => {
+        const { service, terminal, until } = await fixture({
+            provider: 'antigravity',
+            environment: { AGY_CLI_AUTO_COMPACT_OVERRIDE: '250K' },
+        });
+        await until((snapshot) => snapshot.status === 'ready');
+        await service.send(terminal.id, { text: 'check compact override' });
+        const snapshot = await until(
+            (current) => current.turns.at(-1)?.status === 'completed' && !current.activeTurnId,
+        );
+        const { lastResponseAt, ...usage } = snapshot.usage ?? {};
+        expect(usage).toEqual({
+            totalTokens: 850,
+            contextWindow: 1_000_000,
+            compactWindow: 250_000,
+            autoCompactThreshold: 250_000,
+            cacheTtlMinutes: 60,
+        });
+        expect(lastResponseAt).toBeTypeOf('number');
+    });
+
     it('carries full access and the workspace options it accepts to the agent', async () => {
         const { service, terminal, until, sessionOpens } = await fixture({
             provider: 'antigravity',

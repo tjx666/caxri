@@ -217,8 +217,12 @@ names an older release, which has no ACP server to answer it.
   the Chat's record of the user's answer marks it declined.
 - Context usage is the latest `usage_update` (`used` of `size` tokens), applied as it arrives and
   after a `session/load` replay; without one it falls back to the prompt result's
-  `usage.totalTokens`. The cache notice assumes the Gemini API's default 60-minute cache lifetime,
-  an estimate.
+  `usage.totalTokens`. When `AGY_CLI_AUTO_COMPACT_OVERRIDE` is set in the launched environment
+  (unsigned token count, `K`/`M`, or `%`, honored by `agy acp` 1.5.32+), Caxri resolves it against
+  the model's context window (ignoring malformed, non-positive, or `>= contextWindow` values) and
+  populates `compactWindow` and `autoCompactThreshold` on `usage` so the context meter, 85%
+  high-context prompt, and cache-notice floor align with the override. The cache notice assumes the
+  Gemini API's default 60-minute cache lifetime, an estimate.
 - The permission level and plan mode are session modes (`default`, `accept-edits`, `auto`,
   `plan`), switched in place; full access is a launch flag and restarts. See
   [Permission level and plan mode](agent-chat.md#permission-level-and-plan-mode). In plan mode the plan arrives as a

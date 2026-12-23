@@ -153,8 +153,7 @@ The idle rule also leaves a Chat running while its idle compaction is pending
 (`ChatIdleCompaction.isPending`, see [Idle Chat compaction](session-compaction.md#idle-chat-compaction)):
 a primary Claude Code, Grok Build, or Antigravity Chat over the compaction threshold, whose
 conversation did not end with its Session's merged pull request, stays up until the compaction
-is attempted near the end of its prompt cache lifetime (minute 54 of a one-hour cache; right after the
-turn for a long Antigravity Chat) or the cache expires, and the next sweep parks it. Without that hold a suspension window shorter than 54 minutes
+is attempted near the end of its prompt cache lifetime (minute 54 of a one-hour cache) or the cache expires, and the next sweep parks it. Without that hold a suspension window shorter than 54 minutes
 stops the Chat first, and the compaction never runs, since a suspended Chat is never started for it.
 The observation lease is unaffected.
 

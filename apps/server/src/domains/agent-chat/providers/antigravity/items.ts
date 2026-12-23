@@ -164,22 +164,72 @@ export function antigravityCommands(available: unknown): AgentChatCommand[] {
  */
 const ANTIGRAVITY_CACHE_TTL_MINUTES = 60;
 
+const AUTO_COMPACT_OVERRIDE_PATTERN = /^(\d+(?:\.\d+)?|\.\d+)([km%])?$/iu;
+
+/**
+ * Resolves `AGY_CLI_AUTO_COMPACT_OVERRIDE` (honored by `agy acp` 1.5.32+) into a token threshold strictly smaller than
+ * `contextWindow`. Supports unsigned decimal counts, `K`/`M` shorthand, and `%` (matching `agy` 1.5.15+ syntax) using
+ * exact `BigInt` decimal arithmetic and flooring to avoid IEEE-754 drift (such as `0.29M`). Returns `undefined` when
+ * unset, malformed, non-positive, missing a window for `%`, or `>= contextWindow`.
+ */
+export function parseAntigravityAutoCompactOverride(
+    raw: string | undefined,
+    contextWindow: number | undefined,
+): number | undefined {
+    const trimmed = raw?.trim();
+    if (!trimmed) return undefined;
+    const match = AUTO_COMPACT_OVERRIDE_PATTERN.exec(trimmed);
+    if (!match) return undefined;
+    const numberText = match[1];
+    const dot = numberText.indexOf('.');
+    const integerPart = dot === -1 ? numberText : numberText.slice(0, dot);
+    const fractionPart = dot === -1 ? '' : numberText.slice(dot + 1);
+    const unit = match[2]?.toLowerCase();
+    const digits = BigInt(integerPart + fractionPart);
+    if (digits <= 0n) return undefined;
+    const scale = 10n ** BigInt(fractionPart.length);
+    let value: bigint;
+    if (unit === '%') {
+        if (contextWindow === undefined || !Number.isFinite(contextWindow) || contextWindow <= 0)
+            return undefined;
+        // Reject percentages over 100% (100% itself is also rejected below because it is not < contextWindow).
+        if (digits > 100n * scale) return undefined;
+        value = (digits * BigInt(Math.trunc(contextWindow))) / (100n * scale);
+    } else {
+        const multiplier = unit === 'k' ? 1_000n : unit === 'm' ? 1_000_000n : 1n;
+        value = (digits * multiplier) / scale;
+    }
+    if (value <= 0n || value > BigInt(Number.MAX_SAFE_INTEGER)) return undefined;
+    const tokens = Number(value);
+    if (contextWindow !== undefined && contextWindow > 0 && tokens >= contextWindow)
+        return undefined;
+    return tokens;
+}
+
 /**
  * Context usage: the latest `usage_update` (`context`) when `agy acp` sent one, which counts what the conversation
- * holds against the model's window, otherwise a `session/prompt` result's standard `usage.totalTokens`.
+ * holds against the model's window, otherwise a `session/prompt` result's standard `usage.totalTokens`. When
+ * `autoCompactOverride` (`AGY_CLI_AUTO_COMPACT_OVERRIDE`) resolves below the reported window, both `compactWindow` and
+ * `autoCompactThreshold` reflect it so the meter, 85% pressure warning, and cache-notice floor match `agy`.
  */
 export function antigravityUsage(
     result: unknown,
     context: { used: number; size: number } | undefined,
     respondedAt: number | null = Date.now(),
+    autoCompactOverride?: string,
 ): AgentChatSnapshot['usage'] {
     const usage = isRecord(result) && isRecord(result.usage) ? result.usage : undefined;
-    return acpUsage(
+    const base = acpUsage(
         context?.used ?? usage?.totalTokens,
         context?.size,
         ANTIGRAVITY_CACHE_TTL_MINUTES,
         respondedAt,
     );
+    if (!base) return undefined;
+    const threshold = parseAntigravityAutoCompactOverride(autoCompactOverride, base.contextWindow);
+    return threshold === undefined
+        ? base
+        : { ...base, compactWindow: threshold, autoCompactThreshold: threshold };
 }
 
 /**

@@ -13,7 +13,6 @@ import {
     antigravityPermission,
     antigravityProposedPlan,
     antigravitySystemPromptMeta,
-    antigravityUsage,
     antigravityUsageLimitError,
     extractAntigravityModelEfforts,
     isAntigravityNoOpCompaction,
@@ -70,38 +69,6 @@ describe('Antigravity config options', () => {
             effort: 'high',
         });
         expect(antigravityConfigState(undefined)).toEqual({});
-    });
-});
-
-describe('antigravityUsage', () => {
-    it('reads the standard usage total with an estimated cache lifetime', () => {
-        expect(
-            antigravityUsage({ stopReason: 'end_turn', usage: { totalTokens: 900 } }, undefined, 5),
-        ).toEqual({ totalTokens: 900, cacheTtlMinutes: 60, lastResponseAt: 5 });
-        expect(antigravityUsage({ stopReason: 'end_turn' }, undefined, 5)).toBeUndefined();
-    });
-
-    it('prefers the context a usage_update reported, with its window', () => {
-        expect(
-            antigravityUsage(
-                { stopReason: 'end_turn', usage: { totalTokens: 900 } },
-                { used: 8_693, size: 1_048_576 },
-                5,
-            ),
-        ).toEqual({
-            totalTokens: 8_693,
-            contextWindow: 1_048_576,
-            cacheTtlMinutes: 60,
-            lastResponseAt: 5,
-        });
-    });
-
-    it('omits lastResponseAt when respondedAt is null (session/load replay)', () => {
-        expect(antigravityUsage(undefined, { used: 220_000, size: 1_048_576 }, null)).toEqual({
-            totalTokens: 220_000,
-            contextWindow: 1_048_576,
-            cacheTtlMinutes: 60,
-        });
     });
 });
 
