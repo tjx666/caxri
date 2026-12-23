@@ -4,10 +4,11 @@
 
 FROM node:24-slim AS build
 WORKDIR /repo
-COPY mise.toml ./
-# mise.toml owns the pnpm version, so the image cannot drift from local and CI installs.
+COPY mise.toml .bun-version ./
+# mise.toml owns pnpm and .bun-version owns Bun, so the image cannot drift from local and CI installs.
 RUN pnpm_version="$(sed -n 's/^pnpm = "\(.*\)"$/\1/p' mise.toml)" && test -n "$pnpm_version" && \
-    npm install --global --no-fund --no-audit "pnpm@$pnpm_version" bun@1.4.4
+    bun_version="$(tr -d '\r\n' < .bun-version)" && test -n "$bun_version" && \
+    npm install --global --no-fund --no-audit "pnpm@$pnpm_version" "bun@$bun_version"
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
 COPY packages/mobile-transport/package.json ./packages/mobile-transport/
