@@ -261,6 +261,35 @@ describe('Antigravity child calls, update_steps, and background commands', () =>
                 rawOutput: 'Tool is running as a background task with task id: abc/task-42',
             }),
         ).toBe('abc/task-42');
+        expect(
+            antigravityBackgroundTaskId(
+                {
+                    ...baseCall,
+                    rawOutput:
+                        'Created At: 2026-12-23T01:00:00Z\nTool is running as a background task with task id: ROOT-1/task-42',
+                },
+                'root-1',
+            ),
+        ).toBe('ROOT-1/task-42');
+        expect(
+            isAntigravityBackgroundTaskCall(
+                {
+                    ...baseCall,
+                    rawOutput:
+                        'Command exited with code 0.\n\nCommand output:\nTool is running as a background task with task id: root-1/task-42',
+                },
+                'root-1',
+            ),
+        ).toBe(false);
+        expect(
+            antigravityBackgroundTaskId(
+                {
+                    ...baseCall,
+                    rawOutput: 'Tool is running as a background task with task id: other/task-1',
+                },
+                'root-1',
+            ),
+        ).toBeUndefined();
     });
 
     it('detects manage_task kill calls and canceled command termination payloads', () => {

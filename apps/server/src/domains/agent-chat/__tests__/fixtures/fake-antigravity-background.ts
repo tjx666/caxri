@@ -9,6 +9,7 @@ import process from 'node:process';
 export function startAntigravityBackgroundCommand(
     text: string,
     emit: (payload: Record<string, unknown>) => void,
+    sessionId?: string,
 ): void {
     const toolCallId = crypto.randomUUID();
     const isTask = text.includes('task');
@@ -30,7 +31,7 @@ export function startAntigravityBackgroundCommand(
                     type: 'content',
                     content: {
                         type: 'text',
-                        text: 'Tool is running as a background task with task id: fake/task-1',
+                        text: `Tool is running as a background task with task id: ${sessionId ?? 'fake'}/task-1`,
                     },
                 },
             ],

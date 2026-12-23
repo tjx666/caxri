@@ -12,16 +12,24 @@ import { antigravityToolName } from '../tools';
  * `AgentChatItem`s.
  */
 
-const SPAWN_RESULT_LINE = /^Created the following subagent:/mu;
+const GENERIC_HEADER_PREFIX =
+    /^(?:(?:Created|Completed) At:[^\n]*\n)*(?:A pre-tool hook changed the arguments of this tool call before it ran\.[^\n]*\n\r?\n)?/u;
+const SPAWN_RESULT_LINE = /^Created the following subagent:\r?\n/u;
 const CONVERSATION_ID_FIELD = /"conversationId"\s*:\s*"([A-Za-z0-9][A-Za-z0-9-]{0,127})"/u;
-const IDLE_MESSAGE_PATTERN = /Subagent\s+([A-Z0-9][A-Z0-9-]{0,127})\s+has gone idle\./iu;
-const SENDER_PATTERN = /\[Message\][^\n]*\bsender=([A-Za-z0-9][A-Za-z0-9-]{0,127})(?=\s|$)/u;
+const SYSTEM_MESSAGE_WRAPPER_PREFIX =
+    /^The following is a <SYSTEM_MESSAGE>[^\n]*\n\r?\n<SYSTEM_MESSAGE>\r?\n/u;
+const SYSTEM_MESSAGE_SENDER_RAW = /^\[Message\][^\n]*\bsender=(\S+)/u;
+const SYSTEM_MESSAGE_CONTENT_FIELD = /^\[Message\][^\n]*\bcontent=(.*)$/u;
+const TASK_SENDER_PATTERN = /^(?:[A-Z0-9][A-Z0-9-]{0,127}\/)?task-\d{1,12}$/iu;
+const IDLE_MESSAGE_PATTERN = /^Subagent\s+([A-Z0-9][A-Z0-9-]{0,127})\s+has gone idle\./iu;
+const SENDER_PATTERN = /^\[Message\][^\n]*\bsender=([A-Za-z0-9][A-Za-z0-9-]{0,127})(?=\s|$)/u;
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu;
 const BACKGROUND_TASK_START_PATTERN =
-    /Tool is running as a background task with task id:\s*(?:[A-Z0-9][A-Z0-9-]{0,127}\/)?(task-\d{1,12})\b/iu;
+    /^Tool is running as a background task with task id:\s*(?:([A-Z0-9][A-Z0-9-]{0,127})\/)?(task-\d{1,12})(?=\s|$)/iu;
 const BACKGROUND_TASK_LOGS_PATTERN = /^Task logs are available at:/mu;
 const BACKGROUND_TASK_SETTLED_PATTERN =
-    /Task id "(?:[A-Z0-9][A-Z0-9-]{0,127}\/)?(task-\d{1,12})" (finished|was canceled|failed) with result:/iu;
+    /^Task id "(?:([A-Z0-9][A-Z0-9-]{0,127})\/)?(task-\d{1,12})" (finished|was canceled|failed) with result:\s*$/iu;
+const COMMAND_OUTPUT_SECTION_PATTERN = /^\s*Command output:/mu;
 const BACKGROUND_TASK_EXITED_PATTERN = /^\s*Command exited with code (-?\d+)\b/mu;
 const BACKGROUND_TASK_DURATION_PATTERN = /^\s*Duration:\s*([0-9hms.\u{B5}u]+)\s*$/mu;
 const GO_DURATION_PART_PATTERN = /(\d+(?:\.\d+)?)(ms|[smh])/giu;
@@ -74,6 +82,7 @@ export type ParentTranscriptDirective =
     | { kind: 'killShell'; taskKey: string }
     | {
           kind: 'shellStarted';
+          conversationId?: string;
           taskKey: string;
           description?: string;
           hasLog: boolean;
@@ -81,6 +90,7 @@ export type ParentTranscriptDirective =
       }
     | {
           kind: 'shellSettled';
+          conversationId?: string;
           taskKey: string;
           status: 'completed' | 'failed' | 'stopped';
           exitCode?: number;
@@ -305,7 +315,81 @@ function directiveFromParentToolCall(
 }
 
 /**
- * Extracts subagent and background-shell lifecycle directives from one parent-session transcript entry.
+ * Parses `SYSTEM_MESSAGE` directives strictly from the envelope header (after the optional wrapper banner) and, for
+ * task settlements, metadata lines preceding `Command output:` so arbitrary command stdout or subagent prose cannot
+ * spoof `idle`, `stopAll`, `shellSettled`, or exit status.
+ */
+function parseSystemMessageDirectives(content: string): ParentTranscriptDirective[] {
+    const unwrapped = content.replace(SYSTEM_MESSAGE_WRAPPER_PREFIX, '');
+    const newlineIndex = unwrapped.indexOf('\n');
+    const rawHeaderLine = newlineIndex === -1 ? unwrapped : unwrapped.slice(0, newlineIndex);
+    const headerLine = rawHeaderLine.endsWith('\r') ? rawHeaderLine.slice(0, -1) : rawHeaderLine;
+    const bodyLines = newlineIndex === -1 ? '' : unwrapped.slice(newlineIndex + 1);
+    const rawSender = SYSTEM_MESSAGE_SENDER_RAW.exec(headerLine)?.[1];
+    const headerContent = SYSTEM_MESSAGE_CONTENT_FIELD.exec(headerLine)?.[1] ?? headerLine;
+    const isSystemSender = !rawSender || rawSender.toLowerCase() === 'system';
+    const isTaskSender = !rawSender || TASK_SENDER_PATTERN.test(rawSender);
+
+    if (isSystemSender) {
+        const idleId = IDLE_MESSAGE_PATTERN.exec(headerContent)?.[1];
+        if (idleId) return [{ kind: 'idle', id: idleId }];
+        if (
+            headerContent.includes('All your subagents and background tasks have been stopped') ||
+            headerContent.includes('stopped due to user force cancellation') ||
+            headerContent.includes('stopped due to server restart')
+        ) {
+            return [{ kind: 'stopAll' }];
+        }
+    }
+
+    if (isTaskSender) {
+        const settledTask = BACKGROUND_TASK_SETTLED_PATTERN.exec(headerContent);
+        if (settledTask?.[2] && settledTask[3]) {
+            const conversationId = settledTask[1];
+            const taskKey = settledTask[2];
+            const verb = settledTask[3].toLowerCase();
+            const outputMarker = COMMAND_OUTPUT_SECTION_PATTERN.exec(bodyLines);
+            const resultMeta = outputMarker ? bodyLines.slice(0, outputMarker.index) : bodyLines;
+            const exitMatch = BACKGROUND_TASK_EXITED_PATTERN.exec(resultMeta)?.[1];
+            const parsedExit = exitMatch === undefined ? undefined : Number(exitMatch);
+            const exitCode =
+                parsedExit !== undefined && Number.isSafeInteger(parsedExit)
+                    ? parsedExit
+                    : undefined;
+            const durationMs = parseGoDurationMs(resultMeta);
+            const isCanceled =
+                verb === 'was canceled' ||
+                resultMeta.includes('Tool execution was canceled') ||
+                resultMeta.includes('Command was terminated by signal or canceled.');
+            const status: 'completed' | 'failed' | 'stopped' = isCanceled
+                ? 'stopped'
+                : verb === 'failed' || (exitCode !== undefined && exitCode !== 0)
+                  ? 'failed'
+                  : 'completed';
+            return [
+                {
+                    kind: 'shellSettled',
+                    ...(conversationId && { conversationId }),
+                    taskKey,
+                    status,
+                    ...(exitCode !== undefined && { exitCode }),
+                    ...(durationMs !== undefined && { durationMs }),
+                },
+            ];
+        }
+    }
+
+    const senderId = SENDER_PATTERN.exec(headerLine)?.[1];
+    if (senderId && senderId.toLowerCase() !== 'system' && !TASK_SENDER_PATTERN.test(senderId))
+        return [{ kind: 'childMessage', id: senderId }];
+
+    return [];
+}
+
+/**
+ * Extracts subagent and background-shell lifecycle directives from one parent-session transcript entry. `GENERIC`
+ * directives anchor after optional leading timestamp/hook banners so quoted text inside synchronous `run_command` or
+ * `read_file` output cannot fabricate background tasks or subagents.
  */
 export function parseParentTranscriptEntry(entry: TranscriptEntry): ParentTranscriptDirective[] {
     if (entry.type === 'USER_INPUT') return [{ kind: 'clearPendingLabels' }];
@@ -321,9 +405,10 @@ export function parseParentTranscriptEntry(entry: TranscriptEntry): ParentTransc
     }
     const content = entry.content ?? '';
     if (entry.type === 'GENERIC') {
-        const marker = SPAWN_RESULT_LINE.exec(content);
+        const body = content.replace(GENERIC_HEADER_PREFIX, '');
+        const marker = SPAWN_RESULT_LINE.exec(body);
         const id = marker
-            ? CONVERSATION_ID_FIELD.exec(content.slice(marker.index + marker[0].length))?.[1]
+            ? CONVERSATION_ID_FIELD.exec(body.slice(marker[0].length))?.[1]
             : undefined;
         if (id) {
             directives.push({
@@ -333,64 +418,22 @@ export function parseParentTranscriptEntry(entry: TranscriptEntry): ParentTransc
             });
             return directives;
         }
-        const taskStart = BACKGROUND_TASK_START_PATTERN.exec(content);
-        if (taskStart?.[1]) {
-            const description = extractBackgroundTaskDescription(content);
+        const taskStart = BACKGROUND_TASK_START_PATTERN.exec(body);
+        if (taskStart?.[2]) {
+            const conversationId = taskStart[1];
+            const description = extractBackgroundTaskDescription(body);
             directives.push({
                 kind: 'shellStarted',
-                taskKey: taskStart[1],
+                ...(conversationId && { conversationId }),
+                taskKey: taskStart[2],
                 ...(description && { description }),
-                hasLog: BACKGROUND_TASK_LOGS_PATTERN.test(content),
+                hasLog: BACKGROUND_TASK_LOGS_PATTERN.test(body),
                 ...(entry.stepIndex !== undefined && { stepIndex: entry.stepIndex }),
             });
         }
         return directives;
     }
-    if (content && entry.type === 'SYSTEM_MESSAGE') {
-        const idleId = IDLE_MESSAGE_PATTERN.exec(content)?.[1];
-        if (idleId) {
-            directives.push({ kind: 'idle', id: idleId });
-        } else if (
-            content.includes('All your subagents and background tasks have been stopped') ||
-            content.includes('stopped due to user force cancellation') ||
-            content.includes('stopped due to server restart')
-        ) {
-            directives.push({ kind: 'stopAll' });
-        } else {
-            const settledTask = BACKGROUND_TASK_SETTLED_PATTERN.exec(content);
-            if (settledTask?.[1] && settledTask[2]) {
-                const taskKey = settledTask[1];
-                const verb = settledTask[2].toLowerCase();
-                const exitMatch = BACKGROUND_TASK_EXITED_PATTERN.exec(content)?.[1];
-                const parsedExit = exitMatch === undefined ? undefined : Number(exitMatch);
-                const exitCode =
-                    parsedExit !== undefined && Number.isSafeInteger(parsedExit)
-                        ? parsedExit
-                        : undefined;
-                const durationMs = parseGoDurationMs(content);
-                const isCanceled =
-                    verb === 'was canceled' ||
-                    content.includes('Tool execution was canceled') ||
-                    content.includes('Command was terminated by signal or canceled.');
-                const status: 'completed' | 'failed' | 'stopped' = isCanceled
-                    ? 'stopped'
-                    : verb === 'failed' || (exitCode !== undefined && exitCode !== 0)
-                      ? 'failed'
-                      : 'completed';
-                directives.push({
-                    kind: 'shellSettled',
-                    taskKey,
-                    status,
-                    ...(exitCode !== undefined && { exitCode }),
-                    ...(durationMs !== undefined && { durationMs }),
-                });
-                return directives;
-            }
-            const senderId = SENDER_PATTERN.exec(content)?.[1];
-            if (senderId && senderId.toLowerCase() !== 'system')
-                directives.push({ kind: 'childMessage', id: senderId });
-        }
-    }
+    if (content && entry.type === 'SYSTEM_MESSAGE') return parseSystemMessageDirectives(content);
     return directives;
 }
 

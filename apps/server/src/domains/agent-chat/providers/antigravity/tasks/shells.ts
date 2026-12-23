@@ -200,6 +200,12 @@ export class AntigravityShellTasks {
         directive: Extract<ParentTranscriptDirective, { kind: 'shellStarted' }>,
     ): void {
         if (
+            directive.conversationId &&
+            directive.conversationId.toLowerCase() !== rootSessionId.toLowerCase()
+        ) {
+            return;
+        }
+        if (
             directive.stepIndex !== undefined &&
             this.pendingNonShellSteps.delete(directive.stepIndex)
         ) {
@@ -291,7 +297,7 @@ export class AntigravityShellTasks {
             .some((shell) => shell.status === 'running' || shell.needsFinalDrain);
     }
 
-    onToolCall(call: AcpToolCall, turnId: string | undefined): boolean {
+    onToolCall(call: AcpToolCall, turnId: string | undefined, rootSessionId?: string): boolean {
         if (isAntigravityManageTaskKill(call)) {
             const taskKey = extractAntigravityTaskKey(stringField(call.rawInput.TaskId));
             if (taskKey) {
@@ -320,7 +326,7 @@ export class AntigravityShellTasks {
             };
             this.liveCalls.set(call.id, live);
 
-            const bgTaskId = antigravityBackgroundTaskId(call);
+            const bgTaskId = antigravityBackgroundTaskId(call, rootSessionId);
             const diskTaskKey = extractAntigravityTaskKey(bgTaskId);
             if (bgTaskId !== undefined || live.isDaemon) {
                 this.ensureFromLiveCall(live, {
@@ -401,6 +407,12 @@ export class AntigravityShellTasks {
                 return true;
             }
             case 'shellSettled': {
+                if (
+                    directive.conversationId &&
+                    directive.conversationId.toLowerCase() !== rootSessionId.toLowerCase()
+                ) {
+                    return true;
+                }
                 const targetId = this.diskKeyToId.get(directive.taskKey);
                 const shell = targetId ? this.shells.get(targetId) : undefined;
                 if (!shell) return true;

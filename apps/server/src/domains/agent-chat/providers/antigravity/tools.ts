@@ -221,24 +221,37 @@ function swarmPresentation(call: AcpToolCall): { name: string; subject?: string 
 /**
  * Placeholder `agy` emits when `run_command` exceeds `WaitMsBeforeAsync` and moves into its own background task
  * manager: the original tool call never updates again and completion arrives later as an internal system message.
+ * Anchored after optional leading timestamp/hook banners so quoted text in command stdout cannot trigger it.
  */
-const BACKGROUND_TASK_NOTICE = /Tool is running as a background task with task id:\s*(\S+)/iu;
+const BACKGROUND_TASK_NOTICE =
+    /^(?:(?:Created|Completed) At:[^\n]*\n)*(?:A pre-tool hook changed the arguments of this tool call before it ran\.[^\n]*\n\r?\n)?Tool is running as a background task with task id:\s*(?:([A-Z0-9][A-Z0-9-]{0,127})\/)?(task-\d{1,12})(?=\s|$)/iu;
+
+function matchBackgroundTaskNotice(text: string, sessionId?: string): string | undefined {
+    const match = BACKGROUND_TASK_NOTICE.exec(text.trimStart());
+    if (!match?.[2]) return undefined;
+    if (sessionId && match[1] && match[1].toLowerCase() !== sessionId.toLowerCase())
+        return undefined;
+    return match[1] ? `${match[1]}/${match[2]}` : match[2];
+}
 
 /**
- * Extracts the task id (`<conversationId>/task-<N>` or `task-<N>`) from a background-task placeholder in `call`'s
- * content or `rawOutput`, if present.
+ * Extracts the task id (`<conversationId>/task-<N>` or `task-<N>`) from a background-task placeholder at the start of
+ * `call`'s content or `rawOutput`, rejecting foreign conversation prefixes when `sessionId` is known.
  */
-export function antigravityBackgroundTaskId(call: AcpToolCall): string | undefined {
-    const fromContent = BACKGROUND_TASK_NOTICE.exec(acpContentText(call.content))?.[1];
+export function antigravityBackgroundTaskId(
+    call: AcpToolCall,
+    sessionId?: string,
+): string | undefined {
+    const fromContent = matchBackgroundTaskNotice(acpContentText(call.content), sessionId);
     if (fromContent) return fromContent;
     if (typeof call.rawOutput === 'string') {
-        const fromString = BACKGROUND_TASK_NOTICE.exec(call.rawOutput)?.[1];
+        const fromString = matchBackgroundTaskNotice(call.rawOutput, sessionId);
         if (fromString) return fromString;
     }
     if (isRecord(call.rawOutput)) {
         for (const value of Object.values(call.rawOutput)) {
             if (typeof value !== 'string') continue;
-            const fromField = BACKGROUND_TASK_NOTICE.exec(value)?.[1];
+            const fromField = matchBackgroundTaskNotice(value, sessionId);
             if (fromField) return fromField;
         }
     }
@@ -249,8 +262,8 @@ export function antigravityBackgroundTaskId(call: AcpToolCall): string | undefin
  * Whether an `execute` tool call has already moved into `agy`'s asynchronous background task manager and therefore must
  * not hold the current turn open.
  */
-export function isAntigravityBackgroundTaskCall(call: AcpToolCall): boolean {
-    return antigravityBackgroundTaskId(call) !== undefined;
+export function isAntigravityBackgroundTaskCall(call: AcpToolCall, sessionId?: string): boolean {
+    return antigravityBackgroundTaskId(call, sessionId) !== undefined;
 }
 
 /**
