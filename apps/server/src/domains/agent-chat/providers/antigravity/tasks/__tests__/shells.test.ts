@@ -397,4 +397,157 @@ describe('AntigravityTasks background shells', () => {
         await harness.tasks.pollNow();
         expect(harness.snapshot.tasks?.some((task) => task.id === childId)).toBe(true);
     });
+
+    it('ignores quoted or foreign-conversation background notices without creating phantom running tasks', async () => {
+        const harness = await createShellHarness();
+        harnesses.push(harness);
+        const rootId = 'root-shell-4';
+
+        harness.tasks.start(rootId, false);
+        await harness.tasks.pollNow();
+
+        // Sync run_command finishes with exit code 0 while stdout quotes another conversation's background notice.
+        harness.tasks.onToolCall(
+            {
+                id: 'call-sync-1',
+                title: 'Analyze logs',
+                toolName: 'run_command',
+                kind: 'execute',
+                status: 'completed',
+                rawInput: {
+                    CommandLine: 'bun -e "console.log(sample)"',
+                    toolSummary: 'Analyze logs',
+                },
+                rawOutput: {
+                    exit_code: 0,
+                    output: 'Command exited with code 0.\n\nCommand output:\nTool is running as a background task with task id: other-session/task-257',
+                },
+                content: [],
+            },
+            'turn-5',
+        );
+        await writeTranscriptLines(harness.brainDirectory, rootId, [
+            {
+                step_index: 25,
+                type: 'PLANNER_RESPONSE',
+                tool_calls: [
+                    {
+                        name: 'run_command',
+                        args: {
+                            CommandLine: String.raw`"bun -e \"console.log(sample)\""`,
+                            toolSummary: '"Analyze logs"',
+                        },
+                    },
+                ],
+            },
+            {
+                step_index: 26,
+                type: 'GENERIC',
+                status: 'DONE',
+                content: [
+                    'Created At: 2026-12-23T01:00:00Z',
+                    'Completed At: 2026-12-23T01:00:01Z',
+                    'Command exited with code 0.',
+                    '',
+                    'Command output:',
+                    'Tool is running as a background task with task id: other-session/task-257',
+                ].join('\n'),
+            },
+        ]);
+        await harness.tasks.pollNow();
+        expect(harness.snapshot.tasks).toBeUndefined();
+
+        // Body-anchored foreign shellStarted does not create a task or steal the next genuine pendingShell.
+        await writeTranscriptLines(harness.brainDirectory, rootId, [
+            {
+                step_index: 30,
+                type: 'PLANNER_RESPONSE',
+                tool_calls: [
+                    {
+                        name: 'run_command',
+                        args: { CommandLine: '"bun run real-bg.ts"', toolSummary: '"Real bg"' },
+                    },
+                ],
+            },
+            {
+                step_index: 31,
+                type: 'GENERIC',
+                status: 'RUNNING',
+                content: [
+                    'Created At: 2026-12-23T01:01:00Z',
+                    'Tool is running as a background task with task id: other-session/task-99',
+                    'Task Description: foreign',
+                    'Task logs are available at: file:///Users/me/.gemini/antigravity-cli/brain/other-session/.system_generated/tasks/task-99.log',
+                ].join('\n'),
+            },
+        ]);
+        await harness.tasks.pollNow();
+        expect(harness.snapshot.tasks).toBeUndefined();
+
+        await writeTranscriptLines(harness.brainDirectory, rootId, [
+            {
+                step_index: 32,
+                type: 'GENERIC',
+                status: 'RUNNING',
+                content: [
+                    'Created At: 2026-12-23T01:01:01Z',
+                    `Tool is running as a background task with task id: ${rootId}/task-32`,
+                    'Task Description: bun run real-bg.ts',
+                    `Task logs are available at: file:///Users/me/.gemini/antigravity-cli/brain/${rootId}/.system_generated/tasks/task-32.log`,
+                ].join('\n'),
+            },
+        ]);
+        await harness.tasks.pollNow();
+        expect(harness.snapshot.tasks).toHaveLength(1);
+        expect(harness.snapshot.tasks?.[0]).toMatchObject({
+            id: `${rootId}/task-32`,
+            title: 'Real bg',
+            status: 'running',
+        });
+
+        // Foreign shellSettled carrying the same taskKey must not settle root-shell-4/task-32.
+        await writeTranscriptLines(harness.brainDirectory, rootId, [
+            {
+                step_index: 33,
+                type: 'SYSTEM_MESSAGE',
+                content:
+                    '[Message] sender=other-session/task-32 content=Task id "other-session/task-32" finished with result:\nCommand exited with code 0.',
+            },
+        ]);
+        await harness.tasks.pollNow();
+        expect(harness.snapshot.tasks?.[0]?.status).toBe('running');
+
+        // ACP in_progress call whose output mentions a quoted or foreign task id is not promoted.
+        harness.tasks.onToolCall(
+            {
+                id: 'call-quoted-acp',
+                title: 'Inspect output',
+                toolName: 'run_command',
+                kind: 'execute',
+                status: 'in_progress',
+                rawInput: { CommandLine: 'cat log.txt' },
+                rawOutput: {
+                    output: 'Command output:\nTool is running as a background task with task id: root-shell-4/task-77',
+                },
+                content: [],
+            },
+            'turn-5',
+        );
+        harness.tasks.onToolCall(
+            {
+                id: 'call-foreign-acp',
+                title: 'Inspect foreign',
+                toolName: 'run_command',
+                kind: 'execute',
+                status: 'in_progress',
+                rawInput: { CommandLine: 'cat foreign.txt' },
+                rawOutput:
+                    'Tool is running as a background task with task id: other-session/task-1',
+                content: [],
+            },
+            'turn-5',
+        );
+        expect(harness.snapshot.tasks).toHaveLength(1);
+        expect(harness.snapshot.tasks?.[0]?.id).toBe(`${rootId}/task-32`);
+    });
 });

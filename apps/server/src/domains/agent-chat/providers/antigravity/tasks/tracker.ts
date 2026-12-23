@@ -521,7 +521,7 @@ export class AntigravityTasks {
      */
     onToolCall(call: AcpToolCall, turnId?: string): void {
         if (this.isClosed || !this.rootSessionId) return;
-        const shouldPollShell = this.shells.onToolCall(call, turnId);
+        const shouldPollShell = this.shells.onToolCall(call, turnId, this.rootSessionId);
         const name = call.toolName?.trim();
         const shouldPollChild = Boolean(name && CHILD_TRIGGER_TOOLS.has(name));
         if (!shouldPollShell && !shouldPollChild) return;

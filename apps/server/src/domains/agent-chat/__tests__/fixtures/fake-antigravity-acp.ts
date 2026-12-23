@@ -212,7 +212,7 @@ async function didRunCommand(command: string): Promise<boolean> {
 }
 
 function startBackgroundCommand(text: string): void {
-    startAntigravityBackgroundCommand(text, update);
+    startAntigravityBackgroundCommand(text, update, state.sessionId);
 }
 
 function writePlan(): void {
