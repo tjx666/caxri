@@ -324,4 +324,53 @@ describe('UsageService', () => {
             expect(report.totals.tokens.output).toBe(ROWS * 10 + 500);
         });
     });
+
+    it('persists weeklyLimitActivity across a restarted UsageService', async () => {
+        const temporary = await mkdtemp(join(tmpdir(), 'caxri-usage-weekly-'));
+        const directory = await realpath(temporary);
+        onTestFinished(() => rm(directory, { recursive: true, force: true }));
+        const environment = { homeDirectory: join(directory, 'home'), variables: {} };
+        const database = new CaxriDatabase(join(directory, 'state.db'));
+        onTestFinished(() => database.close());
+        const now = Date.parse('2026-12-23T12:00:00.000Z');
+        const resetsAt = now + 7 * 86_400_000;
+        const makeService = () =>
+            new UsageService({
+                database,
+                environment,
+                logger: { write: vi.fn() } as unknown as StructuredLogger,
+                runner: vi.fn(),
+                userDataPath: directory,
+                fetch: () => Promise.resolve(new Response('offline', { status: 503 })),
+                now: () => now,
+            });
+
+        const first = makeService();
+        (
+            first as unknown as {
+                live: { observeLimits: (limits: unknown[]) => void };
+            }
+        ).live.observeLimits([
+            {
+                provider: 'codex',
+                observedAt: now,
+                windows: [{ windowMinutes: 10_080, usedPercent: 12, resetsAt, scope: 'weekly' }],
+            },
+        ]);
+
+        const restarted = makeService();
+        const report = await restarted.report({
+            timeZone: 'UTC',
+            range: '7d',
+            provider: 'codex',
+            scope: 'caxri',
+        });
+        expect(report.weeklyLimitActivity).toEqual([
+            expect.objectContaining({
+                provider: 'codex',
+                usedPercent: 12,
+                days: [{ date: '2026-12-23', usedPercent: 12 }],
+            }),
+        ]);
+    });
 });

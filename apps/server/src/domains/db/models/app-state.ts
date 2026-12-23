@@ -24,6 +24,12 @@ import { z } from 'zod';
 import type { CaxriDrizzleDatabase } from '../connection';
 import { appState } from '../schema';
 
+const weeklyLimitDeltaSchema = z.tuple([
+    z.number().int().nonnegative(),
+    z.number().int().nonnegative(),
+    z.number().positive().max(100),
+]);
+
 const appStateValueSchemas = {
     /**
      * Written by the clean-install cutoff rebuild itself (`connection.ts`), inside the rebuild transaction; only the
@@ -142,6 +148,23 @@ const appStateValueSchemas = {
      * `usage/usage-notice-dismissals.ts`.
      */
     creditsNoticeDismissals: z.partialRecord(agentProviderSchema, z.number().int().positive()),
+    /**
+     * Observed weekly plan-limit deltas per provider (and optional quota group), kept for 14 days so the status bar
+     * hover card can chart daily weekly-limit share across restarts. See `usage/weekly-limit-history/store.ts`.
+     */
+    weeklyLimitHistory: z
+        .array(
+            z.strictObject({
+                provider: agentProviderSchema,
+                group: z.string().min(1).max(80).optional(),
+                windowMinutes: z.number().int().positive(),
+                observedAt: z.number().int().positive(),
+                resetsAt: z.number().int().positive().optional(),
+                usedPercent: z.number().min(0).max(100),
+                deltas: z.array(weeklyLimitDeltaSchema).max(512),
+            }),
+        )
+        .max(16),
     /**
      * Each Chat's automatic continuation after its latest used-up plan limit (issue #2220), so a wait survives a Server
      * Core restart and its notice comes back after a history replay that lacks it. At most one per Chat Terminal; see

@@ -1,4 +1,11 @@
-import type { AgentUsageReadout, AppSettings, UsageDay, UsageLimit } from '@caxri/protocol';
+import type {
+    AgentProvider,
+    AgentUsageReadout,
+    AppSettings,
+    UsageDay,
+    UsageLimit,
+    WeeklyLimitActivity,
+} from '@caxri/protocol';
 import {
     agentUsageCostLabel,
     currentLimitWindows,
@@ -6,6 +13,7 @@ import {
     formatPlanName,
     formatTokens,
     isResetCreditExpiringSoon,
+    isWeeklyLimitWindow,
     LIMIT_WARNING_PERCENT,
     limitPaceShortfall,
     remainingLimitPercent,
@@ -367,7 +375,7 @@ export function agentUsageClockSignature(
 /**
  * Days the hover card charts the Agent's spend over, ending today.
  */
-export const DAILY_COST_DAYS = 7;
+const DAILY_COST_DAYS = 7;
 
 /**
  * One charted day of an Agent's estimated spend.
@@ -390,4 +398,107 @@ export function dailyCostSeries(activity: readonly UsageDay[], today: string): D
         const date = shiftLocalDate(today, index - (DAILY_COST_DAYS - 1));
         return { date, costUsd: costByDate.get(date) ?? 0 };
     });
+}
+
+const SAME_WEEKLY_WINDOW_TOLERANCE_MS = 60 * 60_000;
+const DAY_MS = 86_400_000;
+
+/**
+ * The live weekly quota window matching the conversation's models, picking the most constrained one when several match.
+ */
+export function activeWeeklyLimitWindow(
+    limit: UsageLimit | undefined,
+    models: readonly string[],
+    now: number,
+): UsageLimit['windows'][number] | undefined {
+    const weekly = windowsForModels(currentLimitWindows(limit, now), models).filter(
+        isWeeklyLimitWindow,
+    );
+    return mostConstrainedWindows(weekly, 1)[0];
+}
+
+/**
+ * Row label for the hover card's trailing 7-day bar chart.
+ */
+export function dailyWeeklyLimitRowLabel(
+    window: UsageLimit['windows'][number] | undefined,
+    t: Translate,
+): string {
+    if (!window) return t('statusBar.usage.dailyCost', { count: DAILY_COST_DAYS });
+    if (window.group)
+        return t('statusBar.usage.dailyWeeklyLimitGroup', {
+            group: window.group,
+            count: DAILY_COST_DAYS,
+        });
+    return t('statusBar.usage.dailyWeeklyLimit', { count: DAILY_COST_DAYS });
+}
+
+/**
+ * One charted day of a weekly quota window's consumed share.
+ */
+export interface DailyWeeklyLimit {
+    date: string;
+    usedPercent: number;
+}
+
+/**
+ * The trailing {@link DAILY_COST_DAYS} local days of weekly quota consumption ending `today`, oldest first. Merges any
+ * live `terminal.agentUsage` delta since the report's stored cursor onto today, and falls back to spreading the live
+ * reading evenly across elapsed days when the Server has not recorded history for this window yet.
+ */
+export function dailyWeeklyLimitSeries({
+    weeklyLimitActivity,
+    provider,
+    window,
+    today,
+    now,
+}: {
+    weeklyLimitActivity: readonly WeeklyLimitActivity[] | undefined;
+    provider: AgentProvider;
+    window: UsageLimit['windows'][number];
+    today: string;
+    now: number;
+}): DailyWeeklyLimit[] {
+    const series = weeklyLimitActivity?.find(
+        (item) => item.provider === provider && item.group === window.group,
+    );
+    const dates = Array.from({ length: DAILY_COST_DAYS }, (_, index) =>
+        shiftLocalDate(today, index - (DAILY_COST_DAYS - 1)),
+    );
+    if (!series) {
+        const byDate = new Map<string, number>();
+        if (window.usedPercent > 0) {
+            const elapsedDays =
+                window.resetsAt === undefined
+                    ? 1
+                    : Math.max(
+                          1,
+                          Math.min(
+                              DAILY_COST_DAYS,
+                              Math.ceil(
+                                  (now - (window.resetsAt - window.windowMinutes * 60_000)) /
+                                      DAY_MS,
+                              ),
+                          ),
+                      );
+            const share = window.usedPercent / elapsedDays;
+            const elapsedDates = dates.slice(-elapsedDays);
+            for (const date of elapsedDates) byDate.set(date, share);
+        }
+        return dates.map((date) => ({ date, usedPercent: byDate.get(date) ?? 0 }));
+    }
+
+    const byDate = new Map(series.days.map((day) => [day.date, day.usedPercent]));
+    const isBothHaveReset = window.resetsAt !== undefined && series.resetsAt !== undefined;
+    let liveDelta = 0;
+    if (isBothHaveReset) {
+        const diff = window.resetsAt! - series.resetsAt!;
+        if (Math.abs(diff) < SAME_WEEKLY_WINDOW_TOLERANCE_MS)
+            liveDelta = Math.max(0, window.usedPercent - series.usedPercent);
+        else if (diff >= SAME_WEEKLY_WINDOW_TOLERANCE_MS) liveDelta = window.usedPercent;
+    } else {
+        liveDelta = Math.max(0, window.usedPercent - series.usedPercent);
+    }
+    if (liveDelta > 0) byDate.set(today, (byDate.get(today) ?? 0) + liveDelta);
+    return dates.map((date) => ({ date, usedPercent: byDate.get(date) ?? 0 }));
 }

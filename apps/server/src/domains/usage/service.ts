@@ -593,6 +593,7 @@ export class UsageService {
         return {
             ...report,
             limits: report.limits.map((limit) => this.noticeDismissals.attach(limit)),
+            weeklyLimitActivity: this.live.weeklyLimitsByDay(report, entries, outside?.entries),
         };
     }
 }

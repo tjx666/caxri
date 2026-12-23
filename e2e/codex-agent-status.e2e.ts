@@ -159,6 +159,18 @@ test('the Codex Agent status page shows Codex API uptime, speed by model and mod
             .toBe(THREAD_ID);
         const usageChip = running.page.locator('.statusbar-agent-usage');
         await expect(usageChip).toContainText('wk 92% left');
+        await usageChip.hover();
+        const usageTooltip = running.page.locator('.tooltip-popup[data-open]');
+        await expect(usageTooltip).toContainText('Weekly limit, last 7 days');
+        await expect(usageTooltip).toContainText('14.3%/day');
+        // A horizontal SVG <line> has a 0px bounding-box height, so Playwright's toBeVisible reports hidden.
+        const referenceLine = usageTooltip.locator('[data-reference-line]');
+        await expect(referenceLine).toBeAttached();
+        await expect(referenceLine).toHaveAttribute('stroke-dasharray', '3 2');
+        await testInfo.attach('codex-weekly-limit-tooltip', {
+            body: await running.page.screenshot(),
+            contentType: 'image/png',
+        });
 
         const chip = running.page.locator('.statusbar-agent-throughput');
         // 1,500 tokens over 11 s.
