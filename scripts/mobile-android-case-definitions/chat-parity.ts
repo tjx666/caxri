@@ -24,6 +24,12 @@ export const cases = {
         recordingOwner: 'scenario',
         scenario: 'agent-chat-bare-link',
     },
+    'MOB-CHAT-CODE-LINK-01': {
+        desktopProfile: 'managed-by-isolated-e2e',
+        media: ['screenshot'],
+        recordingOwner: 'scenario',
+        scenario: 'agent-chat-code-link',
+    },
     'MOB-CHAT-USER-LINK-01': {
         desktopProfile: 'managed-by-isolated-e2e',
         media: ['screenshot'],

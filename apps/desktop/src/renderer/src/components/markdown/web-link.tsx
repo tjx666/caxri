@@ -80,6 +80,20 @@ export function WebLink({
     const pullState = pullRequestLinkState(preview.data);
     const isMerging = useIsPullRequestMergePending(pullRequest);
     const canMerge = pullRequest !== undefined && pullState === 'open';
+    const favicon = (
+        <LinkFavicon
+            className="-mt-0.5 mr-1 align-middle"
+            origin={origin}
+            referenceTerminalId={referenceTerminalId}
+            summary={summary}
+        />
+    );
+    // Keep the inline-block favicon glued to the opening characters of a string link; otherwise `wrap-anywhere` lets
+    // Chromium break right after the SVG, leaving an orphaned favicon chip on the preceding line.
+    const leadingText =
+        typeof children === 'string'
+            ? (/^\s*(?:https?:\/\/|\S{1,8})/u.exec(children)?.[0] ?? '')
+            : '';
     return (
         <SharedHoverCard
             closeDelay={120}
@@ -165,13 +179,20 @@ export function WebLink({
                 side,
             }}
         >
-            <LinkFavicon
-                className="-mt-0.5 mr-1 align-middle"
-                origin={origin}
-                referenceTerminalId={referenceTerminalId}
-                summary={summary}
-            />
-            {children}
+            {typeof children === 'string' && leadingText ? (
+                <>
+                    <span className="whitespace-nowrap">
+                        {favicon}
+                        {leadingText}
+                    </span>
+                    {children.slice(leadingText.length)}
+                </>
+            ) : (
+                <>
+                    {favicon}
+                    {children}
+                </>
+            )}
         </SharedHoverCard>
     );
 }

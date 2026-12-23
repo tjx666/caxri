@@ -238,4 +238,63 @@ describe('parseMarkdownBlocks', () => {
         });
         expect(JSON.stringify(parseMarkdownBlocks(source))).not.toContain('"file"');
     });
+
+    it('marks inline code holding a full HTTP(S) URL as a web link outside active links', () => {
+        const [paragraph] = parseMarkdownBlocks(
+            'Open `https://example.com/channel/directory`, not `curl https://example.com`, `example.com/a`, or `mailto:a@example.com`.',
+        );
+        expect(paragraph).toEqual({
+            type: 'paragraph',
+            children: [
+                { type: 'text', value: 'Open ' },
+                {
+                    type: 'code',
+                    value: 'https://example.com/channel/directory',
+                    href: 'https://example.com/channel/directory',
+                },
+                { type: 'text', value: ', not ' },
+                { type: 'code', value: 'curl https://example.com' },
+                { type: 'text', value: ', ' },
+                { type: 'code', value: 'example.com/a' },
+                { type: 'text', value: ', or ' },
+                { type: 'code', value: 'mailto:a@example.com' },
+                { type: 'text', value: '.' },
+            ],
+        });
+    });
+
+    it('keeps inline code plain inside active links and clickable inside inactive links', () => {
+        const [paragraph] = parseMarkdownBlocks(
+            '[`https://example.com/a`](https://example.com/b) [`src/a.ts`](https://example.com/src/a.ts) [`https://example.com/a`](mailto:user@example.com)',
+            { fileLinks: true },
+        );
+        expect(paragraph).toEqual({
+            type: 'paragraph',
+            children: [
+                {
+                    type: 'link',
+                    href: 'https://example.com/b',
+                    children: [{ type: 'code', value: 'https://example.com/a' }],
+                },
+                { type: 'text', value: ' ' },
+                {
+                    type: 'link',
+                    href: 'https://example.com/src/a.ts',
+                    children: [{ type: 'code', value: 'src/a.ts' }],
+                },
+                { type: 'text', value: ' ' },
+                {
+                    type: 'link',
+                    href: undefined,
+                    children: [
+                        {
+                            type: 'code',
+                            value: 'https://example.com/a',
+                            href: 'https://example.com/a',
+                        },
+                    ],
+                },
+            ],
+        });
+    });
 });

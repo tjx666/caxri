@@ -7,6 +7,7 @@ import {
     fileReferenceTarget,
     proseFileReferences,
 } from './file-reference.js';
+import { webLinkTarget } from './prose-web-links.js';
 
 /**
  * Inline content of a {@link MarkdownBlock}. Every variant carries plain text only, so a host renders it as text nodes.
@@ -14,9 +15,10 @@ import {
 export type MarkdownInline =
     | { type: 'text'; value: string }
     /**
-     * `file` is the path-like reference the span names, present only when the caller opts in with `fileLinks`.
+     * `file` is the path-like reference the span names, present only when the caller opts in with `fileLinks`. `href`
+     * is present when the span's entire content is an absolute HTTP(S) URL outside an active link.
      */
-    | { type: 'code'; value: string; file?: string }
+    | { type: 'code'; value: string; file?: string; href?: string }
     | { type: 'break' }
     | { type: 'strong'; children: MarkdownInline[] }
     | { type: 'emphasis'; children: MarkdownInline[] }
@@ -110,15 +112,28 @@ const inlineClosers = new Set(['em_close', 'link_close', 's_close', 'strong_clos
  * Maps one leaf inline token to its node. `html_inline` and any unknown token map to nothing, so they are dropped
  * rather than shown as source; an image is reduced to its alt text because hover cards never load remote content.
  */
-function inlineLeaf(token: Token, options: MarkdownBlockOptions): MarkdownInline | undefined {
+function inlineLeaf(
+    token: Token,
+    options: MarkdownBlockOptions,
+    isInsideLink: boolean,
+): MarkdownInline | undefined {
     switch (token.type) {
         case 'text':
         case 'image': {
             return token.content ? { type: 'text', value: token.content } : undefined;
         }
         case 'code_inline': {
-            const file = options.fileLinks ? fileReferenceTarget(token.content) : undefined;
-            return { type: 'code', value: token.content, ...(file && { file }) };
+            // Keep inline code inside an active link plain so hosts never nest interactive elements or hover cards.
+            if (isInsideLink) return { type: 'code', value: token.content };
+            const href = webLinkTarget(token.content);
+            const file =
+                !href && options.fileLinks ? fileReferenceTarget(token.content) : undefined;
+            return {
+                type: 'code',
+                value: token.content,
+                ...(file && { file }),
+                ...(href && { href }),
+            };
         }
         case 'softbreak': {
             return options.breaks ? { type: 'break' } : { type: 'text', value: ' ' };
@@ -145,6 +160,8 @@ function linkNode(token: Token, options: MarkdownBlockOptions, children: Markdow
 function convertInline(tokens: readonly Token[], options: MarkdownBlockOptions): MarkdownInline[] {
     const root: MarkdownInline[] = [];
     const stack: MarkdownInline[][] = [root];
+    const activeLinks: boolean[] = [];
+    let activeLinkDepth = 0;
     const push = (node: MarkdownInline) => {
         const current = stack.at(-1)!;
         const previous = current.at(-1);
@@ -158,16 +175,22 @@ function convertInline(tokens: readonly Token[], options: MarkdownBlockOptions):
         const container = inlineContainers.get(token.type);
         if (container) {
             const children: MarkdownInline[] = [];
-            push(
-                container === 'link'
-                    ? linkNode(token, options, children)
-                    : { type: container, children },
-            );
+            if (container === 'link') {
+                const link = linkNode(token, options, children);
+                const isActive = Boolean(link.href ?? link.file);
+                activeLinks.push(isActive);
+                if (isActive) activeLinkDepth += 1;
+                push(link);
+            } else {
+                activeLinks.push(false);
+                push({ type: container, children });
+            }
             stack.push(children);
         } else if (inlineClosers.has(token.type)) {
             if (stack.length > 1) stack.pop();
+            if (activeLinks.pop()) activeLinkDepth -= 1;
         } else {
-            const leaf = inlineLeaf(token, options);
+            const leaf = inlineLeaf(token, options, activeLinkDepth > 0);
             if (leaf) push(leaf);
         }
     }

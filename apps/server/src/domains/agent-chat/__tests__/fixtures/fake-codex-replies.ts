@@ -41,7 +41,7 @@ const markdownReply = (root: string) =>
         '',
         '> Note: nothing outside the Project was touched.',
         '',
-        'Background: [the Markdown guide](https://example.com/guide), https://example.com/faq, and [the tracking issue](https://github.com/octo-org/octo-repo/issues/1).',
+        'Background: [the Markdown guide](https://example.com/guide), https://example.com/faq, `https://example.com/docs`, and [the tracking issue](https://github.com/octo-org/octo-repo/issues/1).',
         '',
         '| Option | Cost |',
         '| :--- | ---: |',
@@ -396,9 +396,11 @@ export async function runWebLink(io: FakeCodexIo, turn: FakeTurn, text: string) 
     const url = /https?:\/\/\S+/u.exec(text)?.[0];
     const link = /\bweblink inline\b/u.test(text)
         ? `${FAKE_CODEX_INLINE_LINK_PREFIX}<${url}>`
-        : /\bweblink bare\b/u.test(text)
-          ? `${url}${FAKE_CODEX_BARE_LINK_SUFFIX}`
-          : `[${FAKE_CODEX_WEB_LINK_LABEL}](${url})`;
+        : /\bweblink code\b/u.test(text)
+          ? `\`${url}\`${FAKE_CODEX_BARE_LINK_SUFFIX}`
+          : /\bweblink bare\b/u.test(text)
+            ? `${url}${FAKE_CODEX_BARE_LINK_SUFFIX}`
+            : `[${FAKE_CODEX_WEB_LINK_LABEL}](${url})`;
     await io.streamMessage(turn, url ? link : 'The message named no web page.', 0);
 }
 

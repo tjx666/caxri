@@ -139,7 +139,9 @@ pace reminder; its close button hides it for a day on every Client
 
 **Cited files.** A file the conversation cites opens a read-only file viewer: a Markdown link to a
 local path, an inline code span or prose run that `@caxri/markdown/file-reference` recognizes as a
-file reference (the detection Desktop's Chat uses), or a file chip under a message. The viewer reads
+file reference (the detection Desktop's Chat uses), or a file chip under a message. Inline code
+whose entire content is an `http(s)://` URL (recognized by `@caxri/markdown/prose-web-links`'s
+`webLinkTarget`) opens in the in-app browser on tap while keeping its monospace code chip. The viewer reads
 the file with `mobile.files.read`, so it reaches only files inside the Session's Project; a path
 outside it, or one that no longer exists, says the file is not in this Session's Project. It shows
 syntax-highlighted lines with numbers and scrolls to the cited line range, tinting it.

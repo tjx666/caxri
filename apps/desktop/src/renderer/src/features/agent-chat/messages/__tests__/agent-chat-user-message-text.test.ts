@@ -31,6 +31,16 @@ describe('agentChatUserMessageSegments', () => {
         ]);
     });
 
+    it('extracts a backtick-wrapped URL without including the backticks', () => {
+        expect(
+            agentChatUserMessageSegments('打开 `https://example.com/a`', { withFiles: false }),
+        ).toEqual([
+            { kind: 'text', text: '打开 `' },
+            { kind: 'url', text: 'https://example.com/a', url: 'https://example.com/a' },
+            { kind: 'text', text: '`' },
+        ]);
+    });
+
     it('draws whole-word absolute paths as pills, a trailing slash marking a folder', () => {
         expect(
             agentChatUserMessageSegments(

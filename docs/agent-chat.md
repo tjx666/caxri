@@ -1220,7 +1220,9 @@ Request`, `agentChat.focusWaitingRequest`, bound to Cmd+Alt+W, unfolds it and mo
   inside a collapsed work row, earlier messages not yet loaded by scrolling back, or regular expressions.
   Logic lives in `agent-chat-find.ts` and `use-agent-chat-find.ts`.
 - A web link in a reply or pasted into a user message shows the site's favicon and opens a hover
-  card naming the host with an Open action. For HTTPS links, the card previews the page's share
+  card naming the host with an Open action. Inline code whose entire content is an `http(s)://` URL
+  opens the same way while keeping its monospace code chip; commands containing a URL and other
+  non-URL code spans stay plain code. For HTTPS links, the card previews the page's share
   image, title, and description. Main reads them through the `links.preview` desktop method
   (`apps/desktop/src/main/link-previews.ts`): public hosts only (a loopback, private, or
   link-local URL, or a redirect to one or to plain HTTP, is never requested and keeps the globe and
