@@ -6,6 +6,7 @@ import type { SessionRecord } from '@caxri/protocol';
 import { cn } from '../../lib/utilities';
 import { activateSessionRow } from '../session/session-commands';
 import type { SessionOrderController } from './hooks/use-session-order';
+import { sidebarRowDragGuardProperties } from './project-order';
 import { sessionRowKeyShortcuts } from './session-row-key-shortcuts';
 
 interface SessionRowTriggerProperties extends ComponentProps<'div'> {
@@ -84,8 +85,12 @@ export function SessionRowTrigger({
             data-row-id={rowId}
             data-session-id={session.id}
             draggable={canReorder}
-            onDragStart={nested ? undefined : (event) => sessionOrder.startDrag(event, session.id)}
-            onDragEnd={nested ? undefined : () => sessionOrder.endDrag()}
+            {...(canReorder
+                ? sidebarRowDragGuardProperties<HTMLDivElement>({
+                      onDragEnd: sessionOrder.endDrag,
+                      onDragStart: (event) => sessionOrder.startDrag(event, session.id),
+                  })
+                : undefined)}
             onDragOver={nested ? undefined : (event) => sessionOrder.dragOver(event, session.id)}
             onDrop={nested ? undefined : (event) => sessionOrder.drop(event, session.id)}
             className={cn(

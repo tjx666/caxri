@@ -219,6 +219,84 @@ test('Project drag ordering shows feedback and persists across reload', async ()
     }
 });
 
+test('sidebar resize near the seam and Project heading trailing edge do not start a Project drag', async () => {
+    const testDirectory = await mkdtemp(join(tmpdir(), 'caxri-project-order-resize-e2e-'));
+    const userData = join(testDirectory, 'user-data');
+    const roots = ['alpha', 'beta', 'gamma'].map((name) => join(testDirectory, name));
+    await Promise.all([mkdir(userData), ...roots.map((root) => mkdir(root))]);
+    await seedProjects(join(userData, 'caxri.db'), roots);
+
+    const running = await launchCaxri({ userDataDir: userData, testRootPath: roots[0] });
+    const projectTitles = () => running.page.locator('.project-select strong').allTextContents();
+    try {
+        await expect.poll(projectTitles).toEqual(['alpha', 'beta', 'gamma']);
+        const sidebar = running.page.locator('.session-primary-sidebar');
+        const divider = running.page.getByRole('separator', { name: 'Resize Primary Side Bar' });
+        const betaHeading = running.page.locator('.project-heading[data-project-id="project-1"]');
+        const gammaHeading = running.page.locator('.project-heading[data-project-id="project-2"]');
+        await expect(betaHeading).toBeVisible();
+        await expect(gammaHeading).toBeVisible();
+        await expect(betaHeading).not.toHaveCSS('cursor', 'grab');
+
+        const dividerBox = await divider.boundingBox();
+        const sidebarBox = await sidebar.boundingBox();
+        const betaBox = await betaHeading.boundingBox();
+        const gammaBox = await gammaHeading.boundingBox();
+        if (!dividerBox || !sidebarBox || !betaBox || !gammaBox)
+            throw new Error('Sidebar resize fixtures are not measurable');
+        expect(dividerBox.width).toBeCloseTo(12, 0);
+
+        // Press inside the former 5px dead zone left of the 6px seam and drag right to resize.
+        const seamX = sidebarBox.x + sidebarBox.width;
+        const resizeStartY = betaBox.y + betaBox.height / 2;
+        await running.page.mouse.move(seamX - 5, resizeStartY);
+        await running.page.mouse.down();
+        await running.page.mouse.move(seamX + 60, resizeStartY, { steps: 6 });
+        await running.page.mouse.up();
+        await expect
+            .poll(async () => (await sidebar.boundingBox())?.width ?? 0)
+            .toBeGreaterThan(sidebarBox.width + 40);
+        await expect(running.page.locator('.project-group[data-project-id="project-1"]')).toHaveCSS(
+            'opacity',
+            '1',
+        );
+        await expect(running.page.locator('.project-drop-marker')).toHaveCount(0);
+        expect(await projectTitles()).toEqual(['alpha', 'beta', 'gamma']);
+
+        // Press in the trailing hover-action band of Gamma and drag toward the Workbench and Alpha.
+        const updatedSidebarBox = await sidebar.boundingBox();
+        const updatedGammaBox = await gammaHeading.boundingBox();
+        const alphaBox = await running.page
+            .locator('.project-heading[data-project-id="project-0"]')
+            .boundingBox();
+        if (!updatedSidebarBox || !updatedGammaBox || !alphaBox)
+            throw new Error('Updated sidebar geometry is not measurable');
+        const guardX = updatedGammaBox.x + updatedGammaBox.width - 10;
+        // Aim at the top 4px sliver above the hover action buttons so the press hits the heading itself.
+        const guardY = updatedGammaBox.y + 2;
+        await running.page.mouse.move(guardX, guardY);
+        await running.page.mouse.down();
+        await running.page.mouse.move(updatedSidebarBox.x + updatedSidebarBox.width + 120, guardY, {
+            steps: 6,
+        });
+        await running.page.mouse.move(alphaBox.x + 40, alphaBox.y + 4, { steps: 6 });
+        await expect(running.page.locator('.project-group[data-project-id="project-2"]')).toHaveCSS(
+            'opacity',
+            '1',
+        );
+        await expect(running.page.locator('.project-drop-marker')).toHaveCount(0);
+        await running.page.mouse.up();
+        expect(await projectTitles()).toEqual(['alpha', 'beta', 'gamma']);
+    } finally {
+        try {
+            await running.app.close();
+        } catch {
+            // Ignore close failures; the assertions above already produced the test result.
+        }
+        await rm(testDirectory, { recursive: true, force: true });
+    }
+});
+
 test('rapid keyboard Project moves preserve every intended step', async () => {
     const testDirectory = await mkdtemp(join(tmpdir(), 'caxri-project-order-keys-e2e-'));
     const userData = join(testDirectory, 'user-data');

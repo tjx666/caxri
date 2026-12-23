@@ -15,6 +15,11 @@ interface PointerDragStart {
     startX: number;
     startY: number;
     startValue: number;
+    /**
+     * Last clamped value emitted during the gesture. Used on `pointercancel` and `lostpointercapture`, whose synthetic
+     * coordinates can reset to `(0, 0)` when Chromium aborts capture.
+     */
+    lastValue: number;
 }
 
 export interface UsePointerDragResizeOptions {
@@ -88,31 +93,42 @@ export function usePointerDragResize(
     const endDrag = (
         event: PointerEvent<HTMLElement>,
         onEnd: (value: number, event: PointerEvent<HTMLElement>) => void,
+        shouldUseLastValue = false,
     ): void => {
         const start = drag.current;
         if (!start || start.pointerId !== event.pointerId) return;
         drag.current = null;
-        onEnd(clampToRange(options.resolveValue(event, start)), event);
+        onEnd(
+            shouldUseLastValue ? start.lastValue : clampToRange(options.resolveValue(event, start)),
+            event,
+        );
     };
 
     return {
         onPointerDown: (event) => {
+            // Prevent Chromium from starting text selection or a native drag on a nearby draggable row (which would
+            // fire `pointercancel` with `(0, 0)` coordinates right after `pointerdown`).
+            event.preventDefault();
             event.currentTarget.setPointerCapture(event.pointerId);
+            const startValue = clampToRange(options.value);
             drag.current = {
                 pointerId: event.pointerId,
                 startX: event.clientX,
                 startY: event.clientY,
                 startValue: options.value,
+                lastValue: startValue,
             };
         },
         onPointerMove: (event) => {
             const start = drag.current;
             if (!start || start.pointerId !== event.pointerId) return;
-            options.onDragMove(clampToRange(options.resolveValue(event, start)), event);
+            const next = clampToRange(options.resolveValue(event, start));
+            start.lastValue = next;
+            options.onDragMove(next, event);
         },
         onPointerUp: (event) => endDrag(event, options.onCommit),
-        onPointerCancel: (event) => endDrag(event, options.onCancel ?? options.onCommit),
-        onLostPointerCapture: (event) => endDrag(event, options.onCancel ?? options.onCommit),
+        onPointerCancel: (event) => endDrag(event, options.onCancel ?? options.onCommit, true),
+        onLostPointerCapture: (event) => endDrag(event, options.onCancel ?? options.onCommit, true),
         onKeyDown: (event) => {
             if (event.key === 'Enter') {
                 if (!options.onReset) return;

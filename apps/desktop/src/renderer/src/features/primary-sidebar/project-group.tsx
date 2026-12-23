@@ -1,4 +1,4 @@
-import type { DragEvent } from 'react';
+import type { DragEvent, KeyboardEvent } from 'react';
 import { Fragment, useRef, useState } from 'react';
 
 import type { ProjectRecord, SessionRecord, TerminalRecord } from '@caxri/protocol';
@@ -33,7 +33,7 @@ import { describeProjectSessionCount } from './project-heading';
 import { ProjectIcon } from './project-icon';
 import { sessionMemberLookup } from './project-merge';
 import type { ProjectDropTarget } from './project-order';
-import { hasProjectDragType } from './project-order';
+import { hasProjectDragType, sidebarRowDragGuardProperties } from './project-order';
 import { ProjectRowMenu } from './project-row-menu';
 import { SessionRevealRow } from './session-reveal-row';
 import { sessionRowActionButton } from './session-row-actions';
@@ -160,6 +160,23 @@ function openHeadingContextMenu(heading: HTMLElement | null): void {
     );
 }
 
+function handleHeadingKeyDown(
+    event: KeyboardEvent<HTMLElement>,
+    heading: HTMLElement | null,
+    onMove: (delta: -1 | 1) => void,
+): void {
+    if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+        event.preventDefault();
+        openHeadingContextMenu(heading);
+        return;
+    }
+    if (!event.altKey) return;
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        onMove(event.key === 'ArrowUp' ? -1 : 1);
+    }
+}
+
 /**
  * The line that shows where a dragged Project lands, above or below this group.
  */
@@ -276,12 +293,17 @@ export function ProjectGroup({
                 <div
                     ref={headingReference}
                     className={cn(
-                        'project-heading group/project-heading relative flex min-h-7 cursor-grab items-center gap-1 rounded-md text-foreground [--project-hover-actions:2.875rem] hover:bg-state-hover hover:pr-[var(--project-hover-actions)] active:cursor-grabbing has-focus-visible:pr-[var(--project-hover-actions)] has-[[data-popup-open]]:pr-[var(--project-hover-actions)]',
+                        'project-heading group/project-heading relative flex min-h-7 items-center gap-1 rounded-md text-foreground [--project-hover-actions:2.875rem] hover:bg-state-hover hover:pr-[var(--project-hover-actions)] has-focus-visible:pr-[var(--project-hover-actions)] has-[[data-popup-open]]:pr-[var(--project-hover-actions)]',
                         holdsSelection && 'bg-elevated hover:bg-elevated',
                     )}
                     data-holds-selection={holdsSelection || undefined}
                     data-project-id={project.id}
                     draggable
+                    {...sidebarRowDragGuardProperties<HTMLDivElement>({
+                        interactiveChildSelector: '.project-disclosure, .project-heading-actions',
+                        onDragEnd,
+                        onDragStart,
+                    })}
                     onDragOver={(event) => {
                         if (!hasProjectDragType(event.dataTransfer.types)) return;
                         onDragOver(event);
@@ -290,8 +312,6 @@ export function ProjectGroup({
                         if (!hasProjectDragType(event.dataTransfer.types)) return;
                         onDrop(event);
                     }}
-                    onDragStart={onDragStart}
-                    onDragEnd={onDragEnd}
                 >
                     <Tooltip content={disclosureLabel}>
                         <button
@@ -340,21 +360,9 @@ export function ProjectGroup({
                                 data-row-id={project.id}
                                 tabIndex={project.id === rovingRowId ? 0 : -1}
                                 onClick={onToggle}
-                                onKeyDown={(event) => {
-                                    if (
-                                        event.key === 'ContextMenu' ||
-                                        (event.key === 'F10' && event.shiftKey)
-                                    ) {
-                                        event.preventDefault();
-                                        openHeadingContextMenu(headingReference.current);
-                                        return;
-                                    }
-                                    if (!event.altKey) return;
-                                    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-                                        event.preventDefault();
-                                        onMove(event.key === 'ArrowUp' ? -1 : 1);
-                                    }
-                                }}
+                                onKeyDown={(event) =>
+                                    handleHeadingKeyDown(event, headingReference.current, onMove)
+                                }
                             >
                                 <ProjectIcon
                                     className="flex-none"

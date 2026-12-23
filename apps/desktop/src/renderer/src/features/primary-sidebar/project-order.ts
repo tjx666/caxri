@@ -1,4 +1,132 @@
+import type { DragEvent, PointerEvent } from 'react';
+
 export const PROJECT_DRAG_TYPE = 'application/x-caxri-project';
+
+/**
+ * Width of the trailing hover-action band on Primary Side Bar rows (`2.875rem` = 46px in `ProjectGroup` and
+ * `ActiveSessionRow`). Presses inside this band sit beside the sidebar resize seam and must not start a row drag.
+ */
+export const SIDEBAR_ROW_TRAILING_DRAG_GUARD_PX = 46;
+
+export interface SidebarRowDragOriginOptions {
+    clientX: number;
+    isInteractiveChild?: boolean;
+    rowRight: number;
+    rowWidth: number;
+    trailingGuardPx?: number;
+}
+
+/**
+ * Decides whether a pointer press on a draggable sidebar row should be barred from starting an HTML5 drag, so
+ * undershooting the sidebar resize seam or grabbing trailing hover actions never lifts the row instead.
+ */
+export function isSidebarRowDragOriginBlocked({
+    clientX,
+    isInteractiveChild = false,
+    rowRight,
+    rowWidth,
+    trailingGuardPx = SIDEBAR_ROW_TRAILING_DRAG_GUARD_PX,
+}: SidebarRowDragOriginOptions): boolean {
+    if (isInteractiveChild) return true;
+    // Keep a narrow row draggable if its total box is no wider than the trailing guard band.
+    if (rowWidth <= trailingGuardPx) return false;
+    return rowRight - clientX < trailingGuardPx;
+}
+
+/**
+ * DOM-event adapter over {@link isSidebarRowDragOriginBlocked} for a row's `onPointerDown` handler. Non-primary buttons
+ * never initiate an HTML5 drag and return `false` so they do not latch stale blocked state.
+ */
+export function isSidebarRowPointerDragBlocked(
+    event: {
+        button: number;
+        clientX: number;
+        currentTarget: Pick<HTMLElement, 'getBoundingClientRect'>;
+        target: EventTarget | null;
+    },
+    interactiveChildSelector?: string,
+): boolean {
+    if (event.button !== 0) return false;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const isInteractiveChild =
+        interactiveChildSelector !== undefined &&
+        event.target instanceof Element &&
+        event.target.closest(interactiveChildSelector) !== null;
+    return isSidebarRowDragOriginBlocked({
+        clientX: event.clientX,
+        isInteractiveChild,
+        rowRight: bounds.right,
+        rowWidth: bounds.width,
+    });
+}
+
+type SidebarRowDragElement = Pick<HTMLElement, 'getBoundingClientRect'>;
+
+/**
+ * Per-element drag-origin guard state so `ProjectGroup` and `SessionRowTrigger` share one implementation without local
+ * ref bookkeeping or retaining detached DOM nodes.
+ */
+const blockedSidebarDragRows = new WeakMap<SidebarRowDragElement, boolean>();
+
+function markSidebarRowDragOrigin(
+    event: {
+        button: number;
+        clientX: number;
+        currentTarget: SidebarRowDragElement;
+        target: EventTarget | null;
+    },
+    interactiveChildSelector?: string,
+): void {
+    if (isSidebarRowPointerDragBlocked(event, interactiveChildSelector))
+        blockedSidebarDragRows.set(event.currentTarget, true);
+    else blockedSidebarDragRows.delete(event.currentTarget);
+}
+
+function clearSidebarRowDragOrigin(element: SidebarRowDragElement): void {
+    blockedSidebarDragRows.delete(element);
+}
+
+function didBlockSidebarRowDrag(element: SidebarRowDragElement): boolean {
+    const isBlocked = blockedSidebarDragRows.get(element) === true;
+    blockedSidebarDragRows.delete(element);
+    return isBlocked;
+}
+
+export interface SidebarRowDragGuardHandlers<T extends HTMLElement> {
+    onDragEnd: (event: DragEvent<T>) => void;
+    onDragStart: (event: DragEvent<T>) => void;
+    onPointerCancel: (event: PointerEvent<T>) => void;
+    onPointerDown: (event: PointerEvent<T>) => void;
+    onPointerUp: (event: PointerEvent<T>) => void;
+}
+
+/**
+ * Returns pointer and drag handlers that suppress HTML5 row drags starting inside the trailing hover-action band or
+ * optional excluded interactive controls.
+ */
+export function sidebarRowDragGuardProperties<T extends HTMLElement>({
+    interactiveChildSelector,
+    onDragEnd,
+    onDragStart,
+}: {
+    interactiveChildSelector?: string;
+    onDragEnd: () => void;
+    onDragStart: (event: DragEvent<T>) => void;
+}): SidebarRowDragGuardHandlers<T> {
+    return {
+        onDragEnd: (event) => {
+            clearSidebarRowDragOrigin(event.currentTarget);
+            onDragEnd();
+        },
+        onDragStart: (event) => {
+            if (didBlockSidebarRowDrag(event.currentTarget)) event.preventDefault();
+            else onDragStart(event);
+        },
+        onPointerCancel: (event) => clearSidebarRowDragOrigin(event.currentTarget),
+        onPointerDown: (event) => markSidebarRowDragOrigin(event, interactiveChildSelector),
+        onPointerUp: (event) => clearSidebarRowDragOrigin(event.currentTarget),
+    };
+}
 
 export type ProjectDropEdge = 'after' | 'before';
 
