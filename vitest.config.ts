@@ -25,6 +25,24 @@ export const mobileTestFiles = ['apps/mobile/{plugins,scripts,src}/**/*.test.ts'
 export const mobileTransportTestFiles = ['packages/mobile-transport/src/**/*.test.ts'];
 export const markdownTestFiles = ['packages/markdown/src/**/*.test.ts'];
 export const relayTestFiles = ['apps/relay/{scripts,src}/**/*.test.ts'];
+/**
+ * Suites that require macOS tools, Darwin filesystem/Trash semantics, or real `node-pty` execution. Hosted CI runs them
+ * in one serial `macos-15` job while every other project runs sharded on `ubuntu-latest`.
+ */
+export const macosNativeTestFiles = [
+    'scripts/__tests__/install-script.test.ts',
+    'scripts/__tests__/build-alerter.test.ts',
+    '.agents/skills/acceptance/scripts/__tests__/agent-fixtures.test.ts',
+    'apps/desktop/src/main/ssh/__tests__/scripts-install.test.ts',
+    'apps/server/scripts/__tests__/remote-target.test.ts',
+    'apps/server/src/terminal-host/agent-launcher/__tests__/shell-input-drain.integration.test.ts',
+    'apps/server/src/terminal-host/__tests__/agent-submit-pty.integration.test.ts',
+    'apps/server/src/terminal-host/engine/__tests__/observer-pty.integration.test.ts',
+    'apps/server/src/domains/terminal/__tests__/terminal-process.integration.test.ts',
+    'apps/server/src/domains/files/__tests__/files.integration.test.ts',
+    'apps/server/src/domains/files/__tests__/host-trash.integration.test.ts',
+    'apps/server/src/domains/files/__tests__/trash-undo.integration.test.ts',
+];
 export const testProjectNames = [
     'desktop-parallel',
     'agent-skills',
@@ -33,6 +51,7 @@ export const testProjectNames = [
     'client',
     'server-parallel',
     'server-serial-native',
+    'macos-native',
     'system',
     'utils',
     'cli',
@@ -48,14 +67,28 @@ const serialNativeTestPrefix = [
     'apps/server/src/domains/__tests__/configuration.test.ts',
     'apps/server/src/domains/agents/hooks/__tests__/manager-observability.integration.test.ts',
     'apps/server/src/domains/agents/hooks/__tests__/manager.integration.test.ts',
-    /**
-     * The real-process suite loads node-pty. Its worker must finish native child teardown before another native suite
-     * starts on macOS CI.
-     */
-    'apps/server/src/domains/terminal/__tests__/terminal-process.integration.test.ts',
 ];
 
 export type VitestPartition = 'legacy' | 'optimized';
+export type VitestTarget = 'all' | 'macos' | 'portable';
+
+export function resolveVitestTarget(environment: NodeJS.ProcessEnv = process.env): VitestTarget {
+    const target = environment.CAXRI_VITEST_TARGET ?? 'all';
+    if (target !== 'all' && target !== 'macos' && target !== 'portable') {
+        throw new Error(`CAXRI_VITEST_TARGET must be all, macos, or portable, received ${target}`);
+    }
+    return target;
+}
+
+export function filterVitestProjects<T extends { test: { name: string } }>(
+    projects: readonly T[],
+    target: VitestTarget,
+): T[] {
+    if (target === 'all') return [...projects];
+    if (target === 'macos')
+        return projects.filter((project) => project.test.name === 'macos-native');
+    return projects.filter((project) => project.test.name !== 'macos-native');
+}
 
 export interface VitestPartitionConfig {
     maxWorkers: 1 | 2 | 3 | 4;
@@ -84,9 +117,9 @@ export function resolveVitestPartition(
         maxWorkers: Number(rawWorkers) as 1 | 2 | 3 | 4,
         serialNativeTests: [
             ...serialNativeTestPrefix,
-            partition === 'legacy'
-                ? 'apps/server/src/domains/files/__tests__/*.test.ts'
-                : 'apps/server/src/domains/files/__tests__/files.integration.test.ts',
+            ...(partition === 'legacy'
+                ? ['apps/server/src/domains/files/__tests__/*.test.ts']
+                : []),
             'apps/server/src/domains/git/__tests__/git.integration.test.ts',
         ],
     };
@@ -94,7 +127,11 @@ export function resolveVitestPartition(
 
 const partition = resolveVitestPartition();
 export const serialNativeTests = partition.serialNativeTests;
-export const serverParallelExcludes = [...configDefaults.exclude, ...serialNativeTests];
+export const serverParallelExcludes = [
+    ...configDefaults.exclude,
+    ...serialNativeTests,
+    ...macosNativeTestFiles,
+];
 export const parallelMaxWorkers = partition.maxWorkers;
 
 export const workspaceAliases = {
@@ -166,122 +203,134 @@ export default defineConfig(() => {
              * check and watch mode see the dependency; matching only the raw query keeps ordinary style imports empty.
              */
             css: { include: [/[?&]raw(?:&|$)/] },
-            projects: [
-                {
-                    extends: true,
-                    test: {
-                        name: 'desktop-parallel',
-                        include: desktopTestFiles,
-                        exclude: configDefaults.exclude,
-                        maxWorkers: parallelMaxWorkers,
+            projects: filterVitestProjects(
+                [
+                    {
+                        extends: true,
+                        test: {
+                            name: 'desktop-parallel',
+                            include: desktopTestFiles,
+                            exclude: [...configDefaults.exclude, ...macosNativeTestFiles],
+                            maxWorkers: parallelMaxWorkers,
+                        },
                     },
-                },
-                {
-                    extends: true,
-                    test: {
-                        name: 'agent-skills',
-                        include: agentSkillsTestFiles,
-                        maxWorkers: parallelMaxWorkers,
+                    {
+                        extends: true,
+                        test: {
+                            name: 'agent-skills',
+                            include: agentSkillsTestFiles,
+                            maxWorkers: parallelMaxWorkers,
+                        },
                     },
-                },
-                {
-                    extends: true,
-                    test: {
-                        name: 'protocol',
-                        include: protocolTestFiles,
-                        maxWorkers: parallelMaxWorkers,
+                    {
+                        extends: true,
+                        test: {
+                            name: 'protocol',
+                            include: protocolTestFiles,
+                            maxWorkers: parallelMaxWorkers,
+                        },
                     },
-                },
-                {
-                    extends: true,
-                    test: {
-                        name: 'api',
-                        include: apiTestFiles,
-                        maxWorkers: parallelMaxWorkers,
+                    {
+                        extends: true,
+                        test: {
+                            name: 'api',
+                            include: apiTestFiles,
+                            maxWorkers: parallelMaxWorkers,
+                        },
                     },
-                },
-                {
-                    extends: true,
-                    test: {
-                        name: 'client',
-                        include: clientTestFiles,
-                        maxWorkers: parallelMaxWorkers,
+                    {
+                        extends: true,
+                        test: {
+                            name: 'client',
+                            include: clientTestFiles,
+                            maxWorkers: parallelMaxWorkers,
+                        },
                     },
-                },
-                {
-                    extends: true,
-                    test: {
-                        name: 'server-parallel',
-                        include: serverTestFiles,
-                        exclude: serverParallelExcludes,
-                        maxWorkers: parallelMaxWorkers,
+                    {
+                        extends: true,
+                        test: {
+                            name: 'server-parallel',
+                            include: serverTestFiles,
+                            exclude: serverParallelExcludes,
+                            maxWorkers: parallelMaxWorkers,
+                        },
                     },
-                },
-                {
-                    extends: true,
-                    test: {
-                        name: 'server-serial-native',
-                        fileParallelism: false,
-                        include: serialNativeTests,
+                    {
+                        extends: true,
+                        test: {
+                            name: 'server-serial-native',
+                            fileParallelism: false,
+                            include: serialNativeTests,
+                            exclude: [...configDefaults.exclude, ...macosNativeTestFiles],
+                        },
                     },
-                },
-                {
-                    extends: true,
-                    test: {
-                        name: 'system',
-                        include: systemTestFiles,
-                        maxWorkers: parallelMaxWorkers,
+                    {
+                        extends: true,
+                        test: {
+                            name: 'macos-native',
+                            fileParallelism: false,
+                            include: macosNativeTestFiles,
+                        },
                     },
-                },
-                {
-                    extends: true,
-                    test: {
-                        name: 'utils',
-                        include: utilitiesTestFiles,
-                        maxWorkers: parallelMaxWorkers,
+                    {
+                        extends: true,
+                        test: {
+                            name: 'system',
+                            include: systemTestFiles,
+                            maxWorkers: parallelMaxWorkers,
+                        },
                     },
-                },
-                {
-                    extends: true,
-                    test: {
-                        name: 'cli',
-                        include: cliTestFiles,
-                        maxWorkers: parallelMaxWorkers,
+                    {
+                        extends: true,
+                        test: {
+                            name: 'utils',
+                            include: utilitiesTestFiles,
+                            maxWorkers: parallelMaxWorkers,
+                        },
                     },
-                },
-                {
-                    extends: true,
-                    test: {
-                        name: 'mobile',
-                        include: mobileTestFiles,
-                        maxWorkers: parallelMaxWorkers,
+                    {
+                        extends: true,
+                        test: {
+                            name: 'cli',
+                            include: cliTestFiles,
+                            maxWorkers: parallelMaxWorkers,
+                        },
                     },
-                },
-                {
-                    extends: true,
-                    test: {
-                        name: 'mobile-transport',
-                        include: mobileTransportTestFiles,
-                        maxWorkers: parallelMaxWorkers,
+                    {
+                        extends: true,
+                        test: {
+                            name: 'mobile',
+                            include: mobileTestFiles,
+                            maxWorkers: parallelMaxWorkers,
+                        },
                     },
-                },
-                {
-                    extends: true,
-                    test: {
-                        name: 'markdown',
-                        include: markdownTestFiles,
-                        maxWorkers: parallelMaxWorkers,
+                    {
+                        extends: true,
+                        test: {
+                            name: 'mobile-transport',
+                            include: mobileTransportTestFiles,
+                            maxWorkers: parallelMaxWorkers,
+                        },
                     },
-                },
-                {
-                    extends: true,
-                    test: {
-                        name: 'relay',
-                        include: relayTestFiles,
-                        maxWorkers: parallelMaxWorkers,
+                    {
+                        extends: true,
+                        test: {
+                            name: 'markdown',
+                            include: markdownTestFiles,
+                            maxWorkers: parallelMaxWorkers,
+                        },
                     },
-                },
-            ],
+                    {
+                        extends: true,
+                        test: {
+                            name: 'relay',
+                            include: relayTestFiles,
+                            maxWorkers: parallelMaxWorkers,
+                        },
+                    },
+                ],
+                resolveVitestTarget(process.env),
+            ),
         },
     };
 });

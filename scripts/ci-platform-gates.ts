@@ -34,8 +34,9 @@ export interface PlatformCheckCommand {
 export interface PlatformCheckOptions {
     includeNodePtyPreparation?: boolean;
     /**
-     * Gates another job owns. Hosted CI skips `vitest` (the sharded `unit` job), `eslint` (the Linux `lint` job), and
-     * `bundle-budget` (the macOS `bundle-budget` job), including on the hosted full-E2E route.
+     * Gates another job owns. Hosted CI splits `vitest` into Linux `unit` (`portable`) and macOS `unit-macos`
+     * (`macos`), and runs `eslint` in the Linux `lint` job and `bundle-budget` in the macOS `bundle-budget` job,
+     * including on the hosted full-E2E route.
      */
     skipGates?: readonly PlatformNeutralCIGateId[];
 }

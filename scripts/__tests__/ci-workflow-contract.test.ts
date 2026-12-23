@@ -51,9 +51,10 @@ describe('CI workflow contract', () => {
         expect(document.permissions).toEqual({ actions: 'read', contents: 'read' });
         expect(document.jobs['retry-policy']['runs-on']).toBe('ubuntu-latest');
         expect(document.jobs.checks['runs-on']).toBe(
-            "${{ needs.retry-policy.outputs.checks_scope == 'full' && 'ubuntu-latest' || 'macos-15' }}",
+            "${{ (needs.retry-policy.outputs.checks_scope == 'focused-source' || needs.retry-policy.outputs.checks_scope == 'focused-skills') && 'macos-15' || 'ubuntu-latest' }}",
         );
-        expect(document.jobs.unit['runs-on']).toBe('macos-15');
+        expect(document.jobs.unit['runs-on']).toBe('ubuntu-latest');
+        expect(document.jobs['unit-macos']['runs-on']).toBe('macos-15');
         expect(document.jobs.lint['runs-on']).toBe('ubuntu-latest');
         expect(document.jobs['bundle-budget']['runs-on']).toBe('macos-15');
         expect(document.jobs.ci['runs-on']).toBe('ubuntu-latest');
@@ -116,17 +117,19 @@ describe('CI workflow contract', () => {
         const lint = workflow.match(/\n {2}lint:\n([\s\S]*?)\n {2}bundle-budget:/u)?.[1] ?? '';
         const bundleBudget =
             workflow.match(/\n {2}bundle-budget:\n([\s\S]*?)\n {2}unit:/u)?.[1] ?? '';
-        const unit = workflow.match(/\n {2}unit:\n([\s\S]*?)\n {2}hosted-smoke:/u)?.[1] ?? '';
+        const unit = workflow.match(/\n {2}unit:\n([\s\S]*?)\n {2}unit-macos:/u)?.[1] ?? '';
+        const unitMacos =
+            workflow.match(/\n {2}unit-macos:\n([\s\S]*?)\n {2}hosted-smoke:/u)?.[1] ?? '';
 
-        for (const job of [retry, checks, lint]) {
+        for (const job of [retry, checks, lint, unit]) {
             expect(job).toContain('test "$RUNNER_OS" = Linux');
             expect(job).toContain('test "$RUNNER_ARCH" = X64');
         }
-        for (const job of [checks, bundleBudget, unit]) {
+        for (const job of [checks, bundleBudget, unitMacos]) {
             expect(job).toContain('test "$RUNNER_OS" = macOS');
             expect(job).toContain('test "$RUNNER_ARCH" = ARM64');
         }
-        for (const job of [retry, checks, lint, bundleBudget, unit]) {
+        for (const job of [retry, checks, lint, bundleBudget, unit, unitMacos]) {
             expect(job.indexOf('Verify hosted runner boundary before checkout')).toBeLessThan(
                 job.indexOf('actions/checkout@'),
             );
@@ -165,7 +168,7 @@ describe('CI workflow contract', () => {
         expect(setupAction).toContain('command -v ffprobe');
         expect(setupAction).toContain('libx264');
         expect(checks).toContain(
-            "install-media-tools: ${{ needs.retry-policy.outputs.checks_scope == 'focused-source' || needs.retry-policy.outputs.checks_scope == 'affected' }}",
+            "install-media-tools: ${{ needs.retry-policy.outputs.checks_scope == 'focused-source' }}",
         );
         expect(e2e).toContain("install-media-tools: 'true'");
     });
@@ -336,6 +339,7 @@ describe('CI workflow contract', () => {
             'lint',
             'bundle-budget',
             'unit',
+            'unit-macos',
             'hosted-smoke',
             'e2e',
             'e2e-parallel',
@@ -343,6 +347,8 @@ describe('CI workflow contract', () => {
         ]);
         expect(gate).toContain('test "$UNIT_RESULT" = success');
         expect(gate).toContain('test "$UNIT_RESULT" = skipped');
+        expect(gate).toContain('test "$UNIT_MACOS_RESULT" = success');
+        expect(gate).toContain('test "$UNIT_MACOS_RESULT" = skipped');
         expect(gate).toContain('test "$LINT_RESULT" = success');
         expect(gate).toContain('test "$LINT_RESULT" = skipped');
         expect(gate).toContain('test "$BUNDLE_BUDGET_RESULT" = success');

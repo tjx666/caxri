@@ -294,7 +294,7 @@ describe('pnpm workspace contract', () => {
         expect(clientManifest.scripts?.test).toContain('--project client');
         expect(cliManifest.scripts?.test).toContain('--project cli');
         expect(desktopManifest.scripts?.test).toBe(
-            'vitest run --root ../.. --project desktop-parallel apps/desktop/src',
+            'vitest run --root ../.. --project desktop-parallel --project macos-native apps/desktop/src',
         );
         expect(serverManifest.scripts?.test).toContain('--project server-parallel');
         expect(systemManifest.scripts?.test).toContain('--project system');

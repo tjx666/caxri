@@ -478,17 +478,24 @@ changing workflow wiring.
 
 ## Hosted checks and explicit E2E
 
-A ready source PR runs on disposable `macos-15` ARM64 runners. `scripts/ci-execution-plan.ts`
+A ready source PR runs its portable checks and unit shards on disposable `ubuntu-latest` runners,
+reserving `macos-15` ARM64 for the native suites and macOS-only benchmarks. `scripts/ci-execution-plan.ts`
 routes it to the `affected` scope:
 
-- **Checks**: changed-file lint, repository typecheck, and knip through `bun run check`.
-- **Unit**: `vitest related --run` over the changed sources, split into three `--shard` jobs that run
-  beside `checks` instead of after it (`scripts/run-ci-unit-tests.ts`). `related` walks the whole
-  import graph, so a change in a shared package reaches every suite that transitively imports it.
-  The `full` scope shards the complete suite the same way, moves ESLint to a Linux `lint` job, and
-  `checks` runs `scripts/ci-platform-checks.ts --skip-vitest --skip-eslint --skip-bundle-budget`
-  on Linux, with the bundle budget in its own macOS job. The CI gate requires
-  every shard whenever `checks` runs either scope, and `lint` whenever it runs `full`.
+- **Checks**: changed-file lint, repository typecheck, and knip through `bun run check`. `affected`,
+  `focused-docs`, `focused-e2e`, `focused-harness`, and `full` run on `ubuntu-latest`; only
+  `focused-source` and `focused-skills` use `macos-15` because their changed-file tests may invoke
+  macOS tools or native modules.
+- **Unit**: `vitest related --run` over the changed sources runs with `CAXRI_VITEST_TARGET=portable`
+  in three `--shard` jobs on `ubuntu-latest`, while the small `macos-native` project (12 suites
+  requiring macOS tools, Darwin filesystem/Trash semantics, or real `node-pty` execution) runs alone
+  with `CAXRI_VITEST_TARGET=macos` in a single `unit-macos` job on `macos-15`
+  (`scripts/run-ci-unit-tests.ts`). `related` walks the whole import graph, so a change in a shared
+  package reaches every suite that transitively imports it. The `full` scope shards the portable
+  suite the same way, moves ESLint to a Linux `lint` job, and `checks` runs
+  `scripts/ci-platform-checks.ts --skip-vitest --skip-eslint --skip-bundle-budget` on Linux, with
+  the bundle budget in its own macOS job. The CI gate requires both `unit` and `unit-macos` whenever
+  `checks` runs either scope, and `lint` whenever it runs `full`.
 - **E2E selection**: the union of specs declared in the PR body with one
   `CI-E2E-Tests: ["e2e/example.e2e.ts"]` line, ordinary specs the PR changed, and specs that directly
   import a changed source file. The selection is recorded for an explicit validation dispatch; a PR never starts
@@ -523,12 +530,17 @@ Hosted E2E must collect a separate calibration before it can enforce the histori
 machine-specific Renderer performance baseline.
 
 The Release workflow's manual dispatch is a no-publish rehearsal. Because it runs on `main`, it
-also seeds the Gradle cache the next release restores. It keeps the Linux x64/ARM64 native matrix,
-then uses `macos-15` ARM64 to install the exact Node, pnpm, Bun, JDK 17, Android
-Platform 36, Build Tools 35/36, NDK, and CMake versions. It signs the Android rehearsal APK with an
-ephemeral one-run key, signs both DMG flavors with a throwaway certificate, and runs the two targeted packaged-app
-smoke specs against the canonical Source Map flavor. It has read-only repository permission, reads
-no secrets, uploads no DMG, and never creates a GitHub Release.
+also seeds the Gradle cache the next release restores. It keeps the Linux x64/ARM64 native matrix
+and builds the Android rehearsal APK on `ubuntu-latest` (`android-rehearsal`), then uses `macos-15`
+ARM64 (`rehearsal`) to download the staged bundle, sign both DMG flavors with a throwaway
+certificate, and run the two targeted packaged-app smoke specs against the canonical Source Map
+flavor. `android-bundle` and `android-backfill` also run on `ubuntu-latest`, using
+`JAVA_HOME_17_X64`, Android Platform 36, Build Tools 35/36, NDK 27.1.12297006, and CMake 3.22.1.
+In the `release-packaged` and `release-rehearsal` pools, `e2e/startup.performance.e2e.ts` uses a
+4.5 s ceiling for process-launch wall-clock assertions to absorb noisy hosted `macos-15` launch
+jitter while keeping the strict 3 s budget for local runs, post-launch operations, and internal
+event logs. The rehearsal has read-only repository permission, reads no secrets, uploads no DMG,
+and never creates a GitHub Release.
 
 ### Wall-clock layout
 
@@ -539,12 +551,13 @@ cold Android Gradle build that only started after the Linux natives finished. Th
 
 - `retry-policy` runs on `ubuntu-latest`. It only reads Git history and the Actions API, and the
   account's concurrent macOS runners are the scarce resource that queues `checks` and `unit`.
-- Vitest runs in three `unit` shards beside `checks`. The full scope runs `checks` on
-  `ubuntu-latest`, where setup and oxlint measured 18 s and 31 s against 50 s and 85 s on macOS.
-  The bundle budget packages a macOS `dir` build, so it runs alone in a short `bundle-budget` job on
-  `macos-15`. Every extra shard repeats about 80 seconds of setup. With two shards the
-  main push measured `checks` 8.8 minutes and the slower shard 8 minutes; focused scopes keep
-  `checks` on macOS because their changed-file tests may load native modules.
+- Portable Vitest suites run in three `unit` shards on `ubuntu-latest` (without installing Electron)
+  beside `checks`, and the 12 macOS-native suites run in one `unit-macos` job on `macos-15` (without
+  Electron, Playwright, or FFmpeg). `checks` runs on `ubuntu-latest` for `full`, `affected`,
+  `focused-docs`, `focused-e2e`, and `focused-harness`, where setup and oxlint measured 18 s and
+  31 s against 50 s and 85 s on macOS. The bundle budget packages a macOS `dir` build, so it runs
+  alone in a short `bundle-budget` job on `macos-15`. `focused-source` and `focused-skills` keep
+  `checks` on macOS because their changed-file tests may load native modules or macOS tools.
 - Full-scope ESLint runs in a `lint` job on `ubuntu-latest` with `--concurrency auto`, beside
   `checks`. It installs without lifecycle scripts, so no native module is involved, and it does not
   count against the macOS concurrency limit. Locally a full lint took 93 s serially and 41 s with
@@ -561,9 +574,11 @@ cold Android Gradle build that only started after the Linux natives finished. Th
   ESLint moved to its own Linux job.
 - Vitest's `fsModuleCache` is not persisted: a warm cache measured no faster than a cold one
   locally, because import time is module evaluation rather than transformation.
-- The Release workflow builds the Android update bundle in its own `android-bundle` job, in parallel
-  with `linux-natives`, and restores a Gradle home cache with the build cache enabled. The
-  publishing job downloads the bundle and still compares it byte for byte with both Desktop flavors.
+- The Release workflow builds the Android update bundle in its own `android-bundle` job on
+  `ubuntu-latest` (alongside `android-backfill` and `android-rehearsal`), in parallel with
+  `linux-natives`, and restores a Gradle home cache with the build cache enabled. The
+  publishing job runs on `macos-15`, downloads the bundle, and still compares it byte for byte with
+  both Desktop flavors.
   With the Gradle cache warm (v0.0.128), the Android build took 10 minutes against 18.8 cold, and
   the release finished 19.7 minutes after its trigger. About four of those minutes were CMake
   compiles the Gradle build cache does not cover, so the shared setup routes CMake through a per-run

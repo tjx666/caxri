@@ -57,6 +57,14 @@ function expectTimedEvent(record: PerformanceLog | undefined): void {
  * retry it.
  */
 const releaseRetryPools = new Set(['release-packaged', 'release-rehearsal']);
+/**
+ * Calibrated hosted-runner launch budget for Release pools, mirroring `e2e/support/agent-chat-switch-budgets.ts`. On
+ * noisy GitHub-hosted `macos-15` VMs, Electron launch alone has stretched from 679-896 ms to 1238-1537 ms (pushing
+ * `runtimeReadyMs` to 3063-3269 ms and `restoredRuntimeReadyMs` to 3481-3700 ms while `serverCoreBootMs` stayed 141-158
+ * ms). Local runs and post-launch in-app operations keep the strict 3 s budget.
+ */
+const isReleaseHostedPool = releaseRetryPools.has(process.env.CAXRI_E2E_POOL ?? '');
+const launchThresholdMs = isReleaseHostedPool ? 4_500 : thresholdMs;
 test.describe.configure({
     retries: releaseRetryPools.has(process.env.CAXRI_E2E_POOL ?? '') ? 1 : 0,
 });
@@ -349,16 +357,16 @@ exit 2
         annotateE2ETimings(testInfo, 'coldProfile', coldProfile?.fields ?? {});
         console.log(`CAXRI_STARTUP_BENCHMARK ${JSON.stringify(result)}`);
 
-        expect(runtimeReadyMs).toBeLessThan(thresholdMs);
+        expect(runtimeReadyMs).toBeLessThan(launchThresholdMs);
         expect(terminalReadyMs).toBeLessThan(thresholdMs);
         expect(terminalEchoMs).toBeLessThan(500);
         expect(filesReadyMs).toBeLessThan(thresholdMs);
         expect(gitReadyMs).toBeLessThan(thresholdMs);
-        expect(restoredRuntimeReadyMs).toBeLessThan(thresholdMs);
-        expect(restoredTerminalSurfaceMs).toBeLessThan(thresholdMs);
-        expect(restoredTerminalReadyMs).toBeLessThan(thresholdMs);
+        expect(restoredRuntimeReadyMs).toBeLessThan(launchThresholdMs);
+        expect(restoredTerminalSurfaceMs).toBeLessThan(launchThresholdMs);
+        expect(restoredTerminalReadyMs).toBeLessThan(launchThresholdMs);
         expect(restoredFilesReadyMs).toBeLessThan(thresholdMs);
-        expect(restoredGitReadyMs).toBeLessThan(thresholdMs);
+        expect(restoredGitReadyMs).toBeLessThan(launchThresholdMs);
         expectTimedEvent(serverCoreBoot);
         expectTimedEvent(terminalSpawn);
         expectTimedEvent(fileList);
