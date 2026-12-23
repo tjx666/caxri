@@ -216,13 +216,11 @@ export class WatchHub {
     }
 
     /**
-     * Resolved per call (not captured at construction) so tests spying on `parcelWatcher.subscribe` observe every
-     * registration regardless of when the hub was constructed.
+     * Resolved per call so spies see every registration; overrides skip the Linux inotify probe.
      */
     private nativeSubscribe(): typeof parcelWatcher.subscribe {
-        return withInotifyStartProbe(this.subscribeOverride ?? parcelWatcher.subscribe, () =>
-            [...this.registrations].some((entry) => entry.mode === 'native'),
-        );
+        const hasNative = () => [...this.registrations].some((entry) => entry.mode === 'native');
+        return this.subscribeOverride ?? withInotifyStartProbe(parcelWatcher.subscribe, hasNative);
     }
 
     private recordWatcherCount(): void {

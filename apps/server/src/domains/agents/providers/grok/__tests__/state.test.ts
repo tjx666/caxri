@@ -151,11 +151,12 @@ describe('Grok Build conversation title', () => {
         'publishes the generated title for the exact %s cwd layout',
         async (kind) => {
             const target = await workspace();
-            const cwd = join(
-                target.cwd,
-                kind === 'special' ? "project!'()*" : 'segment'.repeat(30),
-            );
-            await mkdir(cwd);
+            const cwd =
+                kind === 'special'
+                    ? join(target.cwd, "project!'()*")
+                    : join(target.cwd, 'segment'.repeat(20), 'segment'.repeat(20));
+            await mkdir(cwd, { recursive: true });
+            if (kind === 'long') expect(encodeGrokCwdDirname(cwd).length).toBeGreaterThan(255);
             await writeSummary(
                 { cwd, environment: target.environment },
                 AGENT_SESSION_ID,

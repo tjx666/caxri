@@ -1,3 +1,9 @@
+import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -6,11 +12,14 @@ import {
     clientTestFiles,
     cliTestFiles,
     desktopTestFiles,
+    filterVitestProjects,
+    macosNativeTestFiles,
     markdownTestFiles,
     mobileTestFiles,
     mobileTransportTestFiles,
     protocolTestFiles,
     resolveVitestPartition,
+    resolveVitestTarget,
     serverParallelExcludes,
     serverTestFiles,
     systemTestFiles,
@@ -18,6 +27,9 @@ import {
     utilitiesTestFiles,
     workspaceAliases,
 } from '../../vitest.config';
+
+const execFileAsync = promisify(execFile);
+const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
 const SAFE_FILE_TESTS = [
     'apps/server/src/domains/files/__tests__/file-tree-excludes.test.ts',
@@ -50,6 +62,7 @@ describe('Vitest project partition', () => {
             'client',
             'server-parallel',
             'server-serial-native',
+            'macos-native',
             'system',
             'utils',
             'cli',
@@ -93,11 +106,74 @@ describe('Vitest project partition', () => {
             'apps/server/src/domains/__tests__/configuration.test.ts',
             'apps/server/src/domains/agents/hooks/__tests__/manager-observability.integration.test.ts',
             'apps/server/src/domains/agents/hooks/__tests__/manager.integration.test.ts',
-            'apps/server/src/domains/terminal/__tests__/terminal-process.integration.test.ts',
-            'apps/server/src/domains/files/__tests__/files.integration.test.ts',
             'apps/server/src/domains/git/__tests__/git.integration.test.ts',
         ]);
         expect(partition.serialNativeTests).not.toEqual(expect.arrayContaining(SAFE_FILE_TESTS));
+        expect(macosNativeTestFiles).toContain(
+            'apps/server/src/domains/terminal/__tests__/terminal-process.integration.test.ts',
+        );
+        expect(macosNativeTestFiles).toContain(
+            'apps/server/src/domains/files/__tests__/files.integration.test.ts',
+        );
+    });
+
+    it('partitions projects cleanly between portable Linux and macOS-native targets', () => {
+        const projects = testProjectNames.map((name) => ({ test: { name } }));
+        expect(resolveVitestTarget({})).toBe('all');
+        expect(resolveVitestTarget({ CAXRI_VITEST_TARGET: 'portable' })).toBe('portable');
+        expect(resolveVitestTarget({ CAXRI_VITEST_TARGET: 'macos' })).toBe('macos');
+        expect(() => resolveVitestTarget({ CAXRI_VITEST_TARGET: 'linux' })).toThrow(
+            'CAXRI_VITEST_TARGET must be all, macos, or portable',
+        );
+
+        const portable = filterVitestProjects(projects, 'portable').map(({ test }) => test.name);
+        const macos = filterVitestProjects(projects, 'macos').map(({ test }) => test.name);
+        expect(macos).toEqual(['macos-native']);
+        expect(portable).not.toContain('macos-native');
+        expect(portable.length + macos.length).toBe(testProjectNames.length);
+        expect(new Set([...portable, ...macos])).toEqual(new Set(testProjectNames));
+    });
+
+    it('keeps every darwin-only and runtime node-pty test in macosNativeTestFiles', async () => {
+        const { stdout } = await execFileAsync('git', ['ls-files', '-z', '--', '*.test.ts'], {
+            cwd: repoRoot,
+        });
+        const excluded = new Set([
+            'scripts/__tests__/vitest-config-contract.test.ts',
+            'scripts/__tests__/workspace-contract.test.ts',
+        ]);
+        const macosSet = new Set(macosNativeTestFiles);
+        const testFiles = stdout
+            .split('\0')
+            .filter((file) => file.endsWith('.test.ts') && !excluded.has(file));
+        const unguarded: string[] = [];
+        const checks = await Promise.all(
+            testFiles.map(async (file) => ({
+                file,
+                source: await readFile(join(repoRoot, file), 'utf8'),
+            })),
+        );
+        for (const { file, source } of checks) {
+            const hasDarwinGuard =
+                /process\.platform\s*===\s*'darwin'(?!\s*\|\|\s*process\.platform\s*===\s*'linux')/u.test(
+                    source,
+                ) || /process\.platform\s*!==\s*'darwin'/u.test(source);
+            const hasProcGuard = source.includes("existsSync('/proc/self')");
+            const hasRuntimeNodePtyImport = source
+                .split('\n')
+                .some(
+                    (line) =>
+                        (/^\s*import\s+(?!type\b)/u.test(line) && /['"]node-pty['"]/u.test(line)) ||
+                        /\brequire\(['"]node-pty['"]\)/u.test(line),
+                );
+            if (
+                (hasDarwinGuard || hasProcGuard || hasRuntimeNodePtyImport) &&
+                !macosSet.has(file)
+            ) {
+                unguarded.push(file);
+            }
+        }
+        expect(unguarded).toEqual([]);
     });
 
     it('keeps the legacy control profile intact and permits bounded worker comparisons', () => {

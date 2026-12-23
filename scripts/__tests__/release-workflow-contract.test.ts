@@ -119,9 +119,11 @@ describe('Release workflow contract', () => {
             >;
         };
         const android = parsed.jobs['android-bundle'];
-        // The Android build runs beside linux-natives and hands its bundle to the publishing job.
+        const backfill = parsed.jobs['android-backfill'];
+        // The Android build runs beside linux-natives on Linux and hands its bundle to the publishing job.
         expect(android.if).toBe(parsed.jobs.release.if);
-        expect(android['runs-on']).toBe('macos-15');
+        expect(android['runs-on']).toBe('ubuntu-latest');
+        expect(backfill['runs-on']).toBe('ubuntu-latest');
         expect(android.permissions).toEqual({ contents: 'read' });
         expect(android.steps?.some((step) => step.with?.['gradle-cache'] === 'true')).toBe(true);
         const bundle = stepScript('Build Android update bundle', 'android-bundle');
@@ -197,28 +199,44 @@ describe('Release workflow contract', () => {
                 string,
                 {
                     'if'?: string;
-                    'needs'?: string;
+                    'needs'?: string | string[];
                     'permissions'?: Record<string, string>;
                     'runs-on'?: string;
                     'steps'?: Array<{ name?: string; run?: string; with?: Record<string, string> }>;
                 }
             >;
         };
+        const androidRehearsal = parsed.jobs['android-rehearsal'];
         const rehearsal = parsed.jobs.rehearsal;
         /**
-         * Sibling publishing jobs have separate authority, so inspect only the parsed rehearsal job.
+         * Sibling publishing jobs have separate authority, so inspect only the parsed rehearsal jobs.
          */
+        const androidSource = JSON.stringify(androidRehearsal);
         const source = JSON.stringify(rehearsal);
 
+        expect(androidRehearsal.if).toBe(rehearsal.if);
+        expect(androidRehearsal['runs-on']).toBe('ubuntu-latest');
+        expect(androidRehearsal.permissions).toEqual({ contents: 'read' });
+        expect(androidSource).not.toContain('secrets.');
+        expect(
+            androidRehearsal.steps?.some(
+                (step) => step.with?.['install-android-toolchain'] === 'true',
+            ),
+        ).toBe(true);
+        expect(androidSource).toContain('bun run --cwd apps/mobile build:update-bundle');
+        expect(
+            androidRehearsal.steps?.some((step) => step.with?.name === 'android-rehearsal-bundle'),
+        ).toBe(true);
+
         expect(rehearsal.if).toContain("github.event_name == 'workflow_dispatch'");
-        expect(rehearsal.needs).toBe('linux-natives');
+        expect(rehearsal.needs).toEqual(['linux-natives', 'android-rehearsal']);
         expect(rehearsal['runs-on']).toBe('macos-15');
         expect(rehearsal.permissions).toEqual({ contents: 'read' });
         expect(source).not.toContain('secrets.');
+        expect(source).not.toContain('build:update-bundle');
         expect(
-            rehearsal.steps?.some((step) => step.with?.['install-android-toolchain'] === 'true'),
+            rehearsal.steps?.some((step) => step.with?.name === 'android-rehearsal-bundle'),
         ).toBe(true);
-        expect(source).toContain('bun run --cwd apps/mobile build:update-bundle');
         expect(rehearsal.steps?.some((step) => step.run === 'bun run package:release-dmgs')).toBe(
             true,
         );

@@ -490,5 +490,16 @@ describe('AgentHookServer', () => {
                 await rm(foreignSocketPath, { force: true });
             }
         });
+
+        it('ignores a socket directory that does not exist yet', async () => {
+            const missingDirectory = join(
+                tmpdir(),
+                `caxri-missing-socket-dir-${randomBytes(4).toString('hex')}`,
+            );
+
+            await expect(
+                pruneStaleAgentHookSockets(missingDirectory, 'profile'),
+            ).resolves.toBeUndefined();
+        });
     });
 });

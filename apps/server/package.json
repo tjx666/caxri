@@ -9,7 +9,7 @@
         "build": "vite build --config vite.config.ts && bun run scripts/build-artifact.ts",
         "build:remote": "bun run scripts/build-remote-layers.ts",
         "dev": "bun run scripts/watch.ts",
-        "test": "vitest run --root ../.. --project server-parallel --project server-serial-native",
+        "test": "vitest run --root ../.. --project server-parallel --project server-serial-native --project macos-native apps/server",
         "typecheck": "bun check --no-script -p tsconfig.json"
     },
     "dependencies": {

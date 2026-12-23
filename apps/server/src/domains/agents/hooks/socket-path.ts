@@ -1,3 +1,4 @@
+import type { Dir } from 'node:fs';
 import { lstat, opendir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
@@ -47,7 +48,15 @@ export async function pruneStaleAgentHookSockets(
     const prefix = `caxri-hooks-${profileId}-`;
     let candidates = 0;
     let removed = 0;
-    const directory = await opendir(directoryPath);
+    let directory: Dir;
+    try {
+        directory = await opendir(directoryPath);
+    } catch (error) {
+        // On Linux `defaultUnixSocketDirectory()` is `/tmp/caxri-<uid>`, which does not exist until
+        // `AgentHookServer.start()` calls `ensureUnixSocketDirectory()`; a missing directory has no stale sockets.
+        if (fileSystemErrorCode(error) === 'ENOENT') return;
+        throw error;
+    }
     for await (const entry of directory) {
         if (candidates >= maxCandidates || removed >= MAX_STALE_SOCKET_REMOVALS) break;
         if (!entry.name.startsWith(prefix) || !entry.name.endsWith('.sock')) continue;

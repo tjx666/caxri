@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { CaxriDatabase } from '../../db/repository';
 import { ProjectRootResolver } from '../../project/roots';
+import { WatchHub } from '../../watch';
 import { GitService } from '..';
 
 async function gitAt(cwd: string, ...arguments_: string[]): Promise<string> {
@@ -46,6 +47,7 @@ describe('child repository metadata invalidation', () => {
             const events: ServerEvent[] = [];
             const logger = new StructuredLogger(join(directory, 'logs'));
             const database = new CaxriDatabase(join(directory, 'test.db'));
+            const watchHub = native ? new WatchHub({ logger }) : undefined;
             let service: GitService | undefined;
             try {
                 if (!linked) await initialize(root);
@@ -72,6 +74,7 @@ describe('child repository metadata invalidation', () => {
                 ).session;
                 service = new GitService(new ProjectRootResolver(database), logger, {
                     emit: (event) => events.push(event),
+                    watchHub,
                     subscribe: native
                         ? undefined
                         : (path, callback) => {
@@ -87,7 +90,13 @@ describe('child repository metadata invalidation', () => {
                 const before = await service.summary(session.id);
                 const originalChild = before.repositories.find((repo) => repo.rootPath === child);
                 expect(originalChild?.files.map((file) => file.path)).toEqual(['tracked.txt']);
-                if (!native) await vi.waitFor(() => expect(callbacks.size).toBe(2));
+                if (watchHub) {
+                    await vi.waitFor(() => expect(watchHub.snapshot().native).toBe(2), {
+                        timeout: 5_000,
+                    });
+                } else {
+                    await vi.waitFor(() => expect(callbacks.size).toBe(2));
+                }
                 await gitAt(child, 'add', 'tracked.txt');
                 await gitAt(child, 'commit', '-m', 'commit child edit');
                 expect(await gitAt(child, 'status', '--porcelain')).toBe('');
@@ -133,6 +142,7 @@ describe('child repository metadata invalidation', () => {
                 }
             } finally {
                 await service?.close();
+                await watchHub?.close();
                 database.close();
                 await logger.flush();
                 await rm(directory, { recursive: true, force: true });

@@ -4,6 +4,7 @@ import type parcelWatcher from '@parcel/watcher';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { watchFailureReason } from '../failures';
+import { WatchHub } from '../hub';
 import {
     canStartInotifyInstance,
     INOTIFY_START_FAILURE,
@@ -68,6 +69,31 @@ describe('withInotifyStartProbe', () => {
         onPlatform('darwin');
         const subscribe = fakeSubscribe();
         expect(withInotifyStartProbe(subscribe, () => false)).toBe(subscribe);
+    });
+
+    it('skips the Linux start probe for an injected WatchHub subscribe override', async () => {
+        onPlatform('linux');
+        vi.useFakeTimers();
+        const subscribe = vi.fn(() =>
+            Promise.reject(new Error('native backend unavailable')),
+        ) as unknown as typeof parcelWatcher.subscribe & ReturnType<typeof vi.fn>;
+        const hub = new WatchHub({ subscribe });
+        try {
+            const handle = await hub.register({
+                label: 'override',
+                root: '/watched',
+                onEvents: () => {},
+                fallback: { intervalMs: 100, pollOnce: () => {} },
+            });
+            expect(handle.mode).toBe('polling');
+            expect(subscribe).toHaveBeenCalledOnce();
+
+            await vi.advanceTimersByTimeAsync(5_000);
+            expect(subscribe).toHaveBeenCalledTimes(2);
+        } finally {
+            await hub.close();
+            vi.useRealTimers();
+        }
     });
 });
 

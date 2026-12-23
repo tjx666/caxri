@@ -128,14 +128,26 @@ runs:
       if: inputs.install-android-toolchain == 'true'
       shell: bash
       run: |
-        test "$RUNNER_OS" = macOS
-        java_home="${JAVA_HOME_17_arm64:-}"
+        if test "$RUNNER_OS" = macOS; then
+          java_home="${JAVA_HOME_17_arm64:-}"
+        elif test "$RUNNER_OS" = Linux; then
+          java_home="${JAVA_HOME_17_X64:-}"
+        else
+          echo "Unsupported runner OS for Android toolchain: $RUNNER_OS" >&2
+          exit 1
+        fi
         test -n "$java_home"
         "$java_home/bin/java" -version 2>&1 | grep -q 'version "17\.'
         sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
         test -n "$sdk_root"
+        if test "$RUNNER_OS" = Linux && ! test -w "$sdk_root"; then
+          sudo chown -R "$(id -u):$(id -g)" "$sdk_root"
+        fi
         sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
         test -x "$sdkmanager"
+        if test "$RUNNER_OS" = Linux; then
+          (set +o pipefail; yes | JAVA_HOME="$java_home" "$sdkmanager" --licenses >/dev/null)
+        fi
         JAVA_HOME="$java_home" "$sdkmanager" \
           "build-tools;35.0.0" \
           "build-tools;36.0.0" \
@@ -169,7 +181,16 @@ runs:
         HOMEBREW_NO_AUTO_UPDATE: '1'
         HOMEBREW_NO_INSTALL_CLEANUP: '1'
       run: |
-        brew install ccache
+        if ! command -v ccache >/dev/null 2>&1; then
+          if test "$RUNNER_OS" = macOS; then
+            brew install ccache
+          elif test "$RUNNER_OS" = Linux; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends ccache
+          else
+            echo "Unsupported runner OS for ccache: $RUNNER_OS" >&2
+            exit 1
+          fi
+        fi
         {
           echo "CCACHE_DIR=$HOME/.ccache"
           echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
@@ -207,9 +228,17 @@ runs:
       shell: bash
       env:
         HOMEBREW_NO_AUTO_UPDATE: '1'
-      run: >-
-        bun run scripts/ci-metrics.ts --label "FFmpeg install" --
-        brew install ffmpeg
+      run: |
+        if test "$RUNNER_OS" = macOS; then
+          bun run scripts/ci-metrics.ts --label "FFmpeg install" -- \
+            brew install ffmpeg
+        elif test "$RUNNER_OS" = Linux; then
+          bun run scripts/ci-metrics.ts --label "FFmpeg install" -- \
+            bash -euo pipefail -c 'sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg'
+        else
+          echo "Unsupported runner OS for media tools: $RUNNER_OS" >&2
+          exit 1
+        fi
 
     - name: Verify media tools
       if: inputs.install-media-tools == 'true'
@@ -279,6 +308,11 @@ runs:
     - name: Install Playwright Chromium headless shell
       if: inputs.install-playwright-shell == 'true'
       shell: bash
-      run: >-
-        bun run scripts/ci-metrics.ts --label "Playwright Chromium headless shell" --
-        bunx --bun playwright install chromium-headless-shell
+      run: |
+        if test "$RUNNER_OS" = Linux; then
+          bun run scripts/ci-metrics.ts --label "Playwright Chromium headless shell" -- \
+            bunx --bun playwright install --with-deps chromium-headless-shell
+        else
+          bun run scripts/ci-metrics.ts --label "Playwright Chromium headless shell" -- \
+            bunx --bun playwright install chromium-headless-shell
+        fi

@@ -69,10 +69,14 @@ describe('Grok Build launch contract', () => {
         'resumes the exact %s cwd layout with its pointer',
         async (kind) => {
             const input = await context();
-            const cwd = join(input.cwd, kind === 'special' ? "project!'()*" : 'segment'.repeat(30));
-            await mkdir(cwd);
+            const cwd =
+                kind === 'special'
+                    ? join(input.cwd, "project!'()*")
+                    : join(input.cwd, 'segment'.repeat(20), 'segment'.repeat(20));
+            await mkdir(cwd, { recursive: true });
             const id = '49cc1001-2b93-4bb3-9ee8-104e8dcdd683';
             const encoded = encodeGrokCwdDirname(cwd);
+            if (kind === 'long') expect(encoded.length).toBeGreaterThan(255);
             const project = join(
                 input.environment.variables.GROK_HOME,
                 'sessions',

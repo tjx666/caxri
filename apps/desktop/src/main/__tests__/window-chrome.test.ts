@@ -3,6 +3,7 @@ import type { BrowserWindow } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+    applyWindowZoom,
     createWindowZoomController,
     mainWindowChromeOptions,
     publishFullScreenState,
@@ -79,6 +80,7 @@ describe('createWindowZoomController', () => {
         let level = 0;
         const controller = createWindowZoomController({
             loadLevel: () => Promise.resolve(level),
+            platform: 'darwin',
             windows: () => [workbench.window, undefined, bot.window],
         });
         await controller.load();
@@ -92,6 +94,20 @@ describe('createWindowZoomController', () => {
             trafficLightPositionForZoom(zoomFactorForLevel(-1)),
         );
         expect(controller.level()).toBe(-1);
+    });
+
+    it('positions traffic lights on macOS only when zooming a window', () => {
+        const darwinWindow = fakeWindow();
+        applyWindowZoom(darwinWindow.window, -1, 'darwin');
+        expect(darwinWindow.setZoomLevel).toHaveBeenCalledWith(-1);
+        expect(darwinWindow.setWindowButtonPosition).toHaveBeenCalledWith(
+            trafficLightPositionForZoom(zoomFactorForLevel(-1)),
+        );
+
+        const linuxWindow = fakeWindow();
+        applyWindowZoom(linuxWindow.window, -1, 'linux');
+        expect(linuxWindow.setZoomLevel).toHaveBeenCalledWith(-1);
+        expect(linuxWindow.setWindowButtonPosition).not.toHaveBeenCalled();
     });
 
     it('keeps the current level when the settings read fails', async () => {

@@ -49,12 +49,14 @@ export function unitTestCommand(
     if (scope === 'full') {
         const partition = environment.CAXRI_VITEST_PARTITION ?? 'optimized';
         const workers = environment.CAXRI_VITEST_MAX_WORKERS ?? '2';
+        const target = environment.CAXRI_VITEST_TARGET;
+        const targetPrefix = target ? `target=${target} ` : '';
         return {
             arguments: [
                 'run',
                 'scripts/ci-metrics.ts',
                 '--label',
-                `Vitest full suite partition=${partition} workers=${workers} shard=${shard}`,
+                `Vitest full suite ${targetPrefix}partition=${partition} workers=${workers} shard=${shard}`,
                 '--',
                 'bun',
                 'run',

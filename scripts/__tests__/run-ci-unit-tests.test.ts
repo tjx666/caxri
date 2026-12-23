@@ -58,6 +58,26 @@ describe('sharded CI unit tests', () => {
             ],
             command: 'bun',
         });
+        expect(
+            unitTestCommand('full', '1/3', [], {
+                CAXRI_VITEST_MAX_WORKERS: '2',
+                CAXRI_VITEST_PARTITION: 'optimized',
+                CAXRI_VITEST_TARGET: 'portable',
+            }),
+        ).toEqual({
+            arguments: [
+                'run',
+                'scripts/ci-metrics.ts',
+                '--label',
+                'Vitest full suite target=portable partition=optimized workers=2 shard=1/3',
+                '--',
+                'bun',
+                'run',
+                'test',
+                '--shard=1/3',
+            ],
+            command: 'bun',
+        });
     });
 
     it('rejects a malformed or out-of-range shard', () => {

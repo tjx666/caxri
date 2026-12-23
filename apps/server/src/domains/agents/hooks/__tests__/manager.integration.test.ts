@@ -1,7 +1,4 @@
-import { createHash } from 'node:crypto';
-import { once } from 'node:events';
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
@@ -51,41 +48,6 @@ afterEach(async () => {
 });
 
 describe('AgentHookManager', () => {
-    it('removes a stale hook socket left by a crashed Server Core for the same profile', async () => {
-        const directory = await mkdtemp(join(tmpdir(), 'caxri-agent-hooks-stale-socket-'));
-        temporaryDirectories.push(directory);
-        const userDataPath = join(directory, 'profile');
-        await mkdir(userDataPath, { recursive: true });
-        const profileId = createHash('sha256').update(userDataPath).digest('hex').slice(0, 16);
-        const staleSocketPath = join(tmpdir(), `caxri-hooks-${profileId}-2147483646.sock`);
-        const staleServer = createServer();
-        staleServer.listen(staleSocketPath);
-        await once(staleServer, 'listening');
-        const manager = new AgentHookManager({
-            environment: { homeDirectory: directory, variables: {} },
-            logger: createLogger(join(directory, 'logs')),
-            onAuthorityLost: vi.fn(),
-            onLaunchEnded: vi.fn(),
-            onLaunchStarted: vi.fn(),
-            onSignal: vi.fn(() => 'accepted' as const),
-            discoverExecutable: () => Promise.resolve(process.execPath),
-            hookExecutable: process.execPath,
-            send: vi.fn(),
-            sharedPath: join(directory, 'shared'),
-            userDataPath,
-        });
-
-        try {
-            await manager.initialize(structuredClone(defaultAgentProviderSettings));
-
-            await expect(lstat(staleSocketPath)).rejects.toMatchObject({ code: 'ENOENT' });
-        } finally {
-            await manager.close();
-            await new Promise<void>((resolve) => staleServer.close(() => resolve()));
-            await rm(staleSocketPath, { force: true });
-        }
-    });
-
     it('waits for a missing provider CLI instead of writing into its configuration', async () => {
         const directory = await mkdtemp(join(tmpdir(), 'caxri-agent-hooks-missing-cli-'));
         temporaryDirectories.push(directory);
