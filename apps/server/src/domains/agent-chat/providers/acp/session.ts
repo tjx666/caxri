@@ -22,7 +22,6 @@ import type {
     ChatRewindTarget,
     ChatTaskHistory,
 } from '../../chat-provider';
-import { withCacheRewriteEstimate } from '../../chat-usage';
 import type { JsonRpcConnection, JsonRpcServerRequest } from '../../json-rpc-connection';
 import { JsonRpcRequestError } from '../../json-rpc-connection';
 import { queuedPromptUuid } from '../../queued-prompt-uuid';
@@ -43,8 +42,7 @@ import {
     nativeGoalObjective,
     promptBlocks,
     proposedPlanItem,
-    resolveAcpCompactionOutcome,
-    resolveAcpTurnOutcome,
+    resolveAcpFinishedTurn,
     startedAcpTurnOperations,
     startedTurnEvent,
     userMessageItem,
@@ -118,6 +116,7 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
                 this.runningTools.observe(call, !isDeclined && this.activeTurn !== undefined);
                 this.onToolCall?.(call, isDeclined);
             },
+            onAssistantProgress: () => this.onAssistantProgress?.(),
             onContextUsage: (used, size) => this.onContextUsage?.(used, size),
             onModeChanged: (modeId) => this.onModeChanged?.(modeId),
         });
@@ -198,35 +197,27 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         this.activeTurn = undefined;
         this.runningTools.clear('superseded');
         this.updates.closeStreaming();
-        const durationMs = Date.now() - turn.startedAt;
         const snapshot = this.options.read();
-        const resolved = resolveAcpTurnOutcome(this.dialect, snapshot, turnId, status, details);
-        const { isCompletedCompaction, isNoOpCompaction, isClearUsage } =
-            resolveAcpCompactionOutcome(
-                this.dialect,
+        const { end, isCompletedCompaction, isClearUsage, shouldFetchUsageLimit } =
+            resolveAcpFinishedTurn({
+                dialect: this.dialect,
                 snapshot,
                 turnId,
-                turn.isCompaction,
-                resolved.status,
-            );
+                startedAt: turn.startedAt,
+                isCompaction: turn.isCompaction,
+                goalObjective: turn.goalObjective,
+                status,
+                details,
+                readUsage: (result) => this.usage(result),
+            });
         if (isClearUsage) this.onCompactionFinished?.();
-        const reported = isClearUsage ? undefined : this.usage(resolved.details.result);
-        const usage = reported && withCacheRewriteEstimate(reported, snapshot.model);
-        const end = {
-            ...resolved.details,
-            turnId,
-            status: resolved.status,
-            durationMs,
-            isCompaction: turn.isCompaction && !isNoOpCompaction,
-            ...(turn.goalObjective && { clearGoal: true }),
-            ...(isClearUsage && { clearUsage: true }),
-        };
-        this.options.apply(finishedTurnOperations(snapshot, { ...end, ...(usage && { usage }) }));
+        const keptRunningItemIds = this.backgroundedTurnItems?.(turnId, end.status);
+        this.options.apply(finishedTurnOperations(snapshot, end, keptRunningItemIds));
         this.requests.settleTurn(turnId);
-        this.options.onTurnFinished(resolved.status, durationMs, turnId);
+        this.options.onTurnFinished(end.status, end.durationMs, turnId);
         this.options.lifecycle(finishedTurnEvent(this.sessionId ?? '', end));
         if (isCompletedCompaction) this.options.lifecycle({ phase: 'compactionFinished' });
-        if (resolved.details.usageLimit && !details.usageLimit) void this.onUsageLimit?.(turnId);
+        if (shouldFetchUsageLimit) void this.onUsageLimit?.(turnId);
         for (const settle of turn.onFinished) settle();
     }
 
@@ -355,7 +346,16 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
      */
     protected onOpened?(outcome: 'resumed' | 'started'): Promise<void>;
     protected onToolCall?(call: AcpToolCall, isDeclined: boolean): void;
+    protected onAssistantProgress?(): void;
+    protected backgroundedTurnItems?(
+        turnId: string,
+        status: AgentChatTurn['status'],
+    ): ReadonlySet<string> | undefined;
     protected onCompactionFinished?(): void;
+
+    protected releaseHeldToolCall(callId: string): void {
+        this.runningTools.releaseCall(callId);
+    }
 
     protected onSessionEnded?(): void;
 

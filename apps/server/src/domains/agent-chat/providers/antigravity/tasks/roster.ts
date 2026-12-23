@@ -3,7 +3,14 @@ import { MAX_AGENT_CHAT_TASKS } from '@caxri/protocol';
 
 import type { ChatTaskList } from '../../../tasks/task-list';
 import type { FileStatStamp, FileTail, SwarmMember } from './brain-files';
-import { emptyFileTail, isSafeAntigravityConversationId } from './brain-files';
+import {
+    antigravityTranscriptPath,
+    emptyFileTail,
+    isSafeAntigravityConversationId,
+    listAntigravitySubagentIds,
+    readAntigravitySubagentMetadata,
+    seedFileTailAtEnd,
+} from './brain-files';
 
 /**
  * Bounded in-memory roster of tracked Antigravity subagents and Swarm workers, plus their retired cursors from before a
@@ -32,6 +39,18 @@ export interface TrackedChild {
      * A Swarm worker currently asleep on the board (`wake_mode`), shown as completed until woken again.
      */
     isSwarmIdle: boolean;
+}
+
+export function subagentMetaLabel(meta: { role?: string; typeName?: string }): string | undefined {
+    const role = meta.role?.trim();
+    if (role) return role;
+    const typeName = meta.typeName?.trim();
+    return typeName && typeName.length > 0 ? typeName : undefined;
+}
+
+export function subagentMetaAgentType(meta: { typeName?: string }): string {
+    const typeName = meta.typeName?.trim();
+    return typeName && typeName.length > 0 ? typeName : 'subagent';
 }
 
 export interface RetiredChild {
@@ -68,6 +87,31 @@ export class AntigravityChildRoster {
 
     seedRetired(id: string, entry: RetiredChild): void {
         this.retired.set(id, entry);
+    }
+
+    /**
+     * Reads pre-existing subagent metadata and seeks each child transcript to its current end on resume, returning the
+     * retired entries for the caller to register once it confirms the tracker is still open.
+     */
+    async readResumedSubagents(
+        brainDirectory: string,
+        sessionId: string,
+    ): Promise<Array<{ id: string } & RetiredChild>> {
+        const existingIds = await listAntigravitySubagentIds(brainDirectory, sessionId);
+        return Promise.all(
+            existingIds.map(async (id) => {
+                const tail = emptyFileTail();
+                await seedFileTailAtEnd(antigravityTranscriptPath(brainDirectory, id), tail);
+                const meta = await readAntigravitySubagentMetadata(brainDirectory, sessionId, id);
+                const resolved = meta && meta !== 'unchanged' ? meta : undefined;
+                return {
+                    id,
+                    title: (resolved && subagentMetaLabel(resolved)) ?? 'Subagent',
+                    agentType: resolved ? subagentMetaAgentType(resolved) : 'subagent',
+                    tail,
+                };
+            }),
+        );
     }
 
     ensure(

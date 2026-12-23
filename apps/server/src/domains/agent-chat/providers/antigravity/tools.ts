@@ -144,7 +144,7 @@ const ANTIGRAVITY_EXITED_WITH_CODE = /^\s*Command exited with code (-?\d+)\b/mu;
  * Fallback shell output from Antigravity's `rawOutput` (`combinedOutput`, `combined_output`, `output`) when ACP
  * `content` carries no text blocks.
  */
-function antigravityCommandOutput(call: AcpToolCall): string | undefined {
+export function antigravityCommandOutput(call: AcpToolCall): string | undefined {
     if (typeof call.rawOutput === 'string' && call.rawOutput.length > 0) return call.rawOutput;
     if (!isRecord(call.rawOutput)) return undefined;
     return (
@@ -222,22 +222,64 @@ function swarmPresentation(call: AcpToolCall): { name: string; subject?: string 
  * Placeholder `agy` emits when `run_command` exceeds `WaitMsBeforeAsync` and moves into its own background task
  * manager: the original tool call never updates again and completion arrives later as an internal system message.
  */
-const BACKGROUND_TASK_NOTICE = /Tool is running as a background task with task id:/iu;
+const BACKGROUND_TASK_NOTICE = /Tool is running as a background task with task id:\s*(\S+)/iu;
+
+/**
+ * Extracts the task id (`<conversationId>/task-<N>` or `task-<N>`) from a background-task placeholder in `call`'s
+ * content or `rawOutput`, if present.
+ */
+export function antigravityBackgroundTaskId(call: AcpToolCall): string | undefined {
+    const fromContent = BACKGROUND_TASK_NOTICE.exec(acpContentText(call.content))?.[1];
+    if (fromContent) return fromContent;
+    if (typeof call.rawOutput === 'string') {
+        const fromString = BACKGROUND_TASK_NOTICE.exec(call.rawOutput)?.[1];
+        if (fromString) return fromString;
+    }
+    if (isRecord(call.rawOutput)) {
+        for (const value of Object.values(call.rawOutput)) {
+            if (typeof value !== 'string') continue;
+            const fromField = BACKGROUND_TASK_NOTICE.exec(value)?.[1];
+            if (fromField) return fromField;
+        }
+    }
+    return undefined;
+}
 
 /**
  * Whether an `execute` tool call has already moved into `agy`'s asynchronous background task manager and therefore must
  * not hold the current turn open.
  */
 export function isAntigravityBackgroundTaskCall(call: AcpToolCall): boolean {
-    if (BACKGROUND_TASK_NOTICE.test(acpContentText(call.content))) return true;
-    if (typeof call.rawOutput === 'string' && BACKGROUND_TASK_NOTICE.test(call.rawOutput))
-        return true;
-    if (isRecord(call.rawOutput)) {
-        for (const value of Object.values(call.rawOutput)) {
-            if (typeof value === 'string' && BACKGROUND_TASK_NOTICE.test(value)) return true;
-        }
-    }
-    return false;
+    return antigravityBackgroundTaskId(call) !== undefined;
+}
+
+/**
+ * `agy` terminates a background `run_command` killed via `manage_task(Action: "kill")` with the same failed ACP update
+ * shape as a user cancellation (`status: 'failed'`, `exit_code: -1`, and this leading line). Precedent: Orca
+ * `antigravity-task-kill.ts`.
+ */
+const COMMAND_TERMINATED_NOTICE = 'Command was terminated by signal or canceled.';
+
+/**
+ * Whether `call` is an Antigravity `manage_task` invocation asking to kill a background task.
+ */
+export function isAntigravityManageTaskKill(call: AcpToolCall): boolean {
+    return (
+        call.toolName === 'manage_task' &&
+        stringField(call.rawInput.Action)?.trim().toLowerCase() === 'kill'
+    );
+}
+
+/**
+ * Whether a failed `run_command` ACP update carries `agy`'s signal/cancel termination signature.
+ */
+export function isAntigravityCommandCanceledTermination(
+    call: AcpToolCall,
+    exitCode: number | undefined,
+): boolean {
+    if (exitCode !== -1 || call.status !== 'failed') return false;
+    const output = (antigravityCommandOutput(call) ?? acpContentText(call.content)).trimStart();
+    return output.startsWith(COMMAND_TERMINATED_NOTICE);
 }
 
 export const antigravityToolPresentation: AcpToolPresentation = {

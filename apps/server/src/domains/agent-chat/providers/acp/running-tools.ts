@@ -79,6 +79,15 @@ export class AcpRunningTools {
     }
 
     /**
+     * Stops holding the turn for `callId` once the provider confirms it moved into an asynchronous background task
+     * manager. Releases a held turn when no other holding call remains.
+     */
+    releaseCall(callId: string): void {
+        if (this.holding.delete(callId) && this.holding.size === 0)
+            this.release(undefined, 'call_finished');
+    }
+
+    /**
      * Ends the turn through `finish` now, or once the last call that keeps it open finishes. A prompt that answered
      * `interrupted` ends at once: Stop asked for that, and a cancelled command may never report its end.
      */

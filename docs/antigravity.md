@@ -241,15 +241,20 @@ names an older release, which has no ACP server to answer it.
   background, then reports the command finished later (agy 1.5.14: a 25 s `sleep` ended the prompt
   at about 16 s and finished 8 s after it). The Chat keeps such a turn running until every
   foreground command (`run_command` without `IsDaemon`) that is running has finished; a declined
-  command, which agy leaves `in_progress`, a daemon, and a command whose output already reports
-  moving into `agy`'s asynchronous background task manager (`Tool is running as a background task
-with task id:`) do not hold it. Stop ends a held turn as interrupted. See
-  `providers/acp/running-tools.ts`.
-- Subagents and Swarm workers are projected read-only into `AgentChatSnapshot.tasks` and per-task
-  projections by observing `brain/<conversationId>/.system_generated/` (`subagents/*.json`,
-  `swarm/members.json`, and bounded incremental tails of `logs/transcript.jsonl`), since `agy acp`
-  emits no structured ACP task stream. Tasks are marked non-stoppable (`canStop: false`), and
-  missing or changed local files degrade silently. See `providers/antigravity/tasks/`.
+  command, which agy leaves `in_progress`, a daemon, and a command confirmed to have moved into
+  `agy`'s asynchronous background task manager (either over ACP or in `logs/transcript.jsonl` via
+  `Tool is running as a background task with task id:`) do not hold it. Stop ends a held turn as
+  interrupted. See `providers/acp/running-tools.ts`.
+- Subagents, Swarm workers, and background shell commands (`run_command` daemons, ACP background
+  handoffs, and `task-<N>` entries in `logs/transcript.jsonl`) are projected read-only into
+  `AgentChatSnapshot.tasks` and per-task projections by combining live ACP signals with bounded
+  reads of `brain/<conversationId>/.system_generated/` (`subagents/*.json`, `swarm/members.json`,
+  `logs/transcript.jsonl`, and incremental UTF-8 tails of `tasks/task-<N>.log`), since `agy acp`
+  emits no structured ACP task stream. Background shells release a held turn once `transcript.jsonl`
+  confirms handoff, keep their timeline row running after the turn ends, pair
+  `manage_task(Action: "kill")` with canceled terminations as `stopped`, and reconstruct output from
+  `tasks/task-<N>.log` on demand. Tasks are marked non-stoppable (`canStop: false`), and missing or
+  changed local files degrade silently. See `providers/antigravity/tasks/`.
 - A prompt that fails with Antigravity's used-up quota (`You have exhausted your quota on this
 model.`, the subscription's `Individual quota reached. ... Resets in 2h21m53s.`, or
   `RESOURCE_EXHAUSTED`) fails the turn with a usage-limit notice. Its reset comes from the

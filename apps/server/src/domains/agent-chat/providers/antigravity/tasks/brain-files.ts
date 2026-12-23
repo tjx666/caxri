@@ -18,11 +18,13 @@ import { isRecord, stringField } from '../../../chat-items';
 
 const AGY_DEFAULT_APP_DATA_DIRECTORY = 'antigravity-cli';
 const CONVERSATION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]{0,127}$/u;
+const TASK_KEY_PATTERN = /^task-\d{1,12}$/u;
 const MAX_SUBAGENT_META_BYTES = 16 * 1024;
 const MAX_SWARM_MEMBERS_BYTES = 256 * 1024;
 const MAX_TAIL_BYTES_PER_TICK = 2 * 1024 * 1024;
 const MAX_TAIL_REMAINDER_BYTES = 2 * 1024 * 1024;
 const MAX_HISTORY_BYTES = 2 * 1024 * 1024;
+const MAX_TASK_LOG_HISTORY_BYTES = 64 * 1024;
 const SWARM_IDLE_WAKE_MODES = new Set(['mentions', 'anything', 'all', 'any']);
 
 export interface FileStatStamp {
@@ -57,6 +59,10 @@ export interface SwarmMember {
 
 export function isSafeAntigravityConversationId(id: string): boolean {
     return CONVERSATION_ID_PATTERN.test(id);
+}
+
+export function isSafeAntigravityTaskKey(key: string): boolean {
+    return TASK_KEY_PATTERN.test(key);
 }
 
 function readGoFlag(arguments_: readonly string[], names: readonly string[]): string | undefined {
@@ -102,6 +108,14 @@ export function resolveAntigravityBrainDirectory({
 
 export function antigravityTranscriptPath(brainDirectory: string, conversationId: string): string {
     return join(brainDirectory, conversationId, '.system_generated', 'logs', 'transcript.jsonl');
+}
+
+export function antigravityTaskLogPath(
+    brainDirectory: string,
+    conversationId: string,
+    taskKey: string,
+): string {
+    return join(brainDirectory, conversationId, '.system_generated', 'tasks', `${taskKey}.log`);
 }
 
 function antigravitySubagentsDirectoryPath(brainDirectory: string, rootSessionId: string): string {
@@ -229,6 +243,100 @@ export async function readAppendedLines(
     tail.remainder =
         trailing.length > MAX_TAIL_REMAINDER_BYTES ? Buffer.alloc(0) : Buffer.from(trailing);
     return { lines, status: 'ok' };
+}
+
+/**
+ * Finds the byte boundary before any incomplete trailing UTF-8 multibyte sequence so chunked binary slices never decode
+ * into replacement characters across read ticks.
+ */
+function completeUtf8Length(buffer: Buffer): number {
+    const length = buffer.length;
+    if (length === 0) return 0;
+    const last = buffer[length - 1];
+    if (last < 0x80) return length;
+    let index = length - 1;
+    let continuations = 0;
+    while (index > 0 && continuations < 3 && (buffer[index] & 0xc0) === 0x80) {
+        index -= 1;
+        continuations += 1;
+    }
+    const lead = buffer[index];
+    let expected: number;
+    if ((lead & 0xe0) === 0xc0) expected = 2;
+    else if ((lead & 0xf0) === 0xe0) expected = 3;
+    else if ((lead & 0xf8) === 0xf0) expected = 4;
+    else return length;
+    return length - index < expected ? index : length;
+}
+
+/**
+ * Incrementally reads newly appended raw UTF-8 text from a background task log file, advancing `tail` in place with
+ * strict byte bounds. Sets `reset: true` when the file shrank and reading restarted from byte 0.
+ */
+export async function readAppendedText(
+    filePath: string,
+    tail: FileTail,
+): Promise<{ delta: string; status: FileTailStatus; reset: boolean }> {
+    const st = await safeStat(filePath);
+    if (st === 'missing') return { delta: '', status: 'missing', reset: false };
+    if (st === 'error') return { delta: '', status: 'error', reset: false };
+    if (!st.isFile) return { delta: '', status: 'missing', reset: false };
+
+    let isReset = false;
+    if (st.info.size < tail.offset) {
+        tail.offset = 0;
+        tail.remainder = Buffer.alloc(0);
+        isReset = true;
+    }
+    if (st.info.size === tail.offset && st.info.mtimeMs === tail.mtimeMs) {
+        return { delta: '', status: 'unchanged', reset: false };
+    }
+
+    tail.mtimeMs = st.info.mtimeMs;
+    tail.size = st.info.size;
+    const remainingBytes = st.info.size - tail.offset;
+    if (remainingBytes <= 0) return { delta: '', status: 'unchanged', reset: false };
+
+    const bytesToRead = Math.min(remainingBytes, MAX_TAIL_BYTES_PER_TICK);
+    const slice = await readFileSlice(filePath, tail.offset, bytesToRead);
+    if (slice.status !== 'ok') return { delta: '', status: slice.status, reset: false };
+    if (slice.buffer.length === 0) return { delta: '', status: 'unchanged', reset: false };
+
+    tail.offset += slice.buffer.length;
+    const combined =
+        tail.remainder.length > 0 ? Buffer.concat([tail.remainder, slice.buffer]) : slice.buffer;
+    const completeLength = completeUtf8Length(combined);
+    const delta = combined.subarray(0, completeLength).toString('utf8');
+    tail.remainder =
+        completeLength < combined.length
+            ? Buffer.from(combined.subarray(completeLength))
+            : Buffer.alloc(0);
+    return { delta, status: 'ok', reset: isReset };
+}
+
+/**
+ * Reads the bounded UTF-8 tail of a background task log file for on-demand history reconstruction.
+ */
+export async function readTaskLogHistory(
+    filePath: string,
+): Promise<{ output: string; truncated: boolean } | undefined> {
+    const st = await safeStat(filePath);
+    if (typeof st === 'string' || !st.isFile) return undefined;
+    const isTruncated = st.info.size > MAX_TASK_LOG_HISTORY_BYTES;
+    const startOffset = isTruncated ? st.info.size - MAX_TASK_LOG_HISTORY_BYTES : 0;
+    const length = st.info.size - startOffset;
+    if (length === 0) return { output: '', truncated: false };
+
+    const slice = await readFileSlice(filePath, startOffset, length);
+    if (slice.status !== 'ok') return undefined;
+    let buffer = slice.buffer;
+    if (isTruncated) {
+        // Drop any leading UTF-8 continuation bytes left by slicing mid-character.
+        let offset = 0;
+        while (offset < buffer.length && (buffer[offset] & 0xc0) === 0x80) offset += 1;
+        buffer = buffer.subarray(offset);
+    }
+    return { output: buffer.toString('utf8'), truncated: isTruncated };
 }
 
 /**

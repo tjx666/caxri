@@ -1,3 +1,5 @@
+import type { AgentChatTurn } from '@caxri/protocol';
+
 import type { AgentChatSessionHost, ChatTaskHistory } from '../../../chat-provider';
 import { ChatTaskList } from '../../../tasks/task-list';
 import type { AcpToolCall } from '../../acp/items';
@@ -14,7 +16,8 @@ import {
     readTranscriptHistoryLines,
     seedFileTailAtEnd,
 } from './brain-files';
-import { AntigravityChildRoster } from './roster';
+import { AntigravityChildRoster, subagentMetaAgentType, subagentMetaLabel } from './roster';
+import { AntigravityShellTasks } from './shells';
 import type { ParentTranscriptDirective } from './transcript';
 import {
     decodeChildTranscriptLines,
@@ -23,12 +26,12 @@ import {
 } from './transcript';
 
 /**
- * Tracks Antigravity (`agy acp`) subagents and Swarm workers by reading their local `.system_generated/` metadata and
- * tailing each child's `logs/transcript.jsonl`, then projecting them onto Caxri's `AgentChatSnapshot.tasks` and
- * per-task projections.
+ * Tracks Antigravity (`agy acp`) subagents, Swarm workers, and background shell commands by combining live ACP signals
+ * with local `.system_generated/` metadata, `logs/transcript.jsonl`, and `tasks/task-<N>.log` tails, then projecting
+ * them onto Caxri's `AgentChatSnapshot.tasks` and per-task projections.
  *
- * Inspired by Orca's Antigravity child-session observer: `agy acp` emits no structured ACP task stream for subagents or
- * Swarm workers, while the CLI writes plain JSON metadata and JSONL transcripts under
+ * Inspired by Orca's Antigravity child-session observer and in-turn background handoff: `agy acp` emits no structured
+ * ACP task stream, while the CLI writes plain JSON metadata, JSONL transcripts, and background shell logs under
  * `brain/<conversationId>/.system_generated/`. All reads are bounded and fail-open so a future CLI layout change
  * degrades silently without affecting the main Chat.
  */
@@ -42,6 +45,7 @@ const CHILD_TRIGGER_TOOLS = new Set([
     'invoke_subagent',
     'manage_subagents',
     'post_message',
+    'run_workflow',
     'send_message',
     'swarm',
     'swarm_wait',
@@ -59,10 +63,13 @@ export interface AntigravityTasksOptions {
     idleSwarmPollMs?: number;
     triggerWindowMs?: number;
     now?: () => number;
+    onReleaseTurnHold?: (callId: string) => void;
 }
 
 export class AntigravityTasks {
     private readonly roster: AntigravityChildRoster;
+
+    private readonly shells: AntigravityShellTasks;
 
     private readonly pendingLabels: PendingLabel[] = [];
 
@@ -99,23 +106,19 @@ export class AntigravityTasks {
         this.idleSwarmPollMs = options.idleSwarmPollMs ?? DEFAULT_IDLE_SWARM_POLL_MS;
         this.triggerWindowMs = options.triggerWindowMs ?? DEFAULT_TRIGGER_WINDOW_MS;
         this.now = options.now ?? (() => Date.now());
-        this.roster = new AntigravityChildRoster(new ChatTaskList(options.host), this.now);
+        const list = new ChatTaskList(options.host);
+        this.roster = new AntigravityChildRoster(list, this.now);
+        this.shells = new AntigravityShellTasks({
+            host: options.host,
+            list,
+            brainDirectory: options.brainDirectory,
+            now: this.now,
+            ...(options.onReleaseTurnHold && { onReleaseTurnHold: options.onReleaseTurnHold }),
+        });
     }
 
     private closed(): boolean {
         return this.isClosed;
-    }
-
-    private metaLabel(meta: { role?: string; typeName?: string }): string | undefined {
-        const role = meta.role?.trim();
-        if (role) return role;
-        const typeName = meta.typeName?.trim();
-        return typeName && typeName.length > 0 ? typeName : undefined;
-    }
-
-    private metaAgentType(meta: { typeName?: string }): string {
-        const typeName = meta.typeName?.trim();
-        return typeName && typeName.length > 0 ? typeName : 'subagent';
     }
 
     private async seedAndKickoff(sessionId: string, isResumed: boolean): Promise<void> {
@@ -132,39 +135,12 @@ export class AntigravityTasks {
             antigravityTranscriptPath(this.options.brainDirectory, sessionId),
             this.parentTail,
         );
-        const existingIds = await listAntigravitySubagentIds(
+        const entries = await this.roster.readResumedSubagents(
             this.options.brainDirectory,
             sessionId,
         );
-        const entries = await Promise.all(
-            existingIds.map(async (id) => {
-                const tail = emptyFileTail();
-                await seedFileTailAtEnd(
-                    antigravityTranscriptPath(this.options.brainDirectory, id),
-                    tail,
-                );
-                const meta = await readAntigravitySubagentMetadata(
-                    this.options.brainDirectory,
-                    sessionId,
-                    id,
-                );
-                const title =
-                    meta && meta !== 'unchanged'
-                        ? (this.metaLabel(meta) ?? 'Subagent')
-                        : 'Subagent';
-                const agentType =
-                    meta && meta !== 'unchanged' ? this.metaAgentType(meta) : 'subagent';
-                return { id, title, agentType, tail };
-            }),
-        );
         if (this.isClosed) return;
-        for (const entry of entries) {
-            this.roster.seedRetired(entry.id, {
-                title: entry.title,
-                agentType: entry.agentType,
-                tail: entry.tail,
-            });
-        }
+        for (const entry of entries) this.roster.seedRetired(entry.id, entry);
     }
 
     private async runSerializedPoll(): Promise<void> {
@@ -197,9 +173,11 @@ export class AntigravityTasks {
             return;
         }
         const now = this.now();
-        const hasActive = this.roster
-            .values()
-            .some((child) => child.status === 'running' || child.needsFinalDrain);
+        const hasActive =
+            this.shells.hasActiveWork() ||
+            this.roster
+                .values()
+                .some((child) => child.status === 'running' || child.needsFinalDrain);
         const hasIdleSwarm = this.roster.values().some((child) => child.isSwarmIdle);
         const delay =
             hasActive || now < this.triggerUntil
@@ -237,6 +215,9 @@ export class AntigravityTasks {
         if (this.closed()) return;
 
         await this.pollChildTranscripts();
+        if (this.closed()) return;
+
+        await this.shells.pollLogs(rootSessionId, () => this.closed());
     }
 
     private async pollParentTranscript(rootSessionId: string): Promise<void> {
@@ -295,6 +276,7 @@ export class AntigravityTasks {
             Awaited<ReturnType<typeof readAntigravitySubagentMetadata>>
         >,
     ): void {
+        if (this.shells.applyDirective(rootSessionId, directive)) return;
         switch (directive.kind) {
             case 'clearPendingLabels': {
                 this.pendingLabels.length = 0;
@@ -314,9 +296,10 @@ export class AntigravityTasks {
                 if (directive.id === rootSessionId) return;
                 const label = this.takePendingLabel(directive.stepIndex);
                 const meta = prefetchedMeta.get(directive.id);
-                const metaLabel = meta && meta !== 'unchanged' ? this.metaLabel(meta) : undefined;
+                const metaLabel =
+                    meta && meta !== 'unchanged' ? subagentMetaLabel(meta) : undefined;
                 const agentType =
-                    meta && meta !== 'unchanged' ? this.metaAgentType(meta) : 'subagent';
+                    meta && meta !== 'unchanged' ? subagentMetaAgentType(meta) : 'subagent';
                 const child = this.roster.ensure(
                     directive.id,
                     'subagent',
@@ -370,6 +353,10 @@ export class AntigravityTasks {
                     const child = this.roster.get(id);
                     if (child?.status === 'running') this.roster.markTerminal(child, 'stopped');
                 }
+                return;
+            }
+            default: {
+                return;
             }
         }
     }
@@ -408,7 +395,7 @@ export class AntigravityTasks {
             const existing = this.roster.get(id);
             if (existing) {
                 existing.metaStat = meta.stat;
-                const updatedTitle = this.metaLabel(meta);
+                const updatedTitle = subagentMetaLabel(meta);
                 if (updatedTitle && existing.kind === 'subagent') existing.title = updatedTitle;
                 if (meta.killed && existing.status === 'running') {
                     this.roster.markTerminal(existing, 'stopped');
@@ -416,8 +403,8 @@ export class AntigravityTasks {
                 continue;
             }
             if (meta.killed) continue;
-            const title = this.metaLabel(meta) ?? 'Subagent';
-            const agentType = this.metaAgentType(meta);
+            const title = subagentMetaLabel(meta) ?? 'Subagent';
+            const agentType = subagentMetaAgentType(meta);
             const child = this.roster.ensure(id, 'subagent', title, agentType, 'running');
             if (child) {
                 child.metaStat = meta.stat;
@@ -530,14 +517,34 @@ export class AntigravityTasks {
     }
 
     /**
-     * Notices a live ACP tool call that may spawn, wake, or stop a subagent or Swarm worker.
+     * Notices a live ACP tool call that may spawn, wake, or stop a subagent, Swarm worker, or background shell.
      */
-    onToolCall(call: AcpToolCall): void {
+    onToolCall(call: AcpToolCall, turnId?: string): void {
         if (this.isClosed || !this.rootSessionId) return;
+        const shouldPollShell = this.shells.onToolCall(call, turnId);
         const name = call.toolName?.trim();
-        if (!name || !CHILD_TRIGGER_TOOLS.has(name)) return;
+        const shouldPollChild = Boolean(name && CHILD_TRIGGER_TOOLS.has(name));
+        if (!shouldPollShell && !shouldPollChild) return;
         this.triggerUntil = Math.max(this.triggerUntil, this.now() + this.triggerWindowMs);
         void this.pollNow();
+    }
+
+    /**
+     * Promotes any still-running `run_command` to a background shell once assistant text or reasoning resumes.
+     */
+    onAssistantProgress(): void {
+        if (this.isClosed || !this.rootSessionId) return;
+        if (!this.shells.onAssistantProgress()) return;
+        this.triggerUntil = Math.max(this.triggerUntil, this.now() + this.triggerWindowMs);
+        void this.pollNow();
+    }
+
+    /**
+     * Settles unconfirmed ACP-only shells on an interrupted turn and returns the timeline item ids of background shells
+     * that outlive `turnId`.
+     */
+    onTurnFinished(turnId: string, status: AgentChatTurn['status']): ReadonlySet<string> {
+        return this.shells.onTurnFinished(turnId, status);
     }
 
     /**
@@ -558,9 +565,12 @@ export class AntigravityTasks {
     }
 
     /**
-     * Reconstructs a child's conversation from disk when the live projection is absent or evicted.
+     * Reconstructs a background shell log or child conversation from disk when the live projection is absent or
+     * evicted.
      */
     async readTaskHistory(taskId: string): Promise<ChatTaskHistory | undefined> {
+        const shellHistory = await this.shells.readTaskHistory(this.rootSessionId, taskId);
+        if (shellHistory) return shellHistory;
         if (!isSafeAntigravityConversationId(taskId)) return undefined;
         const filePath = antigravityTranscriptPath(this.options.brainDirectory, taskId);
         const raw = await readTranscriptHistoryLines(filePath);
@@ -582,6 +592,7 @@ export class AntigravityTasks {
         if (this.isClosed) return;
         this.isClosed = true;
         this.clearTimer();
+        this.shells.stopAll();
         this.roster.stopAll();
     }
 }
