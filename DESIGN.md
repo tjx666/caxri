@@ -1501,7 +1501,7 @@ else that waits above the input joins that strip as hairline-divided sections in
 card, so the stack reads as one tray (references: LobeHub's input trays, T3 Code's composer drawer):
 the goal row, then the Plan and Background work sections, then queued messages, then the status row
 nearest the input, since it changes most often. The Plan and Background work sections each have a 32px
-header that folds and unfolds the list under it, remembered per Chat: a glyph, the label, its count (the Plan's
+header that starts collapsed and folds and unfolds the list under it, remembered per Chat: a glyph, the label, its count (the Plan's
 `2/5` on the right; `Background work 3` right after the label, with `2 failed` in `--danger` on the right), and a
 chevron at the header's right edge, after any section actions such as Stop all, that turns as the list opens. Every
 header carries its visible label: a glyph-and-number header read as a riddle to anyone new to it (references:

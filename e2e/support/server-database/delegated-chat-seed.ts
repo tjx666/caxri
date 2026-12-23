@@ -78,6 +78,7 @@ export interface AttentionDelegatedChatSeed {
     waiting: string;
 }
 
+const MINUTE = 60_000;
 const HOUR = 3_600_000;
 
 /**
@@ -122,21 +123,24 @@ export function run(
                 failureResetsAt?: number;
                 provider: 'claude' | 'codex';
                 isSettled: boolean;
+                createdAt?: number;
+                settledAt?: number;
             },
         ) => {
             sequence += 1;
             const delegationId = `dispatch-${sequence.toString(16).padStart(64, '0')}`;
-            const { isSettled, ...fields } = receipt;
+            const { isSettled, createdAt = now, settledAt, ...fields } = receipt;
+            const resolvedSettledAt = isSettled ? (settledAt ?? now) : undefined;
             database.agentDelegations.insert({
                 receipt: {
                     delegationId,
                     projectId: input.projectId,
                     sessionId,
                     ...fields,
-                    ...(isSettled && { settledAt: now }),
+                    ...(resolvedSettledAt !== undefined && { settledAt: resolvedSettledAt }),
                     revision: 1,
-                    createdAt: now,
-                    updatedAt: now,
+                    createdAt,
+                    updatedAt: resolvedSettledAt ?? createdAt,
                 },
                 principal: { kind: 'human-cli' as const, id: 'acceptance' },
                 input: {
@@ -175,17 +179,23 @@ export function run(
         if (input.phase === 'interrupted') {
             const targetChanged = create('Review the backfill plan', 'delegated');
             const hostReset = create('Read the signup source table', 'delegated');
+            // Use overlapping intervals with `children` so running `interrupted` in a second process after `children`
+            // models parallel tasks from the earlier run instead of a later rerun that `isSupersededByRerun` drops.
             record(targetChanged, {
                 status: 'interrupted',
                 failure: 'target_changed',
                 provider: 'codex',
                 isSettled: true,
+                createdAt: now - 3 * MINUTE,
+                settledAt: now - MINUTE,
             });
             record(hostReset, {
                 status: 'interrupted',
                 failure: 'host_reset',
                 provider: 'claude',
                 isSettled: true,
+                createdAt: now - 3 * MINUTE,
+                settledAt: now - MINUTE,
             });
             return { targetChanged, hostReset };
         }
@@ -204,6 +214,8 @@ export function run(
             failureResetsAt: now + 5 * 24 * HOUR + 12 * HOUR,
             provider: 'claude',
             isSettled: true,
+            createdAt: now - 2 * MINUTE,
+            settledAt: now,
         });
         const needsInput = create('Rotate the signing keys', 'delegated');
         const answerUnavailable = create('Summarize the audit log', 'delegated');
@@ -211,6 +223,8 @@ export function run(
             status: 'answer_unavailable',
             provider: 'codex',
             isSettled: true,
+            createdAt: now - 2 * MINUTE,
+            settledAt: now,
         });
         const consult = create('Quick second opinion', 'consult');
         return { quota, needsInput, answerUnavailable, consult };

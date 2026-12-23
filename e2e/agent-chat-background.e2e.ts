@@ -131,10 +131,16 @@ test('a Codex Chat stops all of its running background work at once', async ({},
         await message.fill('run it in the background');
         await message.press('Enter');
         await expect(chat.getByText('The dev server is running in the background.')).toBeVisible();
-        // Two running tasks: each keeps its own Stop, and the header adds Stop all.
+        // Two running tasks: the header starts collapsed with Stop all, and unfolding reveals each row's Stop.
         const strip = chat.getByRole('region', { name: 'Background work' });
+        const fold = strip.locator('[data-agent-chat-strip-fold]');
         const stopAll = strip.getByRole('button', { name: 'Stop all' });
+        await expect(fold).toHaveAttribute('aria-expanded', 'false');
+        await expect(fold).toContainText('2 running');
+        await expect(strip.getByRole('listitem')).toHaveCount(0);
         await expect(stopAll).toHaveCount(1);
+        await fold.click();
+        await expect(fold).toHaveAttribute('aria-expanded', 'true');
         await expect(strip.getByRole('button', { name: /^Stop / })).toHaveCount(3);
 
         const runShell = async (count: number) => {
@@ -145,7 +151,6 @@ test('a Codex Chat stops all of its running background work at once', async ({},
         await runShell(3);
         await runShell(4);
         // Every row shows unfolded; the header counts them and keeps Stop all.
-        const fold = strip.locator('[data-agent-chat-strip-fold]');
         await expect(fold).toContainText('4 running');
         await page.screenshot({ path: testInfo.outputPath('codex-stop-all.png') });
 

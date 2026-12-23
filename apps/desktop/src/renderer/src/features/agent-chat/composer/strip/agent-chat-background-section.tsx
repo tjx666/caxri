@@ -123,6 +123,11 @@ function BackgroundList({
             hasBody={rows.length > 0}
             isHeaderless={isAgentChatBackgroundHeaderless(current, earlier)}
             label={t('agentChat.tasks.backgroundWork')}
+            liveRegion={
+                <span aria-live="polite" className="sr-only" role="status">
+                    {announcement.join(', ')}
+                </span>
+            }
             section="background"
             status={
                 <>
@@ -155,9 +160,6 @@ function BackgroundList({
             }
             terminalId={terminalId}
         >
-            <span aria-live="polite" className="sr-only" role="status">
-                {announcement.join(', ')}
-            </span>
             <ul className="m-0 flex list-none flex-col p-0" id={listId}>
                 {rows.map((item) =>
                     item.kind === 'delegated' ? (

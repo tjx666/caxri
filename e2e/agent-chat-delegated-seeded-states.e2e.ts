@@ -1,3 +1,4 @@
+import { openBackgroundWork } from './support/agent-chat-background-work.ts';
 import { openAgentChat } from './support/agent-chat-fixture.ts';
 import { selectSession } from './support/delegated-sessions-fixture.ts';
 import { createParentSession, launchDelegatingChat } from './support/delegating-chat-fixture.ts';
@@ -49,9 +50,16 @@ test('the strip words a usage limit and a task that needs input, and leaves out 
         await page.reload();
         await expect(strip).toBeVisible();
 
-        // Only input-needed and failed are called out, and an unreadable result is neither.
+        // Only input-needed and failed are called out, and an unreadable result is neither; the section starts folded.
         await expect(strip).toContainText('1 needs input');
         await expect(strip).toContainText('1 failed');
+        const fold = strip.locator('[data-agent-chat-strip-fold]');
+        await expect(fold).toHaveAttribute('aria-expanded', 'false');
+        await expect(fold).toContainText('2 need you');
+        await expect(strip.locator('[data-agent-chat-delegated-session]')).toHaveCount(0);
+        await openBackgroundWork(session);
+        // Move the pointer off the newly unfolded rows so row hover does not swap the failed glyph for Dismiss.
+        await page.mouse.move(0, 0);
         const rowOf = (id: string) => strip.locator(`[data-agent-chat-delegated-session="${id}"]`);
 
         // The reset time is the pinned future one: 5 days 12 hours ahead when seeded, so the days never drift.
@@ -168,28 +176,34 @@ test('the strip counts interruptions from an earlier run in its header and clear
         const fold = strip.locator('[data-agent-chat-strip-fold]');
         const earlier = strip.locator('[data-agent-chat-background-earlier]');
 
+        await expect(fold).toHaveAttribute('aria-expanded', 'false');
         await expect(fold).toContainText('1 needs you');
         await expect(earlier).toHaveText('2 interrupted earlier');
-        await expect(rowOf(failed.quota)).toBeVisible();
+        await expect(rowOf(failed.quota)).toHaveCount(0);
         await expect(rowOf(cut.targetChanged)).toHaveCount(0);
         await expect(rowOf(cut.hostReset)).toHaveCount(0);
-        await page.screenshot({ path: testInfo.outputPath('interrupted-earlier.png') });
+        await page.screenshot({ path: testInfo.outputPath('interrupted-folded.png') });
 
-        // The count shows their rows after the ones that need the user, and hides them again.
+        // Clicking the count while folded expands the section and shows the earlier interruptions after the failure.
         await earlier.click();
+        await expect(fold).toHaveAttribute('aria-expanded', 'true');
+        await expect(rowOf(failed.quota)).toBeVisible();
         await expect(rowOf(cut.targetChanged)).toBeVisible();
         await expect(rowOf(cut.hostReset)).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath('interrupted-earlier-shown.png') });
         await earlier.click();
         await expect(rowOf(cut.targetChanged)).toHaveCount(0);
+        await expect(rowOf(failed.quota)).toBeVisible();
+        await page.screenshot({ path: testInfo.outputPath('interrupted-earlier.png') });
 
         // The header folds everything, the failure included, and keeps its counts.
         await fold.click();
+        await expect(fold).toHaveAttribute('aria-expanded', 'false');
         await expect(rowOf(failed.quota)).toHaveCount(0);
         await expect(fold).toContainText('1 needs you');
         await expect(earlier).toBeVisible();
-        await page.screenshot({ path: testInfo.outputPath('interrupted-folded.png') });
         await fold.click();
+        await expect(rowOf(failed.quota)).toBeVisible();
 
         await strip
             .getByRole('button', { name: 'Dismiss the Sessions interrupted earlier' })
