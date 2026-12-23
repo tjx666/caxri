@@ -579,8 +579,8 @@ diff`, and a work summary whose waits name one subagent reads `waited for Review
   (`agent-chat-background-items.ts`): rows that need the user come first, then the rest, each part grouped by kind
   (delegated Sessions, workflow runs, subagents, background shells). A lone row with nothing interrupted earlier
   takes no header, since the row already says what the header would. Otherwise its header (`Background work`, then
-  `N need you · M running`) folds and unfolds the whole list, rows that need the user included, and keeps saying
-  what matters while folded; the fold is per Chat for the window's lifetime (`agentChatStripFolds`). Unfolded, every
+  `N need you · M running`) starts collapsed and folds and unfolds the whole list, rows that need the user included, and keeps saying
+  what matters while folded; the toggle is per Chat for the window's lifetime (`agentChatStripFolds`). Unfolded, every
   row shows and the strip's height cap scrolls them. A delegated interruption that settled before the window opened
   (its Terminal or a restart cut it short in an earlier run) takes no row: the header's right edge counts them
   (`N interrupted earlier`), which shows their rows on click, and its `Clear` dismisses them all, so a restart never
@@ -1050,7 +1050,7 @@ Request`, `agentChat.focusWaitingRequest`, bound to Cmd+Alt+W, unfolds it and mo
   ordinary message, the one the user would otherwise type (`isAgentChatTurnResumable`). The Codex app starts an
   empty turn instead, which not every provider supports. Enter in the empty input stays inert, so a stray press never
   sends; typing, an attachment, a queued message, Goal mode, or "Edit from here" brings Send back. The plan
-  is a collapsible section in the strip above the row, folded or unfolded per Chat for the window's lifetime
+  is a collapsible section in the strip above the row, starting collapsed and toggled per Chat for the window's lifetime
   (`agentChatStripFolds`). A failure from the latest turn stays in the Background work list until the user dismisses
   it with its row's X (`agentChatSeenTaskFailures`, per window), and only failures that ended
   during the latest turn count, so reopening a Chat never resurfaces old ones. A dismissed delegated row stays dismissed

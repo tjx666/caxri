@@ -80,19 +80,21 @@ test('a Codex Chat streams a reply, answers an approval and a question', async (
         await expect(chat.getByRole('button', { name: /^Model: Fake Codex, / })).toBeVisible();
         await expect(chat.getByRole('meter', { name: /^\d+% of context used, /u })).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath('agent-chat-reply.png') });
-        // The turn ended with its plan unfinished, so the Plan section stays above the composer listing the steps;
-        // folding it keeps the count and the step it stopped at in its header.
+        // The turn ended with its plan unfinished, so the Plan section stays above the composer, starting collapsed
+        // with the count and the step it stopped at in its header.
         const plan = chat.getByRole('region', { name: 'Plan' });
-        await expect(plan.getByRole('listitem')).toHaveText(['Read the message', 'Reply']);
-        await page.screenshot({ path: testInfo.outputPath('agent-chat-plan-expanded.png') });
         const planToggle = plan.getByRole('button', { name: /^Plan: 1 of 2 steps done/u });
-        await expect(planToggle).toHaveAttribute('aria-expanded', 'true');
-        await planToggle.click();
         await expect(planToggle).toHaveAttribute('aria-expanded', 'false');
         await expect(planToggle).toContainText('Reply');
         await expect(plan.getByRole('listitem')).toHaveCount(0);
+        await page.screenshot({ path: testInfo.outputPath('agent-chat-plan-collapsed.png') });
         await planToggle.click();
-        await expect(plan.getByRole('listitem')).toHaveCount(2);
+        await expect(planToggle).toHaveAttribute('aria-expanded', 'true');
+        await expect(plan.getByRole('listitem')).toHaveText(['Read the message', 'Reply']);
+        await page.screenshot({ path: testInfo.outputPath('agent-chat-plan-expanded.png') });
+        await planToggle.click();
+        await expect(planToggle).toHaveAttribute('aria-expanded', 'false');
+        await expect(plan.getByRole('listitem')).toHaveCount(0);
 
         await message.fill('please approve this');
         await message.press('Enter');

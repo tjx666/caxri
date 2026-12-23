@@ -31,6 +31,7 @@ export function AgentChatStripSection({
     hasBody = true,
     isHeaderless = false,
     label,
+    liveRegion,
     meta,
     section,
     status,
@@ -60,6 +61,10 @@ export function AgentChatStripSection({
      */
     isHeaderless?: boolean;
     label: string;
+    /**
+     * Rendered outside `DisclosureMotion` so assistive announcements stay mounted while the section is collapsed.
+     */
+    liveRegion?: ReactNode;
     meta?: ReactNode;
     section: AgentChatStripSectionName;
     /**
@@ -151,6 +156,7 @@ export function AgentChatStripSection({
                     </div>
                 </div>
             )}
+            {liveRegion}
             {isHeaderless ? (
                 <div className="px-1 py-1">{children}</div>
             ) : (

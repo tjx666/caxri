@@ -194,6 +194,10 @@ test('a delegated Session row sits above a background task in the one Background
 
         await message.fill('run it in the background');
         await message.press('Enter');
+        await expect(
+            session.getByText('The dev server is running in the background.'),
+        ).toBeVisible();
+        await expect(session.locator('[data-agent-chat-strip-fold]')).toBeVisible();
         const work = await openBackgroundWork(session);
         await expect(work.locator('[data-agent-chat-delegated-session]')).toHaveCount(1);
         const rows = work.getByRole('listitem');
