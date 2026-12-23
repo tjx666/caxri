@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { resolveTerminalExecutable } from '../launch';
 import { TerminalLaunchPlanner } from '../launch-plan';
+import { managedAgentShellExecutable } from '../shell-integration';
 
 const record: TerminalRecord = {
     id: 'terminal-1',
@@ -267,7 +268,7 @@ describe('TerminalLaunchPlanner managed Agent launch', () => {
         expect(lifecycleEnvironment).not.toHaveBeenCalled();
     });
 
-    it('falls back to the system zsh when the configured Shell cannot host a managed Agent', async () => {
+    it('falls back to the platform integrated shell when the configured Shell cannot host a managed Agent', async () => {
         const shellIntegration = vi.fn((_executable: string, environment: NodeJS.ProcessEnv) => ({
             args: ['--managed-agent-shell'],
             environment,
@@ -289,7 +290,8 @@ describe('TerminalLaunchPlanner managed Agent launch', () => {
         const prepared = await planner.prepare(record, resolved.value);
         if (!prepared.ok) throw prepared.error;
 
-        expect(prepared.value.executable).toBe('/bin/zsh');
-        expect(shellIntegration).toHaveBeenCalledWith('/bin/zsh', expect.any(Object));
+        const expectedFallbackShell = managedAgentShellExecutable('/bin/sh');
+        expect(prepared.value.executable).toBe(expectedFallbackShell);
+        expect(shellIntegration).toHaveBeenCalledWith(expectedFallbackShell, expect.any(Object));
     });
 });

@@ -33,10 +33,14 @@ export function trafficLightPositionForZoom(zoomFactor: number): Point {
     };
 }
 
-export function applyWindowZoom(window: BrowserWindow, level: number): void {
+export function applyWindowZoom(
+    window: BrowserWindow,
+    level: number,
+    platform: NodeJS.Platform = process.platform,
+): void {
     if (window.isDestroyed()) return;
     window.webContents.setZoomLevel(level);
-    if (process.platform === 'darwin')
+    if (platform === 'darwin')
         window.setWindowButtonPosition(trafficLightPositionForZoom(zoomFactorForLevel(level)));
 }
 
@@ -98,6 +102,7 @@ export interface WindowZoomController {
  */
 export function createWindowZoomController(options: {
     loadLevel: () => Promise<number>;
+    platform?: NodeJS.Platform;
     windows: () => ReadonlyArray<BrowserWindow | undefined>;
 }): WindowZoomController {
     let applied = 0;
@@ -120,7 +125,8 @@ export function createWindowZoomController(options: {
             void read().then((level) => {
                 if (level === applied) return;
                 applied = level;
-                for (const window of options.windows()) if (window) applyWindowZoom(window, level);
+                for (const window of options.windows())
+                    if (window) applyWindowZoom(window, level, options.platform);
             });
         },
     };

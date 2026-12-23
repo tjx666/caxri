@@ -70,9 +70,13 @@ export async function prepareLowCostSandbox(options: {
     isolatedDirectory: string;
     instructionNames: readonly string[];
     platform?: NodeJS.Platform;
+    resolveLinuxSandbox?: () => Promise<string | undefined>;
 }): Promise<LowCostSandboxLaunch> {
     const platform = options.platform ?? process.platform;
-    const linuxSandbox = platform === 'linux' ? await linuxSandboxExecutable() : undefined;
+    const linuxSandbox =
+        platform === 'linux'
+            ? await (options.resolveLinuxSandbox ?? linuxSandboxExecutable)()
+            : undefined;
     if (platform !== 'darwin' && !linuxSandbox)
         throw new CaxriError(
             'UNAVAILABLE',
@@ -105,10 +109,10 @@ export async function prepareLowCostSandbox(options: {
             options.instructionNames.map(async (name) => {
                 const entry = join(config, name);
                 try {
-                    return { paths: [entry, await realpath(entry)], exists: true };
+                    return { entry, target: await realpath(entry) };
                 } catch (error) {
                     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-                    return { paths: [entry], exists: false };
+                    return { entry, target: undefined };
                 }
             }),
         );
@@ -116,10 +120,18 @@ export async function prepareLowCostSandbox(options: {
             return {
                 executable: linuxSandbox,
                 arguments: bubblewrapArguments({
-                    // A bind mount needs an existing target, and an absent file has nothing to read anyway.
+                    // Linux bind mounts follow symlinks and bwrap rejects a symlink as a bind target, so
+                    // binding `/dev/null` on the canonical target denies both direct reads and reads through
+                    // the link. A target inside `project` is already hidden behind its `--tmpfs` overlay.
                     literals: [
                         ...new Set(
-                            entries.filter((entry) => entry.exists).flatMap((entry) => entry.paths),
+                            entries
+                                .map((item) => item.target)
+                                .filter(
+                                    (target): target is string =>
+                                        target !== undefined &&
+                                        isOutsideRoot(relative(project, target)),
+                                ),
                         ),
                     ],
                     subpaths: [project],
@@ -130,7 +142,13 @@ export async function prepareLowCostSandbox(options: {
             arguments: [
                 '-p',
                 lowCostSandboxProfile({
-                    literals: [...new Set(entries.flatMap((entry) => entry.paths))],
+                    literals: [
+                        ...new Set(
+                            entries.flatMap((item) =>
+                                item.target ? [item.entry, item.target] : [item.entry],
+                            ),
+                        ),
+                    ],
                     subpaths: [project],
                 }),
             ],

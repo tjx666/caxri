@@ -487,12 +487,12 @@ routes it to the `affected` scope:
   `focused-source` and `focused-skills` use `macos-15` because their changed-file tests may invoke
   macOS tools or native modules.
 - **Unit**: `vitest related --run` over the changed sources runs with `CAXRI_VITEST_TARGET=portable`
-  in three `--shard` jobs on `ubuntu-latest`, while the small `macos-native` project (12 suites
-  requiring macOS tools, Darwin filesystem/Trash semantics, or real `node-pty` execution) runs alone
-  with `CAXRI_VITEST_TARGET=macos` in a single `unit-macos` job on `macos-15`
-  (`scripts/run-ci-unit-tests.ts`). `related` walks the whole import graph, so a change in a shared
-  package reaches every suite that transitively imports it. The `full` scope shards the portable
-  suite the same way, moves ESLint to a Linux `lint` job, and `checks` runs
+  in three `--shard` jobs on `ubuntu-latest`, while the small `macos-native` project (13 suites
+  requiring macOS tools, Darwin filesystem/Trash semantics, `/bin/zsh` startup scripts, or real
+  `node-pty` execution) runs alone with `CAXRI_VITEST_TARGET=macos` in a single `unit-macos` job on
+  `macos-15` (`scripts/run-ci-unit-tests.ts`). `related` walks the whole import graph, so a change
+  in a shared package reaches every suite that transitively imports it. The `full` scope shards the
+  portable suite the same way, moves ESLint to a Linux `lint` job, and `checks` runs
   `scripts/ci-platform-checks.ts --skip-vitest --skip-eslint --skip-bundle-budget` on Linux, with
   the bundle budget in its own macOS job. The CI gate requires both `unit` and `unit-macos` whenever
   `checks` runs either scope, and `lint` whenever it runs `full`.
@@ -552,7 +552,7 @@ cold Android Gradle build that only started after the Linux natives finished. Th
 - `retry-policy` runs on `ubuntu-latest`. It only reads Git history and the Actions API, and the
   account's concurrent macOS runners are the scarce resource that queues `checks` and `unit`.
 - Portable Vitest suites run in three `unit` shards on `ubuntu-latest` (without installing Electron)
-  beside `checks`, and the 12 macOS-native suites run in one `unit-macos` job on `macos-15` (without
+  beside `checks`, and the 13 macOS-native suites run in one `unit-macos` job on `macos-15` (without
   Electron, Playwright, or FFmpeg). `checks` runs on `ubuntu-latest` for `full`, `affected`,
   `focused-docs`, `focused-e2e`, and `focused-harness`, where setup and oxlint measured 18 s and
   31 s against 50 s and 85 s on macOS. The bundle budget packages a macOS `dir` build, so it runs

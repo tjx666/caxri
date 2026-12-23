@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -108,5 +108,54 @@ describe('Low-cost generation sandbox preflight', () => {
             code: 'UNAVAILABLE',
             details: { reason: 'sandboxUnavailable' },
         });
+    });
+
+    it('binds canonical targets outside the Project on Linux and skips symlinks', async () => {
+        const options = await fixture();
+        const canonicalProject = await realpath(options.projectDirectory);
+        const externalTarget = join(options.isolatedDirectory, 'external-instructions.md');
+        const projectTarget = join(options.projectDirectory, 'project-instructions.md');
+        await writeFile(externalTarget, 'external');
+        await writeFile(projectTarget, 'project');
+        const canonicalExternalTarget = await realpath(externalTarget);
+        const linkPath = join(options.configDirectory, 'INSTRUCTIONS.md');
+        await symlink(externalTarget, linkPath);
+
+        const externalSandbox = await prepareLowCostSandbox({
+            ...options,
+            platform: 'linux',
+            resolveLinuxSandbox: () => Promise.resolve('/usr/bin/bwrap'),
+        });
+        expect(externalSandbox.executable).toBe('/usr/bin/bwrap');
+        expect(externalSandbox.arguments).toEqual([
+            '--dev-bind',
+            '/',
+            '/',
+            '--tmpfs',
+            canonicalProject,
+            '--ro-bind',
+            '/dev/null',
+            canonicalExternalTarget,
+            '--die-with-parent',
+            '--',
+        ]);
+        expect(externalSandbox.arguments).not.toContain(linkPath);
+
+        await rm(linkPath);
+        await symlink(projectTarget, linkPath);
+        const projectSandbox = await prepareLowCostSandbox({
+            ...options,
+            platform: 'linux',
+            resolveLinuxSandbox: () => Promise.resolve('/usr/bin/bwrap'),
+        });
+        expect(projectSandbox.arguments).toEqual([
+            '--dev-bind',
+            '/',
+            '/',
+            '--tmpfs',
+            canonicalProject,
+            '--die-with-parent',
+            '--',
+        ]);
     });
 });

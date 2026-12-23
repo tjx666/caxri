@@ -86,7 +86,7 @@ describe('remote application layer', () => {
         const { stdout } = await execFileAsync('tar', ['--numeric-owner', '-tvzf', archive]);
         const lines = stdout.trim().split('\n');
         expect(lines[0]).toContain(REMOTE_CHECKSUMS_FILE);
-        expect(lines.every((line) => /\s0\s+0\s/u.test(line))).toBe(true);
+        expect(lines.every((line) => /\s0(?:\s+|\/)0\s/u.test(line))).toBe(true);
         expect(stdout).not.toContain('._');
     });
 
