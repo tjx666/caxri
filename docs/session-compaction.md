@@ -8,8 +8,7 @@ status: current
 Caxri compacts Agent conversations in three ways: a batch command the user runs, the same batch after
 interrupting every running turn ([Interrupt and compact](#interrupt-and-compact)), and idle compaction
 that Server Core runs for a large Claude Code, Grok Build, or Antigravity Chat shortly before its prompt
-cache expires, or for a long Antigravity Chat as soon as it goes idle
-([Idle Chat compaction](#idle-chat-compaction)).
+cache expires ([Idle Chat compaction](#idle-chat-compaction)).
 
 ## Batch command
 
@@ -114,8 +113,7 @@ memory use. A delivered command proceeds in the provider independently of the ba
 
 A primary Agent Chat on Claude Code, Grok Build, or Antigravity is compacted automatically when it
 sits idle long enough that its prompt cache is about to expire, so the next message re-reads a summary
-instead of the whole conversation. A long Antigravity Chat is also compacted as soon as a turn ends
-([Eager Antigravity compaction](#eager-antigravity-compaction)). Caxri does not compact PTY Terminals. Claude Code has an idle compaction of its
+instead of the whole conversation. Caxri does not compact PTY Terminals. Claude Code has an idle compaction of its
 own, but an upstream remote flag decides whether it runs, so a PTY Agent may get no idle compaction at
 all and Caxri cannot guarantee one.
 
@@ -173,32 +171,6 @@ transcript notice says it was compacted while idle. That label is live only: a h
 as a manual compaction. The `agentChat.idleCompaction.enabled` setting (on by default) turns the feature
 off for both the Server sweep and the composer row.
 
-### Eager Antigravity compaction
-
-`agy` compacts its own conversation only near 510,000 tokens, a server-side setting the user cannot
-change, so a long Antigravity Chat keeps running every model call of every turn on a context well
-past 200,000 tokens. A week of `agy` usage put 18% of the calls above 200k, and those calls spent
-31% to 48% of the Gemini quota. Caxri therefore compacts a primary Antigravity Chat whose context holds
-at least 180,000 tokens as soon as its turn ends and it is idle, instead of waiting for the cache to
-near expiry: the compaction reads the context while the cache is still warm, and the next turn starts
-from the summary.
-
-- The trigger is the same `agentChatIdleCompactionAt` time, set to the latest response instead of
-  minute 54, so it runs on the next 30-second sweep. Everything else is shared with idle compaction:
-  the idle check (a queued message or a running turn waits), the plan-limit hold (a used-up Gemini
-  quota sends nothing and moves the attempt past the reset), the merged pull request skip, the
-  suspension hold, the maintenance window, the `agentChat.idleCompaction.enabled` setting, and the
-  `session.idle_compaction` record (an eager one logs an `idleMs` under a minute).
-- A delegated child Chat (a `review`, `second-opinion`, or other delegated task the user has not
-  taken over, `agentDelegations.hasUnmarkedTask`) is never compacted eagerly: such a child most
-  often ends after one turn, so the compaction's full context read and 3.5k to 4.7k output tokens
-  would buy a summary nobody reads. The idle compaction before its cache expires still applies,
-  since it only runs while the child stays alive. Once the user takes the child over, it compacts
-  eagerly like any other Chat.
-- A message the user sends while the compaction runs waits for it, like any message sent during a
-  turn.
-- A compaction's own response is never compacted eagerly again. `agy` reports no context after
-  `/compact`, so the next response is the user's; one that still reports 180k or more falls back to
-  the usual minute-54 compaction.
-- The composer shows no `Auto-compacts in N min` countdown for an eager compaction, since it runs
-  within seconds; the transcript notice still says the Chat was compacted while idle.
+`agy acp` 1.5.32+ honors `AGY_CLI_AUTO_COMPACT_OVERRIDE` natively (token count, `K`/`M`, or `%`, see
+[Antigravity](antigravity.md#chat)), so Antigravity uses the same minute-54 idle-compaction cadence
+as Claude Code and Grok Build (with its 150k floor) instead of compacting eagerly at turn end.

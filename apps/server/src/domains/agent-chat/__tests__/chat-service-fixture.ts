@@ -86,6 +86,10 @@ export async function fixture(
             logger: StructuredLogger,
         ) => ChatUsageLimitWaits;
         /**
+         * Extra environment variables merged into the spawned provider process after stripping host overrides.
+         */
+        environment?: NodeJS.ProcessEnv;
+        /**
          * The global model default a picker reset goes back to; omitted, the provider's own default.
          */
         defaults?: AgentChatServiceOptions['defaults'];
@@ -128,9 +132,12 @@ export async function fixture(
             database,
             logger,
             send: (event) => events.push(event),
-            environment: () =>
-                Promise.resolve({
-                    ...process.env,
+            environment: () => {
+                // Keep tests deterministic even when the host shell sets AGY_CLI_AUTO_COMPACT_OVERRIDE.
+                const baseEnvironment = { ...process.env };
+                delete baseEnvironment.AGY_CLI_AUTO_COMPACT_OVERRIDE;
+                return Promise.resolve({
+                    ...baseEnvironment,
                     FAKE_CODEX_STATE_DIR: stateDirectory,
                     ...(options.codexAccountType && {
                         FAKE_CODEX_ACCOUNT_TYPE: options.codexAccountType,
@@ -145,7 +152,9 @@ export async function fixture(
                     FAKE_ANTIGRAVITY_HOME: directory,
                     CLAUDE_CONFIG_DIR: claudeConfigDirectory,
                     FAKE_CLAUDE_CONTROL_DIR: claudeConfigDirectory,
-                }),
+                    ...options.environment,
+                });
+            },
             launchSettings: () => ({
                 ...defaultAgentProviderSettings[provider].launch,
                 args:

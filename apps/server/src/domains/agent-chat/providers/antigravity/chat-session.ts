@@ -1,7 +1,6 @@
 import type {
     AgentChatMessageInput,
     AgentChatModelChange,
-    AgentChatPatchOperation,
     AgentChatPermission,
     AgentChatPermissionMode,
     AgentChatSnapshot,
@@ -9,12 +8,8 @@ import type {
 } from '@caxri/protocol';
 import { CaxriError } from '@caxri/protocol';
 
-import type { AgentEnvironment, AntigravityConversationCut } from '../../../agents';
-import {
-    copyAntigravityConversation,
-    readAntigravityUsage,
-    readAntigravityUserImageCounts,
-} from '../../../agents';
+import type { AntigravityConversationCut } from '../../../agents';
+import { copyAntigravityConversation, readAntigravityUsage } from '../../../agents';
 import { clip, isRecord, stringField } from '../../chat-items';
 import { chatPermissionState, supportedChatPermission } from '../../chat-permissions';
 import type {
@@ -57,6 +52,7 @@ import {
     antigravityUsageLimit,
 } from './plan-limits';
 import { antigravityQuestions, mapAntigravityQuestion } from './questions';
+import { annotateAntigravityReplayImages } from './replay-images';
 import { AntigravityTasks, resolveAntigravityBrainDirectory } from './tasks';
 import {
     antigravityToolCallPlan,
@@ -64,36 +60,6 @@ import {
     isAntigravityBackgroundTaskCall,
     isAntigravityChildToolCallId,
 } from './tools';
-
-const REPLAY_USER_ITEM_PATTERN = /^history:([1-9]\d*):user$/u;
-
-function annotateAntigravityReplayImages(
-    agentEnvironment: AgentEnvironment | undefined,
-    sessionId: string | undefined,
-    operations: AgentChatPatchOperation[],
-): AgentChatPatchOperation[] {
-    if (!agentEnvironment || !sessionId) return operations;
-    const imageCounts = readAntigravityUserImageCounts(agentEnvironment, sessionId);
-    if (!imageCounts || imageCounts.every((count) => count === 0)) return operations;
-    return operations.map((operation) => {
-        if (
-            operation.op !== 'upsertItem' ||
-            operation.item.type !== 'userMessage' ||
-            operation.item.images?.length
-        )
-            return operation;
-        const match = REPLAY_USER_ITEM_PATTERN.exec(operation.item.id);
-        const count = match ? (imageCounts[Number(match[1]) - 1] ?? 0) : 0;
-        if (count === 0) return operation;
-        return {
-            op: 'upsertItem',
-            item: {
-                ...operation.item,
-                images: Array.from({ length: count }, () => ({})),
-            },
-        };
-    });
-}
 
 /**
  * One live `agy acp` process: standard ACP with the model and its thinking level as config options, and session modes
@@ -305,6 +271,15 @@ class AntigravityChatSession extends AcpChatSession {
         return copyAntigravityConversation(agentEnvironment, agentSessionId, cut);
     }
 
+    private readUsage(result: unknown, respondedAt: number | null = Date.now()) {
+        return antigravityUsage(
+            result,
+            this.context,
+            respondedAt,
+            this.options.environment.AGY_CLI_AUTO_COMPACT_OVERRIDE,
+        );
+    }
+
     protected launchArguments(): {
         args: string[];
         permissionMode: AgentChatPermissionMode | undefined;
@@ -399,7 +374,7 @@ class AntigravityChatSession extends AcpChatSession {
         const configOptions = isRecord(opened) ? opened.configOptions : undefined;
         // `session/load` replays `usage_update` without a timestamp; leave `lastResponseAt` unset so resuming an old
         // conversation does not look like a warm cache and trigger idle compaction or an away recap.
-        const usage = this.context && antigravityUsage(undefined, this.context, null);
+        const usage = this.context && this.readUsage(undefined, null);
         return {
             ...antigravityConfigState(configOptions, this.modelEfforts),
             models: antigravityModels(configOptions, this.modelEfforts),
@@ -408,7 +383,7 @@ class AntigravityChatSession extends AcpChatSession {
     }
 
     protected usage(result: unknown): AgentChatSnapshot['usage'] {
-        return antigravityUsage(result, this.context);
+        return this.readUsage(result);
     }
 
     protected onContextUsage(used: number, size: number): void {
@@ -421,7 +396,7 @@ class AntigravityChatSession extends AcpChatSession {
         const respondedAt = this.activeTurn
             ? Date.now()
             : (this.options.read().usage?.lastResponseAt ?? null);
-        const usage = antigravityUsage(undefined, this.context, respondedAt);
+        const usage = this.readUsage(undefined, respondedAt);
         if (usage) this.updates.applyState({ usage });
     }
 

@@ -75,7 +75,6 @@ export function createTerminalSupervision({
         logger,
         pullRequest: (sessionId) => settlementWiring.pullRequest(sessionId),
         settings: () => configuration.getSettings().value,
-        isDelegatedChild: (terminalId) => database.agentDelegations.hasUnmarkedTask(terminalId),
         watchHub,
     });
     const awayRecap = new ChatAwayRecap({

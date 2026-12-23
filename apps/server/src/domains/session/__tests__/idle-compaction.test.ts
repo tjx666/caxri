@@ -28,7 +28,6 @@ function fixture({
     primaryAgentTerminalId = 'chat',
     pullRequestState,
     items = [],
-    isDelegatedChild,
 }: {
     provider?: AgentProvider;
     usage?: AgentChatUsage;
@@ -36,7 +35,6 @@ function fixture({
     primaryAgentTerminalId?: string;
     pullRequestState?: SessionPullRequest['state'];
     items?: AgentChatItem[];
-    isDelegatedChild?: boolean;
 } = {}) {
     let now = respondedAt;
     const current = {
@@ -82,7 +80,6 @@ function fixture({
         pullRequest: () =>
             pullRequestState && ({ state: pullRequestState, mergedAt, url } as SessionPullRequest),
         settings: () => settings,
-        ...(isDelegatedChild !== undefined && { isDelegatedChild: () => isDelegatedChild }),
         watchHub: {} as WatchHub,
         now: () => now,
     });
@@ -350,33 +347,35 @@ describe('ChatIdleCompaction.isPending', () => {
     });
 });
 
-describe('ChatIdleCompaction eager Antigravity compaction', () => {
-    it('compacts a long Antigravity Chat as soon as it goes idle, once', async () => {
-        const f = fixture({ provider: 'antigravity' });
-        await f.compaction.sweep();
-        expect(f.agentChat.compactIdle).toHaveBeenCalledWith('chat', 'launch', 'idle');
-        expect(f.lastRecord()).toMatchObject({
-            provider: 'antigravity',
-            contextTokens: 250_000,
-            idleMs: 0,
-            outcome: 'submitted',
-        });
-        f.advanceTo(1);
-        await f.compaction.sweep();
-        expect(f.agentChat.compactIdle).toHaveBeenCalledOnce();
-    });
+describe('ChatIdleCompaction Antigravity idle compaction', () => {
+    it.each([160_000, 250_000])(
+        'waits until minute 54 for a %d-token Antigravity Chat instead of compacting at turn end',
+        async (totalTokens) => {
+            const f = fixture({
+                provider: 'antigravity',
+                usage: { totalTokens, cacheTtlMinutes: 60, lastResponseAt: respondedAt },
+            });
+            await f.compaction.sweep();
+            expect(f.agentChat.compactIdle).not.toHaveBeenCalled();
+            expect(f.compaction.isPending('chat')).toBe(true);
+            f.advanceTo(54);
+            await f.compaction.sweep();
+            expect(f.agentChat.compactIdle).toHaveBeenCalledExactlyOnceWith(
+                'chat',
+                'launch',
+                'idle',
+            );
+            expect(f.lastRecord()).toMatchObject({
+                provider: 'antigravity',
+                contextTokens: totalTokens,
+                idleMs: 54 * minute,
+                outcome: 'submitted',
+            });
+            expect(f.compaction.isPending('chat')).toBe(false);
+        },
+    );
 
-    it('waits for the cache below the eager threshold and skips a context under 150k', async () => {
-        const f = fixture({
-            provider: 'antigravity',
-            usage: { totalTokens: 160_000, cacheTtlMinutes: 60, lastResponseAt: respondedAt },
-        });
-        await f.compaction.sweep();
-        expect(f.agentChat.compactIdle).not.toHaveBeenCalled();
-        f.advanceTo(54);
-        await f.compaction.sweep();
-        expect(f.agentChat.compactIdle).toHaveBeenCalledOnce();
-
+    it('skips an Antigravity context under 150k', async () => {
         const small = fixture({
             provider: 'antigravity',
             usage: { totalTokens: 120_000, cacheTtlMinutes: 60, lastResponseAt: respondedAt },
@@ -384,46 +383,27 @@ describe('ChatIdleCompaction eager Antigravity compaction', () => {
         small.advanceTo(54);
         await small.compaction.sweep();
         expect(small.agentChat.compactIdle).not.toHaveBeenCalled();
-    });
-
-    it('does not compact again at once when the compaction left the context above the eager threshold', async () => {
-        const f = fixture({ provider: 'antigravity' });
-        await f.compaction.sweep();
-        f.current.usage = { ...f.current.usage!, lastResponseAt: respondedAt + minute };
-        f.advanceTo(2);
-        await f.compaction.sweep();
-        expect(f.agentChat.compactIdle).toHaveBeenCalledOnce();
-        // The user's next turn is eager again.
-        f.current.usage = { ...f.current.usage, lastResponseAt: respondedAt + 10 * minute };
-        f.advanceTo(10);
-        await f.compaction.sweep();
-        expect(f.agentChat.compactIdle).toHaveBeenCalledTimes(2);
-    });
-
-    it('leaves a delegated child to the idle compaction before its cache expires', async () => {
-        const f = fixture({ provider: 'antigravity', isDelegatedChild: true });
-        await f.compaction.sweep();
-        expect(f.agentChat.compactIdle).not.toHaveBeenCalled();
-        expect(f.compaction.isPending('chat')).toBe(true);
-        f.advanceTo(54);
-        await f.compaction.sweep();
-        expect(f.agentChat.compactIdle).toHaveBeenCalledOnce();
-        expect(f.lastRecord()).toMatchObject({ idleMs: 54 * minute, outcome: 'submitted' });
+        expect(small.compaction.isPending('chat')).toBe(false);
     });
 
     it("treats the next response as the user's when the compaction cleared the usage", async () => {
         const f = fixture({ provider: 'antigravity' });
+        f.advanceTo(54);
         await f.compaction.sweep();
         // `agy` reports no context after `/compact`, so the projection drops its usage.
         f.current.usage = undefined;
-        f.advanceTo(1);
+        f.advanceTo(55);
         await f.compaction.sweep();
         f.current.usage = {
             totalTokens: 190_000,
             cacheTtlMinutes: 60,
-            lastResponseAt: respondedAt + 5 * minute,
+            lastResponseAt: respondedAt + 60 * minute,
         };
-        f.advanceTo(5);
+        f.advanceTo(61);
+        expect(f.compaction.isPending('chat')).toBe(true);
+        await f.compaction.sweep();
+        expect(f.agentChat.compactIdle).toHaveBeenCalledOnce();
+        f.advanceTo(114);
         await f.compaction.sweep();
         expect(f.agentChat.compactIdle).toHaveBeenCalledTimes(2);
     });
