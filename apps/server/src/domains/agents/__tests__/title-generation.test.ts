@@ -10,6 +10,7 @@ import {
     readAgentTitleMessages,
 } from '../title/context';
 import {
+    assertAgentTitleLanguage,
     buildAgentTitlePrompt,
     hasTitleNamingMaterial,
     normalizeGeneratedAgentTitle,
@@ -567,5 +568,22 @@ describe('Agent-chosen Session title language', () => {
         expect(requiredAgentTitleLanguage('Fix login', 'Investigate CI')).toBeUndefined();
         expect(requiredAgentTitleLanguage('Fix login', 'Untitled')).toBeUndefined();
         expect(requiredAgentTitleLanguage('Fix login', undefined)).toBeUndefined();
+    });
+
+    it('includes --title, no-prefix guidance, and a language example on rejection', () => {
+        for (const [reference, lang, example] of [
+            ['排查 CI 耗时', 'Chinese', '修复登录重试'],
+            ['ログイン修正', 'Japanese', 'ログイン再試行を修正'],
+            ['로그인 수정', 'Korean', '로그인 재시도 수정'],
+        ] as const) {
+            const expected = new RegExp(
+                `Write the Session title in ${lang}.*--title.*Delegated task:.*${example}`,
+                'u',
+            );
+            const run = () => assertAgentTitleLanguage('Delegated task: fix', reference);
+            expect(run).toThrow(expect.objectContaining({ code: 'VALIDATION' }));
+            expect(run).toThrow(expected);
+        }
+        expect(() => assertAgentTitleLanguage('修复 CI 耗时', '排查 CI 耗时')).not.toThrow();
     });
 });

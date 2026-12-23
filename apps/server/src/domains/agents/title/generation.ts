@@ -74,6 +74,12 @@ export function requiredAgentTitleLanguage(
     return undefined;
 }
 
+const TITLE_LANGUAGE_EXAMPLES: Record<'Chinese' | 'Japanese' | 'Korean', string> = {
+    Chinese: 'e.g. --title "修复登录重试"',
+    Japanese: 'e.g. --title "ログイン再試行を修正"',
+    Korean: 'e.g. --title "로그인 재시도 수정"',
+};
+
 /**
  * Refuses an Agent-chosen Session title in the wrong language; see {@link requiredAgentTitleLanguage}. The message is
  * read by the Agent that sent it, so it says exactly how to retry.
@@ -83,7 +89,7 @@ export function assertAgentTitleLanguage(title: string, referenceTitle: string |
     if (language)
         throw new CaxriError(
             'VALIDATION',
-            `Write the Session title in ${language}, the language of your own Session's title, naming the task's subject without a generic prefix such as "Delegated task:"`,
+            `Write the Session title in ${language} (matching your own Session's title language): retry with a concise ${language} subject in --title without a generic prefix such as "Delegated task:" (${TITLE_LANGUAGE_EXAMPLES[language]}).`,
         );
 }
 
