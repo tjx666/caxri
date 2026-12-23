@@ -21,6 +21,7 @@ import {
     CAXRI_PROTOCOL_VERSION,
     CaxriError,
     CONTROL_TRANSPORT_MAX_FRAME_BYTES,
+    isNonExpiringServerOperation,
     localServerEventSchema,
     SERVER_BUSY_DETAILS,
     toWireError,
@@ -253,7 +254,8 @@ export function logControlRequestOutcome(
     const queueMs = timing ? startedAt - timing.enqueuedAt : 0;
     const isSlow =
         queueMs > (options.requestQueueWarnMs ?? REQUEST_QUEUE_WARN_MS) ||
-        queueMs + durationMs > (options.requestTotalWarnMs ?? REQUEST_TOTAL_WARN_MS);
+        (!isNonExpiringServerOperation(request.method) &&
+            queueMs + durationMs > (options.requestTotalWarnMs ?? REQUEST_TOTAL_WARN_MS));
     // A successful `logs.query` stays unlogged unless it is slow: its cursor follower would otherwise read its own record.
     const isNoticeable = queueMs >= REQUEST_QUEUE_NOTICE_MS && request.method !== 'logs.query';
     const fields: Record<string, string | number | boolean | null> = {

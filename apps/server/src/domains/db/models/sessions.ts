@@ -14,7 +14,7 @@ import {
     createPaneLayout,
     removePaneTerminal,
 } from '@caxri/protocol';
-import { asc, eq, isNull, sql } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 
 import type { CaxriDrizzleDatabase } from '../connection';
 import {
@@ -30,6 +30,8 @@ import { orderedTerminalIds, orderedTerminalIdsBySession } from './session-owned
 import {
     effectiveWorkbenchRootProjectId,
     mapSession,
+    prepareListAllSessions,
+    prepareListSessionStates,
     sessionSelection,
     workbenchProjects,
 } from './session-record';
@@ -81,6 +83,9 @@ export class SessionsModel {
      */
     private readonly stateWrites = { total: 0, unchanged: 0 };
     private readonly revisions: SessionStateRevisions;
+    private listAllStatement?: ReturnType<typeof prepareListAllSessions>;
+    private listActiveStatesStatement?: ReturnType<typeof prepareListSessionStates>;
+    private listAllStatesStatement?: ReturnType<typeof prepareListSessionStates>;
 
     constructor(
         private readonly database: CaxriDrizzleDatabase,
@@ -148,15 +153,7 @@ export class SessionsModel {
                   .where(eq(sessions.projectId, projectId))
                   .orderBy(asc(sessions.createdAt), asc(sessions.id))
                   .all()
-            : this.database
-                  .select(sessionSelection)
-                  .from(sessions)
-                  .innerJoin(
-                      workbenchProjects,
-                      eq(workbenchProjects.id, effectiveWorkbenchRootProjectId),
-                  )
-                  .orderBy(asc(sessions.createdAt), asc(sessions.id))
-                  .all();
+            : (this.listAllStatement ??= prepareListAllSessions(this.database)).all();
         return rows.map(mapSession);
     }
 
@@ -528,16 +525,12 @@ export class SessionsModel {
         terminalIdsBySession = orderedTerminalIdsBySession(this.database),
         isActiveOnly = false,
     ): SessionState[] {
-        const rows = this.database
-            .select(stateRowColumns)
-            .from(sessionViewsTable)
-            .innerJoin(sessions, eq(sessions.id, sessionViewsTable.sessionId))
-            .where(isActiveOnly ? isNull(sessions.archivedAt) : undefined)
-            .orderBy(asc(sessions.createdAt), asc(sessions.id))
-            .all();
-        return rows.map((row) =>
-            this.readState(row, terminalIdsBySession.get(row.sessionId) ?? [], true),
-        );
+        const statement = isActiveOnly
+            ? (this.listActiveStatesStatement ??= prepareListSessionStates(this.database, true))
+            : (this.listAllStatesStatement ??= prepareListSessionStates(this.database, false));
+        return statement
+            .all()
+            .map((row) => this.readState(row, terminalIdsBySession.get(row.sessionId) ?? [], true));
     }
 
     insertInitialState(sessionId: string, terminalId?: string): void {

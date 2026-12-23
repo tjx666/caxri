@@ -356,4 +356,23 @@ describe('createCommandDispatcher adapter availability', () => {
         expect(welcome.features).toEqual(['durable-command-receipts-v1']);
         expect(welcome.connection).toEqual(context.connection);
     });
+
+    it('skips duplicate result validation only for prevalidated methods without projectResult', async () => {
+        const malformed = { ready: 'not-a-boolean' };
+        const server: CommandAdapter = {
+            invoke: () => malformed,
+            validatesResult: new Set(['app.health'] as const),
+        };
+        const dispatch = createCommandDispatcher({ server });
+
+        await expect(dispatch(request('r1', 'app.health'), desktop)).resolves.toMatchObject({
+            ok: true,
+            result: malformed,
+        });
+        // An unlisted method still runs result validation and fails closed.
+        await expect(dispatch(request('r2', 'settings.get'), desktop)).resolves.toMatchObject({
+            ok: false,
+            error: { code: 'INTERNAL' },
+        });
+    });
 });

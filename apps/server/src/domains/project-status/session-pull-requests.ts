@@ -38,7 +38,12 @@ import type {
     TerminalLookup,
 } from './session-pull-request-entries';
 import {
+    branchFallbackEntry,
     bulkTerminalLookup,
+    isCachedBranchFallbackFresh,
+    isCachedCreatedFresh,
+    isCachedMentionFresh,
+    isMatchingGitHubRemote,
     isSettled,
     pullRequestKey,
     sessionDiscoveryContext,
@@ -47,13 +52,13 @@ import {
 } from './session-pull-request-entries';
 import type { SessionPullRequestServiceOptions } from './session-pull-request-limits';
 import {
-    BRANCH_DISCOVERY_JSON_FIELDS,
+    branchDiscoveryArguments,
+    branchLookupKey,
     dormantDeferral,
     DormantSweeps,
     FAILURE_TTL_MS,
     FORCED_RECORD_MAX_AGE_MS,
     INTEGRATION_BRANCHES,
-    MAX_BRANCH_CANDIDATES,
     MAX_CONCURRENT_LOOKUPS,
     MAX_PULL_REQUEST_ENTRIES,
     MISSING_TTL_MS,
@@ -333,34 +338,50 @@ export class SessionPullRequestService {
         isForced: boolean,
     ): Promise<{ entry: SessionEntry; lookedUp: boolean }> {
         const now = this.now();
-        const found = await this.transcriptReference(session);
-        let isTranscriptLookedUp = false;
-        if (found) {
-            const key = pullRequestKey(found.reference);
-            // A still-fresh entry already carries last sweep's answer, including any branch hand-off below.
-            if (!isForced && previous?.key === key && previous.expiresAt > now)
+        const { pullRequests: current } = await this.readSessionContext(session);
+        if (current.created) {
+            const key = pullRequestKey(current.created);
+            if (isCachedCreatedFresh(previous, key, now, isForced))
                 return { entry: previous, lookedUp: false };
             const transcript = await this.transcriptPullRequest(
                 session,
-                found.reference,
+                current.created,
                 key,
                 previous,
                 isForced,
             );
-            if (!(found.isMentioned && wasMergedBefore(transcript.entry.value, session.createdAt)))
-                return this.preferBranchPullRequest(session, transcript, key, isForced);
-            // The Agent cited a delivery that landed before this Session existed; fall back to the branch.
-            isTranscriptLookedUp = transcript.lookedUp;
+            return this.preferBranchPullRequest(session, transcript, key, isForced);
         }
-        if (!isForced && previous && previous.key === undefined && previous.expiresAt > now)
+        let isTranscriptLookedUp = false;
+        let rejectedMentionKey: string | undefined;
+        if (current.mentioned) {
+            const mentionedKey = pullRequestKey(current.mentioned);
+            if (isCachedMentionFresh(previous, mentionedKey, now, isForced))
+                return { entry: previous, lookedUp: false };
+            if (isMatchingGitHubRemote(await this.githubRemote(session), current.mentioned)) {
+                const transcript = await this.transcriptPullRequest(
+                    session,
+                    current.mentioned,
+                    mentionedKey,
+                    previous,
+                    isForced,
+                );
+                if (!wasMergedBefore(transcript.entry.value, session.createdAt))
+                    return this.preferBranchPullRequest(
+                        session,
+                        transcript,
+                        mentionedKey,
+                        isForced,
+                    );
+                isTranscriptLookedUp = transcript.lookedUp;
+            }
+            rejectedMentionKey = mentionedKey;
+        }
+        if (isCachedBranchFallbackFresh(previous, rejectedMentionKey, now, isForced))
             return { entry: previous, lookedUp: isTranscriptLookedUp };
         const branch = await this.branchPullRequest(session, isForced);
         return {
-            entry: {
-                expiresAt: branch.expiresAt,
-                value: wasSettledBefore(branch.value, session.createdAt) ? undefined : branch.value,
-                unavailable: branch.unavailable,
-            },
+            entry: branchFallbackEntry(branch, session.createdAt, rejectedMentionKey),
             lookedUp: branch.lookedUp || isTranscriptLookedUp,
         };
     }
@@ -445,29 +466,6 @@ export class SessionPullRequestService {
         return { entry: { expiresAt, key, value: branch.value }, lookedUp };
     }
 
-    /**
-     * The pull request the Session's own transcript points at. The shared reader scans only the bytes appended since
-     * any consumer's previous visit and keeps PR links and nothing else of the conversation.
-     */
-    private async transcriptReference(
-        session: SessionRecord,
-    ): Promise<{ reference: PullRequestReference; isMentioned: boolean } | undefined> {
-        const { pullRequests: current } = await this.readSessionContext(session);
-        /**
-         * A `gh pr create` result is authoritative even when it targets a submodule or linked repository. A link the
-         * Agent merely mentioned may be anything it quoted (a changelog, a related PR), so it only counts for the
-         * repository this Session actually works in; otherwise the sidebar would show a stranger's PR.
-         */
-        if (current.created) return { reference: current.created, isMentioned: false };
-        if (!current.mentioned) return undefined;
-        const remote = await this.githubRemote(session);
-        return remote &&
-            remote.owner.toLowerCase() === current.mentioned.owner.toLowerCase() &&
-            remote.repo.toLowerCase() === current.mentioned.repo.toLowerCase()
-            ? { reference: current.mentioned, isMentioned: true }
-            : undefined;
-    }
-
     private async primaryRepository(
         session: SessionRecord,
     ): Promise<GitSummary['repositories'][number] | undefined> {
@@ -531,7 +529,7 @@ export class SessionPullRequestService {
         };
         const github = await this.githubRemote(session);
         if (!github) return missing;
-        const key = `${github.owner}/${github.repo}\0${github.branch}`;
+        const key = branchLookupKey(github);
         const cached = this.branchLookups.get(key);
         if (!isForced && cached && cached.expiresAt > now)
             return {
@@ -545,23 +543,7 @@ export class SessionPullRequestService {
         let ttl = this.options.missingTtlMs ?? MISSING_TTL_MS;
         try {
             // A transient failure below keeps the previous branch projection instead of blanking the row.
-            const output = await this.runCommand(
-                [
-                    'pr',
-                    'list',
-                    '--repo',
-                    `${github.owner}/${github.repo}`,
-                    // `--head=` keeps an exotic branch name from ever being parsed as another flag.
-                    `--head=${github.branch}`,
-                    '--state',
-                    'all',
-                    '--limit',
-                    MAX_BRANCH_CANDIDATES,
-                    '--json',
-                    BRANCH_DISCOVERY_JSON_FIELDS,
-                ],
-                github.rootPath,
-            );
+            const output = await this.runCommand(branchDiscoveryArguments(github), github.rootPath);
             const selected = selectBranchPullRequest(parseBranchCandidates(output));
             /**
              * Discovery answered _which_ pull request; the shared record answers _what state it is in_, and is the same
@@ -636,7 +618,15 @@ export class SessionPullRequestService {
         for (const session of this.activeSessions()) {
             const entry = this.currentEntry(session, lookup);
             if (!entry) isMissing = true;
-            if (!entry || entry.expiresAt <= now) isStale = true;
+            else if (
+                this.dormantSweeps.isEntryStale(
+                    session,
+                    entry,
+                    now,
+                    this.forcedSessionIds.has(session.id),
+                )
+            )
+                isStale = true;
             if (entry?.value) pullRequests[session.id] = entry.value;
             if (entry?.unavailable) unavailable[session.id] = entry.unavailable;
         }

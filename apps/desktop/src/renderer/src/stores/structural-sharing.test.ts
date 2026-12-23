@@ -115,4 +115,28 @@ describe('mergeStructurally', () => {
         expect(merged.projects[1]).toBe(previous.projects[1]);
         expect(merged.terminals).toBe(previous.terminals);
     });
+
+    it('handles swapped keyed elements and distinguishes undefined values from missing keys', () => {
+        const previous = {
+            items: [
+                { id: 'a', value: 1 },
+                { id: 'b', value: 2 },
+            ],
+            meta: { note: undefined as string | undefined },
+        };
+        const swapped = {
+            items: [
+                { id: 'b', value: 2 },
+                { id: 'a', value: 1 },
+            ],
+            meta: {},
+        };
+
+        const merged = mergeStructurally(previous, swapped);
+
+        expect(merged.items[0]).toBe(previous.items[1]);
+        expect(merged.items[1]).toBe(previous.items[0]);
+        expect(merged.meta).not.toBe(previous.meta);
+        expect(Object.hasOwn(merged.meta, 'note')).toBe(false);
+    });
 });

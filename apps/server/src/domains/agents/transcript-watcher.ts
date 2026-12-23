@@ -8,6 +8,11 @@ import type { AgentTranscriptLocation } from './transcript-security';
 import { resolveSafeAgentTranscriptPath } from './transcript-security';
 
 const DEFAULT_POLL_INTERVAL_MS = 500;
+/**
+ * Bounds Desktop transcript watches so browsing across dozens of worktree transcript directories cannot exhaust
+ * `WatchHub`'s native subscription cap and degrade `files-root` or `git-metadata` to polling.
+ */
+const DEFAULT_MAX_DESKTOP_WATCHES = 24;
 
 interface TranscriptWatchEntry {
     handle: WatchHandle;
@@ -30,6 +35,7 @@ export interface AgentTranscriptWatcherOptions {
     onForgetTerminal?: (terminalId: string) => void;
     locationForTerminal: (terminalId: string) => AgentTranscriptLocation | undefined;
     locateForTerminal?: (terminalId: string) => Promise<AgentTranscriptLocation | undefined>;
+    maxDesktopWatches?: number;
     mobileDiscoveryIntervalMs?: number;
     pollIntervalMs?: number;
     terminalIdsForSession: (sessionId: string) => readonly string[];
@@ -158,8 +164,40 @@ export class AgentTranscriptWatcher {
     }
 
     async watch(terminalId: string): Promise<void> {
+        this.desktopTerminals.delete(terminalId);
         this.desktopTerminals.add(terminalId);
+        this.evictExcessDesktopWatches(terminalId);
         await this.ensureWatch(terminalId);
+    }
+
+    /**
+     * Releases the least-recently-watched Desktop entries above the cap without calling `onForgetTerminal` (which
+     * clears mobile timeline state on Terminal deletion), without evicting the Terminal just passed to `watch`, and
+     * without touching Terminals observed by Mobile.
+     */
+    private evictExcessDesktopWatches(preserveTerminalId?: string): void {
+        const maximum = this.options.maxDesktopWatches ?? DEFAULT_MAX_DESKTOP_WATCHES;
+        if (this.desktopTerminals.size <= maximum) return;
+        const candidates = [...this.desktopTerminals];
+        for (const candidate of candidates) {
+            if (this.desktopTerminals.size <= maximum) break;
+            if (candidate === preserveTerminalId || this.mobileUsers.has(candidate)) continue;
+            this.desktopTerminals.delete(candidate);
+            this.releaseWatch(candidate);
+        }
+    }
+
+    private releaseWatch(terminalId: string): void {
+        const pending = this.installs.get(terminalId);
+        if (this.generations.has(terminalId)) {
+            const generation = this.advanceGeneration(terminalId);
+            if (pending) pending.invalidationGeneration = generation;
+        }
+        const entry = this.entries.get(terminalId);
+        this.entries.delete(terminalId);
+        // Fire-and-forget: lifecycle handlers are synchronous and WatchHub disposal is idempotent.
+        if (entry) void entry.handle.dispose();
+        this.pruneGeneration(terminalId);
     }
 
     async watchMobile(terminalId: string): Promise<void> {
@@ -192,6 +230,7 @@ export class AgentTranscriptWatcher {
         this.mobileUsers.delete(terminalId);
         this.stopMobileDiscovery(terminalId);
         if (!this.desktopTerminals.has(terminalId)) this.forgetTerminal(terminalId);
+        else this.evictExcessDesktopWatches();
     }
 
     private async ensureWatch(terminalId: string): Promise<void> {
@@ -248,16 +287,7 @@ export class AgentTranscriptWatcher {
         this.stopMobileDiscovery(terminalId);
         this.desktopTerminals.delete(terminalId);
         this.mobileUsers.delete(terminalId);
-        const pending = this.installs.get(terminalId);
-        if (this.generations.has(terminalId)) {
-            const generation = this.advanceGeneration(terminalId);
-            if (pending) pending.invalidationGeneration = generation;
-        }
-        const entry = this.entries.get(terminalId);
-        this.entries.delete(terminalId);
-        // Fire-and-forget: lifecycle handlers are synchronous and WatchHub disposal is idempotent.
-        if (entry) void entry.handle.dispose();
-        this.pruneGeneration(terminalId);
+        this.releaseWatch(terminalId);
     }
 
     forgetSession(sessionId: string): void {

@@ -1,5 +1,5 @@
 import type { CaxriRequest, CommandAdapter, MainRequest, ServerEvent } from '@caxri/protocol';
-import { CaxriError, isMainRequest } from '@caxri/protocol';
+import { CaxriError, isMainRequest, parseCaxriResult } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 import type { BrowserWindow } from 'electron';
 import { app, dialog } from 'electron';
@@ -187,10 +187,15 @@ export function createSshHostEnvironmentParts(options: SshHostEnvironmentPartsOp
         );
         const transport = createElectronIpcCommandAdapter({
             server: {
+                // `ServerClient` validates every forwarded Server reply; validate the local `events.recover` branch.
+                validatesResult: true,
                 invoke: async (request, _context, invocation) => {
                     await options.whenAttached(environmentId);
                     return request.method === 'events.recover'
-                        ? relay.recover(request.params.afterCursor)
+                        ? parseCaxriResult(
+                              'events.recover',
+                              await relay.recover(request.params.afterCursor),
+                          )
                         : forwardAsRequestWindow(
                               connection,
                               request.method,

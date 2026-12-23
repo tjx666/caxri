@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
     createdPullRequestLines,
+    gitSummary,
     harness,
     pullRequestJson,
     session,
@@ -70,6 +71,48 @@ describe('SessionPullRequestService mentioned pull requests', () => {
             number: 7,
             state: 'merged',
         });
+    });
+
+    it('does not re-run git.summary for a cached matching or rejected mentioned PR within TTL', async () => {
+        let now = Date.parse('2026-10-23T00:00:00Z');
+        const summary = vi.fn(() => Promise.resolve(gitSummary('feat/x')));
+        const gh = vi.fn((arguments_: readonly string[]) => {
+            if (arguments_[1] === 'view')
+                return Promise.resolve(pullRequestJson({ number: 7, state: 'OPEN' }));
+            return Promise.resolve('[]');
+        });
+        const mention = (url: string): string =>
+            JSON.stringify({
+                type: 'assistant',
+                message: { content: [{ type: 'text', text: `See ${url}.` }] },
+            });
+        const { service, setTranscript } = await harness({ gh, now: () => now, summary });
+
+        await setTranscript([mention('https://github.com/stranger/repo/pull/7')]);
+        await service.refresh();
+        const afterFirstForeign = summary.mock.calls.length;
+        expect(afterFirstForeign).toBeGreaterThan(0);
+
+        now += 30_000;
+        await service.refresh();
+        expect(summary).toHaveBeenCalledTimes(afterFirstForeign);
+
+        // Changing the mentioned PR invalidates the cached rejection immediately.
+        await setTranscript([
+            mention('https://github.com/stranger/repo/pull/7'),
+            mention('https://github.com/example/example/pull/7'),
+        ]);
+        await service.refresh();
+        const afterMatch = summary.mock.calls.length;
+        expect(afterMatch).toBeGreaterThan(afterFirstForeign);
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({
+            number: 7,
+            source: 'agent',
+        });
+
+        now += 30_000;
+        await service.refresh();
+        expect(summary).toHaveBeenCalledTimes(afterMatch);
     });
 });
 

@@ -28,6 +28,11 @@ const SELF_SERIALIZED_OPERATIONS = new Set([
      * request on the connection needs no ordering against it; the Renderer already shows the new title optimistically.
      * Production (0.0.137) logged a 5.7s rename that queued four `session.select` requests for up to 5.6s.
      */
+    /**
+     * Fire-and-forget (`return null`), and `DeliveryFocusRefresh` throttles per Session itself. Nothing later on the
+     * connection needs ordering against it; production logged it queuing `session.select` and reads for up to 4.16s.
+     */
+    'session.refreshDeliveryOnFocus',
     'session.rename',
     'terminal.prepareLongPaste',
 ]);

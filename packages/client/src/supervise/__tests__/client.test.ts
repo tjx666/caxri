@@ -83,6 +83,14 @@ describe('ServerClient event fan-out', () => {
         expect(surviving).toHaveBeenCalledExactlyOnceWith(event);
         expect(socket.terminate).toHaveBeenCalledTimes(1);
     });
+
+    it('terminates the transport when receiving an unknown Server frame type', () => {
+        const { socket } = createAttachedClient();
+
+        socket.emit('message', Buffer.from(JSON.stringify({ type: 'unknown-frame' })), false);
+
+        expect(socket.terminate).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe('ServerClient close notification', () => {

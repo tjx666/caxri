@@ -113,17 +113,24 @@ function onLocalEvent(listener: (event: ServerEvent) => void): () => void {
 }
 
 function clientFor(target: RequestTarget): CaxriClient {
-    return createCaxriClient({
-        negotiate: () => globalThis.caxri.negotiate(),
-        request: <M extends CaxriMethod>(method: M, ...arguments_: ParametersArgument<M>) =>
-            send(target, undefined, method, arguments_),
-        requestWithId: <M extends CaxriMethod>(
-            requestId: string,
-            method: M,
-            ...arguments_: ParametersArgument<M>
-        ) => send(target, requestId, method, arguments_),
-        onEvent,
-    });
+    return createCaxriClient(
+        {
+            negotiate: () => globalThis.caxri.negotiate(),
+            request: <M extends CaxriMethod>(method: M, ...arguments_: ParametersArgument<M>) =>
+                send(target, undefined, method, arguments_),
+            requestWithId: <M extends CaxriMethod>(
+                requestId: string,
+                method: M,
+                ...arguments_: ParametersArgument<M>
+            ) => send(target, requestId, method, arguments_),
+            onEvent,
+        },
+        /**
+         * Desktop Main's IPC adapter and `ServerClient` already validate every reply before crossing Electron's
+         * `contextBridge`, so re-validating large snapshots like `app.bootstrap` in the Renderer only adds frame jank.
+         */
+        { validateResult: false },
+    );
 }
 
 /**

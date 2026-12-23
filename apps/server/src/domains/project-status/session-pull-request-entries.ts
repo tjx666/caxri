@@ -45,6 +45,12 @@ export interface SessionEntry {
      * the key keeps tracking the transcript that must still invalidate it.
      */
     key?: string;
+    /**
+     * Identity of a transcript `mentioned` pull request that did not apply to this Session (foreign repository,
+     * integration branch, or merged before the Session existed). Remembering it lets repeated sweeps within TTL skip
+     * calling `git.summary` just to reject the same mention again.
+     */
+    rejectedMentionKey?: string;
     value?: SessionPullRequest;
     unavailable?: PullRequestUnavailable;
 }
@@ -65,7 +71,72 @@ export function pullRequestKey(reference: PullRequestReference): string {
     return `${reference.owner}/${reference.repo}#${reference.number}`;
 }
 
-export function isSettled(value: SessionPullRequest | undefined): value is SessionPullRequest {
+export function isCachedMentionFresh(
+    previous: SessionEntry | undefined,
+    mentionedKey: string,
+    now: number,
+    isForced: boolean,
+): previous is SessionEntry {
+    return Boolean(
+        !isForced &&
+        previous &&
+        previous.expiresAt > now &&
+        (previous.key === mentionedKey ||
+            (previous.key === undefined && previous.rejectedMentionKey === mentionedKey)),
+    );
+}
+
+export function isCachedBranchFallbackFresh(
+    previous: SessionEntry | undefined,
+    rejectedMentionKey: string | undefined,
+    now: number,
+    isForced: boolean,
+): previous is SessionEntry {
+    return Boolean(
+        !isForced &&
+        previous &&
+        previous.key === undefined &&
+        previous.expiresAt > now &&
+        previous.rejectedMentionKey === rejectedMentionKey,
+    );
+}
+
+export function isMatchingGitHubRemote(
+    remote: GitHubRemote | undefined,
+    reference: PullRequestReference,
+): boolean {
+    return Boolean(
+        remote &&
+        remote.owner.toLowerCase() === reference.owner.toLowerCase() &&
+        remote.repo.toLowerCase() === reference.repo.toLowerCase(),
+    );
+}
+
+export function isCachedCreatedFresh(
+    previous: SessionEntry | undefined,
+    key: string,
+    now: number,
+    isForced: boolean,
+): previous is SessionEntry {
+    return !isForced && previous?.key === key && previous.expiresAt > now;
+}
+
+export function branchFallbackEntry(
+    branch: { expiresAt: number; value?: SessionPullRequest; unavailable?: PullRequestUnavailable },
+    createdAt: number,
+    rejectedMentionKey: string | undefined,
+): SessionEntry {
+    return {
+        expiresAt: branch.expiresAt,
+        ...(rejectedMentionKey !== undefined && { rejectedMentionKey }),
+        value: wasSettledBefore(branch.value, createdAt) ? undefined : branch.value,
+        unavailable: branch.unavailable,
+    };
+}
+
+export function isSettled<T extends Pick<SessionPullRequest, 'state'>>(
+    value: T | undefined,
+): value is T {
     return value?.state === 'merged' || value?.state === 'closed';
 }
 

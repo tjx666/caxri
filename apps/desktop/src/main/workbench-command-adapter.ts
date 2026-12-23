@@ -1,5 +1,5 @@
 import type { CaxriRequest, CommandAdapter, EventRecovery, MainRequest } from '@caxri/protocol';
-import { CaxriError, isMainRequest } from '@caxri/protocol';
+import { CaxriError, isMainRequest, parseCaxriResult } from '@caxri/protocol';
 
 import type { DesktopServerConnection } from './connection/server-connection';
 import { createElectronIpcCommandAdapter } from './ipc-command-adapter';
@@ -39,10 +39,16 @@ export function createWorkbenchCommandAdapter(options: WorkbenchCommandAdapterOp
     const { connection, eventRelay, handleMainMethod, isWindowAvailable, serverReady } = options;
     return createElectronIpcCommandAdapter({
         server: {
+            // `ServerClient` validates every forwarded Server reply on arrival; only the local `events.recover` path
+            // below bypasses `ServerClient`, so it validates explicitly.
+            validatesResult: true,
             invoke: async (request, _context, invocation) => {
                 await serverReady;
                 if (request.method === 'events.recover')
-                    return eventRelay.recover(request.params.afterCursor);
+                    return parseCaxriResult(
+                        'events.recover',
+                        await eventRelay.recover(request.params.afterCursor),
+                    );
                 const result = await forwardAsRequestWindow(
                     connection(),
                     request.method,

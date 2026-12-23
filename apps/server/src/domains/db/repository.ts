@@ -65,18 +65,13 @@ import {
     setSessionPinned,
 } from './session-ordering';
 import type { ShutdownReason } from './session-policy';
-import {
-    firstActiveSession,
-    processExitActivityState,
-    processExitAttention,
-    sessionActivityReasonForAgentState,
-    shutdownOutcome,
-} from './session-policy';
+import { firstActiveSession, shutdownOutcome } from './session-policy';
 import { renameSessionWithPrimaryAgentTab } from './session-title';
 import {
     listActiveWorktreeBindings,
     selectWorkbenchProject as selectSessionWorkbenchProject,
 } from './session-workbench-binding';
+import { applyTerminalExitState } from './terminal/exit';
 import { terminalIdsBySession } from './terminal-ids-by-session';
 import { insertSessionTerminal } from './terminal-insert';
 import { moveTerminalToNewSession } from './terminal-move';
@@ -132,6 +127,10 @@ export class CaxriDatabase {
 
     listProjects(): ProjectRecord[] {
         return this.db.projects.list();
+    }
+
+    listProjectRootPaths(): string[] {
+        return this.db.projects.listRootPaths();
     }
 
     getProject(id: string): ProjectRecord | undefined {
@@ -565,23 +564,7 @@ export class CaxriDatabase {
      * orderly shutdown keep using {@link updateTerminalState} so they cannot fabricate Session Activity.
      */
     updateTerminalExitState(id: string, state: 'dead' | 'stopped'): string | undefined {
-        return this.db.transaction(() => {
-            const terminal = this.db.terminals.get(id);
-            if (!terminal) return;
-            this.db.terminals.updateState(id, state);
-            if (!terminal.provider) return;
-            const activityState = processExitActivityState(state);
-            const activityReason = sessionActivityReasonForAgentState(activityState);
-            const session = this.db.sessions.get(terminal.sessionId);
-            return this.db.sessions.setActivityStateByPrimaryTerminal(
-                id,
-                activityState,
-                activityReason,
-                session && processExitAttention(session, activityState),
-            )
-                ? terminal.sessionId
-                : undefined;
-        });
+        return this.db.transaction(() => applyTerminalExitState(this.db, id, state));
     }
 
     /**

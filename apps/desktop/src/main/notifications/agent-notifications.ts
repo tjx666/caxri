@@ -9,6 +9,7 @@ import type {
 import { agentProviderCatalog, DEFAULT_SESSION_TITLE } from '@caxri/protocol';
 
 import { formatTurnDuration, translateMain } from '../locale';
+import { FULL_STATE_CHANGE_ACTION } from './coordinator/full-state-change-action';
 
 /**
  * The two identity fields are real Electron `NotificationConstructorOptions` on macOS and Windows, not Caxri-private
@@ -516,6 +517,13 @@ export function createAgentNotificationCoordinator(
             }
             if (event.event === 'state.changed') {
                 if (event.payload.kind === 'full') {
+                    const action = FULL_STATE_CHANGE_ACTION[event.payload.reason];
+                    if (action === 'ignore') return;
+                    if (action === 'visibility') {
+                        for (const sessionId of notifications.keys())
+                            if (options.isSessionVisible(sessionId)) closeNotification(sessionId);
+                        return;
+                    }
                     fullReconciliationGeneration += 1;
                     schedule(reconcileFull);
                 } else {

@@ -6,10 +6,12 @@ import type {
     SessionRelation,
     SessionTitleMode,
 } from '@caxri/protocol';
-import { sql } from 'drizzle-orm';
+import { asc, eq, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 
-import { projects, sessions } from '../schema';
+import type { CaxriDrizzleDatabase } from '../connection';
+import { projects, sessions, sessionViews } from '../schema';
+import { stateRowColumns } from './session-state-row';
 
 export const workbenchProjects = alias(projects, 'workbench_projects');
 export const effectiveWorkbenchRootProjectId = sql<string>`COALESCE(${sessions.workbenchRootProjectId}, ${sessions.projectId})`;
@@ -105,4 +107,23 @@ export function mapSession(row: SessionJoinRow): SessionRecord {
                 createdByRelation: row.createdByRelation as SessionRelation,
             }),
     };
+}
+
+export function prepareListAllSessions(database: CaxriDrizzleDatabase) {
+    return database
+        .select(sessionSelection)
+        .from(sessions)
+        .innerJoin(workbenchProjects, eq(workbenchProjects.id, effectiveWorkbenchRootProjectId))
+        .orderBy(asc(sessions.createdAt), asc(sessions.id))
+        .prepare();
+}
+
+export function prepareListSessionStates(database: CaxriDrizzleDatabase, isActiveOnly: boolean) {
+    return database
+        .select(stateRowColumns)
+        .from(sessionViews)
+        .innerJoin(sessions, eq(sessions.id, sessionViews.sessionId))
+        .where(isActiveOnly ? isNull(sessions.archivedAt) : undefined)
+        .orderBy(asc(sessions.createdAt), asc(sessions.id))
+        .prepare();
 }

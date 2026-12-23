@@ -230,15 +230,27 @@ export interface CaxriClient {
     onEvent(listener: (event: ServerEvent) => void): () => void;
 }
 
+export interface CaxriClientOptions {
+    /**
+     * When `false`, skip repeating schema validation on unwrapped `ok: true` payloads because the owning preload
+     * boundary already validated them. Defaults to `true`.
+     */
+    validateResult?: boolean;
+}
+
 export function createCaxriClient(
     bridge: Pick<CaxriBridge, 'negotiate' | 'request' | 'requestWithId' | 'onEvent'>,
+    options: CaxriClientOptions = {},
 ): CaxriClient {
+    const shouldValidateResult = options.validateResult ?? true;
     function unwrap<M extends CaxriMethod>(
         method: M,
         reply: CommandReplyEnvelope,
     ): MethodResult<M> {
         if (!reply.ok) throw fromWireError(reply.error);
-        return parseCaxriResult(method, reply.result);
+        return shouldValidateResult
+            ? parseCaxriResult(method, reply.result)
+            : (reply.result as MethodResult<M>);
     }
 
     async function request<M extends CaxriMethod>(

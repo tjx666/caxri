@@ -141,6 +141,6 @@ export class ProjectRootResolver {
      * Returns durable Project roots that the user explicitly granted to Caxri.
      */
     listApprovedProjectRoots(): string[] {
-        return this.database.listProjects().map((project) => project.rootPath);
+        return this.database.listProjectRootPaths();
     }
 }

@@ -43,12 +43,37 @@ export const INTEGRATION_BRANCHES = new Set(['main', 'master', 'develop', 'dev',
  * is identity too: `--head` matches a branch name in any fork, so a contributor's fork PR from a same-named branch
  * would otherwise become this Session's pull request.
  */
-export const BRANCH_DISCOVERY_JSON_FIELDS = 'number,state,isDraft,isCrossRepository';
+const BRANCH_DISCOVERY_JSON_FIELDS = 'number,state,isDraft,isCrossRepository';
 /**
  * Enough candidates to rank an open pull request above a merged and a closed one for the same branch, without paying
  * for a page of history nobody renders.
  */
-export const MAX_BRANCH_CANDIDATES = '5';
+const MAX_BRANCH_CANDIDATES = '5';
+
+export function branchLookupKey(github: { branch: string; owner: string; repo: string }): string {
+    return `${github.owner}/${github.repo}\0${github.branch}`;
+}
+
+export function branchDiscoveryArguments(github: {
+    branch: string;
+    owner: string;
+    repo: string;
+}): string[] {
+    return [
+        'pr',
+        'list',
+        '--repo',
+        `${github.owner}/${github.repo}`,
+        // `--head=` keeps an exotic branch name from ever being parsed as another flag.
+        `--head=${github.branch}`,
+        '--state',
+        'all',
+        '--limit',
+        MAX_BRANCH_CANDIDATES,
+        '--json',
+        BRANCH_DISCOVERY_JSON_FIELDS,
+    ];
+}
 
 /**
  * Overrides tests pass to {@link pullRequestTtlMs}; production uses the constants above.
@@ -79,22 +104,24 @@ export function pullRequestTtlMs(
  */
 const DORMANT_SWEEP_INTERVAL_MS = 60 * 60_000;
 /**
- * A merged pull request never reopens, so a dormant Session that settled on one only needs a daily re-check (for a
- * successor on the same branch). Production re-resolved about 2,000 dormant rows every hour, each costing a cold Git
- * summary plus a transcript scan, and found `changed: 0` every time.
+ * A merged or closed pull request never reopens, and a dormant Session that had no pull request has been idle for over
+ * a day, so re-checking all of them daily (instead of hourly) keeps the sidebar sweep from re-running thousands of cold
+ * Git summaries and transcript scans every hour. Production re-resolved about 3,000 dormant rows every hour, producing
+ * 50-244s bursts and rotating `server-core.jsonl` every two to three hours.
  */
 const DORMANT_TERMINAL_SWEEP_INTERVAL_MS = 24 * 60 * 60_000;
 
 /**
  * How long a dormant Session's last projection may stand: not at all when nobody vouches for it (no projection, a
- * failure, or a forced refresh), daily once its pull request merged, hourly otherwise.
+ * failure, or a forced refresh), daily once it has no pull request or its pull request settled (merged or closed), and
+ * hourly only while an open or draft pull request is still moving.
  */
 export function dormantDeferral(
     isForced: boolean,
     entry: { unavailable?: unknown; value?: Pick<SessionPullRequest, 'state'> } | undefined,
 ): 'daily' | 'hourly' | 'never' {
     if (isForced || !entry || entry.unavailable) return 'never';
-    return entry.value?.state === 'merged' ? 'daily' : 'hourly';
+    return entry.value === undefined || isSettled(entry.value) ? 'daily' : 'hourly';
 }
 
 function dormantIntervalMs(deferral: 'daily' | 'hourly' | 'never'): number {
@@ -104,12 +131,42 @@ function dormantIntervalMs(deferral: 'daily' | 'hourly' | 'never'): number {
 
 /**
  * Picks the Sessions a sidebar pull-request sweep resolves. An active Session is always due and its entries' own TTLs
- * decide whether that costs a query. A dormant Session is resolved at most once per {@link DORMANT_SWEEP_INTERVAL_MS},
- * whatever those TTLs say, provided `deferral` vouches for its last projection (it has one, it is not a failure, and
- * nobody forced a refresh).
+ * decide whether that costs a query. A dormant Session is resolved at most once per {@link DORMANT_SWEEP_INTERVAL_MS}
+ * (or {@link DORMANT_TERMINAL_SWEEP_INTERVAL_MS} when settled or without a pull request), whatever those TTLs say,
+ * provided `deferral` vouches for its last projection (it has one, it is not a failure, and nobody forced a refresh).
  */
 export class DormantSweeps {
     private readonly sweptAt = new Map<string, number>();
+
+    /**
+     * Pure check for whether `session` is currently eligible for a background sweep, sharing the same dormancy interval
+     * rules as {@link select} without recording a sweep timestamp.
+     */
+    isDue(
+        session: Pick<SessionRecord, 'createdAt' | 'id' | 'lastVisitedAt' | 'sessionActivityAt'>,
+        now: number,
+        deferral: 'daily' | 'hourly' | 'never',
+    ): boolean {
+        if (!isDormantSession(session, now)) return true;
+        const sweptAt = this.sweptAt.get(session.id);
+        return sweptAt === undefined || now - sweptAt >= dormantIntervalMs(deferral);
+    }
+
+    /**
+     * Whether a cached entry's TTL elapsed and dormancy rules allow a background sweep to re-resolve it now.
+     */
+    isEntryStale(
+        session: Pick<SessionRecord, 'createdAt' | 'id' | 'lastVisitedAt' | 'sessionActivityAt'>,
+        entry: {
+            expiresAt: number;
+            unavailable?: unknown;
+            value?: Pick<SessionPullRequest, 'state'>;
+        },
+        now: number,
+        isForced: boolean,
+    ): boolean {
+        return entry.expiresAt <= now && this.isDue(session, now, dormantDeferral(isForced, entry));
+    }
 
     select<
         T extends Pick<SessionRecord, 'createdAt' | 'id' | 'lastVisitedAt' | 'sessionActivityAt'>,
@@ -126,9 +183,7 @@ export class DormantSweeps {
                 this.sweptAt.delete(session.id);
                 return true;
             }
-            const sweptAt = this.sweptAt.get(session.id);
-            if (sweptAt !== undefined && now - sweptAt < dormantIntervalMs(deferral(session)))
-                return false;
+            if (!this.isDue(session, now, deferral(session))) return false;
             this.sweptAt.set(session.id, now);
             return true;
         });
