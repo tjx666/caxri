@@ -236,7 +236,12 @@ names an older release, which has no ACP server to answer it.
   call, turns the leading `(Recommended)` title into the card's recommended choice, and answers
   `{ action: 'accept', content }` with each picked choice's `const` and typed text in `qN_other`;
   a skipped card answers `{ action: 'cancel' }`. See `providers/antigravity/questions.ts`.
-- Images are ACP `image` content blocks; the user message keeps only the Client's thumbnails.
+- Images are ACP `image` content blocks; the user message keeps only the Client's thumbnails. On
+  `session/load` replay, `agy acp` replays only text chunks for user messages, so Caxri restores
+  image placeholders and originals from `UserInput.media` in `conversations/<id>.db`: legacy inline
+  bytes (`inline_data`, field 2) and `agy` 1.6.x uploaded files under
+  `brain/<ownerUuid>/.user_uploaded/` referenced by `uri` (field 5) or `source_uri` (field 25),
+  opened through `openSafeAgentTranscript`.
 - A message sent while a turn runs is a second `session/prompt`: `agy acp` ends the running request
   with `end_turn` and carries on with the new message in the same turn, so the Chat ignores the
   superseded answer and shows the message as steered. A delegating Agent's redirect
@@ -332,4 +337,5 @@ homes; they never invoke the host `agy`. The ACP shapes, hook payloads, and stat
 checked once with a content-free local probe of `agy` 1.4.11, and the session modes, image
 prompts, steering, `usage_update`, plan artifact, and `/usage` answer with `agy` 1.5.14. The
 question form, its answer, and its free-text answer were checked with `agy` 1.5.16 on a synthetic
-prompt.
+prompt, and the `.user_uploaded` media layout (`uri` field 5 / `source_uri` field 25 without
+`inline_data`) was checked with a content-free structural probe against `agy` 1.6.4.

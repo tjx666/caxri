@@ -54,7 +54,7 @@ export async function readChatImage(
         if (!agentSessionId) return null;
         const match = REPLAY_USER_ITEM_PATTERN.exec(itemId);
         if (!match) return null;
-        const image = readAntigravityUserImage(
+        const image = await readAntigravityUserImage(
             options.agentEnvironment,
             agentSessionId,
             Number(match[1]) - 1,

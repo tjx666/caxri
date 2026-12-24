@@ -133,5 +133,5 @@ export interface AcpDialect {
     annotateReplay?: (
         operations: AgentChatPatchOperation[],
         sessionId: string | undefined,
-    ) => AgentChatPatchOperation[];
+    ) => AgentChatPatchOperation[] | Promise<AgentChatPatchOperation[]>;
 }

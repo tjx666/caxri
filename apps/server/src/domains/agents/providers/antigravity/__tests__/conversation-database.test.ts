@@ -1,8 +1,10 @@
 import { Buffer } from 'node:buffer';
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, link, mkdir, mkdtemp, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
+import { MAX_AGENT_CHAT_IMAGE_BYTES } from '@caxri/protocol';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -245,18 +247,178 @@ describe('Antigravity conversation database', () => {
             ],
         });
         const environment = { homeDirectory: home, variables: {} };
-        expect(readAntigravityUserImageCounts(environment, ID)).toEqual([2, 0]);
-        expect(readAntigravityUserImage(environment, ID, 0, 0)).toEqual({
+        await expect(readAntigravityUserImageCounts(environment, ID)).resolves.toEqual([2, 0]);
+        await expect(readAntigravityUserImage(environment, ID, 0, 0)).resolves.toEqual({
             mediaType: 'image/png',
             data: Buffer.from(png).toString('base64'),
         });
-        expect(readAntigravityUserImage(environment, ID, 0, 1)).toEqual({
+        await expect(readAntigravityUserImage(environment, ID, 0, 1)).resolves.toEqual({
             mediaType: 'image/jpeg',
             data: Buffer.from(jpeg).toString('base64'),
         });
-        expect(readAntigravityUserImage(environment, ID, 0, 2)).toBeNull();
-        expect(readAntigravityUserImage(environment, ID, 1, 0)).toBeNull();
-        expect(readAntigravityUserImage(environment, ID, 2, 0)).toBeUndefined();
-        expect(readAntigravityUserImageCounts(environment, 'missing')).toBeUndefined();
+        await expect(readAntigravityUserImage(environment, ID, 0, 2)).resolves.toBeNull();
+        await expect(readAntigravityUserImage(environment, ID, 1, 0)).resolves.toBeNull();
+        await expect(readAntigravityUserImage(environment, ID, 2, 0)).resolves.toBeUndefined();
+        await expect(
+            readAntigravityUserImageCounts(environment, 'missing'),
+        ).resolves.toBeUndefined();
+    });
+
+    it('counts and reads agy 1.6.x .user_uploaded images via uri and source_uri with mixed inline fallback', async () => {
+        const parentId = '11111111-2222-4333-8444-555555555555';
+        const uploadDirectory = join(
+            home,
+            '.gemini',
+            'antigravity-cli',
+            'brain',
+            ID,
+            '.user_uploaded',
+        );
+        const parentUploadDirectory = join(
+            home,
+            '.gemini',
+            'antigravity-cli',
+            'brain',
+            parentId,
+            '.user_uploaded',
+        );
+        await mkdir(uploadDirectory, { recursive: true });
+        await mkdir(parentUploadDirectory, { recursive: true });
+        const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+        const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]);
+        const webp = Uint8Array.from([0x52, 0x49, 0x46, 0x46]);
+        const gif = Uint8Array.from([0x47, 0x49, 0x46, 0x38]);
+        const inlineBytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47]);
+        const pngPath = join(uploadDirectory, 'uploaded_media_1.png');
+        const jpegPath = join(uploadDirectory, 'uploaded_media_2.jpg');
+        const webpPath = join(uploadDirectory, 'uploaded_media_3.webp');
+        const parentGifPath = join(parentUploadDirectory, 'uploaded_media_parent.gif');
+        const missingPath = join(uploadDirectory, 'uploaded_media_missing.png');
+        await writeFile(pngPath, png);
+        await writeFile(jpegPath, jpeg);
+        await writeFile(webpPath, webp);
+        await writeFile(parentGifPath, gif);
+
+        await writeAntigravityConversation(home, {
+            id: ID,
+            turns: [
+                {
+                    prompt: 'mixed images',
+                    at: 1_700_000_000,
+                    media: [
+                        { mimeType: 'image/png', uri: pngPath, sourceUri: pngPath },
+                        { mimeType: 'image/png', uri: missingPath },
+                        { mimeType: 'image/jpeg', sourceUri: jpegPath },
+                        { mimeType: 'image/webp', uri: pathToFileURL(webpPath).href },
+                        { mimeType: 'image/gif', uri: parentGifPath },
+                        { mimeType: 'image/png', inlineData: inlineBytes },
+                    ],
+                },
+            ],
+        });
+
+        const environment = { homeDirectory: home, variables: {} };
+        await expect(readAntigravityUserImageCounts(environment, ID)).resolves.toEqual([6]);
+        await expect(readAntigravityUserImage(environment, ID, 0, 0)).resolves.toEqual({
+            mediaType: 'image/png',
+            data: Buffer.from(png).toString('base64'),
+        });
+        await expect(readAntigravityUserImage(environment, ID, 0, 1)).resolves.toBeNull();
+        await expect(readAntigravityUserImage(environment, ID, 0, 2)).resolves.toEqual({
+            mediaType: 'image/jpeg',
+            data: Buffer.from(jpeg).toString('base64'),
+        });
+        await expect(readAntigravityUserImage(environment, ID, 0, 3)).resolves.toEqual({
+            mediaType: 'image/webp',
+            data: Buffer.from(webp).toString('base64'),
+        });
+        await expect(readAntigravityUserImage(environment, ID, 0, 4)).resolves.toEqual({
+            mediaType: 'image/gif',
+            data: Buffer.from(gif).toString('base64'),
+        });
+        await expect(readAntigravityUserImage(environment, ID, 0, 5)).resolves.toEqual({
+            mediaType: 'image/png',
+            data: Buffer.from(inlineBytes).toString('base64'),
+        });
+    });
+
+    it('rejects out-of-scope, symlink, hardlink, empty, and oversized .user_uploaded references', async () => {
+        const brainDirectory = join(home, '.gemini', 'antigravity-cli', 'brain');
+        const conversationDirectory = join(brainDirectory, ID);
+        const uploadDirectory = join(conversationDirectory, '.user_uploaded');
+        const outsideDirectory = join(home, 'outside');
+        await mkdir(uploadDirectory, { recursive: true });
+        await mkdir(outsideDirectory, { recursive: true });
+
+        const secretPath = join(outsideDirectory, 'secret.png');
+        const hardlinkTarget = join(outsideDirectory, 'shared.png');
+        const hardlinkPath = join(uploadDirectory, 'hardlink.png');
+        const symlinkPath = join(uploadDirectory, 'symlink.png');
+        const emptyPath = join(uploadDirectory, 'empty.png');
+        const oversizedPath = join(uploadDirectory, 'oversized.png');
+        const planPath = join(conversationDirectory, 'plan.png');
+        const logPath = join(conversationDirectory, '.system_generated', 'logs', 'trace.png');
+        await writeFile(secretPath, Uint8Array.from([1, 2, 3]));
+        await writeFile(hardlinkTarget, Uint8Array.from([4, 5, 6]));
+        await link(hardlinkTarget, hardlinkPath);
+        await symlink(secretPath, symlinkPath);
+        await writeFile(emptyPath, Uint8Array.from([]));
+        await writeFile(oversizedPath, Uint8Array.from([1]));
+        await truncate(oversizedPath, MAX_AGENT_CHAT_IMAGE_BYTES + 1);
+        await writeFile(planPath, Uint8Array.from([7, 8, 9]));
+        await mkdir(join(conversationDirectory, '.system_generated', 'logs'), { recursive: true });
+        await writeFile(logPath, Uint8Array.from([10, 11, 12]));
+
+        await writeAntigravityConversation(home, {
+            id: ID,
+            turns: [
+                {
+                    prompt: 'reject unsafe media',
+                    at: 1_700_000_000,
+                    media: [
+                        // Structural rejections (not counted at all).
+                        { mimeType: 'image/png', uri: secretPath },
+                        { mimeType: 'image/png', uri: planPath },
+                        { mimeType: 'image/png', uri: logPath },
+                        { mimeType: 'image/png', uri: `${uploadDirectory}/../plan.png` },
+                        { mimeType: 'image/png', uri: `${uploadDirectory}/sub/../empty.png` },
+                        // Structurally valid .user_uploaded names rejected when opened.
+                        { mimeType: 'image/png', uri: symlinkPath },
+                        { mimeType: 'image/png', uri: hardlinkPath },
+                        { mimeType: 'image/png', uri: emptyPath },
+                        { mimeType: 'image/png', uri: oversizedPath },
+                    ],
+                },
+            ],
+        });
+
+        const environment = { homeDirectory: home, variables: {} };
+        await expect(readAntigravityUserImageCounts(environment, ID)).resolves.toEqual([4]);
+        for (let index = 0; index < 4; index += 1) {
+            // eslint-disable-next-line no-await-in-loop -- checks each rejected slot deterministically
+            await expect(readAntigravityUserImage(environment, ID, 0, index)).resolves.toBeNull();
+        }
+
+        // A symlinked .user_uploaded directory must also fail closed.
+        const linkedId = '22222222-3333-4444-8555-666666666666';
+        const linkedConversationDirectory = join(brainDirectory, linkedId);
+        await mkdir(linkedConversationDirectory, { recursive: true });
+        await symlink(outsideDirectory, join(linkedConversationDirectory, '.user_uploaded'));
+        await writeAntigravityConversation(home, {
+            id: linkedId,
+            turns: [
+                {
+                    prompt: 'symlinked upload dir',
+                    at: 1_700_000_010,
+                    media: [
+                        {
+                            mimeType: 'image/png',
+                            uri: join(linkedConversationDirectory, '.user_uploaded', 'secret.png'),
+                        },
+                    ],
+                },
+            ],
+        });
+        await expect(readAntigravityUserImage(environment, linkedId, 0, 0)).resolves.toBeNull();
     });
 });

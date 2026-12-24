@@ -161,7 +161,9 @@ async function loadAcpSession(
         );
     }
     const operations = updates.endReplay(true, dialect.settledReplayTurns);
-    apply(dialect.annotateReplay ? dialect.annotateReplay(operations, sessionId) : operations);
+    apply(
+        dialect.annotateReplay ? await dialect.annotateReplay(operations, sessionId) : operations,
+    );
     return result;
 }
 

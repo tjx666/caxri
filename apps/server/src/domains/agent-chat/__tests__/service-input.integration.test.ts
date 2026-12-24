@@ -174,7 +174,7 @@ describe('Agent Chat images and slash commands with a fake Claude Code CLI', () 
         ).resolves.toEqual({ mediaType: 'image/png', data: 'iVBORw0KGgo=' });
     });
 
-    it('restores Antigravity image placeholders on session/load replay and reads originals from its db', async () => {
+    it('restores Antigravity image placeholders on session/load replay and reads originals from .user_uploaded', async () => {
         const { agentEnvironment, database, service, terminal, until } = await fixture({
             provider: 'antigravity',
         });
@@ -184,6 +184,19 @@ describe('Agent Chat images and slash commands with a fake Claude Code CLI', () 
             images: [image('iVBORw0KGgo=')],
         });
         await until((snapshot) => snapshot.turns.at(-1)?.status === 'completed');
+        const sessionId = database.getTerminal(terminal.id)?.agentSessionId;
+        if (!sessionId) throw new Error('Antigravity terminal did not bind a session id');
+        const uploadedFiles = await readdir(
+            join(
+                agentEnvironment.homeDirectory,
+                '.gemini',
+                'antigravity-cli',
+                'brain',
+                sessionId,
+                '.user_uploaded',
+            ),
+        );
+        expect(uploadedFiles).toEqual(['uploaded_media_0_0.png']);
         await service.restart(terminal.id);
         const resumed = service.read(terminal.id);
         const replayedUser = resumed.items.find((item) => item.type === 'userMessage');

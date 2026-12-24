@@ -19,6 +19,7 @@ interface SyntheticMedia {
     mimeType: string;
     inlineData?: Uint8Array;
     uri?: string;
+    sourceUri?: string;
 }
 
 interface SyntheticResponse {
@@ -119,6 +120,7 @@ export async function writeAntigravityConversation(
                         [1, media.mimeType],
                         ...(media.inlineData ? [[2, media.inlineData] as Field] : []),
                         ...(media.uri ? [[5, media.uri] as Field] : []),
+                        ...(media.sourceUri ? [[25, media.sourceUri] as Field] : []),
                     ],
                 ]),
             ];
