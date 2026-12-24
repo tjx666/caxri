@@ -3,6 +3,13 @@ import { basename } from 'node:path';
 import type { AgentChatItem } from '@caxri/protocol';
 import { MAX_AGENT_CHAT_TEXT_LENGTH } from '@caxri/protocol';
 
+import {
+    parseAntigravityBackgroundTaskSettled,
+    parseAntigravityBackgroundTaskStart,
+    parseAntigravitySystemMessageEnvelope,
+    stripAntigravityGenericHeader,
+    unquoteAntigravityTranscriptArgument,
+} from '../../../../agents';
 import { clip, isRecord, stringField } from '../../../chat-items';
 import { antigravityToolName } from '../tools';
 
@@ -12,23 +19,13 @@ import { antigravityToolName } from '../tools';
  * `AgentChatItem`s.
  */
 
-const GENERIC_HEADER_PREFIX =
-    /^(?:(?:Created|Completed) At:[^\n]*\n)*(?:A pre-tool hook changed the arguments of this tool call before it ran\.[^\n]*\n\r?\n)?/u;
 const SPAWN_RESULT_LINE = /^Created the following subagent:\r?\n/u;
 const CONVERSATION_ID_FIELD = /"conversationId"\s*:\s*"([A-Za-z0-9][A-Za-z0-9-]{0,127})"/u;
-const SYSTEM_MESSAGE_WRAPPER_PREFIX =
-    /^The following is a <SYSTEM_MESSAGE>[^\n]*\n\r?\n<SYSTEM_MESSAGE>\r?\n/u;
-const SYSTEM_MESSAGE_SENDER_RAW = /^\[Message\][^\n]*\bsender=(\S+)/u;
-const SYSTEM_MESSAGE_CONTENT_FIELD = /^\[Message\][^\n]*\bcontent=(.*)$/u;
 const TASK_SENDER_PATTERN = /^(?:[A-Z0-9][A-Z0-9-]{0,127}\/)?task-\d{1,12}$/iu;
 const IDLE_MESSAGE_PATTERN = /^Subagent\s+([A-Z0-9][A-Z0-9-]{0,127})\s+has gone idle\./iu;
 const SENDER_PATTERN = /^\[Message\][^\n]*\bsender=([A-Za-z0-9][A-Za-z0-9-]{0,127})(?=\s|$)/u;
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu;
-const BACKGROUND_TASK_START_PATTERN =
-    /^Tool is running as a background task with task id:\s*(?:([A-Z0-9][A-Z0-9-]{0,127})\/)?(task-\d{1,12})(?=\s|$)/iu;
 const BACKGROUND_TASK_LOGS_PATTERN = /^Task logs are available at:/mu;
-const BACKGROUND_TASK_SETTLED_PATTERN =
-    /^Task id "(?:([A-Z0-9][A-Z0-9-]{0,127})\/)?(task-\d{1,12})" (finished|was canceled|failed) with result:\s*$/iu;
 const COMMAND_OUTPUT_SECTION_PATTERN = /^\s*Command output:/mu;
 const BACKGROUND_TASK_EXITED_PATTERN = /^\s*Command exited with code (-?\d+)\b/mu;
 const BACKGROUND_TASK_DURATION_PATTERN = /^\s*Duration:\s*([0-9hms.\u{B5}u]+)\s*$/mu;
@@ -120,33 +117,12 @@ function nonNegativeInteger(value: unknown): number | undefined {
         : undefined;
 }
 
-/**
- * Unwraps a JSON-encoded string argument emitted by `agy`'s transcript logger (e.g. `"\"Researcher\""` ->
- * `"Researcher"`).
- */
-function unquoteTranscriptArgument(value: unknown): string {
-    if (typeof value !== 'string') {
-        if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint')
-            return String(value);
-        return '';
-    }
-    const trimmed = value.trim();
-    if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
-        try {
-            const parsed: unknown = JSON.parse(trimmed);
-            if (typeof parsed === 'string') return parsed;
-        } catch {
-            return trimmed.slice(1, -1);
-        }
-    }
-    return trimmed.startsWith('"') ? trimmed.slice(1) : trimmed;
-}
-
 function normalizeArguments(raw: Record<string, unknown> | undefined): Record<string, unknown> {
     if (!raw) return {};
     const normalized: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(raw)) {
-        normalized[key] = typeof value === 'string' ? unquoteTranscriptArgument(value) : value;
+        normalized[key] =
+            typeof value === 'string' ? unquoteAntigravityTranscriptArgument(value) : value;
     }
     return normalized;
 }
@@ -255,8 +231,8 @@ function directiveFromParentToolCall(
     const expectedStepIndex = stepIndex === undefined ? undefined : stepIndex + 1 + index;
     if (call.name === 'invoke_subagent') {
         const label =
-            unquoteTranscriptArgument(arguments_.Role).trim() ||
-            unquoteTranscriptArgument(arguments_.TypeName).trim() ||
+            unquoteAntigravityTranscriptArgument(arguments_.Role).trim() ||
+            unquoteAntigravityTranscriptArgument(arguments_.TypeName).trim() ||
             'Subagent';
         return {
             kind: 'pendingLabel',
@@ -265,11 +241,11 @@ function directiveFromParentToolCall(
         };
     }
     if (call.name === 'run_command') {
-        const command = unquoteTranscriptArgument(arguments_.CommandLine).trim();
-        const summary = unquoteTranscriptArgument(arguments_.toolSummary).trim();
+        const command = unquoteAntigravityTranscriptArgument(arguments_.CommandLine).trim();
+        const summary = unquoteAntigravityTranscriptArgument(arguments_.toolSummary).trim();
         const rawDaemon = arguments_.IsDaemon;
         const isDaemon =
-            rawDaemon === true || unquoteTranscriptArgument(rawDaemon).trim() === 'true';
+            rawDaemon === true || unquoteAntigravityTranscriptArgument(rawDaemon).trim() === 'true';
         return {
             kind: 'pendingShell',
             command,
@@ -285,24 +261,26 @@ function directiveFromParentToolCall(
         };
     }
     if (call.name === 'manage_task') {
-        const action = unquoteTranscriptArgument(arguments_.Action).trim().toLowerCase();
+        const action = unquoteAntigravityTranscriptArgument(arguments_.Action).trim().toLowerCase();
         if (action === 'kill') {
-            const taskKey = extractAntigravityTaskKey(unquoteTranscriptArgument(arguments_.TaskId));
+            const taskKey = extractAntigravityTaskKey(
+                unquoteAntigravityTranscriptArgument(arguments_.TaskId),
+            );
             return taskKey ? { kind: 'killShell', taskKey } : undefined;
         }
         return undefined;
     }
     if (call.name === 'send_message') {
-        const recipient = unquoteTranscriptArgument(arguments_.Recipient).trim();
+        const recipient = unquoteAntigravityTranscriptArgument(arguments_.Recipient).trim();
         return recipient ? { kind: 'wake', id: recipient } : undefined;
     }
     if (call.name === 'manage_subagents') {
-        const action = unquoteTranscriptArgument(arguments_.Action).trim();
+        const action = unquoteAntigravityTranscriptArgument(arguments_.Action).trim();
         if (action === 'kill_all') return { kind: 'stopAll' };
         if (action === 'kill') {
             const ids = [
                 ...new Set(
-                    unquoteTranscriptArgument(arguments_.ConversationIds)
+                    unquoteAntigravityTranscriptArgument(arguments_.ConversationIds)
                         .matchAll(UUID_PATTERN)
                         .map((match) => match[0])
                         .filter(Boolean),
@@ -320,15 +298,8 @@ function directiveFromParentToolCall(
  * spoof `idle`, `stopAll`, `shellSettled`, or exit status.
  */
 function parseSystemMessageDirectives(content: string): ParentTranscriptDirective[] {
-    const unwrapped = content.replace(SYSTEM_MESSAGE_WRAPPER_PREFIX, '');
-    const newlineIndex = unwrapped.indexOf('\n');
-    const rawHeaderLine = newlineIndex === -1 ? unwrapped : unwrapped.slice(0, newlineIndex);
-    const headerLine = rawHeaderLine.endsWith('\r') ? rawHeaderLine.slice(0, -1) : rawHeaderLine;
-    const bodyLines = newlineIndex === -1 ? '' : unwrapped.slice(newlineIndex + 1);
-    const rawSender = SYSTEM_MESSAGE_SENDER_RAW.exec(headerLine)?.[1];
-    const headerContent = SYSTEM_MESSAGE_CONTENT_FIELD.exec(headerLine)?.[1] ?? headerLine;
-    const isSystemSender = !rawSender || rawSender.toLowerCase() === 'system';
-    const isTaskSender = !rawSender || TASK_SENDER_PATTERN.test(rawSender);
+    const { headerLine, bodyLines, headerContent, isSystemSender } =
+        parseAntigravitySystemMessageEnvelope(content);
 
     if (isSystemSender) {
         const idleId = IDLE_MESSAGE_PATTERN.exec(headerContent)?.[1];
@@ -342,41 +313,35 @@ function parseSystemMessageDirectives(content: string): ParentTranscriptDirectiv
         }
     }
 
-    if (isTaskSender) {
-        const settledTask = BACKGROUND_TASK_SETTLED_PATTERN.exec(headerContent);
-        if (settledTask?.[2] && settledTask[3]) {
-            const conversationId = settledTask[1];
-            const taskKey = settledTask[2];
-            const verb = settledTask[3].toLowerCase();
-            const outputMarker = COMMAND_OUTPUT_SECTION_PATTERN.exec(bodyLines);
-            const resultMeta = outputMarker ? bodyLines.slice(0, outputMarker.index) : bodyLines;
-            const exitMatch = BACKGROUND_TASK_EXITED_PATTERN.exec(resultMeta)?.[1];
-            const parsedExit = exitMatch === undefined ? undefined : Number(exitMatch);
-            const exitCode =
-                parsedExit !== undefined && Number.isSafeInteger(parsedExit)
-                    ? parsedExit
-                    : undefined;
-            const durationMs = parseGoDurationMs(resultMeta);
-            const isCanceled =
-                verb === 'was canceled' ||
-                resultMeta.includes('Tool execution was canceled') ||
-                resultMeta.includes('Command was terminated by signal or canceled.');
-            const status: 'completed' | 'failed' | 'stopped' = isCanceled
-                ? 'stopped'
-                : verb === 'failed' || (exitCode !== undefined && exitCode !== 0)
-                  ? 'failed'
-                  : 'completed';
-            return [
-                {
-                    kind: 'shellSettled',
-                    ...(conversationId && { conversationId }),
-                    taskKey,
-                    status,
-                    ...(exitCode !== undefined && { exitCode }),
-                    ...(durationMs !== undefined && { durationMs }),
-                },
-            ];
-        }
+    const settled = parseAntigravityBackgroundTaskSettled(content);
+    if (settled) {
+        const { conversationId, taskKey, verb } = settled;
+        const outputMarker = COMMAND_OUTPUT_SECTION_PATTERN.exec(bodyLines);
+        const resultMeta = outputMarker ? bodyLines.slice(0, outputMarker.index) : bodyLines;
+        const exitMatch = BACKGROUND_TASK_EXITED_PATTERN.exec(resultMeta)?.[1];
+        const parsedExit = exitMatch === undefined ? undefined : Number(exitMatch);
+        const exitCode =
+            parsedExit !== undefined && Number.isSafeInteger(parsedExit) ? parsedExit : undefined;
+        const durationMs = parseGoDurationMs(resultMeta);
+        const isCanceled =
+            verb === 'was canceled' ||
+            resultMeta.includes('Tool execution was canceled') ||
+            resultMeta.includes('Command was terminated by signal or canceled.');
+        const status: 'completed' | 'failed' | 'stopped' = isCanceled
+            ? 'stopped'
+            : verb === 'failed' || (exitCode !== undefined && exitCode !== 0)
+              ? 'failed'
+              : 'completed';
+        return [
+            {
+                kind: 'shellSettled',
+                ...(conversationId && { conversationId }),
+                taskKey,
+                status,
+                ...(exitCode !== undefined && { exitCode }),
+                ...(durationMs !== undefined && { durationMs }),
+            },
+        ];
     }
 
     const senderId = SENDER_PATTERN.exec(headerLine)?.[1];
@@ -405,7 +370,7 @@ export function parseParentTranscriptEntry(entry: TranscriptEntry): ParentTransc
     }
     const content = entry.content ?? '';
     if (entry.type === 'GENERIC') {
-        const body = content.replace(GENERIC_HEADER_PREFIX, '');
+        const body = stripAntigravityGenericHeader(content);
         const marker = SPAWN_RESULT_LINE.exec(body);
         const id = marker
             ? CONVERSATION_ID_FIELD.exec(body.slice(marker[0].length))?.[1]
@@ -418,16 +383,15 @@ export function parseParentTranscriptEntry(entry: TranscriptEntry): ParentTransc
             });
             return directives;
         }
-        const taskStart = BACKGROUND_TASK_START_PATTERN.exec(body);
-        if (taskStart?.[2]) {
-            const conversationId = taskStart[1];
-            const description = extractBackgroundTaskDescription(body);
+        const taskStart = parseAntigravityBackgroundTaskStart(content);
+        if (taskStart) {
+            const description = extractBackgroundTaskDescription(taskStart.body);
             directives.push({
                 kind: 'shellStarted',
-                ...(conversationId && { conversationId }),
-                taskKey: taskStart[2],
+                ...(taskStart.conversationId && { conversationId: taskStart.conversationId }),
+                taskKey: taskStart.taskKey,
                 ...(description && { description }),
-                hasLog: BACKGROUND_TASK_LOGS_PATTERN.test(body),
+                hasLog: BACKGROUND_TASK_LOGS_PATTERN.test(taskStart.body),
                 ...(entry.stepIndex !== undefined && { stepIndex: entry.stepIndex }),
             });
         }

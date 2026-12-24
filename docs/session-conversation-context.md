@@ -55,10 +55,19 @@ the Session is working in. The single exception is the result of a `gh pr create
 ran: that output is the pull request this Session delivered.
 
 It also strips harness-injected envelopes before looking for issue markers: `<INSTRUCTIONS>` (Codex's
-`AGENTS.md` injection), `<system-reminder>`, `<user_instructions>`, hook output, and command
-envelopes. These routinely quote an issue identifier as a _format example_: a contributor guide that
-documents "reference issues as `ABC-123`" would otherwise bind every Session in that repository to
-`ABC-123`.
+`AGENTS.md` injection), `<system-reminder>`, `<user_instructions>`, hook output, command
+envelopes, and Antigravity's `<ADDITIONAL_METADATA>` and `<USER_SETTINGS_CHANGE>` blocks (while
+keeping `<USER_REQUEST>` prose intact). These routinely quote an issue identifier as a _format
+example_: a contributor guide that documents "reference issues as `ABC-123`" would otherwise bind
+every Session in that repository to `ABC-123`.
+
+Claude Code, Codex, and Antigravity transcripts are supported. For Antigravity's
+`.system_generated/logs/transcript.jsonl`, `PLANNER_RESPONSE` `run_command` tool calls pair with
+their `GENERIC` results via `step_index` (`planner.step_index + 1 + tool_index`), and a background
+command placeholder transitions to a pending task key settled by its matching `SYSTEM_MESSAGE`.
+Compact logs may truncate a quoted `CommandLine` with `\n<truncated N bytes>`, so shared unquoting
+in `transcript-wire.ts` strips the truncation suffix and any incomplete trailing escape sequence
+before scanning.
 
 ## The security invariant
 

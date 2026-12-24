@@ -258,4 +258,65 @@ describe('SessionContextService', () => {
         expect(resets).toHaveLength(1);
         expect(resets[0][0]).toBe('info');
     });
+
+    it('reads Antigravity transcript.jsonl for delivered PRs and conversation clues', async () => {
+        const antigravityId = '11111111-2222-4333-8444-555555555555';
+        const acceptanceId = 'a1b2c3d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+        const logDirectory = join(
+            home,
+            '.gemini',
+            'antigravity-cli',
+            'brain',
+            antigravityId,
+            '.system_generated',
+            'logs',
+        );
+        await mkdir(logDirectory, { recursive: true });
+        await writeFile(
+            join(logDirectory, 'transcript.jsonl'),
+            `${[
+                JSON.stringify({
+                    step_index: 0,
+                    type: 'USER_INPUT',
+                    content: `<USER_REQUEST>Deliver ABC-42 and https://app.lobehub.com/acceptance/${acceptanceId}?r=3</USER_REQUEST>\n<ADDITIONAL_METADATA>skip IGN-1</ADDITIONAL_METADATA>`,
+                }),
+                JSON.stringify({
+                    step_index: 1,
+                    type: 'PLANNER_RESPONSE',
+                    tool_calls: [
+                        {
+                            name: 'run_command',
+                            args: {
+                                CommandLine: String.raw`"cd /worktrees/ag\ngit switch feat/ag && gh pr create --fill"`,
+                            },
+                        },
+                    ],
+                }),
+                JSON.stringify({
+                    step_index: 2,
+                    type: 'GENERIC',
+                    content: 'https://github.com/example/example/pull/77',
+                }),
+            ].join('\n')}\n`,
+        );
+        getTerminal.mockReturnValue({
+            id: 't-ag',
+            provider: 'antigravity',
+            agentSessionId: antigravityId,
+            cwd,
+        });
+
+        const context = await service().read({ primaryAgentTerminalId: 't-ag' } as SessionRecord);
+
+        expect(context.pullRequests.created).toEqual({
+            number: 77,
+            owner: 'example',
+            repo: 'example',
+            url: 'https://github.com/example/example/pull/77',
+        });
+        expect(context.directories).toEqual(['/worktrees/ag']);
+        expect(context.branches).toEqual(['feat/ag']);
+        expect(context.linearReferences).toEqual([{ identifier: 'ABC-42' }]);
+        expect(context.acceptanceReferences).toEqual([{ id: acceptanceId, round: 3 }]);
+    });
 });

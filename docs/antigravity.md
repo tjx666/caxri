@@ -63,7 +63,13 @@ Antigravity skills from built-in, global (`~/.gemini/antigravity-cli/builtin/ski
 `providers/antigravity/skills/actions.ts`. For bound conversations that have written
 `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`, `locateTranscript`
 exposes that file to Continue in new Chat, Copy Transcript Path, and Terminal Info without making
-it a resume requirement for older DB-only conversations.
+it a resume requirement for older DB-only conversations. `SessionContextService`
+(`transcript-session-context.ts` and `transcript-pull-requests.ts`) also scans that log for
+worktree and branch clues, Linear and acceptance references, and delivered pull requests by pairing
+`PLANNER_RESPONSE` `run_command` tool calls with `GENERIC` results by `step_index` and
+background-task `SYSTEM_MESSAGE` completions (skipping `USER_INPUT` for pull request attribution,
+`thinking`, `GENERIC` outputs for context clues, and injected `ADDITIONAL_METADATA` and
+`USER_SETTINGS_CHANGE` envelopes).
 
 ## Delegation
 

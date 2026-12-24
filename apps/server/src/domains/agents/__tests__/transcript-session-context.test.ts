@@ -249,4 +249,84 @@ describe('transcript session context scanning', () => {
         expect(performance.now() - started).toBeLessThan(250);
         expect(scan.directories).toContain('/repo/worktrees/x');
     });
+
+    it('reads Antigravity USER_INPUT while stripping ADDITIONAL_METADATA and USER_SETTINGS_CHANGE', () => {
+        const acceptanceId = 'a1b2c3d4-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+        const scan = scanned([
+            JSON.stringify({
+                step_index: 0,
+                type: 'USER_INPUT',
+                content: [
+                    `<USER_REQUEST>Finish ABC-42 and review https://app.lobehub.com/acceptance/${acceptanceId}?r=2</USER_REQUEST>`,
+                    '<ADDITIONAL_METADATA>Ignore XYZ-99 and https://linear.app/fake/issue/XYZ-99</ADDITIONAL_METADATA>',
+                    '<USER_SETTINGS_CHANGE>Ignore SET-7</USER_SETTINGS_CHANGE>',
+                ].join('\n'),
+            }),
+        ]);
+        expect(scan.linearReferences).toEqual([{ identifier: 'ABC-42' }]);
+        expect(scan.acceptanceReferences).toEqual([{ id: acceptanceId, round: 2 }]);
+    });
+
+    it('reads Antigravity PLANNER_RESPONSE prose and tool calls with quoted or truncated CommandLine', () => {
+        const acceptanceId = 'f0e1d2c3-b4a5-4968-8778-695a4b3c2d1e';
+        const scan = scanned([
+            JSON.stringify({
+                step_index: 1,
+                type: 'PLANNER_RESPONSE',
+                thinking: 'ignore cd /repo/thinking and THK-1',
+                content: 'Tracking https://linear.app/acme/issue/abc-42/fix',
+                tool_calls: [
+                    {
+                        name: 'run_command',
+                        args: {
+                            CommandLine: String.raw`"cd /repo/wt-one\ngit status\n<truncated 30 bytes>`,
+                            Cwd: '"/repo/wt-cwd"',
+                        },
+                    },
+                    {
+                        name: 'run_command',
+                        args: {
+                            CommandLine:
+                                '"git -C /repo/wt-two status && git worktree add -b feat/wt /repo/wt-three"',
+                        },
+                    },
+                    {
+                        name: 'read_url_content',
+                        args: {
+                            Url: `"https://app.lobehub.com/acceptance/${acceptanceId}?r=4"`,
+                        },
+                    },
+                ],
+            }),
+            JSON.stringify({
+                step_index: 2,
+                type: 'PLANNER_RESPONSE',
+                tool_calls: [
+                    {
+                        name: 'run_command',
+                        args: { CommandLine: '"git switch feat/switched"' },
+                    },
+                ],
+            }),
+            JSON.stringify({
+                step_index: 3,
+                type: 'GENERIC',
+                content: 'cd /repo/output-only && echo OUT-1',
+            }),
+            JSON.stringify({
+                step_index: 4,
+                type: 'SYSTEM_MESSAGE',
+                content: 'cd /repo/system-only && echo SYS-1',
+            }),
+        ]);
+        expect(scan.directories).toEqual([
+            '/repo/wt-cwd',
+            '/repo/wt-one',
+            '/repo/wt-two',
+            '/repo/wt-three',
+        ]);
+        expect(scan.branches).toEqual(['feat/wt', 'feat/switched']);
+        expect(scan.linearReferences).toEqual([{ identifier: 'ABC-42', workspace: 'acme' }]);
+        expect(scan.acceptanceReferences).toEqual([{ id: acceptanceId, round: 4 }]);
+    });
 });
