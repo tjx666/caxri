@@ -51,6 +51,16 @@ export {
     readAntigravityUserImageCounts,
 } from './providers/antigravity/conversation/images';
 export {
+    type AntigravityBackgroundTaskSettled,
+    type AntigravityBackgroundTaskStart,
+    type AntigravitySystemMessageEnvelope,
+    parseAntigravityBackgroundTaskSettled,
+    parseAntigravityBackgroundTaskStart,
+    parseAntigravitySystemMessageEnvelope,
+    stripAntigravityGenericHeader,
+    unquoteAntigravityTranscriptArgument,
+} from './providers/antigravity/conversation/transcript-wire';
+export {
     type AntigravityConversationCut,
     copyAntigravityConversation,
 } from './providers/antigravity/conversation-copy';

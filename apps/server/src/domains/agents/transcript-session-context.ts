@@ -1,5 +1,6 @@
 import type { AcceptanceReference } from '../acceptance-link';
 import { findAcceptanceLinks } from '../acceptance-link';
+import { unquoteAntigravityTranscriptArgument } from './providers/antigravity/conversation/transcript-wire';
 import type { TranscriptScanCursor } from './transcript-scan';
 
 /**
@@ -109,7 +110,7 @@ export function isNonIssuePrefix(teamKey: string): boolean {
     return NON_ISSUE_PREFIXES.has(teamKey.toUpperCase());
 }
 const LINEAR_IDENTIFIER_HINT = /[A-Z][A-Z\d]{1,9}-\d/;
-const WORKTREE_TEXT_HINT = /workdir|\bcd\s|git\s+(?:-C|switch|checkout|worktree)/;
+const WORKTREE_TEXT_HINT = /workdir|"Cwd"\s*:|\bcd\s|git\s+(?:-C|switch|checkout|worktree)/;
 
 /**
  * Harness-injected envelopes that ride along inside a user record: repository instructions, hook output, and reminder
@@ -117,7 +118,9 @@ const WORKTREE_TEXT_HINT = /workdir|\bcd\s|git\s+(?:-C|switch|checkout|worktree)
  * a format example, and scanning it would bind every Session in that repository to `ABC-123`.
  */
 const INSTRUCTION_ENVELOPE_PATTERN =
-    /<(INSTRUCTIONS|system-reminder|user_instructions|user-prompt-submit-hook|environment_context|command-message|local-command-stdout|local-command-stderr)>[\s\S]*?<\/\1>/g;
+    /<(INSTRUCTIONS|system-reminder|user_instructions|user-prompt-submit-hook|environment_context|command-message|local-command-stdout|local-command-stderr|ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>[\s\S]*?<\/\1>/g;
+
+const ANTIGRAVITY_DIRECTORY_KEYS = ['Cwd', 'cwd', 'workdir', 'directory'] as const;
 
 interface TranscriptContentBlock {
     content?: unknown;
@@ -127,10 +130,12 @@ interface TranscriptContentBlock {
 }
 
 interface SessionContextRecord {
+    content?: unknown;
     cwd?: unknown;
     gitBranch?: unknown;
     message?: { content?: unknown; role?: unknown };
     payload?: unknown;
+    tool_calls?: unknown;
     type?: unknown;
 }
 
@@ -323,10 +328,35 @@ function scanCodexItem(payload: unknown, scan: TranscriptSessionContextScan): vo
     }
 }
 
+function scanAntigravityPlannerResponse(
+    record: SessionContextRecord,
+    scan: TranscriptSessionContextScan,
+): void {
+    if (typeof record.content === 'string') scanProse(record.content, scan);
+    if (!Array.isArray(record.tool_calls)) return;
+    for (const entry of record.tool_calls as unknown[]) {
+        if (!isRecord(entry)) continue;
+        const arguments_ = (entry as { args?: unknown }).args;
+        if (!isRecord(arguments_)) continue;
+        const fields = arguments_ as Record<string, unknown>;
+        for (const key of ANTIGRAVITY_DIRECTORY_KEYS) {
+            if (typeof fields[key] === 'string')
+                rememberDirectory(scan, unquoteAntigravityTranscriptArgument(fields[key]));
+        }
+        if (typeof fields.CommandLine === 'string')
+            scanInvocation(unquoteAntigravityTranscriptArgument(fields.CommandLine), scan);
+        if (typeof fields.Url === 'string') {
+            const url = unquoteAntigravityTranscriptArgument(fields.Url);
+            scanLinearUrls(url, scan);
+            scanAcceptanceUrls(url, scan);
+        }
+    }
+}
+
 /**
- * Consumes one Claude Code or Codex transcript line, accumulating the worktree and Linear clues this conversation
- * produced. Records that carry neither prose nor a command are answered from the raw line without `JSON.parse`, so an
- * ordinary reasoning or token-accounting record costs two regular expressions.
+ * Consumes one Claude Code, Codex, or Antigravity transcript line, accumulating the worktree and Linear clues this
+ * conversation produced. Records that carry neither prose nor a command are answered from the raw line without
+ * `JSON.parse`, so an ordinary reasoning or token-accounting record costs two regular expressions.
  */
 export function scanTranscriptSessionContextLine(
     line: string,
@@ -361,6 +391,14 @@ export function scanTranscriptSessionContextLine(
     }
     if (record.type === 'response_item') {
         scanCodexItem(record.payload, scan);
+        return;
+    }
+    if (record.type === 'USER_INPUT') {
+        if (typeof record.content === 'string') scanProse(record.content, scan);
+        return;
+    }
+    if (record.type === 'PLANNER_RESPONSE') {
+        scanAntigravityPlannerResponse(record, scan);
         return;
     }
     const content: unknown = record.message?.content;

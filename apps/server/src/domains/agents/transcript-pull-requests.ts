@@ -1,3 +1,9 @@
+import {
+    parseAntigravityBackgroundTaskSettled,
+    parseAntigravityBackgroundTaskStart,
+    unquoteAntigravityTranscriptArgument,
+} from './providers/antigravity/conversation/transcript-wire';
+
 export interface TranscriptPullRequestReference {
     number: number;
     owner: string;
@@ -17,8 +23,8 @@ export interface TranscriptPullRequestScan {
     created?: TranscriptPullRequestReference;
     mentioned?: TranscriptPullRequestReference;
     /**
-     * Claude tool-use ids or Codex call ids of pending `gh pr create` invocations whose result record has not been
-     * scanned yet.
+     * Claude tool-use ids, Codex call ids, or Antigravity step/task keys of pending `gh pr create` invocations whose
+     * result record has not been scanned yet.
      */
     pendingCreateToolUseIds: Set<string>;
 }
@@ -34,6 +40,12 @@ const PULL_REQUEST_URL_PATTERN =
  * dash options, each with an optional space- or `=`-separated value.
  */
 const PR_CREATE_COMMAND_PATTERN = /\bgh(?:\s+-[\w-]+(?:[ =]\S+)?)*\s+pr\s+create\b/;
+const COMMAND_OUTPUT_SECTION_PATTERN = /^\s*Command output:/mu;
+
+interface AntigravityToolCall {
+    args?: unknown;
+    name?: unknown;
+}
 
 interface TranscriptContentBlock {
     id?: unknown;
@@ -46,8 +58,11 @@ interface TranscriptContentBlock {
 }
 
 interface TranscriptRecord {
+    content?: unknown;
     message?: { content?: unknown };
     payload?: unknown;
+    step_index?: unknown;
+    tool_calls?: unknown;
     type?: unknown;
 }
 
@@ -173,16 +188,94 @@ function scanCodexResponseItem(payload: unknown, scan: TranscriptPullRequestScan
     }
 }
 
+function antigravityStepKey(stepIndex: number): string {
+    return `antigravity:step:${stepIndex}`;
+}
+
+function antigravityTaskKey(taskKey: string, conversationId?: string): string {
+    return conversationId
+        ? `antigravity:task:${conversationId}/${taskKey}`
+        : `antigravity:task:${taskKey}`;
+}
+
+function scanAntigravityPlannerResponse(
+    record: TranscriptRecord,
+    scan: TranscriptPullRequestScan,
+): void {
+    if (typeof record.content === 'string') {
+        const reference = lastPullRequestReference(record.content);
+        if (reference) scan.mentioned = reference;
+    }
+    if (
+        !Array.isArray(record.tool_calls) ||
+        typeof record.step_index !== 'number' ||
+        !Number.isSafeInteger(record.step_index) ||
+        record.step_index < 0
+    )
+        return;
+    for (const [index, entry] of (record.tool_calls as unknown[]).entries()) {
+        if (!isContentBlock(entry)) continue;
+        const call = entry as AntigravityToolCall;
+        if (call.name !== 'run_command' || !isContentBlock(call.args)) continue;
+        const command = unquoteAntigravityTranscriptArgument(
+            (call.args as { CommandLine?: unknown }).CommandLine,
+        );
+        if (PR_CREATE_COMMAND_PATTERN.test(command))
+            rememberPendingCreate(scan, antigravityStepKey(record.step_index + 1 + index));
+    }
+}
+
+function scanAntigravityGenericResult(
+    record: TranscriptRecord,
+    scan: TranscriptPullRequestScan,
+): void {
+    if (typeof record.step_index !== 'number' || !Number.isSafeInteger(record.step_index)) return;
+    if (!scan.pendingCreateToolUseIds.delete(antigravityStepKey(record.step_index))) return;
+    if (typeof record.content !== 'string') return;
+    const background = parseAntigravityBackgroundTaskStart(record.content);
+    if (background) {
+        rememberPendingCreate(
+            scan,
+            antigravityTaskKey(background.taskKey, background.conversationId),
+        );
+        return;
+    }
+    const reference = lastPullRequestReference(record.content);
+    if (reference) scan.created = reference;
+}
+
+function scanAntigravitySystemMessage(
+    record: TranscriptRecord,
+    scan: TranscriptPullRequestScan,
+): void {
+    if (scan.pendingCreateToolUseIds.size === 0 || typeof record.content !== 'string') return;
+    const settled = parseAntigravityBackgroundTaskSettled(record.content);
+    if (!settled) return;
+    const exactKey = antigravityTaskKey(settled.taskKey, settled.conversationId);
+    let consumed = scan.pendingCreateToolUseIds.delete(exactKey);
+    if (!consumed && settled.conversationId)
+        consumed = scan.pendingCreateToolUseIds.delete(antigravityTaskKey(settled.taskKey));
+    if (!consumed || settled.verb === 'was canceled') return;
+    const outputMarker = COMMAND_OUTPUT_SECTION_PATTERN.exec(settled.bodyLines);
+    const output = outputMarker
+        ? settled.bodyLines.slice(outputMarker.index + outputMarker[0].length)
+        : settled.bodyLines;
+    const reference = lastPullRequestReference(output);
+    if (reference) scan.created = reference;
+}
+
 /**
- * Consumes one Claude Code or Codex transcript line. Only Agent-authored records are inspected: `gh pr create` tool
- * results bind the Session to the PR it delivered, and assistant prose supplies the fallback mention. User prompts
- * (Claude `user` text, Codex `input_text`) are skipped so a pasted link never masquerades as the Session's own
- * delivery. Lines without a PR link or a create command are rejected before JSON parsing so the incremental scan stays
- * cheap.
+ * Consumes one Claude Code, Codex, or Antigravity transcript line. Only Agent-authored records are inspected: `gh pr
+ * create` tool results bind the Session to the PR it delivered, and assistant prose supplies the fallback mention. User
+ * prompts (Claude `user` text, Codex `input_text`, Antigravity `USER_INPUT`) and Antigravity `thinking` are skipped so
+ * a pasted link never masquerades as the Session's own delivery. Lines without a PR link, a create command, or a
+ * pending Antigravity background-task start are rejected before JSON parsing so the incremental scan stays cheap.
  */
 export function scanTranscriptPullRequestLine(line: string, scan: TranscriptPullRequestScan): void {
     const mayCreate = line.includes('pr create');
-    if (!mayCreate && !line.includes('/pull/')) return;
+    const mayStartBackgroundCreate =
+        scan.pendingCreateToolUseIds.size > 0 && line.includes('background task with task id:');
+    if (!mayCreate && !mayStartBackgroundCreate && !line.includes('/pull/')) return;
     let record: TranscriptRecord;
     try {
         record = JSON.parse(line) as TranscriptRecord;
@@ -191,6 +284,18 @@ export function scanTranscriptPullRequestLine(line: string, scan: TranscriptPull
     }
     if (record.type === 'response_item') {
         scanCodexResponseItem(record.payload, scan);
+        return;
+    }
+    if (record.type === 'PLANNER_RESPONSE') {
+        scanAntigravityPlannerResponse(record, scan);
+        return;
+    }
+    if (record.type === 'GENERIC') {
+        scanAntigravityGenericResult(record, scan);
+        return;
+    }
+    if (record.type === 'SYSTEM_MESSAGE') {
+        scanAntigravitySystemMessage(record, scan);
         return;
     }
     const content: unknown = record.message?.content;
