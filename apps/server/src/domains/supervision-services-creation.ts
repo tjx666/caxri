@@ -12,6 +12,8 @@ import type { createRootServices } from './root-services';
 import { ChatAwayRecap, ChatIdleCompaction } from './session';
 import type { TerminalManager } from './terminal';
 import {
+    BrowserAuthTracker,
+    BrowserOpenServer,
     createTerminalHandlers,
     KeychainPromptWatcher,
     PtyUsageMonitor,
@@ -22,6 +24,11 @@ import {
 import type { WindowPresence } from './window-presence';
 
 type RootServices = Awaited<ReturnType<typeof createRootServices>>;
+
+export interface TerminalSupervisionState {
+    browserOpenServer?: BrowserOpenServer;
+    service?: TerminalSuspensionService;
+}
 
 /**
  * Owns the background Agent supervision slice: idle suspension, Chat idle compaction and away recaps, automatic
@@ -64,7 +71,7 @@ export function createTerminalSupervision({
         'isSettled' | 'onVisibleChange' | 'visibleSessionIds' | 'watchedSessionId'
     >;
     settlementWiring: Pick<PullRequestSettlementWiring, 'pullRequest'>;
-    suspensionState: { service?: TerminalSuspensionService };
+    suspensionState: TerminalSupervisionState;
     terminals: TerminalManager;
 }) {
     const { logger, send } = dependencies;
@@ -148,6 +155,46 @@ export function createTerminalSupervision({
                       ),
               })
             : undefined;
+    const browserAuthTracker =
+        process.platform === 'darwin' && process.env.CAXRI_E2E !== '1'
+            ? new BrowserAuthTracker({
+                  logger,
+                  onChange: (entries) => sessionSignals.updateBrowserAuth(entries),
+                  resolveSession: (sessionId) => {
+                      const session = database.getSession(sessionId);
+                      if (!session) return;
+                      const project = database.getProject(session.projectId);
+                      const primaryTerminal = session.primaryAgentTerminalId
+                          ? database.getTerminal(session.primaryAgentTerminalId)
+                          : undefined;
+                      return {
+                          sessionTitle: session.title,
+                          projectTitle: project?.title ?? '',
+                          ...(primaryTerminal?.provider && { provider: primaryTerminal.provider }),
+                      };
+                  },
+              })
+            : undefined;
+    const browserOpenServer = browserAuthTracker
+        ? new BrowserOpenServer({
+              hasSession: (sessionId) => database.getSession(sessionId) !== undefined,
+              logger,
+              owners: () =>
+                  new Map(
+                      resourceMonitor.processes().map((entry) => [
+                          entry.processId,
+                          {
+                              sessionId: entry.sessionId,
+                              ...(entry.provider && { provider: entry.provider }),
+                          },
+                      ]),
+                  ),
+              tracker: browserAuthTracker,
+              userDataPath: dependencies.userDataPath,
+          })
+        : undefined;
+    suspensionState.browserOpenServer = browserOpenServer;
+    let unsubscribeBrowserAuthPresence: (() => void) | undefined;
     const ptyUsage = new PtyUsageMonitor({ logger, send, watchHub });
     return {
         handlers: createTerminalHandlers({
@@ -174,6 +221,13 @@ export function createTerminalSupervision({
             agentChat.states.usageLimitWaits?.start(watchHub);
             resourceMonitor.start();
             keychainPrompts?.start();
+            if (browserAuthTracker && browserOpenServer) {
+                unsubscribeBrowserAuthPresence = presence.onVisibleChange(() => {
+                    for (const sessionId of presence.visibleSessionIds())
+                        browserAuthTracker.clearWatchedSession(sessionId);
+                });
+                void browserOpenServer.start();
+            }
             ptyUsage.start();
         },
         close: async (): Promise<void> => {
@@ -183,6 +237,10 @@ export function createTerminalSupervision({
             await autoHandBack.close();
             await agentChat.states.usageLimitWaits?.close();
             keychainPrompts?.close();
+            unsubscribeBrowserAuthPresence?.();
+            unsubscribeBrowserAuthPresence = undefined;
+            browserAuthTracker?.close();
+            await browserOpenServer?.close();
             await resourceMonitor.close();
             await ptyUsage.close();
         },

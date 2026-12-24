@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 import type { CaxriBridge } from '@caxri/protocol';
+import type { BrowserAuthHudBridge } from '@desktop-shared/browser-auth-hud';
 import type {
     PerformanceMonitorHostBridge,
     PerformanceMonitorWindowBridge,
@@ -16,6 +17,7 @@ declare global {
          * or a bare `bun run dev`. See issue caxri#1016.
          */
         __caxriWorktree?: string;
+        browserAuthHud: BrowserAuthHudBridge;
         caxri: CaxriBridge;
         /**
          * Present in the Workbench preload only; absent in the dedicated windows and in unit tests.
@@ -33,6 +35,8 @@ declare global {
     // give `globalThis.caxri`/`globalThis.processExplorer` the same real types instead of `any`.
     // eslint-disable-next-line no-var -- `declare global { var … }` is the required ambient form
     var __caxriWorktree: string | undefined;
+    // eslint-disable-next-line no-var -- `declare global { var … }` is the required ambient form
+    var browserAuthHud: BrowserAuthHudBridge;
     // eslint-disable-next-line no-var -- `declare global { var … }` is the required ambient form
     var caxri: CaxriBridge;
     // eslint-disable-next-line no-var -- `declare global { var … }` is the required ambient form

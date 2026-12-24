@@ -24,6 +24,7 @@ import { displayLocaleReader } from './display-locale';
 import type { DomainDependencies } from './domain-services';
 import { reapGroup } from './process-group';
 import { discardEmptySession, isAirplaneModeHolding } from './session';
+import type { BrowserOpenServer } from './terminal';
 
 /**
  * Composes the Chat service with the domain root's launch settings and, when Agent Endpoints exist, Caxri Bot Endpoint
@@ -32,6 +33,7 @@ import { discardEmptySession, isAirplaneModeHolding } from './session';
 export function createAgentChatService({
     agentRuntime,
     botHooks,
+    browserOpenState,
     configuration,
     database,
     delegationState,
@@ -51,6 +53,7 @@ export function createAgentChatService({
         | 'usageGuards'
     >;
     botHooks: Pick<BotTerminalHooks, 'chatInput' | 'chatReady' | 'launchArguments'>;
+    browserOpenState?: { browserOpenServer?: BrowserOpenServer };
     configuration: Pick<ConfigService, 'getSettings'>;
     database: CaxriDatabase;
     /**
@@ -137,6 +140,10 @@ export function createAgentChatService({
                 delegationState.service?.observeChatProgress(event.payload.terminalId);
         },
         agentEnvironment,
+        browserOpenEnvironment: (terminal, environment) =>
+            browserOpenState?.browserOpenServer
+                ? browserOpenState.browserOpenServer.environment(environment, terminal)
+                : environment,
         launchSettings,
         defaults,
         usage,

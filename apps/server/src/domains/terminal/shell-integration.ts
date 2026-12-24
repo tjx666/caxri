@@ -54,10 +54,22 @@ add-zsh-hook precmd __caxri_prompt_started
 add-zsh-hook preexec __caxri_command_started
 `;
 
+/**
+ * Keeps Caxri's browser-open shim directory ahead of `/usr/bin` after macOS `/etc/zprofile` (`path_helper`) or user
+ * startup scripts rewrite `PATH`.
+ */
+const BROWSER_OPEN_PATH_GUARD = `if [[ -n "\${CAXRI_BROWSER_OPEN_SHIMS_DIR-}" ]]; then
+  case ":$PATH:" in
+    "$CAXRI_BROWSER_OPEN_SHIMS_DIR:"*) ;;
+    *) export PATH="$CAXRI_BROWSER_OPEN_SHIMS_DIR\${PATH:+:\${PATH}}" ;;
+  esac
+fi
+`;
+
 const ZSH_RC = `if [[ -n "$__caxri_user_zdotdir" && -r "$__caxri_user_zdotdir/.zshrc" ]]; then
   source "$__caxri_user_zdotdir/.zshrc"
 fi
-${ZSH_PROMPT_HOOKS}`;
+${BROWSER_OPEN_PATH_GUARD}${ZSH_PROMPT_HOOKS}`;
 
 /**
  * A second Ctrl+C can arrive after the Agent restores terminal input but before user startup finishes. Consume only the
@@ -200,7 +212,7 @@ else
   PROMPT_COMMAND='__caxri_prompt_command "$?"'
 fi
 unset CAXRI_SHELL_INTEGRATION_DIR CAXRI_USER_ZDOTDIR
-`;
+${BROWSER_OPEN_PATH_GUARD}`;
 
 /**
  * Replaces only regular files beneath the private integration directory without following a user-controlled leaf

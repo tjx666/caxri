@@ -15,6 +15,7 @@ interface SessionSignalLine {
 }
 
 export interface SessionSignalPresentation {
+    browserAuth?: SessionSignalLine;
     heat?: SessionSignalLine;
     keychain?: SessionSignalLine;
 }
@@ -26,9 +27,38 @@ function elapsedMinutes(since: number, now: number): number {
     return Math.max(1, Math.floor((now - since) / 60_000));
 }
 
+function browserAuthLabel(
+    kind: NonNullable<SessionSignal['browserAuth']>['kind'],
+    t: Translate,
+): string {
+    if (kind === 'approval') return t('primarySidebar.signal.browserAuth.label.approval');
+    if (kind === 'login') return t('primarySidebar.signal.browserAuth.label.login');
+    return t('primarySidebar.signal.browserAuth.label.open');
+}
+
+function browserAuthSentence(
+    auth: NonNullable<SessionSignal['browserAuth']>,
+    t: Translate,
+): string {
+    const label = browserAuthLabel(auth.kind, t);
+    const target = auth.userCode
+        ? t('primarySidebar.signal.browserAuth.targetWithCode', {
+              host: auth.host,
+              code: auth.userCode,
+          })
+        : auth.host;
+    return auth.command
+        ? t('primarySidebar.signal.browserAuth.sentenceWithCommand', {
+              label,
+              target,
+              command: auth.command,
+          })
+        : t('primarySidebar.signal.browserAuth.sentence', { label, target });
+}
+
 /**
  * Words for a Session's live signals: a Keychain dialog it raised (naming the command, so the user knows what they
- * would be allowing) and a sustained CPU episode.
+ * would be allowing), a recent external browser open (login, approval, or web page), and a sustained CPU episode.
  */
 export function sessionSignalPresentation(
     signal: SessionSignal | undefined,
@@ -43,6 +73,12 @@ export function sessionSignalPresentation(
             sentence: command
                 ? t('primarySidebar.signal.keychain.sentence', { command })
                 : t('primarySidebar.signal.keychain.sentenceUnknown'),
+        };
+    }
+    if (signal?.browserAuth) {
+        presentation.browserAuth = {
+            label: browserAuthLabel(signal.browserAuth.kind, t),
+            sentence: browserAuthSentence(signal.browserAuth, t),
         };
     }
     if (signal?.heat) {

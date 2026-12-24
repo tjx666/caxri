@@ -501,6 +501,7 @@ export default defineConfig(
             '**/main.tsx',
             '**/performance-monitor-main.tsx',
             '**/process-explorer-main.tsx',
+            '**/browser-auth-hud-main.tsx',
             '**/caxri-bot-main.tsx',
             '**/benchmark-main.tsx',
             '**/index.tsx',

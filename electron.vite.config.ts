@@ -131,6 +131,7 @@ export default defineConfig(async ({ command }) => {
                 rollupOptions: {
                     input: {
                         'index': resolve('apps/desktop/src/preload/index.ts'),
+                        'browser-auth-hud': resolve('apps/desktop/src/preload/browser-auth-hud.ts'),
                         'performance-monitor': resolve(
                             'apps/desktop/src/preload/performance-monitor.ts',
                         ),
@@ -191,6 +192,9 @@ export default defineConfig(async ({ command }) => {
                     },
                     input: {
                         'index': resolve('apps/desktop/src/renderer/index.html'),
+                        'browser-auth-hud': resolve(
+                            'apps/desktop/src/renderer/browser-auth-hud.html',
+                        ),
                         'caxri-bot': resolve('apps/desktop/src/renderer/caxri-bot.html'),
                         'benchmark': resolve('apps/desktop/src/renderer/benchmark.html'),
                         'performance-monitor': resolve(

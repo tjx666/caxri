@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import process from 'node:process';
 
 import type { ServerEvent } from '@caxri/protocol';
 import { listPaneTerminalIds } from '@caxri/protocol';
@@ -75,7 +76,11 @@ describe('domain-service composition root', () => {
             const agent = start.mock.calls[0]?.[0].agent;
             expect(agent?.executable).toBe('/bin/echo');
             expect(agent?.args).toEqual(['-c', 'tui.auto_recap=false', '--profile', 'focused']);
-            expect(agent?.environment).toMatchObject({ PATH: '/login/bin:/usr/bin' });
+            const expectedPath =
+                process.platform === 'darwin' && process.env.CAXRI_E2E !== '1'
+                    ? `${join(directory, 'user-data', 'shims')}:/login/bin:/usr/bin`
+                    : '/login/bin:/usr/bin';
+            expect(agent?.environment).toMatchObject({ PATH: expectedPath });
         } finally {
             await runtime.close();
         }

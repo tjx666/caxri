@@ -148,6 +148,20 @@ export const processLogEvents = {
 } as const;
 
 /**
+ * The floating Browser Auth HUD window's own Renderer lifecycle, kept apart from the Workbench's.
+ */
+export const browserAuthHudLogEvents = {
+    consoleError: 'browser_auth_hud.console_error',
+    pageException: 'browser_auth_hud.page_exception',
+    preloadError: 'browser_auth_hud.preload_error',
+    renderProcessCrashLoop: 'browser_auth_hud.render_process_crash_loop',
+    renderProcessGone: 'browser_auth_hud.render_process_gone',
+    responsive: 'browser_auth_hud.responsive',
+    unhandledRejection: 'browser_auth_hud.unhandled_rejection',
+    unresponsive: 'browser_auth_hud.unresponsive',
+} as const;
+
+/**
  * The Performance Monitor window's own Renderer lifecycle, kept apart from the Workbench's it measures. `reload`
  * records one observed Workbench load (its kind, outcome, and stage durations) so a slow reload is explained by stage,
  * not guessed from the total.

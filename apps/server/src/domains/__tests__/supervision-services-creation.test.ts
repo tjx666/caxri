@@ -32,6 +32,27 @@ const recorder = vi.hoisted(
 );
 
 vi.mock('../terminal', () => ({
+    /**
+     * Platform-gated (macOS outside E2E), matching KeychainPromptWatcher below.
+     */
+    BrowserAuthTracker: class {
+        clearWatchedSession(): void {}
+
+        close(): void {}
+    },
+    BrowserOpenServer: class {
+        environment(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+            return base;
+        }
+
+        start(): Promise<void> {
+            return Promise.resolve();
+        }
+
+        close(): Promise<void> {
+            return Promise.resolve();
+        }
+    },
     createTerminalHandlers: () => ({}),
     /**
      * Platform-gated (macOS outside E2E), so it stays out of the recorded order the other pollers pin.
@@ -67,7 +88,11 @@ function compose() {
         coordinator: { maintenanceTurns: {} } as never,
         database: {} as never,
         dependencies: { logger: { write: vi.fn() }, send: vi.fn() } as never,
-        presence: { isSettled: () => true, visibleSessionIds: () => new Set() } as never,
+        presence: {
+            isSettled: () => true,
+            onVisibleChange: () => () => {},
+            visibleSessionIds: () => new Set(),
+        } as never,
         settlementWiring: { pullRequest: () => {} },
         suspensionState: suspensionState as never,
         terminals: {} as never,

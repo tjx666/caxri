@@ -1,5 +1,6 @@
 import type {
     ServerEvent,
+    SessionBrowserAuth,
     SessionHeat,
     SessionKeychainPrompt,
     SessionSignal,
@@ -20,11 +21,13 @@ function areSignalsEqual(left: SessionSignals, right: SessionSignals): boolean {
 }
 
 /**
- * Owns the sidebar's live per-Session markers: hot Sessions (fed by the resource monitor's samples) and open Keychain
- * dialogs (fed by `KeychainPromptWatcher`). Publishes one full snapshot on every change, and nothing while it is
- * unchanged, so a hot Session holding the same reading costs no event.
+ * Owns the sidebar's live per-Session markers: hot Sessions (fed by the resource monitor's samples), open Keychain
+ * dialogs (fed by `KeychainPromptWatcher`), and recent browser opens (fed by `BrowserAuthTracker`). Publishes one full
+ * snapshot on every change, and nothing while it is unchanged, so a hot Session holding the same reading costs no
+ * event.
  */
 export class SessionSignalsService {
+    private browserAuth: ReadonlyMap<string, SessionBrowserAuth> = new Map();
     private heat = new Map<string, SessionHeat>();
     private readonly heatTracker = new SessionHeatTracker();
     private keychain: ReadonlyMap<string, SessionKeychainPrompt> = new Map();
@@ -44,6 +47,8 @@ export class SessionSignalsService {
         for (const [sessionId, heat] of this.heat) sessions[sessionId] = { heat };
         for (const [sessionId, keychainPrompt] of this.keychain)
             sessions[sessionId] = { ...sessions[sessionId], keychainPrompt };
+        for (const [sessionId, browserAuth] of this.browserAuth)
+            sessions[sessionId] = { ...sessions[sessionId], browserAuth };
         return { sessions };
     }
 
@@ -82,6 +87,11 @@ export class SessionSignalsService {
 
     updateKeychainPrompts(prompts: ReadonlyMap<string, SessionKeychainPrompt>): void {
         this.keychain = new Map(prompts);
+        this.publishIfChanged();
+    }
+
+    updateBrowserAuth(entries: ReadonlyMap<string, SessionBrowserAuth>): void {
+        this.browserAuth = new Map(entries);
         this.publishIfChanged();
     }
 }

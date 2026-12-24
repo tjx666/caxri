@@ -65,6 +65,7 @@ export interface TerminalLaunchPlannerOptions {
     agentLaunchArguments?: TerminalManagerOptions['agentLaunchArguments'];
     agentLaunchPrompt?: TerminalManagerOptions['agentLaunchPrompt'];
     agentLaunchSettings?: (provider: AgentProvider) => AgentLaunchSettings;
+    browserOpenEnvironment?: TerminalManagerOptions['browserOpenEnvironment'];
     lifecycleEnvironment?: TerminalManagerOptions['lifecycleEnvironment'];
     shellEnvironment?: TerminalManagerOptions['shellEnvironment'];
     logger: StructuredLogger;
@@ -220,6 +221,8 @@ export class TerminalLaunchPlanner {
                 });
             }
             environment = { ...environment, ...this.options.shellEnvironment?.(record) };
+            if (this.options.browserOpenEnvironment)
+                environment = this.options.browserOpenEnvironment(record, environment);
             const providerEnvironment = resolved.agent ? await this.agentEnvironment() : undefined;
             if (resolved.agent) {
                 const prepareLaunch = agentProviders[resolved.agent.provider].prepareLaunch;
@@ -239,24 +242,28 @@ export class TerminalLaunchPlanner {
                     resolved = { ...resolved, agent: { ...resolved.agent, ...prepared } };
                 }
             }
+            const agentEnvironmentBase: NodeJS.ProcessEnv = {
+                ...providerEnvironment,
+                ...(resolved.agent?.provider === 'antigravity' &&
+                    providerEnvironment?.AGY_CLI_DISABLE_AUTO_UPDATE === undefined && {
+                        AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+                    }),
+                TERM: 'xterm-256color',
+                COLORTERM: 'truecolor',
+                ...(resolved.agent &&
+                    (await this.options.lifecycleEnvironment?.(
+                        record,
+                        resolved.agent.launch,
+                        resolved.agent.launchId,
+                        delegationId,
+                    ))),
+            };
             const agent = resolved.agent
                 ? {
                       ...resolved.agent,
-                      environment: {
-                          ...providerEnvironment,
-                          ...(resolved.agent.provider === 'antigravity' &&
-                              providerEnvironment?.AGY_CLI_DISABLE_AUTO_UPDATE === undefined && {
-                                  AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
-                              }),
-                          TERM: 'xterm-256color',
-                          COLORTERM: 'truecolor',
-                          ...(await this.options.lifecycleEnvironment?.(
-                              record,
-                              resolved.agent.launch,
-                              resolved.agent.launchId,
-                              delegationId,
-                          )),
-                      },
+                      environment: this.options.browserOpenEnvironment
+                          ? this.options.browserOpenEnvironment(record, agentEnvironmentBase)
+                          : agentEnvironmentBase,
                   }
                 : undefined;
             return {

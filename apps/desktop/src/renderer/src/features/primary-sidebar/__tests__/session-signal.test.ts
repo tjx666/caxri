@@ -37,4 +37,58 @@ describe('sessionSignalPresentation', () => {
         );
         expect(sessionSignalPresentation({ heat }, 0, t).heat?.sentence).toContain('"cpu":"190%"');
     });
+
+    it('formats browser login with and without a device code', () => {
+        const withCode = sessionSignalPresentation(
+            {
+                browserAuth: {
+                    id: 'auth-1',
+                    kind: 'login',
+                    host: 'auth.example.com',
+                    userCode: 'ABCD-1234',
+                    command: 'cloudflared access login',
+                    cwd: '~/project',
+                    sessionTitle: 'Deploy',
+                    projectTitle: 'demo',
+                    pid: 123,
+                    isRequesterAlive: true,
+                    since: 100,
+                },
+            },
+            200,
+            t,
+        );
+        expect(withCode.browserAuth?.label).toBe('primarySidebar.signal.browserAuth.label.login');
+        expect(withCode.browserAuth?.sentence).toContain(
+            'primarySidebar.signal.browserAuth.targetWithCode',
+        );
+        expect(withCode.browserAuth?.sentence).toContain('ABCD-1234');
+        expect(withCode.browserAuth?.sentence).toContain('cloudflared access login');
+
+        const withoutCode = sessionSignalPresentation(
+            {
+                browserAuth: {
+                    id: 'auth-2',
+                    kind: 'approval',
+                    host: 'admin.example.com',
+                    command: '',
+                    cwd: '~/project',
+                    sessionTitle: 'Approve',
+                    projectTitle: 'demo',
+                    pid: 0,
+                    isRequesterAlive: false,
+                    since: 100,
+                },
+            },
+            200,
+            t,
+        );
+        expect(withoutCode.browserAuth?.label).toBe(
+            'primarySidebar.signal.browserAuth.label.approval',
+        );
+        expect(withoutCode.browserAuth?.sentence).toContain('admin.example.com');
+        expect(withoutCode.browserAuth?.sentence).toContain(
+            'primarySidebar.signal.browserAuth.sentence ',
+        );
+    });
 });

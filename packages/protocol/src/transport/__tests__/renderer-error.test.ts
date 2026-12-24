@@ -18,7 +18,8 @@ describe('isRendererErrorKind', () => {
 });
 
 describe('RENDERER_ERROR_CHANNELS', () => {
-    it('keeps the process-explorer and workbench channel names distinct', () => {
-        expect(RENDERER_ERROR_CHANNELS.processExplorer).not.toBe(RENDERER_ERROR_CHANNELS.workbench);
+    it('keeps every window channel name distinct', () => {
+        const names = Object.values(RENDERER_ERROR_CHANNELS);
+        expect(new Set(names).size).toBe(names.length);
     });
 });
