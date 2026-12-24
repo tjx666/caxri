@@ -6,6 +6,7 @@ import { ChevronDown, ChevronRight, Pin } from 'lucide-react';
 import { DisclosureMotion } from '../../components/disclosure-motion';
 import { Tooltip } from '../../components/ui/tooltip';
 import { useTranslation } from '../../i18n';
+import { cn } from '../../lib/utilities';
 import { useWorkbenchStore } from '../../stores/workbench';
 import { sessionAgentTerminal } from '../session/session-agent-terminal';
 import type { DelegatedHostSummary } from './delegated/delegated-child-window';
@@ -23,6 +24,8 @@ import {
     primarySidebarRevealRowId,
     primarySidebarShowFewerRowId,
 } from './primary-sidebar-tree';
+import { ProjectAgentSummary } from './project-agent-summary';
+import { describePinnedHeading, summarizeGroupHeadingStatuses } from './project-heading';
 import { SessionRevealRow } from './session-reveal-row';
 import { rovingSubagentRowId } from './session-subagents';
 
@@ -32,6 +35,11 @@ interface PinnedSessionGroupProperties {
     animate: boolean;
     expanded: boolean;
     focusRenameInput: (element: HTMLInputElement | null) => void;
+    /**
+     * Whether the collapsed heading hides the selected Session's row and so wears its selection fill instead
+     * (`shouldHeadingHoldSelection`).
+     */
+    holdsSelection: boolean;
     /**
      * Pinned Sessions the window hides; a positive count puts the reveal row on screen.
      */
@@ -82,6 +90,11 @@ interface PinnedSessionGroupProperties {
      * Whether Chat Sessions list their subagents under them (`primarySidebar.showSubagents`).
      */
     showSubagents: boolean;
+    /**
+     * The Sessions the collapsed heading summarizes: every pinned Session plus the nested ones its hosts hold, which
+     * fold out of sight with the group even though their own Project is another.
+     */
+    statusSessions: readonly SessionRecord[];
     terminals: TerminalRecord[];
     /**
      * The pinned Sessions the window currently renders.
@@ -104,6 +117,7 @@ export function PinnedSessionGroup({
     expanded,
     focusRenameInput,
     hiddenSessionCount,
+    holdsSelection,
     nextRevealCount,
     onBeginRename,
     onBlurRename,
@@ -127,6 +141,7 @@ export function PinnedSessionGroup({
     sessionOrder,
     sessions,
     showSubagents,
+    statusSessions,
     terminals,
     visibleSessions,
     worktreeProjects,
@@ -142,9 +157,18 @@ export function PinnedSessionGroup({
     if (sessions.length === 0) return null;
     const revealRowId = primarySidebarRevealRowId(PINNED_GROUP_ROW_ID);
     const showFewerRowId = primarySidebarShowFewerRowId(PINNED_GROUP_ROW_ID);
+    const agentSummary = expanded
+        ? undefined
+        : summarizeGroupHeadingStatuses(statusSessions, sessions, terminals, t);
     return (
         <section className="pinned-session-group relative mb-2" data-pinned-group="">
-            <div className="pinned-heading group/pinned-heading flex min-h-7 items-center gap-1 rounded-md text-foreground hover:bg-state-hover">
+            <div
+                className={cn(
+                    'pinned-heading group/pinned-heading flex min-h-7 items-center gap-1 rounded-md text-foreground hover:bg-state-hover',
+                    holdsSelection && 'bg-elevated hover:bg-elevated',
+                )}
+                data-holds-selection={holdsSelection || undefined}
+            >
                 <Tooltip
                     content={t(
                         expanded
@@ -179,13 +203,9 @@ export function PinnedSessionGroup({
                     aria-selected={false}
                     // The heading shows no digit; the group is short by construction and the rows themselves are the
                     // answer, so the membership reaches assistive technology here instead, where a collapsed group
-                    // would otherwise announce nothing about what it holds.
-                    aria-label={t(
-                        sessions.length === 1
-                            ? 'primarySidebar.pinned.headingAriaLabelOne'
-                            : 'primarySidebar.pinned.headingAriaLabelOther',
-                        { count: sessions.length },
-                    )}
+                    // would otherwise announce nothing about what it holds. When collapsed, the decorative Agent
+                    // summary is named here the same way a collapsed Project heading names its own.
+                    aria-label={describePinnedHeading(sessions.length, agentSummary, t)}
                     data-row-id={PINNED_GROUP_ROW_ID}
                     tabIndex={PINNED_GROUP_ROW_ID === rovingRowId ? 0 : -1}
                     onClick={onToggle}
@@ -194,6 +214,7 @@ export function PinnedSessionGroup({
                     <strong className="overflow-fade min-w-0 flex-1 text-[13px] font-medium [--overflow-fade-size:16px]">
                         {t('primarySidebar.pinned.title')}
                     </strong>
+                    {agentSummary && <ProjectAgentSummary summary={agentSummary} />}
                 </button>
             </div>
             <DisclosureMotion

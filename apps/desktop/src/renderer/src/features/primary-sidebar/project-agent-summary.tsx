@@ -2,8 +2,8 @@ import { RunningArc } from './running-arc';
 import type { SessionStatusSummary } from './session-status';
 
 /**
- * The collapsed heading's decorative Agent summary: a small running arc with its count, then one attention dot. Only
- * the dot carries amber, matching the rows, where amber always means unread.
+ * The collapsed Project or Pinned heading's decorative Agent summary: a small running arc with its count, then one
+ * attention dot. Only the dot carries amber, matching the rows, where amber always means unread.
  *
  * It stays visible while the heading's hover actions show. The heading already pads its trailing edge by the actions'
  * width, and the summary sits inside the title button before that padding, so the name fades first and nothing

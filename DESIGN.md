@@ -546,11 +546,12 @@ hover card restates each as a sentence: the requesting command line, or how long
 
 The row deliberately shows no activity label, relative time, or line diff. In daily use those were
 not read, and a second line halved how many Sessions fit on screen. The hover card restates a
-non-default status in words. A collapsed Project heading summarizes the rows it hides: a small running arc with
+non-default status in words. A collapsed Project or Pinned heading summarizes the rows it hides: a small running arc with
 the running count, and one warning dot when any Session is unread; it stays beside the name while the
-heading's hover actions show, and disappears when the Project expands. A collapsed heading that hides the selected
-Session also takes that row's `--elevated` selection fill, so the open Session's Project stays findable; a pinned
-selection lends its Project no fill, because its row stays visible in the Pinned group. Thus a failed process is not a persistent
+heading's hover actions show, and disappears when the group expands. A collapsed heading that hides the selected
+Session also takes that row's `--elevated` selection fill, so the open Session's group stays findable; a pinned
+selection lends its Project no fill, because its row belongs to the Pinned group (whose collapsed heading takes the fill
+instead). Thus a failed process is not a persistent
 list alert, while reliable unread attention remains visible
 regardless of its exact kind. Motion and shape carry the glance signal without changing title
 weight, and the accessible label plus the Session hover/focus card preserve exact lifecycle and
@@ -643,9 +644,11 @@ list longer without making anything easier to find, and left every Project count
 describing rows the group no longer owned. The Pinned row's accessible description opens with
 `In Pinned group.` so its owner is still audible, and the row trails the owning Project's name for
 the same reason. The group heading mirrors a Project heading (a disclosure and its name) but takes
-the `Pin` glyph instead of a folder, and carries no trailing count: the group is short by
+the `Pin` glyph instead of a folder, and carries no trailing Session count: the group is short by
 construction, and its membership reaches assistive technology through the heading's accessible name
-instead. Its rows trail the owning Project's name in `--muted`, allowed to shrink to nothing so a
+instead. When collapsed, it shows the same running arc, running count, and unread warning dot as a
+collapsed Project heading (and names them in its accessible label), folding in nested Sessions hosted
+under pinned rows; while it hides the selected Session, it takes the same `--elevated` selection fill. Its rows trail the owning Project's name in `--muted`, allowed to shrink to nothing so a
 long Session title still wins the row; without it the group would stack titles from several Projects
 with nothing to tell them apart. Pinned is its own list with its own order and its own drag: a fresh
 pin lands after everything already there, and unpinning returns the Session to its Project group in
@@ -696,7 +699,7 @@ beneath it, wherever it runs. The rules:
   `--warning` dot when a hidden nested Session waits for you, failed, or waits on usage. Left on an
   expanded host folds it and Right on a folded host unfolds it, before either key moves focus; the
   row carries `aria-expanded`. The fold persists per host Session and is shared by every window.
-- **Rollups.** A collapsed Project heading counts the nested and hidden Sessions its hosts carry in
+- **Rollups.** A collapsed Project or Pinned heading counts the nested and hidden Sessions its hosts carry in
   its running arc and unread dot, so folding a group cannot hide delegated work that needs a
   person. Auto-collapse protection counts them the same way. A Session still belongs to its own
   `projectId`; only the sidebar's grouping moves.

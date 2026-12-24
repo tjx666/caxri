@@ -36,6 +36,7 @@ import { PrimarySidebarLiveRegions } from './primary-sidebar-live-regions';
 import { PINNED_GROUP_ROW_ID, primarySidebarPinnedRowId } from './primary-sidebar-tree';
 import { handlePrimarySidebarTreeKey } from './primary-sidebar-tree-keys';
 import { ProjectGroupList } from './project-group-list';
+import { shouldHeadingHoldSelection } from './project-heading';
 import { hasProjectDragType, sortByProjectOrder } from './project-order';
 import { topLevelProjects, worktreeProjectsBySession } from './project-visibility';
 import { SessionSelectionGlideFill } from './session-selection-glide-fill';
@@ -220,6 +221,7 @@ export function PrimarySidebarProjectTree() {
 
     const pinnedCollapse = usePinnedCollapse();
     const pinnedGroup = usePinnedSessionGroup({
+        hostedByGroup: placement.hostedByGroup,
         projects: allProjects ?? NO_RECORDS,
         selectedHostSessionId: delegated.selectedHostSessionId,
         selectedSessionId,
@@ -390,6 +392,11 @@ export function PrimarySidebarProjectTree() {
                     <PinnedSessionGroup
                         animate={animatedProjectIds.has(PINNED_GROUP_ROW_ID)}
                         expanded={pinnedCollapse.expanded}
+                        holdsSelection={shouldHeadingHoldSelection(
+                            pinnedCollapse.expanded,
+                            pinnedGroup.statusSessions,
+                            selectedSessionId,
+                        )}
                         focusRenameInput={sessionRename.focusRenameInput}
                         hiddenSessionCount={pinnedGroup.hiddenCount}
                         nextRevealCount={pinnedGroup.nextRevealCount}
@@ -414,6 +421,7 @@ export function PrimarySidebarProjectTree() {
                         sessionOrder={pinnedGroup.sessionOrder}
                         sessions={pinnedGroup.sessions}
                         showSubagents={showSubagents}
+                        statusSessions={pinnedGroup.statusSessions}
                         terminals={terminals}
                         showFewerIndex={pinnedGroup.showFewerIndex}
                         visibleSessions={pinnedGroup.visibleSessions}

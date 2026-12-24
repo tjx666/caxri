@@ -1,13 +1,47 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import process from 'node:process';
 
 import type { Page } from '@playwright/test';
 
+import { createFakeAgentMode } from './support/agent-fixture.ts';
 import { expect, test } from './support/fixtures.ts';
-import { createProjectSession, launchCaxri, pageRequest } from './support/helpers.ts';
+import {
+    createAdditionalShellSession,
+    createProjectSession,
+    launchCaxri,
+    pageRequest,
+    selectedSessionId,
+    sessionCard,
+} from './support/helpers.ts';
 import { chooseContextMenuItem } from './support/native-context-menu.ts';
 import { expectCompactSessionReveal } from './support/session-reveal.ts';
+
+async function writeClaudeMetadata(
+    configDirectory: string,
+    root: string,
+    startedAt: number,
+    status: 'busy' | 'idle' | 'completed',
+): Promise<void> {
+    const sessions = join(configDirectory, 'sessions');
+    const target = join(sessions, 'session.json');
+    const temporary = join(sessions, 'session.next.json');
+    await writeFile(
+        temporary,
+        JSON.stringify({
+            cwd: root,
+            name: 'Pinned lifecycle fixture',
+            sessionId: 'pinned-lifecycle-session',
+            startedAt: new Date(startedAt).toISOString(),
+            status,
+            updatedAt: new Date().toISOString(),
+        }),
+        'utf8',
+    );
+    await rename(temporary, target);
+    await writeFile(join(configDirectory, 'trigger'), String(Date.now()), 'utf8');
+}
 
 /**
  * Session ids of the rows the Pinned group currently renders, in the order it renders them.
@@ -315,6 +349,105 @@ test('a row clicked, then pinned from its context menu, does not come back weari
         const pinned = page.locator(`.pinned-session-group [data-session-id="${sessionId}"]`);
         await expect(pinned).toBeFocused();
         expect(await pinned.evaluate((element) => element.matches(':focus-visible'))).toBe(false);
+    } finally {
+        await running.app.close();
+        await rm(directory, { recursive: true, force: true });
+    }
+});
+
+test('a collapsed Pinned heading summarizes running and unread Sessions and holds the selection fill', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'caxri-pinned-summary-e2e-'));
+    const userData = join(directory, 'profile');
+    const root = join(directory, 'project');
+    const config = join(userData, 'e2e-agents', 'claude');
+    await mkdir(root, { recursive: true });
+    await mkdir(join(config, 'sessions'), { recursive: true });
+
+    const agentMode = await createFakeAgentMode({
+        userDataDir: userData,
+        providers: {
+            claude: {
+                executableSource: String.raw`#!${process.execPath}
+const fs = require('node:fs');
+const path = require('node:path');
+if (process.argv.includes('--version')) {
+  process.stdout.write('2.1.251 (Claude Code)\n');
+  process.exit(0);
+}
+process.stdin.setRawMode?.(true);
+process.stdin.resume();
+process.stdout.write('Fake Claude ready\r\n');
+setInterval(() => {
+  const trigger = path.join(process.env.CLAUDE_CONFIG_DIR, 'trigger');
+  if (!fs.existsSync(trigger)) return;
+  fs.rmSync(trigger);
+  process.stdout.write('metadata changed\r\n');
+}, 50);
+`,
+            },
+        },
+    });
+    const running = await launchCaxri({ agentMode, testRootPath: root, userDataDir: userData });
+    try {
+        const { page } = running;
+        const pinnedSessionId = await createProjectSession(page, 'claude');
+        await createAdditionalShellSession(page);
+        const otherSessionId = await selectedSessionId(page);
+        await pageRequest(page, 'session.setPinned', { sessionId: pinnedSessionId, pinned: true });
+        await pageRequest(page, 'session.select', { sessionId: pinnedSessionId });
+        const startedAt = Date.now();
+
+        const pinnedHeading = page.locator('.pinned-heading');
+        const pinnedTreeitem = page.locator('[data-row-id="pinned-sessions"]');
+        const projectHeading = page.locator('.project-heading').first();
+        const pinnedSummary = page.locator('[data-pinned-group] .project-agent-summary');
+        const disclosure = page.locator('.pinned-disclosure');
+
+        // Collapsing while the selected Session is pinned transfers the selection fill to Pinned, never its Project.
+        await disclosure.click();
+        await expect.poll(() => pinnedOrder(page)).toEqual([]);
+        await expect(pinnedHeading).toHaveAttribute('data-holds-selection', 'true');
+        await expect(projectHeading).not.toHaveAttribute('data-holds-selection');
+
+        // A running hidden pinned Session shows the arc + count on the collapsed Pinned heading.
+        await writeClaudeMetadata(config, root, startedAt, 'busy');
+        await expect(pinnedSummary).toBeVisible();
+        await expect(pinnedSummary).toHaveAttribute('data-project-running', '1');
+        await expect(pinnedSummary).toHaveAttribute('data-project-attention', '0');
+        await expect(pinnedTreeitem).toHaveAccessibleName('Pinned, 1 Session, 1 running');
+
+        // Expanding hides the summary and hands the selection fill back to the row.
+        await disclosure.click();
+        await expect.poll(() => pinnedOrder(page)).toEqual([pinnedSessionId]);
+        await expect(pinnedSummary).toHaveCount(0);
+        await expect(pinnedHeading).not.toHaveAttribute('data-holds-selection');
+        await expect(pinnedTreeitem).toHaveAccessibleName('Pinned, 1 Session');
+
+        // Moving selection away and letting the pinned Session finish raises unread attention while collapsed.
+        await pageRequest(page, 'session.select', { sessionId: otherSessionId });
+        const pinnedCard = sessionCard(page, pinnedSessionId);
+        await writeClaudeMetadata(config, root, startedAt, 'busy');
+        await expect(pinnedCard.locator('.session-status')).toHaveAttribute(
+            'data-session-status',
+            'running',
+        );
+        await writeClaudeMetadata(config, root, startedAt, 'completed');
+        await expect(pinnedCard.locator('.session-status')).toHaveAttribute(
+            'data-session-status',
+            'attention',
+        );
+
+        await disclosure.click();
+        await expect.poll(() => pinnedOrder(page)).toEqual([]);
+        await expect(pinnedSummary).toBeVisible();
+        await expect(pinnedSummary).toHaveAttribute('data-project-running', '0');
+        await expect(pinnedSummary).toHaveAttribute('data-project-attention', '1');
+        await expect(pinnedSummary.locator('.bg-warning')).toBeVisible();
+        await expect(pinnedTreeitem).toHaveAccessibleName('Pinned, 1 Session, 1 needs attention');
+        await expect(pinnedHeading).not.toHaveAttribute('data-holds-selection');
+
+        await disclosure.click();
+        await expect(pinnedSummary).toHaveCount(0);
     } finally {
         await running.app.close();
         await rm(directory, { recursive: true, force: true });

@@ -28,6 +28,10 @@ function pinnedGroupOf(session: SessionRecord): string {
 
 interface PinnedSessionGroupInput {
     /**
+     * The nested Sessions each group holds through its hosts (`DelegatedPlacement.hostedByGroup`).
+     */
+    hostedByGroup?: ReadonlyMap<string, readonly SessionRecord[]>;
+    /**
      * The full Project catalog, hidden worktree entries included: a pinned Session's owner may be one of them.
      */
     projects: readonly ProjectRecord[];
@@ -74,6 +78,11 @@ export interface PinnedSessionGroupModel extends SessionListWindow<SessionRecord
      */
     sessions: SessionRecord[];
     /**
+     * `sessions` plus the nested Sessions hosted under pinned rows, for the status counts and selection fill a
+     * collapsed Pinned heading shows. The same array as `sessions` when no pinned host holds any.
+     */
+    statusSessions: SessionRecord[];
+    /**
      * Workbench Root Projects keyed by Session id. Resolved separately from the Project groups' equivalent, which only
      * covers the Sessions those groups render: a pinned Session in a collapsed Project is not in that set.
      */
@@ -85,6 +94,7 @@ export interface PinnedSessionGroupModel extends SessionListWindow<SessionRecord
  * rows need. Extracted from `PrimarySidebar` so that component keeps owning only the tree's layout and focus.
  */
 export function usePinnedSessionGroup({
+    hostedByGroup,
     projects,
     selectedHostSessionId,
     selectedSessionId,
@@ -132,6 +142,10 @@ export function usePinnedSessionGroup({
             resolved[session.id] = projectsById.get(session.projectId);
         return resolved;
     }, [projectsById, groupSessions]);
+    const statusSessions = useMemo(() => {
+        const hosted = hostedByGroup?.get(PINNED_GROUP_ROW_ID);
+        return hosted && hosted.length > 0 ? [...groupSessions, ...hosted] : groupSessions;
+    }, [groupSessions, hostedByGroup]);
     const worktreeProjects = useMemo(
         () => worktreeProjectsBySession(groupSessions, projects),
         [projects, groupSessions],
@@ -144,6 +158,7 @@ export function usePinnedSessionGroup({
         sessionOrder,
         showFewer,
         sessions: groupSessions,
+        statusSessions,
         worktreeProjects,
     };
 }

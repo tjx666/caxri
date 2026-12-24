@@ -1,10 +1,37 @@
+import type { SessionRecord, TerminalRecord } from '@caxri/protocol';
+
 import type { Translate } from '../../i18n';
+import {
+    indexedSessionAgentTerminal,
+    sessionTerminalIndex,
+} from '../session/session-agent-terminal';
 import type { SessionStatusSummary } from './session-status';
+import { summarizeSessionStatuses } from './session-status';
 
 /**
- * Pure presentation copy for the PrimarySidebar's Project heading row. Kept out of `ProjectGroup` so the wording and
- * its pluralization are covered by fast unit tests instead of an Electron E2E workflow (see the `unit-testing` skill).
+ * Pure presentation copy and summary helpers for the PrimarySidebar's Project and Pinned heading rows. Kept out of the
+ * components so the wording, pluralization, and status rollup are covered by fast unit tests instead of an Electron E2E
+ * workflow (see the `unit-testing` skill).
  */
+
+/**
+ * The collapsed heading's Agent summary. Every Session in `statusSessions` without an ordinary row in `ownSessions`
+ * sits nested under a host, so it counts the way its nested row reads.
+ */
+export function summarizeGroupHeadingStatuses(
+    statusSessions: readonly SessionRecord[],
+    ownSessions: readonly SessionRecord[],
+    terminals: readonly TerminalRecord[],
+    t: Translate,
+): SessionStatusSummary {
+    const terminalIndex = sessionTerminalIndex(terminals);
+    return summarizeSessionStatuses(
+        statusSessions,
+        (session) => indexedSessionAgentTerminal(session, terminalIndex),
+        t,
+        ownSessions,
+    );
+}
 
 /**
  * Accessible name for a Project heading. The heading renders its Session count as a decorative digit next to the title,
@@ -31,10 +58,33 @@ export function describeProjectSessionCount(
 }
 
 /**
- * Whether a Project heading should wear the selected Session's fill. A collapsed Project folds the selected row away,
- * and with it the only selection fill that says which Project the open Session belongs to, so the heading takes it over
- * until the Project expands. `statusSessions` holds the group's own and nested Sessions but never a pinned one: a
- * pinned Session's row stays visible in the Pinned group, so its Project gets no fill.
+ * Accessible name for the Pinned group heading. The heading shows no Session count visually, so its membership reaches
+ * assistive technology here; when collapsed, the decorative Agent summary (running arc, count, attention dot) is named
+ * the same way a collapsed Project heading names its own.
+ */
+export function describePinnedHeading(
+    sessionCount: number,
+    agentSummary: SessionStatusSummary | undefined,
+    t: Translate,
+): string {
+    const name = t(
+        sessionCount === 1
+            ? 'primarySidebar.pinned.headingAriaLabelOne'
+            : 'primarySidebar.pinned.headingAriaLabelOther',
+        { count: sessionCount },
+    );
+    const agentStatus = agentSummary && describeProjectAgentStatus(agentSummary, t);
+    return agentStatus
+        ? t('primarySidebar.projectHeading.withStatus', { name, status: agentStatus })
+        : name;
+}
+
+/**
+ * Whether a collapsed Project or Pinned heading should wear the selected Session's fill. Collapsing folds the selected
+ * row away, and with it the only selection fill that says which group holds the open Session, so the heading takes it
+ * over until the group expands. For a Project, `statusSessions` holds its own and nested Sessions but never a pinned
+ * one: a pinned Session's row stays in the Pinned group, so its Project gets no fill (and the collapsed Pinned heading
+ * takes it instead).
  */
 export function shouldHeadingHoldSelection(
     isExpanded: boolean,
