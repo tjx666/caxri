@@ -89,10 +89,13 @@ minimal requests to confirm that one opens a Claude five-hour window) is a judgm
 owner decision: hand the plan, its cost, and the alternatives to Codex as a
 `caxri agent delegate create --type second-opinion` task, follow its verdict, and record that verdict in the PR instead of asking the owner.
 
-- Use an isolated profile or an already authorized Project, the narrowest read-only sandbox
-  available, no approval prompts, and one predeclared bounded input. Do not automate or persist a
-  provider trust decision merely to create a temporary Project; fence an existing Project with
-  before/after session identities instead. Never fall back to another provider.
+- Use Codex or Grok by default for provider-agnostic probes. Use Claude Code only when the scenario
+  explicitly depends on Claude Code. Keep an isolated profile or an already authorized Project,
+  the narrowest read-only sandbox available, no approval prompts, one predeclared bounded input,
+  low concurrency, and normal human pacing. Do not automate or persist a provider trust decision
+  merely to create a temporary Project; fence an existing Project with before/after session
+  identities instead. When a probe explicitly targets one provider's defect, use that provider and
+  never fall back to another provider.
 - Except for the explicitly authorized public-safe Hook/mod contract probe below, do not read,
   screenshot, record, print, or persist Terminal output, prompts, responses, or Agent transcripts.
   Otherwise observe only content-free signals such as exact input bytes, process lifecycle,

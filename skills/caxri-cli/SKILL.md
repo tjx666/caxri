@@ -251,6 +251,13 @@ Then write the task to a file and run
   as `Delegated task:`; the user reads it in the sidebar. Caxri refuses a title (here and in `agent session rename`) whose script differs from
   your own Session's Chinese, Japanese, or Korean title. Without `--new-session`, `--session`
   accepts only your own Session or a Session you already delegated into.
+
+Each Session owns its own branch, PRs, and user questions. A coordinator routes changes to the
+Session that owns the branch through Caxri and never edits another Session's branch or adopts its
+PRs. When another Session's records are pasted into your context, report only their impact on the
+current task, without forwarding or answering that Session's questions. A read-only reviewer does
+not run another Session's finish-work steps just because its PR merged.
+
 - Add `--handoff` when the user is done with your Session and the new one carries its work on (the
   Chat composer's `/new-session` asks for exactly this): the new Session's first message then reads
   as continued from yours. Write the brief so it stands alone, report the new Session, and stop
