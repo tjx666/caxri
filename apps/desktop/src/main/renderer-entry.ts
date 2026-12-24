@@ -5,6 +5,7 @@ interface RendererEntryOptions {
     currentDirectory: string;
     isPackaged: boolean;
     page:
+        | 'browser-auth-hud.html'
         | 'caxri-bot.html'
         | 'benchmark.html'
         | 'index.html'

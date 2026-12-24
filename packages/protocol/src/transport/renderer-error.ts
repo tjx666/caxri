@@ -1,4 +1,5 @@
 export const RENDERER_ERROR_CHANNELS = {
+    browserAuthHud: 'caxri:browser-auth-hud:renderer-error',
     performanceMonitor: 'caxri:performance-monitor:renderer-error',
     processExplorer: 'caxri:process-explorer:renderer-error',
     workbench: 'caxri:renderer-error',

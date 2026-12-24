@@ -18,6 +18,9 @@ export const core: TranslatedNamespace<typeof source> = {
     'core.errorBoundary.benchmark.description':
         '重新加载 Benchmark 以重新显示运行记录。已开始的运行会继续进行。',
     'core.errorBoundary.benchmark.reload': '重新加载 Benchmark',
+    'core.errorBoundary.browserAuthHud.title': '浏览器登录提示卡已停止渲染',
+    'core.errorBoundary.browserAuthHud.description': '重新加载以恢复悬浮归因卡片。',
+    'core.errorBoundary.browserAuthHud.reload': '重新加载提示卡',
     'core.errorBoundary.performanceMonitor.title': '性能监视器已停止渲染',
     'core.errorBoundary.performanceMonitor.description': '重新加载性能监视器以恢复实时读数。',
     'core.errorBoundary.performanceMonitor.reload': '重新加载性能监视器',

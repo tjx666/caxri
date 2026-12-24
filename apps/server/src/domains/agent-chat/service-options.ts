@@ -36,6 +36,14 @@ export interface AgentChatServiceOptions {
      */
     environment?: () => Promise<NodeJS.ProcessEnv>;
     /**
+     * Attaches the macOS browser-open attribution shim (`PATH` prepend, default `BROWSER`, Unix socket credentials) to
+     * a Chat provider environment before spawn.
+     */
+    browserOpenEnvironment?: (
+        terminal: TerminalRecord,
+        environment: NodeJS.ProcessEnv,
+    ) => NodeJS.ProcessEnv;
+    /**
      * The provider's launch settings for this Chat's Terminal; the Terminal lets a role such as Caxri Bot add its own
      * arguments on either surface.
      */

@@ -1,4 +1,5 @@
 export { didPasteAndSubmitAgentText } from './agent-paste-submit';
+export { BrowserAuthTracker, BrowserOpenServer } from './browser-auth';
 export { createTerminalCreation } from './creation';
 export type {
     TerminalExecutionEvent,

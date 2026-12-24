@@ -20,6 +20,7 @@ import { mobileGatewayLogEvents } from './logging/logging-mobile-gateway.js';
 import { pathBrowserLogEvents } from './logging/logging-path-browser.js';
 import {
     appLogEvents,
+    browserAuthHudLogEvents,
     configLogEvents,
     databaseLogEvents,
     desktopLogEvents,
@@ -105,6 +106,7 @@ export const logEventCatalog = {
     benchmark: benchmarkLogEvents,
     claudeWindow: claudeWindowLogEvents,
     benchmarkWindow: benchmarkWindowLogEvents,
+    browserAuthHud: browserAuthHudLogEvents,
     sshHost: sshHostLogEvents,
     performanceMonitor: performanceMonitorLogEvents,
     processExplorer: processExplorerLogEvents,

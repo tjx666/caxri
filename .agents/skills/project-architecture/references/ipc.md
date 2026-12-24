@@ -102,7 +102,9 @@ beside its snapshot, theme, and language methods and one narrow action, `stopTer
 `terminal.suspend` for that one Terminal. It is not a request bridge and does not terminate arbitrary
 processes. The Performance Monitor preload (`performanceMonitor`) offers state, metrics, reload, overlay and
 always-on-top controls, theme, language, snapshot and state subscriptions, and the classifier; Main checks the
-sender on each channel. Renderer entries report only `page-exception` or
+sender on each channel. The Browser Auth HUD preload (`browserAuthHud`) exposes only `getState`,
+`onStateChanged`, `language`, `onLanguageChanged`, and the error classifier to the non-activating, click-through
+floating panel; Main checks the exact HUD sender on every channel. Renderer entries report only `page-exception` or
 `unhandled-rejection`; exception values never cross the bridge. Main validates both the sender and
 kind, then writes stable structured events. Caxri Bot and Benchmark windows reuse the workbench preload;
 Main identifies it as the companion sender and applies `CaxriBotRendererPolicy` before dispatch

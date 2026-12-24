@@ -63,6 +63,20 @@ export const terminalLogEvents = {
      * `retryInMs` before the next start.
      */
     keychainWatchStopped: 'terminal.keychain_watch_stopped',
+    /**
+     * A browser open attributed from the `open` shim: `attributed`, `kind`, `provider`, and `hasUserCode`. Never the
+     * URL, host, user code, command, or cwd.
+     */
+    browserAuthShown: 'terminal.browser_auth_shown',
+    /**
+     * A browser open marker cleared: `attributed`, `kind`, closed `outcome` (`exited`, `graceExpired`, `expired`,
+     * `watched`, `replaced`), and `durationMs`. Never the URL, host, user code, command, or cwd.
+     */
+    browserAuthResolved: 'terminal.browser_auth_resolved',
+    /**
+     * The browser-open Unix socket receiver or shim setup failed: closed `reason` plus error metadata.
+     */
+    browserAuthServerFailed: 'terminal.browser_auth_server_failed',
     restoreCwdRejected: 'terminal.restore_cwd_rejected',
     restoreInterruptedFailed: 'terminal.restore_interrupted_failed',
     resumeSkipped: 'terminal.resume_skipped',

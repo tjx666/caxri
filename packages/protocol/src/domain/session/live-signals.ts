@@ -51,9 +51,53 @@ const sessionKeychainPromptSchema = z.strictObject({
 export type SessionKeychainPrompt = z.infer<typeof sessionKeychainPromptSchema>;
 
 /**
+ * What kind of browser page an Agent or Session shell opened on the user's machine.
+ */
+const sessionBrowserAuthKindSchema = z.enum(['approval', 'login', 'open']);
+
+export type SessionBrowserAuthKind = z.infer<typeof sessionBrowserAuthKindSchema>;
+
+/**
+ * A browser open (OAuth device login, approval page, or external web page) attributed to the Session that triggered it.
+ * None of the user-specific display fields (`host`, `userCode`, `command`, `cwd`) are ever written to logs.
+ */
+const sessionBrowserAuthSchema = z.strictObject({
+    id: identifierSchema,
+    kind: sessionBrowserAuthKindSchema,
+    /**
+     * Target host from the parsed HTTP(S) URL. Shown in the HUD and sidebar tooltip only; never logged.
+     */
+    host: z.string().max(255),
+    /**
+     * Optional short human verification/device code (for example `ABCD-1234`). Never logged.
+     */
+    userCode: z.string().max(32).optional(),
+    /**
+     * Redacted, shortened requester command line for display only; never logged.
+     */
+    command: z.string().max(512),
+    /**
+     * Home-folded working directory for display only; never logged.
+     */
+    cwd: z.string().max(512),
+    sessionTitle: z.string().max(200),
+    projectTitle: z.string().max(200),
+    provider: z.string().max(64).optional(),
+    pid: z.number().int().nonnegative(),
+    isRequesterAlive: z.boolean(),
+    /**
+     * When the browser open was observed (epoch ms).
+     */
+    since: z.number().int().nonnegative(),
+});
+
+export type SessionBrowserAuth = z.infer<typeof sessionBrowserAuthSchema>;
+
+/**
  * Live, machine-observed facts about one Session that its record does not carry. Absent fields mean "nothing to show".
  */
 const sessionSignalSchema = z.strictObject({
+    browserAuth: sessionBrowserAuthSchema.optional(),
     heat: sessionHeatSchema.optional(),
     keychainPrompt: sessionKeychainPromptSchema.optional(),
 });
@@ -61,8 +105,8 @@ const sessionSignalSchema = z.strictObject({
 export type SessionSignal = z.infer<typeof sessionSignalSchema>;
 
 /**
- * Every Session with at least one live signal, keyed by Session ID. Small by construction: only hot Sessions and
- * Sessions with an open Keychain dialog appear.
+ * Every Session with at least one live signal, keyed by Session ID. Small by construction: only hot Sessions, Sessions
+ * with an open Keychain dialog, and Sessions with a recent browser open appear.
  */
 export const sessionSignalsSchema = z.strictObject({
     sessions: z.record(identifierSchema, sessionSignalSchema),

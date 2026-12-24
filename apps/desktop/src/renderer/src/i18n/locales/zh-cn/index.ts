@@ -10,6 +10,7 @@ import { agentInbox } from './agent-inbox';
 import { agentSecrets } from './agent-secrets';
 import { agentStatus } from './agent-status';
 import { benchmark } from './benchmark';
+import { browserAuthHud } from './browser-auth-hud';
 import { bugReport } from './bug-report';
 import { caxriBot } from './caxri-bot';
 import { common } from './common';
@@ -60,6 +61,7 @@ export const zhCNResources: TranslatedNamespace<typeof enResources> = {
     ...agentSecrets,
     ...agentStatus,
     ...benchmark,
+    ...browserAuthHud,
     ...bugReport,
     ...commands,
     ...common,

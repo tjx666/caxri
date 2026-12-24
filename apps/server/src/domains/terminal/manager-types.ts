@@ -105,6 +105,14 @@ export interface TerminalManagerOptions {
         environment: NodeJS.ProcessEnv,
     ) => { args: string[]; environment: NodeJS.ProcessEnv } | undefined;
     /**
+     * Attaches the macOS browser-open attribution shim (`PATH` prepend, default `BROWSER`, Unix socket credentials) to
+     * a launched shell or managed Agent environment.
+     */
+    browserOpenEnvironment?: (
+        terminal: TerminalRecord,
+        environment: NodeJS.ProcessEnv,
+    ) => NodeJS.ProcessEnv;
+    /**
      * Current theme terminal colors used to answer OSC 10/11 default-color queries at the PTY boundary. Without this,
      * an Agent CLI's short startup color probe (Codex allows ~100ms) always expires before the Renderer's xterm.js
      * attaches and can reply, so TUIs silently drop their themed backgrounds. The Terminal Host owns the responder.

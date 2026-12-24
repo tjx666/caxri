@@ -1,4 +1,4 @@
-import { Flame, KeyRound } from 'lucide-react';
+import { Flame, GlobeLock, KeyRound } from 'lucide-react';
 
 import { useClockTick } from '../../hooks/use-clock-tick';
 import { useTranslation } from '../../i18n';
@@ -22,9 +22,9 @@ export function SessionSignalMarkers({
 }) {
     const { t } = useTranslation();
     const signal = useSessionSignal(sessionId);
-    if (!signal?.heat && !signal?.keychainPrompt) return null;
+    if (!signal?.heat && !signal?.keychainPrompt && !signal?.browserAuth) return null;
     // The glyphs carry only the short labels, so the time the episode started does not matter here.
-    const { heat, keychain } = sessionSignalPresentation(signal, 0, t);
+    const { browserAuth, heat, keychain } = sessionSignalPresentation(signal, 0, t);
     return (
         <span className={cn('session-signal-markers flex flex-none items-center gap-1', className)}>
             {keychain && (
@@ -35,6 +35,16 @@ export function SessionSignalMarkers({
                     data-session-signal="keychain"
                 >
                     <KeyRound aria-hidden="true" size={12} />
+                </span>
+            )}
+            {browserAuth && (
+                <span
+                    role="img"
+                    aria-label={browserAuth.label}
+                    className="flex size-3.5 items-center justify-center text-foreground"
+                    data-session-signal="browser-auth"
+                >
+                    <GlobeLock aria-hidden="true" size={12} />
                 </span>
             )}
             {heat && (
@@ -59,7 +69,7 @@ export function SessionCardSignals({ sessionId }: { sessionId: string }) {
     const { t } = useTranslation();
     const signal = useSessionSignal(sessionId);
     const now = useClockTick('minute', signal !== undefined);
-    const { heat, keychain } = sessionSignalPresentation(signal, now, t);
+    const { browserAuth, heat, keychain } = sessionSignalPresentation(signal, now, t);
     return (
         <>
             {keychain && (
@@ -69,6 +79,15 @@ export function SessionCardSignals({ sessionId }: { sessionId: string }) {
                 >
                     <KeyRound aria-hidden="true" className="mt-0.5 flex-none" size={12} />
                     <span className="line-clamp-3 min-w-0 break-words">{keychain.sentence}</span>
+                </p>
+            )}
+            {browserAuth && (
+                <p
+                    className="session-card-browser-auth mt-1 mb-0 flex min-w-0 items-start gap-1.5 text-[12px] text-foreground"
+                    data-session-signal="browser-auth"
+                >
+                    <GlobeLock aria-hidden="true" className="mt-0.5 flex-none" size={12} />
+                    <span className="line-clamp-3 min-w-0 break-words">{browserAuth.sentence}</span>
                 </p>
             )}
             {heat && (
@@ -91,8 +110,8 @@ export function SessionSignalDescription({ sessionId }: { sessionId: string }) {
     const { t } = useTranslation();
     const signal = useSessionSignal(sessionId);
     const now = useClockTick('minute', signal !== undefined);
-    const { heat, keychain } = sessionSignalPresentation(signal, now, t);
-    const sentences = [keychain, heat].flatMap((line) =>
+    const { browserAuth, heat, keychain } = sessionSignalPresentation(signal, now, t);
+    const sentences = [keychain, browserAuth, heat].flatMap((line) =>
         line ? [t('primarySidebar.card.sentence', { text: line.sentence })] : [],
     );
     return sentences.length > 0 ? ` ${sentences.join(' ')}` : null;

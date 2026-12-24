@@ -75,7 +75,15 @@ describe('domain-service composition root', () => {
             const agent = start.mock.calls[0]?.[0].agent;
             expect(agent?.executable).toBe('/bin/echo');
             expect(agent?.args).toEqual(['-c', 'tui.auto_recap=false', '--profile', 'focused']);
-            expect(agent?.environment).toMatchObject({ PATH: '/login/bin:/usr/bin' });
+            const shimsDirectory = agent?.environment.CAXRI_BROWSER_OPEN_SHIMS_DIR;
+            if (shimsDirectory !== undefined) {
+                expect(shimsDirectory).toBe(join(directory, 'user-data', 'shims'));
+            }
+            const expectedPath =
+                shimsDirectory === undefined
+                    ? '/login/bin:/usr/bin'
+                    : `${shimsDirectory}:/login/bin:/usr/bin`;
+            expect(agent?.environment).toMatchObject({ PATH: expectedPath });
         } finally {
             await runtime.close();
         }

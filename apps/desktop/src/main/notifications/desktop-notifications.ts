@@ -6,6 +6,7 @@ import type { BrowserWindow } from 'electron';
 import { net } from 'electron';
 
 import { resolveNotificationAppIconPath } from '../app-icon';
+import { createBrowserAuthHudController } from '../browser-auth-hud/window';
 import type { DesktopServerConnection } from '../connection/server-connection';
 import type { EnvironmentMonitor } from '../environment-monitor';
 import {
@@ -131,6 +132,15 @@ export function createDesktopNotifications({
         logger,
         supervisor,
     });
+    const browserAuthHud = createBrowserAuthHudController({
+        currentDirectory,
+        isPackaged,
+        isSessionShown,
+        loadLanguage: async () =>
+            (await supervisor.request('settings.get')).value['workbench.language'],
+        logger,
+        rendererUrl: process.env.ELECTRON_RENDERER_URL,
+    });
     return {
         environmentMonitor,
         helper: {
@@ -139,6 +149,7 @@ export function createDesktopNotifications({
         },
         dispose: () => {
             menuBar.quitting();
+            browserAuthHud.dispose();
             agents.dispose();
             delivery.dispose();
             botInbox.dispose();
@@ -153,6 +164,7 @@ export function createDesktopNotifications({
         },
         observe: (event) => {
             agents.observe(event);
+            browserAuthHud.observe(event);
             delivery.observe(event);
             botInbox.observe(event);
             environmentMonitor.observe(event);

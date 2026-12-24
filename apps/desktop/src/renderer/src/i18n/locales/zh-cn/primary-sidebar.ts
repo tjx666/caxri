@@ -157,12 +157,18 @@ export const primarySidebar: TranslatedNamespace<typeof source> = {
     'primarySidebar.card.history.untitled': '{{agent}} 对话',
     'primarySidebar.card.history.reopenFailed': '无法重新打开对话',
 
-    // Live Session signals (heat and Keychain markers)
+    // Live Session signals (heat, Keychain, and browser-open markers)
     'primarySidebar.signal.heat.label': 'CPU 占用高',
     'primarySidebar.signal.heat.sentence': 'CPU 占用已持续偏高 {{minutes}} 分钟，当前 {{cpu}}',
     'primarySidebar.signal.keychain.label': '钥匙串请求',
     'primarySidebar.signal.keychain.sentence': '正在请求钥匙串访问：{{command}}',
     'primarySidebar.signal.keychain.sentenceUnknown': '正在请求钥匙串访问',
+    'primarySidebar.signal.browserAuth.label.login': '浏览器登录',
+    'primarySidebar.signal.browserAuth.label.approval': '浏览器审批',
+    'primarySidebar.signal.browserAuth.label.open': '打开网页',
+    'primarySidebar.signal.browserAuth.targetWithCode': '{{host}}（验证码 {{code}}）',
+    'primarySidebar.signal.browserAuth.sentence': '{{label}}：{{target}}',
+    'primarySidebar.signal.browserAuth.sentenceWithCommand': '{{label}}：{{target}} · {{command}}',
 
     // Session activity presentation
     'primarySidebar.activity.ariaLabel': '{{label}}。{{description}}',

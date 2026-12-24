@@ -20,6 +20,10 @@ export const core = {
     'core.errorBoundary.benchmark.description':
         'Reload Benchmark to show your runs again. Runs already started keep going meanwhile.',
     'core.errorBoundary.benchmark.reload': 'Reload Benchmark',
+    'core.errorBoundary.browserAuthHud.title': 'Browser Auth HUD stopped rendering',
+    'core.errorBoundary.browserAuthHud.description':
+        'Reload to resume floating browser login attribution cards.',
+    'core.errorBoundary.browserAuthHud.reload': 'Reload HUD',
     'core.errorBoundary.performanceMonitor.title': 'Performance Monitor stopped rendering',
     'core.errorBoundary.performanceMonitor.description':
         'Reload the Performance Monitor to resume live readings.',

@@ -8,7 +8,7 @@ import type { ConfigService } from './config';
 import type { CaxriDatabase } from './db';
 import type { DomainDependencies } from './domain-services';
 import type { createRootServices } from './root-services';
-import type { TerminalSuspensionService } from './terminal';
+import type { BrowserOpenServer, TerminalSuspensionService } from './terminal';
 import { createLifecycleEnvironment, createShellIntegration, TerminalManager } from './terminal';
 import type { SystemAppearance } from './theme';
 import * as provenance from './workbench';
@@ -47,7 +47,10 @@ export async function createDomainTerminalManager({
     dependencies: DomainDependencies;
     logger: StructuredLogger;
     send: DomainDependencies['send'];
-    suspensionState: { service?: TerminalSuspensionService };
+    suspensionState: {
+        browserOpenServer?: BrowserOpenServer;
+        service?: TerminalSuspensionService;
+    };
     systemAppearance: Pick<SystemAppearance, 'terminalColors'>;
     workbenchRoots: Awaited<ReturnType<typeof createRootServices>>['workbenchRoots'];
 }): Promise<TerminalManager> {
@@ -68,6 +71,10 @@ export async function createDomainTerminalManager({
         agentOutputRecoverySettings:
             dependencies.terminal?.agentOutputRecoverySettings ?? agentOutputRecoverySettings,
         shellEnvironment: (terminal) => agentHooks.shellEnvironment(terminal.id),
+        browserOpenEnvironment: (terminal, environment) =>
+            suspensionState.browserOpenServer
+                ? suspensionState.browserOpenServer.environment(environment, terminal)
+                : environment,
         onShellRetired: (terminalId) => agentHooks.endShellLaunch(terminalId),
         lifecycleEnvironment: createLifecycleEnvironment({
             agentHooks,

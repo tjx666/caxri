@@ -54,8 +54,8 @@ import {
 } from './session';
 import { startDomainBackgroundWork } from './start-domain-background-work';
 import { createStatusServices } from './status-service-creation';
+import type { TerminalSupervisionState } from './supervision-services-creation';
 import { createTerminalSupervision } from './supervision-services-creation';
-import type { TerminalSuspensionService } from './terminal';
 import {
     createRelaunchHandlers,
     createTerminalCreation,
@@ -103,7 +103,7 @@ export async function createDomainServices(
     } = await createRootServices(dependencies);
     const presence = new WindowPresence();
     const attentionRequests = new AgentAttentionRequests();
-    const suspensionState: { service?: TerminalSuspensionService } = {};
+    const suspensionState: TerminalSupervisionState = {};
     const delegationState: { service?: AgentDelegationService } = {};
     const botHooks = new BotTerminalHooks(database, logger);
     const delegationWaits = createDelegationCallerWaitCounts(database, send);
@@ -167,6 +167,7 @@ export async function createDomainServices(
     const { agentChat, chatDefaults } = createAgentChatService({
         agentRuntime,
         botHooks,
+        browserOpenState: suspensionState,
         configuration,
         database,
         delegationState,

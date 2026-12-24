@@ -233,10 +233,12 @@
             "apps/desktop": {
                 "entry": [
                     "src/main/bootstrap.ts",
+                    "src/preload/browser-auth-hud.ts",
                     "src/preload/performance-monitor.ts",
                     "src/preload/process-explorer.ts",
                     "src/renderer/src/caxri-bot-main.tsx",
                     "src/renderer/src/benchmark-main.tsx",
+                    "src/renderer/src/features/browser-auth-hud/browser-auth-hud-main.tsx",
                     "src/renderer/src/main.tsx",
                     "src/renderer/src/performance-monitor-main.tsx",
                     "src/renderer/src/process-explorer-main.tsx",

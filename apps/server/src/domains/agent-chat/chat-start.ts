@@ -123,7 +123,11 @@ async function startChat(
             agentProviderStateRoot(terminal),
         );
         const { cwd, executable, isRealAgentE2E } = prepared;
-        const environment = await endpoint.environment(terminal, launchId, prepared.environment);
+        const endpointEnvironment = await endpoint.environment(
+            terminal,
+            launchId,
+            prepared.environment,
+        );
         // Preparing awaited; the Chat may have been closed, deleted, detached, or archived meanwhile.
         if (!states.isAdmitted(terminalId, state)) {
             abandonChatStart(host, host.isShuttingDown(), {
@@ -134,6 +138,9 @@ async function startChat(
             });
             return;
         }
+        const environment = options.browserOpenEnvironment
+            ? options.browserOpenEnvironment(terminal, endpointEnvironment)
+            : endpointEnvironment;
         // Like a PTY launch environment, binds this launch to Agent delegation before anything spawns.
         delegation.bindLaunch(terminalId, launchId, delegated.delegationId);
         // Stored by a rewind, so it survives a Server Core restart before the first new turn.

@@ -19,6 +19,12 @@ vi.mock(import('../../menu-bar/electron-menu-bar'), () => ({
         windowOpening: () => {},
     }),
 }));
+vi.mock(import('../../browser-auth-hud/window'), () => ({
+    createBrowserAuthHudController: () => ({
+        dispose: () => {},
+        observe: () => {},
+    }),
+}));
 /**
  * Keeps the real delivery (mode resolution and its fallback log included) and swaps only the two probes that would run
  * `codesign` against this machine's executable and look for an installed alerter binary.

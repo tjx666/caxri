@@ -155,12 +155,19 @@ export const primarySidebar = {
     'primarySidebar.card.history.untitled': '{{agent}} conversation',
     'primarySidebar.card.history.reopenFailed': 'Could not reopen the conversation',
 
-    // Live Session signals (heat and Keychain markers)
+    // Live Session signals (heat, Keychain, and browser-open markers)
     'primarySidebar.signal.heat.label': 'High CPU',
     'primarySidebar.signal.heat.sentence': 'High CPU for {{minutes}} min, now {{cpu}}',
     'primarySidebar.signal.keychain.label': 'Keychain request',
     'primarySidebar.signal.keychain.sentence': 'Asking for Keychain access: {{command}}',
     'primarySidebar.signal.keychain.sentenceUnknown': 'Asking for Keychain access',
+    'primarySidebar.signal.browserAuth.label.login': 'Browser login',
+    'primarySidebar.signal.browserAuth.label.approval': 'Browser approval',
+    'primarySidebar.signal.browserAuth.label.open': 'Opened link',
+    'primarySidebar.signal.browserAuth.targetWithCode': '{{host}} (code {{code}})',
+    'primarySidebar.signal.browserAuth.sentence': '{{label}}: {{target}}',
+    'primarySidebar.signal.browserAuth.sentenceWithCommand':
+        '{{label}}: {{target}} via {{command}}',
 
     // Session activity presentation
     'primarySidebar.activity.ariaLabel': '{{label}}. {{description}}',
