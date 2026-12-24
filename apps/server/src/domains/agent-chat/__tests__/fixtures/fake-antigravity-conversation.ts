@@ -48,10 +48,52 @@ function promptsOf(
     return prompts;
 }
 
+function imageExtension(mimeType: string): string {
+    switch (mimeType) {
+        case 'image/jpeg': {
+            return 'jpg';
+        }
+        case 'image/gif': {
+            return 'gif';
+        }
+        case 'image/webp': {
+            return 'webp';
+        }
+        default: {
+            return 'png';
+        }
+    }
+}
+
+function writeUploadedImage(
+    conversationHome: string,
+    sessionId: string,
+    stepIndex: number,
+    imageIndex: number,
+    image: FakeAntigravityPromptImage,
+): string {
+    const uploadDirectory = path.join(
+        conversationHome,
+        '.gemini',
+        'antigravity-cli',
+        'brain',
+        sessionId,
+        '.user_uploaded',
+    );
+    fs.mkdirSync(uploadDirectory, { recursive: true });
+    const filePath = path.join(
+        uploadDirectory,
+        `uploaded_media_${stepIndex}_${imageIndex}.${imageExtension(image.mimeType)}`,
+    );
+    fs.writeFileSync(filePath, Buffer.from(image.data, 'base64'));
+    return filePath;
+}
+
 /**
- * Writes the conversation as `agy` 1.5.14's database: its tables, one user step per prompt with the prompt in
- * `gemini_coder.Step.user_input.query` plus inline image media in field 9, and a fake-only `fake_updates` column
- * holding the prompt's updates, so a cut copy replays exactly the prompts it kept.
+ * Writes the conversation as `agy` 1.6.4's database: its tables, one user step per prompt with the prompt in
+ * `gemini_coder.Step.user_input.query`, uploaded images saved under `brain/<sessionId>/.user_uploaded/` and referenced
+ * by `UserInput.media.uri` (field 5) and `source_uri` (field 25) without `inline_data`, and a fake-only `fake_updates`
+ * column holding the prompt's updates, so a cut copy replays exactly the prompts it kept.
  */
 export function writeFakeAntigravityConversation(options: {
     conversationHome: string | undefined;
@@ -60,8 +102,9 @@ export function writeFakeAntigravityConversation(options: {
     updates: ReadonlyArray<Record<string, unknown>>;
     promptImages: ReadonlyArray<readonly FakeAntigravityPromptImage[]>;
 }): void {
-    const target = conversationPath(options.conversationHome, options.sessionId);
-    if (!target) return;
+    const conversationHome = options.conversationHome;
+    const target = conversationPath(conversationHome, options.sessionId);
+    if (!conversationHome || !target) return;
     fs.mkdirSync(path.dirname(target), { recursive: true });
     const partial = `${target}.fake-partial`;
     fs.rmSync(partial, { force: true });
@@ -99,13 +142,23 @@ export function writeFakeAntigravityConversation(options: {
                         19,
                         [
                             [1, recorded.text],
-                            ...images.map((image): ProtobufField => [
-                                9,
-                                [
-                                    [1, image.mimeType],
-                                    [2, Buffer.from(image.data, 'base64')],
-                                ],
-                            ]),
+                            ...images.map((image, imageIndex): ProtobufField => {
+                                const uploadedPath = writeUploadedImage(
+                                    conversationHome,
+                                    options.sessionId,
+                                    index,
+                                    imageIndex,
+                                    image,
+                                );
+                                return [
+                                    9,
+                                    [
+                                        [1, image.mimeType],
+                                        [5, uploadedPath],
+                                        [25, uploadedPath],
+                                    ],
+                                ];
+                            }),
                         ],
                     ],
                 ]),
