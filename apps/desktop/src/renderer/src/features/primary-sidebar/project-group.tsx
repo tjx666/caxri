@@ -8,7 +8,6 @@ import { executeCommand } from '../../commands/execute';
 import { CommandTooltip } from '../../components/command-tooltip';
 import { DisclosureMotion } from '../../components/disclosure-motion';
 import { Tooltip } from '../../components/ui/tooltip';
-import type { Translate } from '../../i18n';
 import { useTranslation } from '../../i18n';
 import { cn } from '../../lib/utilities';
 import { CreateSessionMenu, EmptyProjectSessionMenu } from '../session/create-session-menu';
@@ -29,7 +28,7 @@ import {
 } from './primary-sidebar-tree';
 import { ProjectAgentSummary } from './project-agent-summary';
 import { ProjectDetailsCard } from './project-details-card';
-import { describeProjectSessionCount } from './project-heading';
+import { describeProjectSessionCount, summarizeGroupHeadingStatuses } from './project-heading';
 import { ProjectIcon } from './project-icon';
 import { sessionMemberLookup } from './project-merge';
 import type { ProjectDropTarget } from './project-order';
@@ -37,7 +36,6 @@ import { hasProjectDragType, sidebarRowDragGuardProperties } from './project-ord
 import { ProjectRowMenu } from './project-row-menu';
 import { SessionRevealRow } from './session-reveal-row';
 import { sessionRowActionButton } from './session-row-actions';
-import { summarizeSessionStatuses } from './session-status';
 import { rovingSubagentRowId } from './session-subagents';
 
 interface ProjectGroupProperties {
@@ -125,20 +123,6 @@ interface ProjectGroupProperties {
      * marker. Resolved against the full Project list, which still contains the hidden worktree rows.
      */
     worktreeProjects?: Record<string, ProjectRecord>;
-}
-
-/**
- * The collapsed heading's counts. Every Session in `statusSessions` without an ordinary row in `projectSessions` sits
- * nested under a host, so it counts the way its nested row reads.
- */
-function headingSummary(
-    statusSessions: readonly SessionRecord[],
-    projectSessions: readonly SessionRecord[],
-    terminals: readonly TerminalRecord[],
-    t: Translate,
-) {
-    const terminalFor = (session: SessionRecord) => sessionAgentTerminal(session, terminals);
-    return summarizeSessionStatuses(statusSessions, terminalFor, t, projectSessions);
 }
 
 /**
@@ -273,7 +257,7 @@ export function ProjectGroup({
      */
     const agentSummary = expanded
         ? undefined
-        : headingSummary(statusSessions, projectSessions, terminals, t);
+        : summarizeGroupHeadingStatuses(statusSessions, projectSessions, terminals, t);
     return (
         <section
             data-project-id={project.id}
