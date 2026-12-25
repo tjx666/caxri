@@ -44,12 +44,22 @@ function createElectronTray(): MenuBarTray {
 }
 
 /**
- * Any window the user can see counts, a Process Explorer or Caxri Bot window included: a visible window without a Dock
- * icon would be stranded.
+ * Any focusable window counts, a Process Explorer or Caxri Bot window included, while passive non-focusable overlays
+ * (such as the Browser Auth HUD) are excluded so they cannot tear down unattended menu bar mode or flash the Dock.
+ */
+export function isMenuBarTrackedWindow(window: {
+    isDestroyed(): boolean;
+    isFocusable(): boolean;
+}): boolean {
+    return !window.isDestroyed() && window.isFocusable();
+}
+
+/**
+ * Any visible tracked window counts: a visible focusable window without a Dock icon would be stranded.
  */
 function hasVisibleWindow(): boolean {
     return BrowserWindow.getAllWindows().some(
-        (window) => !window.isDestroyed() && window.isVisible(),
+        (window) => isMenuBarTrackedWindow(window) && window.isVisible(),
     );
 }
 
@@ -140,8 +150,11 @@ export function createElectronMenuBarMode(options: {
         });
     };
     // Windows opened before the Server attached (the primary Workbench window) are followed from here on.
-    for (const window of BrowserWindow.getAllWindows()) follow(window);
+    for (const window of BrowserWindow.getAllWindows()) {
+        if (isMenuBarTrackedWindow(window)) follow(window);
+    }
     app.on('browser-window-created', (_event, window) => {
+        if (!isMenuBarTrackedWindow(window)) return;
         mode.windowOpening();
         follow(window);
     });

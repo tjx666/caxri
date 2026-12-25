@@ -4,7 +4,8 @@ export const BROWSER_AUTH_HUD_LAYOUT = {
     cardWidth: 528,
     cardHeight: 114,
     cardGap: 10,
-    topOffset: 18,
+    rightOffset: 20,
+    bottomOffset: 24,
     shadowPaddingX: 20,
     shadowPaddingTop: 12,
     shadowPaddingBottom: 24,
@@ -34,6 +35,7 @@ export interface BrowserAuthHudCard {
 
 export interface BrowserAuthHudState {
     cards: BrowserAuthHudCard[];
+    isCursorNear?: boolean;
 }
 
 export interface BrowserAuthHudBridge {

@@ -17,6 +17,12 @@ body,
     .browser-auth-hud-stack {
         gap: 10px;
         padding: 12px 20px 24px;
+        opacity: 1;
+        transition: opacity 150ms ease;
+    }
+
+    .browser-auth-hud-stack[data-cursor-near='true'] {
+        opacity: 0.12;
     }
 
     .browser-auth-hud-card {

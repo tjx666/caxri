@@ -5,7 +5,9 @@ import { BROWSER_AUTH_HUD_LAYOUT } from '../../../shared/browser-auth-hud';
 import {
     computeBrowserAuthHudBounds,
     HUD_ALIVE_MAX_MS,
+    HUD_CURSOR_PROXIMITY_PX,
     HUD_EXITED_HOLD_MS,
+    isCursorNearHudCards,
     selectVisibleHudCards,
 } from '../layout';
 
@@ -25,26 +27,76 @@ function auth(overrides: Partial<SessionBrowserAuth> & { id: string }): SessionB
 }
 
 describe('computeBrowserAuthHudBounds', () => {
-    it('centers horizontally and positions the first card border 18px below workArea.y', () => {
+    it('anchors at bottom-right of workArea and grows upward with a fixed bottom edge', () => {
         const workArea = { x: 100, y: 30, width: 1440, height: 900 };
         const one = computeBrowserAuthHudBounds(workArea, 1);
         expect(one.width).toBe(
             BROWSER_AUTH_HUD_LAYOUT.cardWidth + BROWSER_AUTH_HUD_LAYOUT.shadowPaddingX * 2,
         );
-        expect(one.x).toBe(Math.round(100 + (1440 - one.width) / 2));
-        expect(one.y + BROWSER_AUTH_HUD_LAYOUT.shadowPaddingTop).toBe(
-            workArea.y + BROWSER_AUTH_HUD_LAYOUT.topOffset,
+        expect(one.x + one.width - BROWSER_AUTH_HUD_LAYOUT.shadowPaddingX).toBe(
+            workArea.x + workArea.width - BROWSER_AUTH_HUD_LAYOUT.rightOffset,
         );
+        expect(one.y + one.height - BROWSER_AUTH_HUD_LAYOUT.shadowPaddingBottom).toBe(
+            workArea.y + workArea.height - BROWSER_AUTH_HUD_LAYOUT.bottomOffset,
+        );
+
         const two = computeBrowserAuthHudBounds(workArea, 2);
         expect(two.height - one.height).toBe(
             BROWSER_AUTH_HUD_LAYOUT.cardHeight + BROWSER_AUTH_HUD_LAYOUT.cardGap,
         );
+        expect(two.y + two.height).toBe(one.y + one.height);
+        expect(two.x).toBe(one.x);
     });
 
     it('caps stack count at maxVisibleCards and clamps to tiny displays', () => {
-        const small = { x: 0, y: 0, width: 1280, height: 300 };
+        const small = { x: 20, y: 10, width: 400, height: 300 };
         const bounds = computeBrowserAuthHudBounds(small, 10);
-        expect(bounds.height).toBeLessThanOrEqual(small.height - BROWSER_AUTH_HUD_LAYOUT.topOffset);
+        expect(bounds.height).toBeLessThanOrEqual(small.height);
+        expect(bounds.x).toBeGreaterThanOrEqual(small.x);
+        expect(bounds.y).toBeGreaterThanOrEqual(small.y);
+    });
+});
+
+describe('isCursorNearHudCards', () => {
+    const windowBounds = { x: 1_000, y: 700, width: 568, height: 150 };
+    const cardLeft = windowBounds.x + BROWSER_AUTH_HUD_LAYOUT.shadowPaddingX;
+    const cardRight = windowBounds.x + windowBounds.width - BROWSER_AUTH_HUD_LAYOUT.shadowPaddingX;
+    const cardTop = windowBounds.y + BROWSER_AUTH_HUD_LAYOUT.shadowPaddingTop;
+    const cardBottom =
+        windowBounds.y + windowBounds.height - BROWSER_AUTH_HUD_LAYOUT.shadowPaddingBottom;
+
+    it('returns true inside the card rectangle and within the proximity margin', () => {
+        expect(isCursorNearHudCards({ x: cardLeft + 10, y: cardTop + 10 }, windowBounds)).toBe(
+            true,
+        );
+        expect(
+            isCursorNearHudCards(
+                { x: cardLeft - HUD_CURSOR_PROXIMITY_PX, y: cardTop },
+                windowBounds,
+            ),
+        ).toBe(true);
+        expect(
+            isCursorNearHudCards(
+                { x: cardRight, y: cardBottom + HUD_CURSOR_PROXIMITY_PX },
+                windowBounds,
+            ),
+        ).toBe(true);
+    });
+
+    it('returns false outside the proximity margin including outer shadow gutters', () => {
+        expect(
+            isCursorNearHudCards(
+                { x: cardLeft - HUD_CURSOR_PROXIMITY_PX - 1, y: cardTop },
+                windowBounds,
+            ),
+        ).toBe(false);
+        expect(
+            isCursorNearHudCards(
+                { x: cardLeft, y: cardBottom + HUD_CURSOR_PROXIMITY_PX + 1 },
+                windowBounds,
+            ),
+        ).toBe(false);
+        expect(isCursorNearHudCards({ x: 0, y: 0 }, windowBounds)).toBe(false);
     });
 });
 
@@ -81,5 +133,20 @@ describe('selectVisibleHudCards', () => {
         });
         expect(afterAliveCap.cards).toEqual([]);
         expect(afterAliveCap.nextExpiryMs).toBeUndefined();
+    });
+
+    it('returns no cards when any Caxri window is focused', () => {
+        const signals: SessionSignals = {
+            sessions: {
+                other: { browserAuth: auth({ id: 'other', since: 1_000 }) },
+            },
+        };
+        expect(
+            selectVisibleHudCards(signals, {
+                now: 2_000,
+                isAppFocused: () => true,
+                isSessionShown: () => false,
+            }),
+        ).toEqual({ cards: [] });
     });
 });

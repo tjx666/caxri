@@ -12,10 +12,14 @@ export const HUD_ALIVE_MAX_MS = 120_000;
  * How long a card stays floating after a short-lived requester (for example an approval page opener) has exited.
  */
 export const HUD_EXITED_HOLD_MS = 20_000;
+/**
+ * Outer margin around the rendered card stack where cursor proximity fades the click-through HUD.
+ */
+export const HUD_CURSOR_PROXIMITY_PX = 12;
 
 /**
- * Computes the transparent panel bounds centered horizontally near the top of `workArea`, with outer padding reserved
- * for CSS drop shadows so the first card's top border rests exactly `topOffset` pixels below the menu bar.
+ * Computes the transparent panel bounds anchored at the bottom-right of `workArea`, with outer padding reserved for CSS
+ * drop shadows so shadows stay unclipped and additional cards grow upward without shifting the bottom card.
  */
 export function computeBrowserAuthHudBounds(workArea: Rectangle, cardCount: number): Rectangle {
     const visibleCount = Math.max(
@@ -28,17 +32,28 @@ export function computeBrowserAuthHudBounds(workArea: Rectangle, cardCount: numb
         (visibleCount - 1) * BROWSER_AUTH_HUD_LAYOUT.cardGap +
         BROWSER_AUTH_HUD_LAYOUT.shadowPaddingTop +
         BROWSER_AUTH_HUD_LAYOUT.shadowPaddingBottom;
-    const maxHeight = Math.max(
-        BROWSER_AUTH_HUD_LAYOUT.cardHeight,
-        workArea.height - BROWSER_AUTH_HUD_LAYOUT.topOffset,
-    );
+    const maxHeight = Math.max(BROWSER_AUTH_HUD_LAYOUT.cardHeight, workArea.height);
     const height = Math.min(rawHeight, maxHeight);
     return {
-        x: Math.round(workArea.x + (workArea.width - width) / 2),
-        y: Math.round(
-            workArea.y +
-                BROWSER_AUTH_HUD_LAYOUT.topOffset -
-                BROWSER_AUTH_HUD_LAYOUT.shadowPaddingTop,
+        x: Math.max(
+            workArea.x,
+            Math.round(
+                workArea.x +
+                    workArea.width -
+                    BROWSER_AUTH_HUD_LAYOUT.rightOffset -
+                    BROWSER_AUTH_HUD_LAYOUT.cardWidth -
+                    BROWSER_AUTH_HUD_LAYOUT.shadowPaddingX,
+            ),
+        ),
+        y: Math.max(
+            workArea.y,
+            Math.round(
+                workArea.y +
+                    workArea.height -
+                    BROWSER_AUTH_HUD_LAYOUT.bottomOffset +
+                    BROWSER_AUTH_HUD_LAYOUT.shadowPaddingBottom -
+                    height,
+            ),
         ),
         width,
         height,
@@ -46,19 +61,41 @@ export function computeBrowserAuthHudBounds(workArea: Rectangle, cardCount: numb
 }
 
 /**
- * Selects the cards that should appear in the floating HUD right now, sorted oldest-first so existing cards do not jump
- * vertical slots when another concurrent request arrives.
+ * Returns true when `cursor` lies inside the rendered card stack rectangle (excluding transparent shadow gutters)
+ * expanded by `proximityPx`.
+ */
+export function isCursorNearHudCards(
+    cursor: { x: number; y: number },
+    windowBounds: Rectangle,
+    proximityPx = HUD_CURSOR_PROXIMITY_PX,
+): boolean {
+    const left = windowBounds.x + BROWSER_AUTH_HUD_LAYOUT.shadowPaddingX - proximityPx;
+    const right =
+        windowBounds.x + windowBounds.width - BROWSER_AUTH_HUD_LAYOUT.shadowPaddingX + proximityPx;
+    const top = windowBounds.y + BROWSER_AUTH_HUD_LAYOUT.shadowPaddingTop - proximityPx;
+    const bottom =
+        windowBounds.y +
+        windowBounds.height -
+        BROWSER_AUTH_HUD_LAYOUT.shadowPaddingBottom +
+        proximityPx;
+    return cursor.x >= left && cursor.x <= right && cursor.y >= top && cursor.y <= bottom;
+}
+
+/**
+ * Selects the cards that should appear in the floating HUD right now, sorted oldest-first so existing cards stay
+ * anchored at the bottom-right slot when another concurrent request arrives.
  */
 export function selectVisibleHudCards(
     signals: SessionSignals | undefined,
     options: {
         now: number;
+        isAppFocused?: () => boolean;
         isSessionShown: (sessionId: string) => boolean;
         aliveMaxMs?: number;
         exitedHoldMs?: number;
     },
 ): { cards: BrowserAuthHudCard[]; nextExpiryMs?: number } {
-    if (!signals) return { cards: [] };
+    if (!signals || options.isAppFocused?.()) return { cards: [] };
     const aliveMaxMs = options.aliveMaxMs ?? HUD_ALIVE_MAX_MS;
     const exitedHoldMs = options.exitedHoldMs ?? HUD_EXITED_HOLD_MS;
     const candidates: Array<{ card: BrowserAuthHudCard; expiresAt: number }> = [];
