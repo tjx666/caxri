@@ -77,10 +77,14 @@ describe('AgentChatService with a fake Antigravity ACP agent', () => {
             streaming: false,
         });
         const { lastResponseAt, ...usage } = snapshot.usage ?? {};
-        // The context comes from agy's `usage_update`, with its window.
+        // The context comes from agy's `usage_update`, with its window and latest gen_metadata breakdown.
         expect(usage).toEqual({
             totalTokens: 850,
             contextWindow: 1_000_000,
+            breakdown: [
+                { label: 'New input', tokens: 800 },
+                { label: 'Output', tokens: 100 },
+            ],
             cacheTtlMinutes: 60,
         });
         expect(lastResponseAt).toBeTypeOf('number');
@@ -113,6 +117,10 @@ describe('AgentChatService with a fake Antigravity ACP agent', () => {
             contextWindow: 1_000_000,
             compactWindow: 250_000,
             autoCompactThreshold: 250_000,
+            breakdown: [
+                { label: 'New input', tokens: 800 },
+                { label: 'Output', tokens: 100 },
+            ],
             cacheTtlMinutes: 60,
         });
         expect(lastResponseAt).toBeTypeOf('number');
@@ -490,6 +498,10 @@ describe('AgentChatService with a fake Antigravity ACP agent', () => {
         expect(resumed.usage).toEqual({
             totalTokens: 850,
             contextWindow: 1_000_000,
+            breakdown: [
+                { label: 'New input', tokens: 800 },
+                { label: 'Output', tokens: 100 },
+            ],
             cacheTtlMinutes: 60,
         });
         expect((await sessionOpens()).map((open) => open.method)).toEqual([

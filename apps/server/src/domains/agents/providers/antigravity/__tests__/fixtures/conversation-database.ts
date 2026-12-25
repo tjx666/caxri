@@ -35,7 +35,13 @@ interface SyntheticResponse {
     model?: string;
     timeToFirstTokenMs?: number;
     streamingDurationMs?: number;
-    usage?: { input: number; output: number; cacheRead?: number; reasoning?: number };
+    usage?: {
+        input: number;
+        output: number;
+        cacheRead?: number;
+        cacheWrite?: number;
+        reasoning?: number;
+    };
 }
 
 interface SyntheticTurn {
@@ -50,7 +56,13 @@ interface SyntheticTurn {
     model?: string;
     timeToFirstTokenMs?: number;
     streamingDurationMs?: number;
-    usage?: { input: number; output: number; cacheRead?: number; reasoning?: number };
+    usage?: {
+        input: number;
+        output: number;
+        cacheRead?: number;
+        cacheWrite?: number;
+        reasoning?: number;
+    };
     /**
      * Multiple planner responses within one turn (e.g. tool call followed by final answer). When set, takes precedence
      * over `reply`.
@@ -188,6 +200,9 @@ export async function writeAntigravityConversation(
                                 [1, 1318],
                                 [2, response.usage.input],
                                 [3, response.usage.output],
+                                ...(response.usage.cacheWrite !== undefined
+                                    ? ([[4, response.usage.cacheWrite]] as Field[])
+                                    : []),
                                 [5, response.usage.cacheRead ?? 0],
                                 [9, response.usage.reasoning ?? 0],
                             ],

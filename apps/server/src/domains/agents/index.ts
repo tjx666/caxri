@@ -46,6 +46,7 @@ export { createLongPasteService, LongPasteService } from './long-paste';
 export { lowCostSandboxFailureReason } from './low-cost-sandbox';
 export { reconcilePrimaryTurnFailure } from './primary-turn-failure';
 export { agentProviders } from './providers';
+export { type AntigravityGenerationUsage } from './providers/antigravity/conversation/generations';
 export {
     readAntigravityUserImage,
     readAntigravityUserImageCounts,
@@ -70,6 +71,7 @@ export {
     readAntigravityConversation,
     readAntigravityConversationSummary,
     readAntigravityConversationUsage,
+    readAntigravityLatestGenerationUsage,
 } from './providers/antigravity/conversation-database';
 export { logStoreReadFailures } from './providers/antigravity/diagnostics/store-read-failures';
 export {

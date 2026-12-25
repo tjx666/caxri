@@ -9,7 +9,11 @@ import type {
 import { CaxriError } from '@caxri/protocol';
 
 import type { AntigravityConversationCut } from '../../../agents';
-import { copyAntigravityConversation, readAntigravityUsage } from '../../../agents';
+import {
+    copyAntigravityConversation,
+    readAntigravityLatestGenerationUsage,
+    readAntigravityUsage,
+} from '../../../agents';
 import { clip, isRecord, stringField } from '../../chat-items';
 import { chatPermissionState, supportedChatPermission } from '../../chat-permissions';
 import type {
@@ -283,11 +287,19 @@ class AntigravityChatSession extends AcpChatSession {
     }
 
     private readUsage(result: unknown, respondedAt: number | null = Date.now()) {
+        const generation =
+            this.options.agentEnvironment && this.sessionId
+                ? readAntigravityLatestGenerationUsage(
+                      this.options.agentEnvironment,
+                      this.sessionId,
+                  )
+                : undefined;
         return antigravityUsage(
             result,
             this.context,
             respondedAt,
             this.options.environment.AGY_CLI_AUTO_COMPACT_OVERRIDE,
+            generation,
         );
     }
 

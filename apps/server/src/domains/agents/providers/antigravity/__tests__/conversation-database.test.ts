@@ -19,6 +19,7 @@ import {
     readAntigravityConversationResult,
     readAntigravityConversationSummary,
     readAntigravityConversationUsage,
+    readAntigravityLatestGenerationUsage,
 } from '../conversation-database';
 import type { StoreReadFailureReport } from '../diagnostics/store-read-failures';
 import { setStoreReadFailureSink } from '../diagnostics/store-read-failures';
@@ -486,5 +487,85 @@ describe('Antigravity conversation database', () => {
             ],
         });
         await expect(readAntigravityUserImage(environment, linkedId, 0, 0)).resolves.toBeNull();
+    });
+
+    it('reads the newest non-zero gen_metadata usage without needing steps', async () => {
+        const path = await writeAntigravityConversation(home, {
+            id: ID,
+            turns: [
+                {
+                    prompt: 'First',
+                    reply: 'Answer 1',
+                    at: 1_790_000_000,
+                    usage: { input: 100, output: 20, cacheRead: 300, cacheWrite: 10 },
+                },
+                {
+                    prompt: 'Second',
+                    reply: 'Answer 2',
+                    at: 1_790_000_010,
+                    usage: { input: 240, output: 55, cacheRead: 1_500, cacheWrite: 40 },
+                },
+            ],
+        });
+        const database = new Database(path);
+        // Append trailing zero-usage and empty rows to confirm the reader falls back to the latest non-zero row.
+        const zeroRow = encodeMessage([
+            [
+                1,
+                [
+                    [
+                        4,
+                        [
+                            [2, 0],
+                            [3, 0],
+                            [4, 0],
+                            [5, 0],
+                        ],
+                    ],
+                ],
+            ],
+        ]);
+        database
+            .prepare('INSERT INTO gen_metadata (idx, data, size) VALUES (?, ?, ?)')
+            .run(2, zeroRow, zeroRow.length);
+        database
+            .prepare('INSERT INTO gen_metadata (idx, data, size) VALUES (?, ?, ?)')
+            .run(3, Buffer.alloc(0), 0);
+        // Drop steps to prove this fast path only reads gen_metadata.
+        database.exec('DROP TABLE steps');
+        database.close();
+
+        const environment = { homeDirectory: home, variables: {} };
+        expect(readAntigravityLatestGenerationUsage(environment, ID)).toEqual({
+            input: 240,
+            output: 55,
+            cacheRead: 1_500,
+            cacheWrite: 40,
+        });
+    });
+
+    it('returns undefined without reporting errors for missing, empty, or invalid ids', async () => {
+        const reports: StoreReadFailureReport[] = [];
+        setStoreReadFailureSink((report) => reports.push(report));
+        try {
+            const environment = { homeDirectory: home, variables: {} };
+            expect(readAntigravityLatestGenerationUsage(environment, '../escape')).toBeUndefined();
+            expect(
+                readAntigravityLatestGenerationUsage(
+                    environment,
+                    'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+                ),
+            ).toBeUndefined();
+
+            const emptyId = 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff';
+            await writeAntigravityConversation(home, {
+                id: emptyId,
+                turns: [{ prompt: 'no generation yet', at: 1_790_000_000 }],
+            });
+            expect(readAntigravityLatestGenerationUsage(environment, emptyId)).toBeUndefined();
+            expect(reports).toEqual([]);
+        } finally {
+            setStoreReadFailureSink(undefined);
+        }
     });
 });

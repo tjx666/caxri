@@ -241,8 +241,12 @@ names an older release, which has no ACP server to answer it.
   (unsigned token count, `K`/`M`, or `%`, honored by `agy acp` 1.5.32+), Caxri resolves it against
   the model's context window (ignoring malformed, non-positive, or `>= contextWindow` values) and
   populates `compactWindow` and `autoCompactThreshold` on `usage` so the context meter, 85%
-  high-context prompt, and cache-notice floor align with the override. The cache notice assumes the
-  Gemini API's default 60-minute cache lifetime, an estimate.
+  high-context prompt, and cache-notice floor align with the override. Because `agy acp` does not
+  expose a Claude-style `/context` composition RPC, Caxri also reads the newest non-zero
+  `gen_metadata` row from `conversations/<id>.db` to populate `usage.breakdown` (`Cached input`,
+  `New input` including `cacheWrite`, and `Output`, matching Codex) when it aligns with the
+  reported context total, and omits it when absent or stale (such as right after `/compact`). The
+  cache notice assumes the Gemini API's default 60-minute cache lifetime, an estimate.
 - The permission level and plan mode are session modes (`default`, `accept-edits`, `auto`,
   `plan`), switched in place; full access is a launch flag and restarts. See
   [Permission level and plan mode](agent-chat.md#permission-level-and-plan-mode). In plan mode the plan arrives as a
