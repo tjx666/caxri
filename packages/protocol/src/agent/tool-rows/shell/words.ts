@@ -34,8 +34,15 @@ export function splitWords(command: string): string[] | null {
 }
 
 /**
+ * Trailing fallback that only swallows a non-zero exit code (`rg foo src/ || true`, `|| :`), ending its command so the
+ * command before it still describes what ran.
+ */
+const BENIGN_OR_FALLBACK = /^\|\|[ \t]+(?:true|:)(?=$|[ \t]*(?:&&|[;\n]))/u;
+
+/**
  * Splits on unquoted list operators (`&&`, `;`, a newline) into commands, and each command on unquoted pipes into its
- * stages. Returns `null` for `||` and for an empty command, which no single action describes.
+ * stages. Benign `|| true` / `|| :` fallbacks end the command; any other `||` or an empty command returns `null`, which
+ * no single action describes.
  */
 export function splitList(command: string): string[][] | null {
     const commands: string[][] = [];
@@ -62,7 +69,13 @@ export function splitList(command: string): string[][] | null {
             continue;
         }
         if (char === '"' || char === "'") quote = char;
-        if (command.startsWith('||', index)) return null;
+        if (!quote && command.startsWith('||', index)) {
+            const fallback = BENIGN_OR_FALLBACK.exec(command.slice(index));
+            if (!fallback) return null;
+            if (!didEnd(true)) return null;
+            index += fallback[0].length;
+            continue;
+        }
         const operator = ['&&', ';', '\n', '|'].find((op) => command.startsWith(op, index));
         if (operator && !quote) {
             // A trailing `;` or newline ends the last command without starting another.

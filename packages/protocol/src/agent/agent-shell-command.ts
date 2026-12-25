@@ -86,15 +86,66 @@ const VALUE_OPTIONS: Partial<Record<string, ReadonlySet<string>>> = {
         '-m',
         '-e',
         '-f',
+        '-M',
+        '-d',
+        '-E',
+        '-r',
+        '-j',
         '--glob',
+        '--iglob',
         '--type',
         '--type-not',
+        '--type-add',
+        '--type-clear',
+        '--max-count',
+        '--max-columns',
+        '--max-depth',
+        '--max-filesize',
+        '--context',
+        '--after-context',
+        '--before-context',
+        '--encoding',
+        '--engine',
+        '--replace',
+        '--threads',
+        '--color',
+        '--colors',
+        '--path-separator',
+        '--context-separator',
+        '--field-context-separator',
+        '--field-match-separator',
+        '--sort',
+        '--sortr',
+        '--pre',
+        '--pre-glob',
+        '--dfa-size-limit',
+        '--regex-size-limit',
+        '--file',
+        '--regexp',
+    ]),
+    grep: new Set([
+        '-A',
+        '-B',
+        '-C',
+        '-m',
+        '-e',
+        '-f',
+        '--include',
+        '--exclude',
+        '--exclude-dir',
+        '--exclude-from',
         '--max-count',
         '--context',
         '--after-context',
         '--before-context',
+        '--regexp',
+        '--file',
+        '--color',
+        '--binary-files',
+        '--directories',
+        '--devices',
+        '--label',
     ]),
-    grep: new Set(['-A', '-B', '-C', '-m', '-e', '-f', '--include', '--exclude']),
     find: new Set([
         '-name',
         '-iname',
@@ -196,8 +247,13 @@ function positionals(
             break;
         }
         if (argument !== '-' && argument.startsWith('-')) {
+            if (argument.startsWith('--regexp=')) {
+                pattern = argument.slice('--regexp='.length);
+                continue;
+            }
             if (valueOptions?.has(argument)) {
-                if (argument === '-e') pattern = arguments_.at(index + 1);
+                if (argument === '-e' || argument === '--regexp')
+                    pattern = arguments_.at(index + 1);
                 index += 1;
             }
             continue;
@@ -488,7 +544,7 @@ function mergeSteps(steps: readonly StepAction[]): StepAction | null {
 /**
  * Reads an (already unwrapped) shell command as the action it performs; anything else returns `null` and stays a plain
  * `Ran …` row. Within each command only the first pipeline stage acts, and every later stage must be a filter such as
- * `head`. A leading `cd <dir>` only moves where the rest runs.
+ * `head`. `cd <dir>` steps only move where later commands run.
  */
 export function describeShellCommand(command: string): AgentShellCommandAction | null {
     const inlined = inlineHeredocInputs(inlineHeredocs(command.trim()));
@@ -512,7 +568,7 @@ export function describeShellCommand(command: string): AgentShellCommandAction |
             text: unwrapped.join(' '),
         });
     }
-    const body = parsed.filter(({ stages }, index) => index > 0 || stages[0]?.[0] !== 'cd');
+    const body = parsed.filter(({ stages }) => !(stages.length === 1 && stages[0]?.[0] === 'cd'));
     const explorations = body
         .filter(({ stages }) => !isOutputSeparator(stages))
         .map(({ stages }) => describeExplorePipeline(stages));
