@@ -264,11 +264,7 @@ export function AgentChatTurnFold({
                             container: container.current,
                             element,
                             itemId,
-                            keys: agentChatRevealItemKeys(
-                                entry,
-                                itemId,
-                                (item) => links?.tasksByItem.has(item.id) === true,
-                            ),
+                            keys: agentChatRevealItemKeys(entry, itemId),
                         });
                     })
                 }

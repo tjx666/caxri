@@ -18,10 +18,10 @@ import { agentChatTaskLinkForItem } from '../tasks/agent-chat-tasks';
  * open a tab beside the Chat, how to open one and how to open a turn's review. Provided by every Chat pane; a task
  * tab's own read-only timeline provides nothing, so its rows stay plain.
  *
- * `tasksByItem` is always present because it drives live task status, not just navigation: a row whose subagent or
- * background shell still runs stays out of the `Ran N commands` summary and shows its elapsed time (issue caxri#1719).
- * The openers are absent in the Caxri Bot window, which mounts no pane layout to open a tab in, so its rows offer no
- * Open button and its turns no review while keeping their live status.
+ * `tasksByItem` is always present because it drives live task status, not just navigation: a row linked to a running
+ * subagent or background shell shows its elapsed time, activity subtitle, and running state (issue caxri#1719), and the
+ * turn fold counts and reveals its subagents. The openers are absent in the Caxri Bot window, which mounts no pane
+ * layout to open a tab in, so its rows offer no Open button and its turns no review while keeping their live status.
  */
 export interface AgentChatTaskLinks {
     tasksByItem: ReadonlyMap<string, AgentChatTask>;

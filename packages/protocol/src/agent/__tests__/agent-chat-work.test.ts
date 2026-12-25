@@ -272,19 +272,30 @@ describe('agentChatWorkGroupFailure', () => {
 
 describe('splitAgentChatWork', () => {
     const thought = { id: 't', type: 'reasoning' as const, text: '**Plan**', streaming: false };
-    const ran = (id: string, status: 'running' | 'completed') => ({
+    const ran = (id: string, status: 'completed' | 'failed' | 'running', isBackground?: true) => ({
         id,
         type: 'command' as const,
         command: 'ls',
         status,
         output: '',
+        ...(isBackground && { background: true as const }),
+    });
+    const subagent = (
+        id: string,
+        name: 'Agent' | 'Task' | 'Workflow' | 'spawnAgent',
+        status: 'completed' | 'running' = 'completed',
+    ): AgentChatWorkItem => ({
+        id,
+        type: 'toolCall',
+        name,
+        status,
     });
     const ids = (split: ReturnType<typeof splitAgentChatWork>) => ({
         summarized: split.summarized.map((item) => item.id),
         rows: split.rows.map((item) => item.id),
     });
 
-    it('keeps work marked live out of the summary', () => {
+    it('keeps rows marked by isSeparate out of the summary', () => {
         const split = splitAgentChatWork(
             [ran('a', 'completed'), ran('b', 'completed'), ran('c', 'completed')],
             (item) => item.id === 'b',
@@ -302,6 +313,36 @@ describe('splitAgentChatWork', () => {
         const items = [thought, ran('a', 'completed'), ran('b', 'completed'), ran('c', 'running')];
         expect(ids(splitAgentChatWork(items))).toEqual({
             summarized: ['t', 'a', 'b', 'c'],
+            rows: [],
+        });
+    });
+
+    it('summarizes subagents, workflows, and background shells in order with ordinary tools', () => {
+        const items: AgentChatWorkItem[] = [
+            ran('c1', 'completed'),
+            subagent('s1', 'Task', 'running'),
+            subagent('s2', 'Agent', 'completed'),
+            subagent('s3', 'spawnAgent', 'completed'),
+            subagent('w1', 'Workflow', 'running'),
+            ran('bg-run', 'running', true),
+            ran('bg-done', 'completed', true),
+            ran('bg-fail', 'failed', true),
+        ];
+        expect(ids(splitAgentChatWork(items))).toEqual({
+            summarized: ['c1', 's1', 's2', 's3', 'w1', 'bg-run', 'bg-done', 'bg-fail'],
+            rows: [],
+        });
+    });
+
+    it('summarizes reasoning alongside a subagent or background shell', () => {
+        const withSubagent = splitAgentChatWork([thought, subagent('s1', 'Agent')]);
+        expect(ids(withSubagent)).toEqual({
+            summarized: ['t', 's1'],
+            rows: [],
+        });
+        const withShell = splitAgentChatWork([thought, ran('bg', 'completed', true)]);
+        expect(ids(withShell)).toEqual({
+            summarized: ['t', 'bg'],
             rows: [],
         });
     });

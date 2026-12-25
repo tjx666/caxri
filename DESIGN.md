@@ -1663,7 +1663,10 @@ icon (radius 2, fading in over the generic MCP glyph that holds the slot while i
 when the server has none) and reads as the tool alone in sentence case (`Web search exa`), since the
 icon already names the server; expanded, its arguments list as muted mono names beside body-font
 values, and its result wraps. Back-to-back thoughts are one row titled by the latest summary title;
-expanded, its text is the row's 12px `--muted`, bold titles included. Consecutive work collapses into one summary row. While it runs, the
+expanded, its text is the row's 12px `--muted`, bold titles included. Consecutive work, including
+subagents, workflows, and background shells, collapses into one summary row (live tasks already
+appear in the Background work section above the composer, and expanding the summary keeps each row's
+Open control and live status; delegated Session timeline records remain separate). While it runs, the
 row names the newest active action and its target ("Reading app.ts", "Running git status --short")
 and uses that tool kind's glyph. While it is still the running turn's latest work, its title keeps
 sweeping and naming the newest step between calls (`Running git status --short` after that command

@@ -11,7 +11,7 @@ import {
 } from '../agent-chat-expansion';
 import type { AgentChatTimelineEntry } from '../agent-chat-timeline';
 
-const command = (id: string): AgentChatWorkItem => ({
+const command = (id: string): Extract<AgentChatWorkItem, { type: 'command' }> => ({
     id,
     type: 'command',
     command: 'ls',
@@ -107,9 +107,23 @@ describe('agentChatRevealItemKeys', () => {
         ],
     };
 
-    it('keeps independent subagent rows directly openable after completion', () => {
-        expect(agentChatRevealItemKeys(entry, 's1', () => false)).toEqual(['turn:t1']);
-        expect(agentChatRevealItemKeys(entry, 's2', () => false)).toEqual(['turn:t1']);
+    it('opens the summary group holding a subagent or background shell inside a multi-item run', () => {
+        expect(agentChatRevealItemKeys(entry, 's1')).toEqual(['turn:t1', 'summary:c1']);
+        expect(agentChatRevealItemKeys(entry, 's2')).toEqual(['turn:t1']);
+        const withBackgroundShell: Extract<AgentChatTimelineEntry, { kind: 'turn' }> = {
+            ...entry,
+            entries: [
+                {
+                    kind: 'work',
+                    id: 'work:c1',
+                    items: [command('c1'), { ...command('bg1'), background: true }],
+                },
+            ],
+        };
+        expect(agentChatRevealItemKeys(withBackgroundShell, 'bg1')).toEqual([
+            'turn:t1',
+            'summary:c1',
+        ]);
     });
 
     it('opens no summary group for a lone call, which renders as its own row', () => {
@@ -117,10 +131,10 @@ describe('agentChatRevealItemKeys', () => {
             ...entry,
             entries: [{ kind: 'work' as const, id: 'work:c1', items: [command('c1')] }],
         };
-        expect(agentChatRevealItemKeys(lone, 'c1', () => false)).toEqual(['turn:t1']);
+        expect(agentChatRevealItemKeys(lone, 'c1')).toEqual(['turn:t1']);
     });
 
-    it('anchors a summary to the whole work run even when the first item is independent', () => {
+    it('anchors a summary to the whole work run even when the first item is separate', () => {
         const anchored = {
             ...entry,
             entries: [
@@ -131,7 +145,7 @@ describe('agentChatRevealItemKeys', () => {
                 },
             ],
         };
-        expect(agentChatRevealItemKeys(anchored, 'c1', () => false)).toEqual([
+        expect(agentChatRevealItemKeys(anchored, 'c1', (item) => item.id === 's1')).toEqual([
             'turn:t1',
             'summary:s1',
         ]);

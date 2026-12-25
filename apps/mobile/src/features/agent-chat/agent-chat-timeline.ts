@@ -255,14 +255,13 @@ function messageEntry(
 function groupEntries(
     visible: readonly AgentChatItem[],
     t: Translate,
-    taskItemIds: ReadonlySet<string>,
     isRunning: boolean,
     steerReplies: ReadonlySet<string>,
 ): AgentChatTimelineEntry[] {
     const entries: AgentChatTimelineEntry[] = [];
     let work: AgentChatWorkItem[] = [];
     const flush = (isOpen = false): void => {
-        entries.push(...agentChatWorkEntries(work, taskItemIds, isOpen, steerReplies));
+        entries.push(...agentChatWorkEntries(work, isOpen, steerReplies));
         work = [];
     };
     for (const item of visible) {
@@ -302,7 +301,6 @@ function finishedTurnEntries(
     artifacts: AgentChatTurnArtifacts | undefined,
     expandedIds: ReadonlySet<string>,
     t: Translate,
-    taskItemIds: ReadonlySet<string>,
 ): AgentChatTimelineEntry[] {
     const finalReplyId = agentChatFinalReplyId(visible);
     const parts = foldAgentChatTurn(visible, finalReplyId);
@@ -386,15 +384,14 @@ function finishedTurnEntries(
                 ),
                 ...(subagents.length > 0 && { subagents }),
             });
-            if (isExpanded)
-                entries.push(...groupEntries(part.items, t, taskItemIds, false, steerReplies));
+            if (isExpanded) entries.push(...groupEntries(part.items, t, false, steerReplies));
             continue;
         }
         if (isNeedsOutcomeRow && part.segment.closesTurn && part.item.id === finalReplyId) {
             entries.push(row(undefined, closing));
             isNeedsOutcomeRow = false;
         }
-        entries.push(...groupEntries([part.item], t, taskItemIds, false, steerReplies));
+        entries.push(...groupEntries([part.item], t, false, steerReplies));
         if (part.item.id === finalReplyId) entries.push(...artifactsEntry, ...replyActionsEntry);
     }
     if (isNeedsOutcomeRow) entries.push(row(undefined, closing));
@@ -414,14 +411,11 @@ function finishedTurnEntries(
  */
 export function buildAgentChatTimeline(
     snapshot: Pick<AgentChatSnapshot, 'activeTurnId' | 'items' | 'turns'> &
-        Partial<Pick<AgentChatSnapshot, 'truncated' | 'tasks'>>,
+        Partial<Pick<AgentChatSnapshot, 'truncated'>>,
     expandedIds: ReadonlySet<string> = new Set(),
     t: Translate = translate,
 ): AgentChatTimelineEntry[] {
     const { activeTurnId, items, turns } = snapshot;
-    const taskItemIds = new Set(
-        snapshot.tasks?.flatMap((task) => (task.itemId ? [task.itemId] : [])),
-    );
     const finished = new Map(
         turns
             .filter((turn) => turn.status !== 'running' && turn.id !== activeTurnId)
@@ -444,12 +438,10 @@ export function buildAgentChatTimeline(
                       collectAgentChatTurnArtifacts(turn.id, segment),
                       expandedIds,
                       t,
-                      taskItemIds,
                   )
                 : groupEntries(
                       visible,
                       t,
-                      taskItemIds,
                       turnId !== undefined && turnId === activeTurnId,
                       agentChatSteerReplyThoughtIds(visible),
                   )),

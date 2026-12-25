@@ -352,21 +352,18 @@ export function isAgentChatSubagentItem(item: AgentChatItem): boolean {
 }
 
 /**
- * Ordinary tools enter their summary from the first frame, so completion never moves a temporary standalone row.
- * Reasoning alone stays readable. Independently running tasks marked by `isIndependent` retain their own rows and
- * controls.
+ * All tools, including subagents, workflows, and background shells, enter their summary from the first frame, so
+ * completion never moves a temporary standalone row and live work stays in the Background work section above the
+ * composer. Reasoning alone stays readable. Special rows marked by `isSeparate` (such as Desktop delegation records)
+ * keep their own rows.
  */
 export function splitAgentChatWork(
     items: readonly AgentChatWorkItem[],
-    isIndependent: (item: AgentChatWorkItem) => boolean = () => false,
+    isSeparate: (item: AgentChatWorkItem) => boolean = () => false,
 ): {
     summarized: readonly AgentChatWorkItem[];
     rows: readonly AgentChatWorkItem[];
 } {
-    const isSeparate = (item: AgentChatWorkItem): boolean =>
-        isAgentChatSubagentItem(item) ||
-        (item.type === 'command' && item.background === true) ||
-        isIndependent(item);
     const summarized = items.filter((item) => !isSeparate(item));
     return summarized.some((item) => item.type !== 'reasoning')
         ? { summarized, rows: items.filter((item) => isSeparate(item)) }

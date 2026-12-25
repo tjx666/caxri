@@ -1078,8 +1078,9 @@ Request`, `agentChat.focusWaitingRequest`, bound to Cmd+Alt+W, unfolds it and mo
   described (Claude Code's `Bash` description) is titled by that description, and its command line
   moves into the expanded view. A row shows its duration once it reaches a second, a non-zero `Exit N`, and a
   `Background` tag for a hand-off; the expanded view ends with its exit code. Codex reports no
-  description or background state for a command, so its rows show the command line. Consecutive work collapses
-  into one summary row. While work is active, that row shows the newest running action and target
+  description or background state for a command, so its rows show the command line. Consecutive work,
+  including subagents, workflows, and background shells, collapses into one summary row (delegated
+  Session records remain separate). While work is active, that row shows the newest running action and target
   ("Reading app.ts", "Running git status --short"); after all work settles it switches to the aggregate.
   Once some work has settled, a newly running action takes over the row only after it has run for 1s
   (`agentChatWorkSummaryItems`), so a burst of brief calls keeps counting up instead of flashing each one.
@@ -1372,9 +1373,9 @@ side)`, the selected diff lines with their signs in a `diff` fence, then the com
   shared `applyAgentChatPatch`, holds those that arrive during a read, and re-reads on any break in
   the revision chain.
 - The phone renders the timeline with the shared presentation rules in `packages/protocol`, so
-  its words match Desktop's: `splitAgentChatWork` keeps running work out of summaries as live
-  rows (the present-tense verb and subject under a 2.2 s highlight sweep, the glyph kept, no
-  spinner), `summarizeAgentChatWork` names a settled group, `agentChatWorkDuration` drops a
+  its words match Desktop's: `splitAgentChatWork` folds subagents, workflows, and background shells
+  into the work summary alongside ordinary tools (keeping only reasoning-only runs as plain rows),
+  `summarizeAgentChatWork` names a settled group, `agentChatWorkDuration` drops a
   duration under a second, and `agentChatReasoningTitle` titles a thought. Failed, declined, and
   interrupted steps each keep their own glyph (`agentChatItemStatusLabel`). A command's detail
   shows its description as the title, the command highlighted as shell, its output highlighted by
