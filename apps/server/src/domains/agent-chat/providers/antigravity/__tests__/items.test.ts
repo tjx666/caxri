@@ -5,7 +5,6 @@ import { USAGE_LIMIT_CONTINUE_PROMPT } from '../../../continuation/usage-limit-c
 import type { AcpToolCall } from '../../acp/items';
 import { AcpUpdates } from '../../acp/updates';
 import {
-    antigravityCommands,
     antigravityConfigState,
     antigravityInBandError,
     antigravityMode,
@@ -15,7 +14,6 @@ import {
     antigravitySystemPromptMeta,
     antigravityUsageLimitError,
     extractAntigravityModelEfforts,
-    isAntigravityNoOpCompaction,
     isAntigravityUnknownModelIdError,
 } from '../items';
 import { antigravityToolPresentation } from '../tools';
@@ -489,75 +487,5 @@ describe('antigravityConfigState models refresh', () => {
                 efforts: ['high'],
             },
         ]);
-    });
-});
-
-describe('Antigravity ACP commands and error classification', () => {
-    it('withholds /logout and disambiguates native /goal in available commands', () => {
-        expect(
-            antigravityCommands([
-                { name: 'logout', description: 'Sign out' },
-                {
-                    name: 'goal',
-                    description: 'Run until the specified goal is completely finished.',
-                },
-                { name: 'compact', description: 'Compact' },
-            ]),
-        ).toEqual([
-            {
-                name: 'goal',
-                description: 'Run until the specified goal is completely finished.',
-                goal: true,
-            },
-            { name: 'compact', description: 'Compact' },
-        ]);
-
-        // Duplicate goal commands (custom skill alongside built-in) are not tagged as native goal.
-        expect(
-            antigravityCommands([
-                {
-                    name: 'goal',
-                    description: 'Run until the specified goal is completely finished.',
-                },
-                { name: 'goal', description: 'Custom team goal skill' },
-            ]),
-        ).toEqual([
-            { name: 'goal', description: 'Run until the specified goal is completely finished.' },
-        ]);
-    });
-
-    it('ignores retry notices, ignores backtick-quoted warnings, and detects no-op compaction', () => {
-        const message = (text: string) => ({
-            id: 'm1',
-            turnId: 't1',
-            type: 'agentMessage' as const,
-            text,
-            streaming: false,
-        });
-        expect(
-            antigravityInBandError([message('\n⚠ Model produced invalid output.\n')]),
-        ).toBeUndefined();
-        expect(
-            antigravityInBandError([
-                message('\n⚠ Model produced invalid output.\nHere is the real answer.\n'),
-            ]),
-        ).toBeUndefined();
-        expect(
-            antigravityInBandError([
-                message('\n⚠ Model produced invalid output.\n⚠ PERMISSION_DENIED (code 403): no'),
-            ]),
-        ).toBe('PERMISSION_DENIED (code 403): no');
-        expect(
-            antigravityInBandError([
-                message('Checked parser:\n⚠ `request failed (code 500)` is handled'),
-            ]),
-        ).toBeUndefined();
-        expect(
-            antigravityInBandError([
-                message('Working...\n⚠ PERMISSION_DENIED (code 403): access denied'),
-            ]),
-        ).toBe('PERMISSION_DENIED (code 403): access denied');
-        expect(isAntigravityNoOpCompaction([message('Nothing to compact.')])).toBe(true);
-        expect(isAntigravityNoOpCompaction([message('Compacted.')])).toBe(false);
     });
 });

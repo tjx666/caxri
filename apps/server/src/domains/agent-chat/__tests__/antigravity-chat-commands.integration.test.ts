@@ -187,26 +187,23 @@ describe('Antigravity ACP commands, in-band errors, and stale model recovery', (
         expect(restarted.model).toBe('gemini-fake-pro');
     });
 
-    it('fails startup when agy acp returns no models and recovers cleanly on restart', async () => {
+    it('retries once when agy acp returns no models on initial open', async () => {
         const flagDirectory = mkdtempSync(join(tmpdir(), 'caxri-agy-empty-models-'));
         try {
             vi.stubEnv(
                 'FAKE_ANTIGRAVITY_EMPTY_MODELS_ONCE_FILE',
                 join(flagDirectory, 'empty-models-once'),
             );
-            const { service, terminal, until } = await fixture({
+            const { service, terminal, until, sessionOpens } = await fixture({
                 provider: 'antigravity',
             });
-            const failed = await until((snapshot) => snapshot.status === 'failed');
-            expect(failed.failure).toMatchObject({
-                reason: 'handshake_failed',
-            });
-            expect(failed.models).toEqual([]);
-
-            await service.restart(terminal.id);
             const recovered = await until((snapshot) => snapshot.status === 'ready');
             expect(recovered.model).toBe('gemini-fake-flash');
             expect(recovered.models?.length).toBeGreaterThan(0);
+            expect((await sessionOpens()).map((open) => open.method)).toEqual([
+                'session/new',
+                'session/new',
+            ]);
 
             await service.send(terminal.id, { text: 'hello after recovery' });
             const done = await until(
@@ -217,6 +214,20 @@ describe('Antigravity ACP commands, in-band errors, and stale model recovery', (
         } finally {
             rmSync(flagDirectory, { recursive: true, force: true });
         }
+    });
+
+    it('fails startup when agy acp returns no models twice in a row', async () => {
+        vi.stubEnv('FAKE_ANTIGRAVITY_EMPTY_MODELS_ALWAYS', '1');
+        const { until, sessionOpens } = await fixture({
+            provider: 'antigravity',
+        });
+        const failed = await until((snapshot) => snapshot.status === 'failed');
+        expect(failed.failure).toMatchObject({ reason: 'handshake_failed' });
+        expect(failed.models).toEqual([]);
+        expect((await sessionOpens()).map((open) => open.method)).toEqual([
+            'session/new',
+            'session/new',
+        ]);
     });
 
     it('holds idle compaction when only the Chat model quota group is exhausted', async () => {

@@ -178,13 +178,28 @@ export function projectLiteLlmPrices(raw: unknown): Record<string, ModelPrice> {
     return prices;
 }
 
-const PROVIDER_PREFIXES = ['', 'anthropic/', 'openai/', 'xai/'];
+const PROVIDER_PREFIXES = ['', 'anthropic/', 'openai/', 'xai/', 'gemini/'];
 const DATE_SUFFIX_PATTERN = /-(?:\d{8}|\d{4}-\d{2}-\d{2})$/;
+
+/**
+ * Antigravity Orchestrator IDs and versionless Gemini display slugs mapped to their LiteLLM family IDs so billing
+ * matches the underlying planner model instead of falling back to unpriced.
+ */
+const MODEL_PRICE_ALIASES: Readonly<Record<string, string>> = {
+    'gemini-pro-orchestrator-neon': 'gemini-4-neon',
+    'gemini-pro-orchestrator': 'gemini-4-carbon',
+    'gemini-pro-orchestrator-argon': 'gemini-4-argon',
+    'gemini-pro-orchestrator-g1-pro': 'gemini-4-argon',
+    'gemini-4-hydrogen-orchestrator': 'gemini-4-hydrogen',
+    'gemini-neon': 'gemini-4-neon',
+    'gemini-carbon': 'gemini-4-carbon',
+    'gemini-hydrogen': 'gemini-4-hydrogen',
+};
 
 /**
  * Candidate price-list keys for a transcript model name, most specific first: the exact name, then with a provider
  * prefix, then without a date suffix, then dropping trailing variant segments (`grok-4.7-build` → `grok-4.7`) while at
- * least two segments remain.
+ * least two segments remain. Orchestrator and versionless Gemini aliases expand right beside each base key.
  */
 export function modelPriceCandidates(model: string): string[] {
     const bases: string[] = [model];
@@ -193,7 +208,21 @@ export function modelPriceCandidates(model: string): string[] {
     const segments = undated.split('-');
     for (let length = segments.length - 1; length >= 2; length--)
         bases.push(segments.slice(0, length).join('-'));
-    return bases.flatMap((base) => PROVIDER_PREFIXES.map((prefix) => `${prefix}${base}`));
+    const expanded: string[] = [];
+    const seen = new Set<string>();
+    const addCandidate = (candidate: string) => {
+        if (seen.has(candidate)) return;
+        seen.add(candidate);
+        expanded.push(candidate);
+    };
+    for (const base of bases) {
+        addCandidate(base);
+        const alias = Object.hasOwn(MODEL_PRICE_ALIASES, base)
+            ? MODEL_PRICE_ALIASES[base]
+            : undefined;
+        if (alias) addCandidate(alias);
+    }
+    return expanded.flatMap((base) => PROVIDER_PREFIXES.map((prefix) => `${prefix}${base}`));
 }
 
 /**

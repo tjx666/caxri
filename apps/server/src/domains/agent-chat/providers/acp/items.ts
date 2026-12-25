@@ -16,6 +16,7 @@ import {
     MAX_AGENT_CHAT_OUTPUT_LENGTH,
     MAX_AGENT_CHAT_PLAN_STEPS,
 } from '@caxri/protocol';
+import { structuredPatch } from 'diff';
 
 import {
     boundedChatModels,
@@ -164,6 +165,42 @@ export function acpToolSubject(
     return field ? clip(String(input[field]), 1_000) : undefined;
 }
 
+const MAX_ACP_STRUCTURED_DIFF_CHARS = 2 * 1024 * 1024;
+const MAX_ACP_DIFF_EDIT_LENGTH = 2_000;
+const EDIT_PERMISSION_PATH_FIELDS = [
+    'Path',
+    'TargetFile',
+    'AbsolutePath',
+    'file_path',
+    'target_file',
+    'path',
+] as const;
+
+/**
+ * Formats an ACP file update as a line-numbered unified diff when both sides fit the local diff budget, matching Claude
+ * Code's `structuredPatchDiff` shape. Falls back to `replacementDiff` when the patch exceeds the budget.
+ */
+function acpUpdateDiff(path: string, oldText: string, newText: string): string {
+    const before = oldText.replaceAll('\r\n', '\n');
+    const after = newText.replaceAll('\r\n', '\n');
+    if (before === after) return '';
+    if (before.length + after.length <= MAX_ACP_STRUCTURED_DIFF_CHARS) {
+        const patch = structuredPatch(path, path, before, after, undefined, undefined, {
+            context: 3,
+            maxEditLength: MAX_ACP_DIFF_EDIT_LENGTH,
+        });
+        if (patch && patch.hunks.length > 0) {
+            return patch.hunks
+                .flatMap((hunk) => [
+                    `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`,
+                    ...hunk.lines,
+                ])
+                .join('\n');
+        }
+    }
+    return replacementDiff(oldText, newText);
+}
+
 function diffChanges(
     content: readonly unknown[],
 ): Extract<AgentChatItem, { type: 'fileChange' }>['changes'] {
@@ -173,10 +210,11 @@ function diffChanges(
         if (!isRecord(entry) || entry.type !== 'diff' || typeof entry.path !== 'string') continue;
         if (changes.length >= MAX_AGENT_CHAT_FILE_CHANGES) break;
         const oldText = typeof entry.oldText === 'string' ? entry.oldText : undefined;
-        const full = replacementDiff(
-            oldText ?? '',
-            typeof entry.newText === 'string' ? entry.newText : '',
-        );
+        const newText = typeof entry.newText === 'string' ? entry.newText : '';
+        const full =
+            oldText === undefined
+                ? replacementDiff('', newText)
+                : acpUpdateDiff(entry.path, oldText, newText);
         const limit = Math.min(MAX_AGENT_CHAT_DIFF_LENGTH, budget);
         const diff = clip(full, limit);
         budget -= diff.length;
@@ -285,12 +323,19 @@ export function mapAcpPermission(
     }
     const changes = diffChanges(call.content);
     const paths = changes.flatMap(({ path }) => (path ? [path] : []));
-    if (call.kind === 'edit' || changes.length > 0)
+    if (call.kind === 'edit' || changes.length > 0) {
+        if (paths.length === 0) {
+            const fallbackPath = EDIT_PERMISSION_PATH_FIELDS.map((field) =>
+                stringField(call.rawInput[field]),
+            ).find((value): value is string => value !== undefined);
+            if (fallbackPath) paths.push(clip(fallbackPath, 4_096));
+        }
         return {
             ...base,
             kind: 'fileChange',
             ...(paths.length > 0 && { paths }),
         };
+    }
     const { name, subject } = presentation.nameAndSubject(call);
     return {
         ...base,

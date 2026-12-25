@@ -322,7 +322,7 @@ const CONTEXT_QUOTA_FALSE_POSITIVE = /\bcontext\s+(?:window|limit|length)\b/iu;
 const CREDITS_EXHAUSTED =
     /ai credits balance(?: is too low)?|credits balance is too low|prepaid balance is insufficient/iu;
 const QUOTA_EXHAUSTED =
-    /exhausted your quota|exhausted your capacity|quota exhausted|quota reached|third-party usage limit reached|usage limit reached|out of quota|resource_exhausted/iu;
+    /exhausted your quota|exhausted your capacity|quota exhausted|quota reached|(?:5-hour|weekly|third-party|quota)\s+(?:third-party\s+)?(?:(?:usage|quota)\s+)?limit reached|usage limit has been reached|usage limit reached|out of quota|resource_exhausted/iu;
 
 /**
  * The used-up limit a failed prompt reports when Antigravity refuses the turn on a used-up quota or exhausted prepaid
@@ -350,7 +350,7 @@ const SOLE_WARNING_LINE = /^⚠\u{FE0F}?\s+(\S[\s\S]*)$/u;
  */
 const RETRY_WARNING_NOTICE = /^model produced invalid output\.?$/iu;
 const FATAL_IN_BAND_ERROR =
-    /\bNOT_FOUND\b.+\b404\b|Requested entity was not found|agent executor error:|failed to construct executor:|unknown model key|model not found|Unknown model ID:|plan model not specified|network issue connecting to the server|unavailable \(code 503\)|internal error|request failed \(code [45]\d\d\)|request failed with (?:status|empty body)|(?:PERMISSION_DENIED|INVALID_ARGUMENT|DEADLINE_EXCEEDED|FAILED_PRECONDITION)\s*\(code [45]\d\d\)|corrupted thought signature|stream was interrupted/iu;
+    /\bNOT_FOUND\b.+\b404\b|Requested entity was not found|agent executor error:|failed to construct executor:|unknown model key|model not found|Unknown model ID:|plan model not specified|model is (?:not available|unavailable)|network issue connecting to the server|stream idle timeout|mediaresolve: request inline media budget exceeded|Unable to process input: the file or media data is empty, corrupted, or malformed|unavailable \(code 503\)|internal error|request failed \(code [45]\d\d\)|request failed with (?:status|empty body)|(?:\b(?:CANCELLED|UNKNOWN|INVALID_ARGUMENT|DEADLINE_EXCEEDED|NOT_FOUND|ALREADY_EXISTS|PERMISSION_DENIED|RESOURCE_EXHAUSTED|FAILED_PRECONDITION|ABORTED|OUT_OF_RANGE|UNIMPLEMENTED|INTERNAL|UNAVAILABLE|DATA_LOSS|UNAUTHENTICATED)|\b[45]\d\d)\s*\(code (?:[45]\d\d|[1-9]|1[0-6])\)|corrupted thought signature|stream was interrupted/iu;
 
 /**
  * Whether a completed `/compact` turn was a no-op (`Nothing to compact`), so existing context usage stays intact

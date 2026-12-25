@@ -11,7 +11,7 @@ authentication; Caxri does not install `agy` or call a Gemini API. When resolvin
 Caxri skips the Antigravity Desktop/IDE launcher inside `Antigravity.app` so it finds the
 standalone CLI instead. Managed `agy` spawns set `AGY_CLI_DISABLE_AUTO_UPDATE=true` (and helper
 probes also set `NO_BROWSER=true`) so background self-updates or OAuth popups cannot interrupt a
-running Session or corrupt JSON output. The verified baseline is `agy` 1.4.11 (Terminal) and 1.6.1
+running Session or corrupt JSON output. The verified baseline is `agy` 1.4.11 (Terminal) and 1.6.4
 (Chat) on macOS arm64.
 
 ## Terminal launch
@@ -20,8 +20,9 @@ The default argument is `--dangerously-skip-permissions`. Caxri owns conversatio
 interactive terminal, so Initial arguments that pick a conversation or leave the TUI (`--`,
 `--conversation` and its 1.5.16 aliases `--resume`/`-r`, `--continue`/`-c`, `--print`/`-p`,
 `--prompt`, `--prompt-interactive`/`-i`, `--output-format`, `--input-format`) are rejected before
-spawning, and so is `--remote-agent`, whose conversation runs remotely and leaves no local
-conversation database to restore. An initial prompt is passed as
+spawning, and so are `--remote-agent`, whose conversation runs remotely and leaves no local
+conversation database to restore, and `--hub`/`--hub-port` (`agy` 1.6.0), which serve a local Web UI
+instead of the interactive TUI. An initial prompt is passed as
 `-i <prompt>`, which keeps the TUI open.
 
 Unlike Claude Code and Grok Build, `agy` accepts no client-chosen conversation id: a new Terminal
@@ -112,9 +113,14 @@ structural probe. A layout change degrades to missing values, never a throw.
 - **Usage**: one `gen_metadata` row is one billed model call, keyed by conversation id and row index.
   `input` excludes cache reads, which are counted separately, and `output` already includes thinking
   tokens. A running `agy` appends to the write-ahead log, so the change stamp covers the database and
-  its `-wal` file, and each refresh re-reads the whole conversation. Cost uses the Gemini API list price of
-  the model family (`gemini-3.8-flash-n` prices as `gemini-3.8-flash`), which the bundled price
-  snapshot includes for offline use.
+  its `-wal` file, and each refresh re-reads the whole conversation. Protobuf decoding skips unread
+  fields via static field whitelists (`protobuf-wire.ts`) to avoid allocating views over large
+  blobs during usage and throughput scans. When `response_model` (field 19) is empty, usage falls
+  back to normalizing `model_display_name` (field 21, e.g. `"Gemini Neon (High)"` to
+  `"gemini-neon"`). Cost uses the Gemini API list price of the model family (`gemini/` LiteLLM
+  prefix, `gemini-3.8-flash-n` pricing as `gemini-3.8-flash`, and Orchestrator/versionless Gemini
+  aliases mapping to their underlying family IDs), which the bundled price snapshot includes for
+  offline use.
 
 The Bot handover's external conversation list does not include Antigravity yet.
 
@@ -133,16 +139,18 @@ The metadata probe reads the bound conversation's `title` from
 itself; the same row's `preview` holds the raw first prompt and is never read. An unbound Terminal
 reads no title, and a missing or invalid value leaves the current title untouched.
 
-`agy` writes that title in English Title Case whatever the conversation language, so Caxri names
-the Session itself (`capabilities.titleSuggestion` is `true`), in the conversation's language as for
-Claude Code and Codex. Naming context comes from the conversation database's visible messages, not a
-transcript file. Because `agy` has no rename command (`nativeRename` is `false`), the title stays in
-Caxri: automatic naming writes the Session title and its completed naming state directly, and that
-state keeps a later probe's `agy` title from replacing it. Before naming completes, the probe's title
-still shows.
+`agy` writes local titles in English Title Case on older releases (improved to sentence case in
+the user's language in `agy` 1.6.3), and has no rename command (`nativeRename` is `false`). Caxri
+keeps generating titles itself (`capabilities.titleSuggestion` is `true`) so Session naming stays
+consistent across CLI versions and matches Claude Code and Codex. Naming context comes from the
+conversation database's visible messages, not a transcript file. The title stays in Caxri: automatic
+naming writes the Session title and its completed naming state directly, and that state keeps a
+later probe's `agy` title from replacing it. Before naming completes, the probe's title still shows.
 
 Generation needs `agy` 1.5.24 or later. Each call runs `agy` headless
-(`--input-format stream-json --output-format stream-json`) on `gemini-helium-low` from a throwaway
+(`--input-format stream-json --output-format stream-json`, plus `--no-server` on `agy` 1.6.0+ so a
+user's `Shared Server` setting cannot route the run into a daemon with their hooks and MCP servers
+loaded) on `gemini-helium-low` from a throwaway
 `caxri-antigravity-text-*` folder under the system temporary directory, inside the low-cost sandbox
 that hides the Project, the global `GEMINI.md` and `AGENTS.md`, and `config/hooks.json` and
 `config/mcp_config.json`, so the user's hooks (Caxri's own Session hooks included) and MCP servers
@@ -156,10 +164,10 @@ conversations never match.
 ## Chat
 
 A Chat runs `agy acp` and speaks ACP v1 through the shared ACP client; [Agent Chat](agent-chat.md#acp-mapping)
-owns the provider-neutral mapping. Initial arguments are filtered rather than appended: `--sandbox`
-and `--add-dir` pass through, `--dangerously-skip-permissions` selects full access, and everything
-else is dropped because `agy acp` has no model flag. `--model` and `--effort` (an Agent delegation
-binding's selection, or the user's own launch arguments) are applied after start through
+owns the provider-neutral mapping. Initial arguments are filtered rather than appended: `--agent`,
+`--sandbox`, and `--add-dir` pass through, `--dangerously-skip-permissions` selects full access, and
+everything else is dropped because `agy acp` has no model flag. `--model` and `--effort` (an Agent
+delegation binding's selection, or the user's own launch arguments) are applied after start through
 `session/set_config_option`, layered over the global default and under the Chat's own picker choice;
 see the model bullets below.
 
@@ -196,7 +204,8 @@ names an older release, which has no ACP server to answer it.
   `agent_chat.choice_applied` with `trigger: launch` when the launch named a choice. When `session/set_config_option`
   rejects a model switch on an idle process with `Unknown model ID` (excluding internal
   `MODEL_PLACEHOLDER_*` enums), Caxri recycles the idle `agy acp` process once and retries the
-  switch.
+  switch. If `session/new` or `session/load` opens with no models at all, Caxri recycles the idle
+  process once before failing startup as `handshake_failed`.
 - `/logout` is withheld from `available_commands_update` so a Chat command cannot wipe the shared
   machine-wide login. `/goal` is marked as Antigravity's native goal command (`goal: true`) only
   when `agy acp` advertises a single unambiguous built-in `goal` command. Starting `/goal
@@ -206,21 +215,26 @@ names an older release, which has no ACP server to answer it.
   token total; Caxri suppresses `usage_update` frames during compaction and clears the stale context
   reading when compaction finishes, unless `agy` replies "Nothing to compact" (in which case the
   current context reading stays intact).
-- `agy acp` (1.5.20+) can frame fatal turn errors (404, 4xx/5xx RPC failures, network issues,
-  executor errors, unknown model key, quota) as a plain `agent_message_chunk` (`\n⚠ <error>\n`)
-  while still resolving `session/prompt` with `end_turn` (or `refusal`). Caxri promotes a sole
-  warning reply (excluding `agy`'s automatic retry chunk `⚠ Model produced invalid output.`) or a
-  trailing fatal/quota warning after partial text to a failed turn, and runs the quota handler when
-  it matches a usage-limit message.
-- Tool calls carry Antigravity's own tool name (`view_file`, `run_command`, `call_mcp_tool`,
-  `mcp_*`, Swarm tools, ...) and PascalCase input; `providers/antigravity/tools.ts` maps them to
-  the names every Chat surface uses, marks `run_command` failed when `rawOutput.exitCode` (or
-  `Command exited with code N`) is non-zero even though `agy` settles it as `completed`, projects
-  `update_steps` calls onto `snapshot.plan` instead of noisy tool rows, and filters out forwarded
-  child tool calls (`<child-uuid>:<call-id>` emitted by `agy` 1.5.21+) since `AntigravityTasks`
-  tracks subagents and Swarms separately (forwarded child permission requests still surface to the
-  user). A rejected command goes back to `in_progress`, so only
-  the Chat's record of the user's answer marks it declined.
+- `agy acp` (1.5.20+) can frame fatal turn errors (404, 4xx/5xx RPC or numeric HTTP status
+  failures, network issues, stream idle timeouts, inline media budget or invalid media errors,
+  unavailable-model errors, executor errors, unknown model key, quota) as a plain
+  `agent_message_chunk` (`\n⚠ <error>\n`) while still resolving `session/prompt` with `end_turn`
+  (or `refusal`). Caxri promotes a sole warning reply (excluding `agy`'s automatic retry chunk
+  `⚠ Model produced invalid output.`) or a trailing fatal/quota warning after partial text to a
+  failed turn, and runs the quota handler when it matches a usage-limit message.
+- Tool calls carry Antigravity's own tool name (`view_file`, `run_command`, `exit_plan_mode`,
+  `generate_image`, `call_mcp_tool`, `mcp_*`, Swarm tools, ...) and PascalCase input;
+  `providers/antigravity/tools.ts` maps them to the names every Chat surface uses (including
+  `ScriptPath` and `Description` subject fallbacks), marks `run_command` failed when
+  `rawOutput.exitCode` (or `Command exited with code N`) is non-zero even though `agy` settles it
+  as `completed`, projects `update_steps` calls onto `snapshot.plan` instead of noisy tool rows,
+  and filters out forwarded child tool calls (`<child-uuid>:<call-id>` emitted by `agy` 1.5.21+)
+  since `AntigravityTasks` tracks subagents and Swarms separately (forwarded child permission
+  requests still surface to the user). File updates produce compact line-numbered unified diffs
+  via `structuredPatch` (falling back to `replacementDiff` past the diff budget) with CRLF
+  normalization, and edit approval cards fall back to `rawInput` path fields when diff content
+  has not arrived yet. A rejected command goes back to `in_progress`, so only the Chat's record of
+  the user's answer marks it declined.
 - Context usage is the latest `usage_update` (`used` of `size` tokens), applied as it arrives and
   after a `session/load` replay; without one it falls back to the prompt result's
   `usage.totalTokens`. When `AGY_CLI_AUTO_COMPACT_OVERRIDE` is set in the launched environment
@@ -298,20 +312,24 @@ prompt, so every reading would start a billed turn and save a `/usage` conversat
 1.5.28). Its answer groups models that share
 a quota (`Gemini Models`, `Claude and GPT models`), each with `5h`, `weekly`, or `monthly`
 buckets and the fraction left. `providers/antigravity/usage-command.ts` maps each enabled bucket to
-a usage-limit window with its `group` (`Gemini`, `Claude & GPT`); the status bar names the group
-and shows only the groups the conversation's models belong to, and `usageLimitedUntil` treats the
-account as limited only while every group is used up.
+a usage-limit window with its `group` (`Gemini`, `Claude & GPT`), keeping the shortest windows
+across model groups before applying the four-window cap (while preserving group order
+shortest-first, `5h` before `weekly`) and clamping fractions above 1 to 0% used; the status bar
+names the group and shows only the groups the conversation's
+models belong to, and `usageLimitedUntil` treats the account as limited only while every group is
+used up.
 
 A running Chat reads it at most once a minute when the status bar asks (`AntigravityPlanLimits`),
 or at its next tool call while a turn runs, and afresh after a turn fails on the quota. Every
 reading also reaches the usage guards, which keep a 5-hour guard per model group (see
 [Switching quota groups](#switching-quota-groups)). An Antigravity Terminal without a running Chat (a PTY
 `agy`, or a stopped Chat) still shows the limits: one shared reader runs the same command at most
-once a minute, without starting a Chat (`providers/antigravity/standing-plan-limits.ts`). The same
-command answers the sign-in marker: a signed-out CLI prints no JSON, only
-`Error: Please sign in to view account usage.` on stderr, and exits 1 rather than waiting for a
-pasted code, because the command runs with stdin closed. A signed-out Antigravity row in the
-new-Agent menus offers "Sign in…", which types `agy login` (`agy` 1.5.28 or later) into a new Shell
+once a minute, without starting a Chat (`providers/antigravity/standing-plan-limits.ts`). Sign-in
+status for the new-Agent menus uses `agy login --status` (`agy` 1.5.28 or later, with
+`ANTIGRAVITY_HELPER_ENVIRONMENT`), a local check that handles both Google OAuth and
+`GEMINI_API_KEY` without a remote quota round trip (exit 0 signed in; exit 1 with `not signed in`
+signed out). `readVersion` also passes `ANTIGRAVITY_HELPER_ENVIRONMENT` for `agy`. A signed-out
+Antigravity row in the new-Agent menus offers "Sign in…", which types `agy login` into a new Shell
 Terminal; it opens the browser sign-in and exits.
 
 ## Switching quota groups

@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+    ANTIGRAVITY_LOGIN_STATUS_ARGUMENTS,
     createAgentSignInProbe,
-    parseAntigravityUsageStatus,
+    parseAntigravityLoginStatus,
     parseClaudeAuthStatus,
     parseCodexLoginStatus,
 } from '../sign-in-status';
@@ -43,37 +44,44 @@ describe('sign-in status parsing', () => {
     });
 });
 
-describe('parseAntigravityUsageStatus', () => {
-    it('reads a signed-out agy usage from its stderr', () => {
+describe('parseAntigravityLoginStatus', () => {
+    it('reads signed-in Google OAuth and GEMINI_API_KEY sessions from exit code 0', () => {
         expect(
-            parseAntigravityUsageStatus({
-                exitCode: 1,
-                stderr: 'Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.',
-                stdout: '',
-            }),
-        ).toBe('signedOut');
-    });
-
-    it('reads the /usage answer: success is signed in, an authentication error signed out', () => {
-        expect(
-            parseAntigravityUsageStatus({
+            parseAntigravityLoginStatus({
                 exitCode: 0,
-                stdout: '{"status":"SUCCESS","command":{"data":{"groups":[]}}}',
+                stdout: 'Signed in as user@example.com (Google OAuth).\n',
             }),
         ).toBe('signedIn');
         expect(
-            parseAntigravityUsageStatus({
+            parseAntigravityLoginStatus({
+                exitCode: 0,
+                stdout: 'Signed in via Gemini API key (GEMINI_API_KEY).\n',
+            }),
+        ).toBe('signedIn');
+    });
+
+    it('reads signed-out status only when exit code is 1 and output says not signed in', () => {
+        expect(
+            parseAntigravityLoginStatus({
                 exitCode: 1,
-                stdout: '{"status":"ERROR","error":"authentication failed or timed out"}',
+                stderr: "Error: not signed in; run 'agy login' to sign in\n",
+                stdout: '',
             }),
         ).toBe('signedOut');
         expect(
-            parseAntigravityUsageStatus({
+            parseAntigravityLoginStatus({
                 exitCode: 1,
-                stdout: '{"status":"ERROR","error":"network"}',
+                stdout: 'Error: not signed in\n',
+            }),
+        ).toBe('signedOut');
+        expect(
+            parseAntigravityLoginStatus({
+                exitCode: 1,
+                stderr: 'Error: unknown subcommand "login"\n',
+                stdout: '',
             }),
         ).toBe('unknown');
-        expect(parseAntigravityUsageStatus({ exitCode: undefined, stdout: '' })).toBe('unknown');
+        expect(parseAntigravityLoginStatus({ exitCode: undefined, stdout: '' })).toBe('unknown');
     });
 });
 
@@ -92,15 +100,22 @@ describe('createAgentSignInProbe', () => {
         await expect(probe.read('claude', '/bin/claude')).resolves.toBe('signedOut');
         await expect(probe.read('claude', '/bin/claude')).resolves.toBe('signedOut');
         await expect(probe.read('codex', '/bin/codex')).resolves.toBe('signedIn');
+        await expect(probe.read('antigravity', '/bin/agy')).resolves.toBe('signedIn');
         await expect(probe.read('grok', '/bin/grok')).resolves.toBe('unknown');
         expect(run.mock.calls).toEqual([
-            ['/bin/claude', ['auth', 'status', '--json'], 8_000],
-            ['/bin/codex', ['login', 'status'], 8_000],
+            ['/bin/claude', ['auth', 'status', '--json'], 8_000, undefined],
+            ['/bin/codex', ['login', 'status'], 8_000, undefined],
+            [
+                '/bin/agy',
+                ANTIGRAVITY_LOGIN_STATUS_ARGUMENTS,
+                8_000,
+                { AGY_CLI_DISABLE_AUTO_UPDATE: 'true', NO_BROWSER: 'true' },
+            ],
         ]);
 
         time = 120_000;
         await probe.read('claude', '/bin/claude');
-        expect(run).toHaveBeenCalledTimes(3);
+        expect(run).toHaveBeenCalledTimes(4);
     });
 
     it('answers a repeat read from the last answer at once while a stale one refreshes behind it', async () => {

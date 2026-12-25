@@ -28,6 +28,8 @@ const ANTIGRAVITY_TOOL_NAMES: Readonly<Record<string, string>> = {
     search_web: 'WebSearch',
     read_url_content: 'WebFetch',
     ask_question: 'AskUserQuestion',
+    exit_plan_mode: 'ExitPlanMode',
+    generate_image: 'ImageGeneration',
     manage_task: 'Task',
     invoke_subagent: 'Agent',
     start_subagent: 'Agent',
@@ -56,6 +58,8 @@ const ANTIGRAVITY_SUBJECT_FIELDS = [
     'Role',
     'TaskId',
     'Action',
+    'ScriptPath',
+    'Description',
     'toolSummary',
     'toolAction',
 ] as const;

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { CaxriError } from '@caxri/protocol';
+import { coerce, gte } from 'semver';
 
 import type { AgentEnvironment, AgentProviderLowCostGenerationContext } from '../../contract';
 import { prepareLowCostSandbox } from '../../low-cost-sandbox';
@@ -16,6 +17,12 @@ import { ANTIGRAVITY_HELPER_ENVIRONMENT } from './usage-command';
  * conversation with `conversations clean <id>` without racing its executor. Verified against `agy` 1.5.24.
  */
 const ANTIGRAVITY_LOW_COST_GENERATION_MINIMUM_VERSION = '1.5.24';
+
+/**
+ * `agy` 1.6.0 added the shared local CLI server (`Shared Server` in `settings.json`). Passing `--no-server` keeps a
+ * sandboxed helper run embedded so it cannot attach to a daemon with the user's hooks and MCP servers loaded.
+ */
+const ANTIGRAVITY_NO_SERVER_MINIMUM_VERSION = '1.6.0';
 
 /**
  * Billed against the account's Gemini quota group, so naming never draws on the `Claude & GPT` group a Session may be
@@ -151,10 +158,16 @@ export async function generateAntigravityLowCostText(
             isolatedDirectory,
             instructionNames: ANTIGRAVITY_DENIED_CONFIG_FILES,
         });
+        const parsedVersion = coerce(context.version);
+        const serverIsolationArguments =
+            parsedVersion && gte(parsedVersion, ANTIGRAVITY_NO_SERVER_MINIMUM_VERSION)
+                ? ['--no-server']
+                : [];
         const stdout = await runAgentTextCommand({
             arguments: [
                 ...sandbox.arguments,
                 context.executable,
+                ...serverIsolationArguments,
                 '--input-format',
                 'stream-json',
                 '--output-format',

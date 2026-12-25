@@ -136,6 +136,7 @@ process.stdin.on('end', () => {
                 'gemini-helium-low',
             ]),
         );
+        expect(run.argv).not.toContain('--no-server');
         expect(run.argv[run.argv.indexOf('--model') + 1]).toBe('gemini-helium-low');
         expect(run.argv.join(' ')).not.toContain('session title fixture');
         const message = JSON.parse(run.input) as { event: string; message: { content: string } };
@@ -154,6 +155,22 @@ process.stdin.on('end', () => {
             '--yes',
             LEFTOVER_ID,
         ]);
+
+        // agy 1.6.0+ passes --no-server so a user's Shared Server setting cannot host a sandboxed title run.
+        await expect(
+            antigravityProvider.generateTitle?.({
+                cwd: project,
+                environment,
+                executable,
+                prompt: 'session title fixture',
+                version: '1.6.0',
+            }),
+        ).resolves.toBe('会话标题生成');
+        const modernRun = JSON.parse(await readFile(record, 'utf8')) as { argv: string[] };
+        expect(modernRun.argv).toContain('--no-server');
+        expect(modernRun.argv.indexOf('--no-server')).toBeLessThan(
+            modernRun.argv.indexOf('--input-format'),
+        );
     });
 
     it('refuses an agy that cannot report or delete its headless conversation', async () => {

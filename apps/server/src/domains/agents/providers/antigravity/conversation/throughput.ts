@@ -37,6 +37,23 @@ const ChatModel = {
 } as const;
 const ModelUsage = { output: 3 } as const;
 
+const STEP_META_FIELDS = new Set<number>([
+    StepMetadata.createdAt,
+    StepMetadata.finishedGeneratingAt,
+    StepMetadata.completedAt,
+]);
+const GEN_META_FIELDS = new Set<number>([
+    GeneratorMetadata.chatModel,
+    GeneratorMetadata.stepIndices,
+]);
+const CHAT_MODEL_FIELDS = new Set<number>([
+    ChatModel.usage,
+    ChatModel.timeToFirstToken,
+    ChatModel.streamingDuration,
+    ChatModel.responseModel,
+]);
+const USAGE_FIELDS = new Set<number>([ModelUsage.output]);
+
 /**
  * One model call's timing and output token count for throughput measurement. `durationMs` includes time to first token
  * and excludes tool execution, matching the Claude and Codex transcript contract.
@@ -81,7 +98,7 @@ function isSameStamp(a: AntigravityConversationStamp, b: AntigravityConversation
 }
 
 function readStepTiming(metadataBlob: unknown): StepTiming {
-    const metadata = decodeWireFields(blob(metadataBlob));
+    const metadata = decodeWireFields(blob(metadataBlob), STEP_META_FIELDS);
     const createdAt = wireTimestampMs(wireMessage(metadata, StepMetadata.createdAt));
     const finishedGeneratingAt = wireTimestampMs(
         wireMessage(metadata, StepMetadata.finishedGeneratingAt),
@@ -130,9 +147,9 @@ function readAntigravityConversationThroughput(
             .all() as Array<{ idx: number; data: unknown }>;
         const generations: AntigravityThroughputGeneration[] = [];
         for (const row of rows) {
-            const fields = decodeWireFields(blob(row.data));
-            const chatModel = wireMessage(fields, GeneratorMetadata.chatModel);
-            const usage = chatModel && wireMessage(chatModel, ChatModel.usage);
+            const fields = decodeWireFields(blob(row.data), GEN_META_FIELDS);
+            const chatModel = wireMessage(fields, GeneratorMetadata.chatModel, CHAT_MODEL_FIELDS);
+            const usage = chatModel && wireMessage(chatModel, ChatModel.usage, USAGE_FIELDS);
             if (!usage) continue;
             const stepIndex = wireRepeatedVarint(fields, GeneratorMetadata.stepIndices).at(0);
             const stepTiming = stepIndex === undefined ? undefined : stepTimings.get(stepIndex);

@@ -266,7 +266,7 @@ const ANTIGRAVITY_CHOICE_OPTIONS = new Map<string, 'effort' | 'model'>([
 ]);
 
 /**
- * Translates the Antigravity launch settings the user configured for the TUI into `agy acp` arguments: only
+ * Translates the Antigravity launch settings the user configured for the TUI into `agy acp` arguments: only `--agent`,
  * `--add-dir`, `--sandbox`, and the autonomy flag carry over, because `agy acp` takes no model, mode, or prompt
  * options. `isAutonomous` reports the autonomy flag separately so the Chat's permission level can replace it, and
  * `choice` reports `--model` and `--effort` (a delegation binding's selection, or the user's own TUI arguments) so the
@@ -286,13 +286,16 @@ export function antigravityChatSettings(launch: AgentLaunchSettings): {
         const equals = argument.indexOf('=');
         const name = argument.startsWith('--') && equals > 0 ? argument.slice(0, equals) : argument;
         const choiceKey = ANTIGRAVITY_CHOICE_OPTIONS.get(name);
-        const isKeptFlag = argument === '--sandbox' || argument.startsWith('--add-dir=');
+        const isKeptFlag =
+            argument === '--sandbox' ||
+            argument.startsWith('--add-dir=') ||
+            argument.startsWith('--agent=');
         if (argument === ANTIGRAVITY_SKIP_PERMISSIONS) isAutonomous = true;
         else if (choiceKey) {
             const value = name === argument ? arguments_.at(++index) : argument.slice(equals + 1);
             if (value) choice[choiceKey] = value;
         } else if (isKeptFlag) kept.push(argument);
-        else if (argument === '--add-dir') {
+        else if (argument === '--add-dir' || argument === '--agent') {
             const value = arguments_.at(++index);
             if (value !== undefined) kept.push(argument, value);
         }

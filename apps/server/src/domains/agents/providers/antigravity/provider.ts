@@ -20,7 +20,8 @@ import { readAntigravityState } from './state';
  * Arguments that would let the user's launch settings pick another conversation or leave the interactive TUI, which
  * Caxri owns: identity comes from hooks and `--conversation`, and the PTY must stay interactive. `-r` and `--resume`
  * are `agy` 1.5.16's aliases for `--conversation`. `--remote-agent` runs the conversation on a remote agent, so no
- * local conversation database exists to restore, search, or bill.
+ * local conversation database exists to restore, search, or bill. `--hub` and `--hub-port` (`agy` 1.6.0) serve a local
+ * Web UI instead of the interactive terminal UI.
  */
 const CONFLICTING_ARGUMENTS = new Set([
     '--',
@@ -28,6 +29,8 @@ const CONFLICTING_ARGUMENTS = new Set([
     '-r',
     '--resume',
     '--remote-agent',
+    '--hub',
+    '--hub-port',
     '--continue',
     '-c',
     '--print',

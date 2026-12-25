@@ -220,19 +220,26 @@ describe('cache rewrite estimates', () => {
     });
 
     it('prices an Antigravity response by its Gemini family from the bundled list', () => {
+        const inputOnly = {
+            input: 1_000_000,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            cacheWrite1h: 0,
+            reasoning: 0,
+        };
         // `agy` reports a serving variant (`-n`) the price list does not name.
-        expect(
-            estimateResponseUsd(
-                {
-                    input: 1_000_000,
-                    output: 0,
-                    cacheRead: 0,
-                    cacheWrite: 0,
-                    cacheWrite1h: 0,
-                    reasoning: 0,
-                },
-                'gemini-3.8-flash-n',
-            ),
-        ).toBeGreaterThan(0);
+        expect(estimateResponseUsd(inputOnly, 'gemini-3.8-flash-n')).toBeGreaterThan(0);
+        // Gemini 4, Helium, Orchestrator, and versionless display slugs resolve via `gemini/` and aliases.
+        for (const model of [
+            'gemini-4-neon',
+            'gemini-4-neon-b',
+            'gemini-helium-low',
+            'gemini-pro-orchestrator-neon',
+            'gemini-pro-orchestrator',
+            'gemini-neon-high',
+        ]) {
+            expect(estimateResponseUsd(inputOnly, model), model).toBeGreaterThan(0);
+        }
     });
 });

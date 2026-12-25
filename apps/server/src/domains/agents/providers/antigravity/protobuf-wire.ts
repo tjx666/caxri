@@ -32,15 +32,19 @@ function readVarint(buffer: Uint8Array, start: number): [number, number] | undef
 }
 
 /**
- * Decodes one message's top-level fields. A truncated or malformed buffer yields the fields before the fault, so a
- * record Antigravity wrote with a newer layout degrades to missing values instead of throwing.
+ * Decodes one message's top-level fields. When `wanted` is provided, unread field numbers are validated and skipped
+ * without allocating a `WireField` object or subarray view. A truncated or malformed buffer yields the fields before
+ * the fault, so a record Antigravity wrote with a newer layout degrades to missing values instead of throwing.
  */
-export function decodeWireFields(buffer: Uint8Array | null | undefined): WireField[] {
+export function decodeWireFields(
+    buffer: Uint8Array | null | undefined,
+    wanted?: ReadonlySet<number>,
+): WireField[] {
     const fields: WireField[] = [];
     if (!buffer) return fields;
     let offset = 0;
     while (offset < buffer.length) {
-        const decoded = decodeField(buffer, offset);
+        const decoded = decodeField(buffer, offset, wanted);
         if (!decoded) break;
         if (decoded.field) fields.push(decoded.field);
         offset = decoded.next;
@@ -51,36 +55,54 @@ export function decodeWireFields(buffer: Uint8Array | null | undefined): WireFie
 function decodeField(
     buffer: Uint8Array,
     offset: number,
+    wanted?: ReadonlySet<number>,
 ): { field?: WireField; next: number } | undefined {
     const tag = readVarint(buffer, offset);
     if (!tag) return;
     const [key, afterTag] = tag;
     const number = Math.floor(key / 8);
     if (number === 0) return;
+    const isWanted = wanted === undefined || wanted.has(number);
     switch (key % 8) {
         case WIRE_VARINT: {
             const value = readVarint(buffer, afterTag);
-            return value && { field: { number, varint: value[0] }, next: value[1] };
+            return (
+                value && {
+                    ...(isWanted && { field: { number, varint: value[0] } }),
+                    next: value[1],
+                }
+            );
         }
         case WIRE_LENGTH: {
             const length = readVarint(buffer, afterTag);
             const end = length && length[1] + length[0];
             if (!length || !end || end > buffer.length) return;
-            return { field: { number, bytes: buffer.subarray(length[1], end) }, next: end };
+            return {
+                ...(isWanted && {
+                    field: { number, bytes: buffer.subarray(length[1], end) },
+                }),
+                next: end,
+            };
         }
         case WIRE_FIXED64:
         case WIRE_FIXED32: {
             const next = afterTag + (key % 8 === WIRE_FIXED64 ? 8 : 4);
-            return next > buffer.length ? undefined : { field: { number }, next };
+            return next > buffer.length
+                ? undefined
+                : { ...(isWanted && { field: { number } }), next };
         }
         default:
             return undefined;
     }
 }
 
-export function wireMessage(fields: readonly WireField[], number: number): WireField[] | undefined {
+export function wireMessage(
+    fields: readonly WireField[],
+    number: number,
+    wanted?: ReadonlySet<number>,
+): WireField[] | undefined {
     const field = fields.find((candidate) => candidate.number === number && candidate.bytes);
-    return field ? decodeWireFields(field.bytes) : undefined;
+    return field ? decodeWireFields(field.bytes, wanted) : undefined;
 }
 
 export function wireString(fields: readonly WireField[] | undefined, number: number): string {

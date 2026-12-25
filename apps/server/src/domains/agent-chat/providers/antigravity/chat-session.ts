@@ -96,6 +96,17 @@ class AntigravityChatSession extends AcpChatSession {
     private hasRecycledForStaleModel = false;
 
     /**
+     * Bounds automatic retry when `agy acp` opens with an empty model catalog to one idle recycle per session.
+     */
+    private hasRetriedEmptyModels = false;
+
+    /**
+     * Tracks whether the most recent `session/new` or `session/load` result reported a model or model list, avoiding
+     * false negatives from a persisted `snapshot.model` when a resumed or restarted Chat opens empty.
+     */
+    private openedHasModels = false;
+
+    /**
      * Per-model thinking levels parsed from `session/new` or `session/load`'s `models.availableModels`, so models that
      * support different effort sets keep their own levels regardless of which model is currently active.
      */
@@ -308,11 +319,15 @@ class AntigravityChatSession extends AcpChatSession {
      * permission names is set on every open.
      */
     protected async onOpened(outcome: 'resumed' | 'started'): Promise<void> {
-        const snapshot = this.options.read();
         // When `agy acp` fails to fetch its model catalog during `session/new` or `session/load` (for example during
         // a brief network outage), it still answers with empty `configOptions`, leaving the session unable to run any
-        // prompt (`plan model not specified`). Fail startup so the broken process is closed and the user can retry.
-        if (!snapshot.model && (snapshot.models?.length ?? 0) === 0) {
+        // prompt (`plan model not specified`). Recycle the idle process once before failing startup.
+        if (!this.openedHasModels) {
+            if (!this.hasRetriedEmptyModels && !this.activeTurn) {
+                this.hasRetriedEmptyModels = true;
+                await this.recycleIdleProcess();
+                return;
+            }
             throw new AgentChatStartError(
                 'handshake_failed',
                 'Antigravity did not load any models; check your network connection and sign-in status, then retry.',
@@ -372,12 +387,15 @@ class AntigravityChatSession extends AcpChatSession {
         const extracted = extractAntigravityModelEfforts(opened);
         if (extracted.size > 0) this.modelEfforts = extracted;
         const configOptions = isRecord(opened) ? opened.configOptions : undefined;
+        const config = antigravityConfigState(configOptions, this.modelEfforts);
+        const models = antigravityModels(configOptions, this.modelEfforts);
+        this.openedHasModels = Boolean(config.model) || models.length > 0;
         // `session/load` replays `usage_update` without a timestamp; leave `lastResponseAt` unset so resuming an old
         // conversation does not look like a warm cache and trigger idle compaction or an away recap.
         const usage = this.context && this.readUsage(undefined, null);
         return {
-            ...antigravityConfigState(configOptions, this.modelEfforts),
-            models: antigravityModels(configOptions, this.modelEfforts),
+            ...config,
+            models,
             ...(usage && { usage }),
         };
     }

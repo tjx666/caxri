@@ -100,6 +100,90 @@ describe('parseAntigravityUsage', () => {
         });
         expect(parseAntigravityUsage('not json', NOW)).toEqual({ status: 'unknown' });
     });
+
+    it('keeps the shortest windows across groups before capping at four windows', () => {
+        const answer = JSON.stringify({
+            status: 'SUCCESS',
+            command: {
+                data: {
+                    groups: [
+                        {
+                            name: 'Gemini Models',
+                            buckets: [
+                                { window: 'monthly', remaining_fraction: 0.9 },
+                                { window: 'weekly', remaining_fraction: 0.8 },
+                                { window: '5h', remaining_fraction: 0.6 },
+                            ],
+                        },
+                        {
+                            name: 'Claude and GPT models',
+                            buckets: [
+                                { window: 'weekly', remaining_fraction: 0.5 },
+                                { window: '5h', remaining_fraction: 1.05 },
+                            ],
+                        },
+                    ],
+                },
+            },
+        });
+        const parsed = parseAntigravityUsage(answer, NOW);
+        expect(parsed).toMatchObject({
+            status: 'signedIn',
+            limit: {
+                windows: [
+                    { group: 'Gemini', scope: 'session', windowMinutes: 300, usedPercent: 40 },
+                    { group: 'Gemini', scope: 'weekly', windowMinutes: 10_080 },
+                    {
+                        group: 'Claude & GPT',
+                        scope: 'session',
+                        windowMinutes: 300,
+                        usedPercent: 0,
+                    },
+                    {
+                        group: 'Claude & GPT',
+                        scope: 'weekly',
+                        windowMinutes: 10_080,
+                        usedPercent: 50,
+                    },
+                ],
+            },
+        });
+    });
+
+    it('keeps managed accounts with empty buckets signed in and clears prior failures', () => {
+        const reports: StoreReadFailureReport[] = [];
+        setStoreReadFailureSink((report) => reports.push(report));
+        try {
+            parseAntigravityUsage('not json', NOW);
+            const parsed = parseAntigravityUsage(
+                JSON.stringify({
+                    status: 'SUCCESS',
+                    command: {
+                        data: {
+                            groups: [
+                                {
+                                    name: 'Managed Pool',
+                                    description: 'Contact your administrator for usage details.',
+                                    buckets: [],
+                                },
+                            ],
+                        },
+                    },
+                }),
+                NOW,
+            );
+            expect(parsed).toEqual({
+                status: 'signedIn',
+                limit: { observedAt: NOW, windows: [] },
+            });
+            expect(reports.map((report) => report.reason)).toEqual(['parse']);
+            // A subsequent failure starts a fresh streak at count 1 because SUCCESS cleared the site.
+            parseAntigravityUsage('still not json', NOW);
+            expect(reports.map((report) => report.count)).toEqual([1, 1]);
+        } finally {
+            setStoreReadFailureSink(undefined);
+        }
+    });
 });
 
 describe('readAntigravityUsage', () => {
