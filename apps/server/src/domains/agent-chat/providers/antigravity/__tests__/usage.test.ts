@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { antigravityUsage, parseAntigravityAutoCompactOverride } from '../items';
+import {
+    antigravityUsage,
+    antigravityUsageBreakdown,
+    parseAntigravityAutoCompactOverride,
+} from '../items';
 
 describe('antigravityUsage', () => {
     it('reads the standard usage total with an estimated cache lifetime', () => {
@@ -65,6 +69,90 @@ describe('antigravityUsage', () => {
             cacheTtlMinutes: 60,
             lastResponseAt: 5,
         });
+    });
+
+    it('includes aligned generation breakdown alongside compact override', () => {
+        expect(
+            antigravityUsage(undefined, { used: 172_389, size: 1_048_576 }, 5, '280K', {
+                input: 2_444,
+                output: 109,
+                cacheRead: 169_945,
+                cacheWrite: 1_000,
+            }),
+        ).toEqual({
+            totalTokens: 172_389,
+            contextWindow: 1_048_576,
+            compactWindow: 280_000,
+            autoCompactThreshold: 280_000,
+            breakdown: [
+                { label: 'Cached input', tokens: 169_945 },
+                { label: 'New input', tokens: 3_444 },
+                { label: 'Output', tokens: 109 },
+            ],
+            cacheTtlMinutes: 60,
+            lastResponseAt: 5,
+        });
+    });
+});
+
+describe('antigravityUsageBreakdown', () => {
+    it('combines input and cacheWrite into New input and omits zero rows', () => {
+        expect(
+            antigravityUsageBreakdown(
+                { input: 800, output: 100, cacheRead: 0, cacheWrite: 0 },
+                850,
+            ),
+        ).toEqual([
+            { label: 'New input', tokens: 800 },
+            { label: 'Output', tokens: 100 },
+        ]);
+        expect(
+            antigravityUsageBreakdown(
+                { input: 10_000, output: 0, cacheRead: 90_000, cacheWrite: 2_000 },
+                102_000,
+            ),
+        ).toEqual([
+            { label: 'Cached input', tokens: 90_000 },
+            { label: 'New input', tokens: 12_000 },
+        ]);
+    });
+
+    it('accepts totals matching either prompt or prompt + output', () => {
+        const generation = { input: 200, output: 2_500, cacheRead: 800, cacheWrite: 0 };
+        expect(antigravityUsageBreakdown(generation, 1_000)).toEqual([
+            { label: 'Cached input', tokens: 800 },
+            { label: 'New input', tokens: 200 },
+            { label: 'Output', tokens: 2_500 },
+        ]);
+        expect(antigravityUsageBreakdown(generation, 3_500)).toEqual([
+            { label: 'Cached input', tokens: 800 },
+            { label: 'New input', tokens: 200 },
+            { label: 'Output', tokens: 2_500 },
+        ]);
+    });
+
+    it('omits missing, zero, or mismatched rows', () => {
+        expect(antigravityUsageBreakdown(undefined, 172_000)).toBeUndefined();
+        expect(
+            antigravityUsageBreakdown(
+                { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+                172_000,
+            ),
+        ).toBeUndefined();
+        // Pre-compaction large row vs post-compaction small total.
+        expect(
+            antigravityUsageBreakdown(
+                { input: 50_000, output: 1_000, cacheRead: 200_000, cacheWrite: 0 },
+                35_000,
+            ),
+        ).toBeUndefined();
+        // Small auxiliary call vs large conversation context.
+        expect(
+            antigravityUsageBreakdown(
+                { input: 400, output: 100, cacheRead: 0, cacheWrite: 0 },
+                172_000,
+            ),
+        ).toBeUndefined();
     });
 });
 

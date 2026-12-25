@@ -9,11 +9,19 @@ import Database from 'better-sqlite3';
 
 import type { AgentEnvironment } from '../../contract';
 import { isOpaqueAgentSessionId } from '../../contract';
-import type { AntigravityGeneration, StepTimes } from './conversation/generations';
-import { readGenerations, readStepTime } from './conversation/generations';
+import type {
+    AntigravityGeneration,
+    AntigravityGenerationUsage,
+    StepTimes,
+} from './conversation/generations';
+import {
+    readGenerations,
+    readLatestGenerationUsage,
+    readStepTime,
+} from './conversation/generations';
 import type { AntigravityStoreReadSite } from './diagnostics/store-read-failures';
 import { clearStoreReadFailure, reportStoreReadFailure } from './diagnostics/store-read-failures';
-import { antigravityStateDirectory } from './paths';
+import { antigravityConversationPath, antigravityStateDirectory } from './paths';
 import type { WireField } from './protobuf-wire';
 import { decodeWireFields, wireMessage, wireString } from './protobuf-wire';
 
@@ -319,6 +327,21 @@ export function readAntigravityConversationUsage(
         for (const step of steps) readStepTime(times, step.idx, step.metadata);
         return { activity: times.activity, generations: readGenerations(database, times) };
     });
+}
+
+/**
+ * Reads the newest non-zero `gen_metadata` token counts for one conversation without loading `steps`.
+ */
+export function readAntigravityLatestGenerationUsage(
+    environment: AgentEnvironment,
+    conversationId: string,
+): AntigravityGenerationUsage | undefined {
+    if (!isOpaqueAgentSessionId(conversationId)) return undefined;
+    return withDatabase(
+        'usage',
+        antigravityConversationPath(environment, conversationId),
+        readLatestGenerationUsage,
+    );
 }
 
 /**

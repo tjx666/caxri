@@ -33,6 +33,7 @@ const CHAT_MODEL_FIELDS = new Set<number>([
     ChatModel.responseModel,
     ChatModel.modelDisplayName,
 ]);
+const LATEST_GENERATIONS_LIMIT = 8;
 const USAGE_FIELDS = new Set<number>([
     ModelUsage.input,
     ModelUsage.output,
@@ -40,6 +41,24 @@ const USAGE_FIELDS = new Set<number>([
     ModelUsage.cacheRead,
     ModelUsage.thinkingOutput,
 ]);
+const LATEST_GEN_META_FIELDS = new Set<number>([GeneratorMetadata.chatModel]);
+const LATEST_CHAT_MODEL_FIELDS = new Set<number>([ChatModel.usage]);
+const LATEST_USAGE_FIELDS = new Set<number>([
+    ModelUsage.input,
+    ModelUsage.output,
+    ModelUsage.cacheWrite,
+    ModelUsage.cacheRead,
+]);
+
+/**
+ * Per-call token counts from one `gen_metadata` row without timing or model metadata.
+ */
+export interface AntigravityGenerationUsage {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+}
 
 /**
  * One model call's billed tokens. `input` excludes cache reads, which Antigravity reports separately; `output` already
@@ -124,4 +143,35 @@ export function readGenerations(
         });
     }
     return generations;
+}
+
+/**
+ * Reads the newest non-zero `gen_metadata` token counts without touching `steps` or unread protobuf fields.
+ */
+export function readLatestGenerationUsage(
+    database: Database.Database,
+): AntigravityGenerationUsage | undefined {
+    const rows = database
+        .prepare(
+            `SELECT data FROM gen_metadata ORDER BY idx DESC LIMIT ${LATEST_GENERATIONS_LIMIT}`,
+        )
+        .all() as Array<{ data: unknown }>;
+    for (const row of rows) {
+        const fields = decodeWireFields(blob(row.data), LATEST_GEN_META_FIELDS);
+        const chatModel = wireMessage(
+            fields,
+            GeneratorMetadata.chatModel,
+            LATEST_CHAT_MODEL_FIELDS,
+        );
+        const usage = chatModel && wireMessage(chatModel, ChatModel.usage, LATEST_USAGE_FIELDS);
+        if (!usage) continue;
+        const input = wireVarint(usage, ModelUsage.input);
+        const output = wireVarint(usage, ModelUsage.output);
+        const cacheRead = wireVarint(usage, ModelUsage.cacheRead);
+        const cacheWrite = wireVarint(usage, ModelUsage.cacheWrite);
+        if (input + output + cacheRead + cacheWrite > 0) {
+            return { input, output, cacheRead, cacheWrite };
+        }
+    }
+    return undefined;
 }

@@ -4,9 +4,11 @@ import type {
     AgentChatModel,
     AgentChatPermission,
     AgentChatSnapshot,
+    AgentChatUsage,
     AgentChatUsageLimit,
 } from '@caxri/protocol';
 
+import type { AntigravityGenerationUsage } from '../../../agents';
 import { isRecord, stringField } from '../../chat-items';
 import type { AcpToolCall } from '../acp/items';
 import { acpCommands, acpConfigChoices, acpConfigValue, acpUsage } from '../acp/items';
@@ -207,16 +209,47 @@ export function parseAntigravityAutoCompactOverride(
 }
 
 /**
+ * Codex-compatible `Cached input` / `New input` / `Output` rows derived from the newest `gen_metadata` entry when it
+ * aligns with the reported context total. `New input` combines uncached input and cache writes; `output` already
+ * includes thinking tokens. Omits the breakdown when the row is absent, empty, or stale (for example after `/compact`
+ * or an auxiliary call whose token scale differs from `totalTokens`).
+ */
+export function antigravityUsageBreakdown(
+    generation: AntigravityGenerationUsage | undefined,
+    totalTokens: number,
+): AgentChatUsage['breakdown'] {
+    if (!generation || totalTokens <= 0) return undefined;
+    const cached = Math.max(0, Math.trunc(generation.cacheRead));
+    const fresh =
+        Math.max(0, Math.trunc(generation.input)) + Math.max(0, Math.trunc(generation.cacheWrite));
+    const output = Math.max(0, Math.trunc(generation.output));
+    const prompt = cached + fresh;
+    const total = prompt + output;
+    if (total <= 0) return undefined;
+    const tolerance = Math.max(200, Math.round(totalTokens * 0.15));
+    if (Math.abs(totalTokens - prompt) > tolerance && Math.abs(totalTokens - total) > tolerance)
+        return undefined;
+    const rows = [
+        { label: 'Cached input', tokens: cached },
+        { label: 'New input', tokens: fresh },
+        { label: 'Output', tokens: output },
+    ].filter((row) => row.tokens > 0);
+    return rows.length > 0 ? rows : undefined;
+}
+
+/**
  * Context usage: the latest `usage_update` (`context`) when `agy acp` sent one, which counts what the conversation
  * holds against the model's window, otherwise a `session/prompt` result's standard `usage.totalTokens`. When
  * `autoCompactOverride` (`AGY_CLI_AUTO_COMPACT_OVERRIDE`) resolves below the reported window, both `compactWindow` and
- * `autoCompactThreshold` reflect it so the meter, 85% pressure warning, and cache-notice floor match `agy`.
+ * `autoCompactThreshold` reflect it so the meter, 85% pressure warning, and cache-notice floor match `agy`. When
+ * `generation` aligns with the reported total, `breakdown` exposes `Cached input`, `New input`, and `Output`.
  */
 export function antigravityUsage(
     result: unknown,
     context: { used: number; size: number } | undefined,
     respondedAt: number | null = Date.now(),
     autoCompactOverride?: string,
+    generation?: AntigravityGenerationUsage,
 ): AgentChatSnapshot['usage'] {
     const usage = isRecord(result) && isRecord(result.usage) ? result.usage : undefined;
     const base = acpUsage(
@@ -226,10 +259,16 @@ export function antigravityUsage(
         respondedAt,
     );
     if (!base) return undefined;
+    const breakdown = antigravityUsageBreakdown(generation, base.totalTokens);
     const threshold = parseAntigravityAutoCompactOverride(autoCompactOverride, base.contextWindow);
-    return threshold === undefined
-        ? base
-        : { ...base, compactWindow: threshold, autoCompactThreshold: threshold };
+    return {
+        ...base,
+        ...(breakdown && { breakdown }),
+        ...(threshold !== undefined && {
+            compactWindow: threshold,
+            autoCompactThreshold: threshold,
+        }),
+    };
 }
 
 /**
