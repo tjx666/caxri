@@ -92,8 +92,20 @@ test('a Codex Chat opens a subagent and a background shell beside the Chat', asy
         await expect(
             chat.getByRole('button', { name: /^Worked(?: for |$)/u }).last(),
         ).toHaveAttribute('aria-expanded', 'true');
+        const lastTurn = chat.locator('[data-disclosure="agent-chat-turn"]').last();
+        const subagentSummary = lastTurn.getByRole('button', {
+            name: 'Ran 1 agent, waited for Inspect the fixtures',
+        });
+        await expect(subagentSummary).toBeVisible();
         await expect(
-            chat.getByRole('button', { name: 'Waited for Inspect the fixtures' }),
+            lastTurn.getByRole('button', { name: /^Started agent.*Inspect the fixtures/u }),
+        ).toHaveCount(0);
+        await subagentSummary.click();
+        await expect(
+            lastTurn.getByRole('button', { name: /^Started agent.*Inspect the fixtures/u }),
+        ).toBeVisible();
+        await expect(
+            lastTurn.getByRole('button', { name: 'Waited for Inspect the fixtures', exact: true }),
         ).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath('codex-subagent-wait.png') });
     } finally {
@@ -408,6 +420,10 @@ test('a Codex turn that spawned many subagents counts them beside its Worked lab
         await expect(chat.getByText('Every reviewer finished.')).toBeVisible();
         const fold = chat.getByRole('button', { name: /^Worked(?: for |$)/u }).last();
         await expect(fold).toBeVisible();
+        await expect(
+            chat.getByRole('button', { name: /^Ran 7 agents, waited for /u }),
+        ).toBeVisible();
+        await expect(chat.getByRole('button', { name: /^Started agent/u })).toHaveCount(0);
         // Seven subagents fold into one count beside the toggle, which lists them to choose from.
         await fold.hover();
         const subagents = chat.getByRole('button', { name: 'Subagents in this turn: 7' });

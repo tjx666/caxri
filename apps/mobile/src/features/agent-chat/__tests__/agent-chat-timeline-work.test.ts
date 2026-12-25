@@ -122,4 +122,53 @@ describe('agentChatWorkEntries', () => {
         });
         expect(work(finished)).toEqual([{ ids: ['r1'], isSteerReply: true }]);
     });
+
+    it('folds subagents, workflows, and background shells into a multi-item summary while keeping a lone settled subagent as its own row', () => {
+        const subagent = (
+            id: string,
+            name: 'Agent' | 'Workflow' | 'spawnAgent',
+        ): AgentChatItem => ({
+            id,
+            turnId: 't1',
+            type: 'toolCall',
+            name,
+            status: 'completed',
+        });
+        const backgroundShell: AgentChatItem = {
+            id: 'bg1',
+            turnId: 't1',
+            type: 'command',
+            command: 'bun run dev',
+            output: '',
+            status: 'running',
+            background: true,
+        };
+        const [grouped] = buildAgentChatTimeline({
+            items: [
+                command('c1', 'completed'),
+                backgroundShell,
+                subagent('s1', 'Agent'),
+                subagent('s2', 'spawnAgent'),
+                subagent('w1', 'Workflow'),
+                { id: 'a1', turnId: 't1', type: 'agentMessage', text: 'Done.', streaming: false },
+            ],
+            turns: [{ id: 't1', status: 'running' }],
+            activeTurnId: 't1',
+        });
+        if (grouped.kind !== 'work') throw new Error('expected a work entry');
+        expect(grouped.summarized.map((item) => item.id)).toEqual(['c1', 'bg1', 's1', 's2', 'w1']);
+        expect(grouped.rows).toEqual([]);
+
+        const [lone] = buildAgentChatTimeline({
+            items: [
+                subagent('s1', 'Agent'),
+                { id: 'a1', turnId: 't1', type: 'agentMessage', text: 'Done.', streaming: false },
+            ],
+            turns: [{ id: 't1', status: 'running' }],
+            activeTurnId: 't1',
+        });
+        if (lone.kind !== 'work') throw new Error('expected a work entry');
+        expect(lone.summarized).toEqual([]);
+        expect(lone.rows.map((item) => item.id)).toEqual(['s1']);
+    });
 });

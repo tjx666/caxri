@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { memo, useContext, useId, useMemo, useRef } from 'react';
+import { memo, useId, useMemo, useRef } from 'react';
 
 import type { AgentChatTask, AgentChatWorkItem } from '@caxri/protocol';
 import {
@@ -36,11 +36,7 @@ import { AgentChatDelegationRecordRows } from '../delegation/agent-chat-delegati
 import { isDelegationRecordItem } from '../delegation/agent-chat-delegation-records';
 import { useCanShowDelegatedSessions } from '../delegation/hooks/use-can-show-delegated-sessions';
 import { useAgentChatExpansion } from '../hooks/use-agent-chat-expansion';
-import {
-    AgentChatTaskLinksContext,
-    useAgentChatTaskLink,
-    useIsAgentChatTaskShown,
-} from '../hooks/use-agent-chat-task-link';
+import { useAgentChatTaskLink, useIsAgentChatTaskShown } from '../hooks/use-agent-chat-task-link';
 import { AgentChatTaskElapsed } from '../tasks/agent-chat-task-glyph';
 import { AgentChatTaskOpenButton } from '../tasks/agent-chat-task-open-button';
 import { AgentChatWorkflowProgress } from '../tasks/workflow/agent-chat-workflow-progress';
@@ -483,8 +479,9 @@ function AgentChatWorkSummary({
 }
 
 /**
- * A stable summary from the first ordinary tool call. Independent tasks retain their own live rows and Open buttons.
- * Once the run settles, a summary of one call adds nothing over the call itself, so that call renders as its own row.
+ * A stable summary from the first tool call (including subagents, workflows, and background shells), while delegation
+ * records retain their own rows. Once the run settles, a summary of one call adds nothing over the call itself, so that
+ * call renders as its own row.
  */
 export function AgentChatWorkGroup({
     isOpen = false,
@@ -503,7 +500,6 @@ export function AgentChatWorkGroup({
     items: readonly AgentChatWorkItem[];
     onOpenFile?: (target: string) => void;
 }) {
-    const links = useContext(AgentChatTaskLinksContext);
     const canShowDelegated = useCanShowDelegatedSessions();
     const merged = useMemo(() => mergeAgentChatReasoning(items), [items]);
     /**
@@ -511,10 +507,7 @@ export function AgentChatWorkGroup({
      */
     const isRecord = (item: AgentChatWorkItem): boolean =>
         canShowDelegated && isDelegationRecordItem(item);
-    const { summarized, rows } = splitAgentChatWork(
-        merged,
-        (item) => links?.tasksByItem.has(item.id) === true || isRecord(item),
-    );
+    const { summarized, rows } = splitAgentChatWork(merged, isRecord);
     const single = !isOpen && summarized.length === 1 ? summarized[0] : undefined;
     return (
         <div className="flex flex-col">

@@ -13,17 +13,6 @@ import {
 import type { Translate } from '../../../i18n';
 
 /**
- * Whether a work row's subagent or background shell still runs, which keeps the row out of a `Ran N commands` summary
- * even after its own tool call returned.
- */
-export function isAgentChatTaskItemRunning(
-    tasksByItem: ReadonlyMap<string, AgentChatTask> | undefined,
-    item: AgentChatItem,
-): boolean {
-    return tasksByItem?.get(item.id)?.status === 'running';
-}
-
-/**
  * What a timeline row opens: the task it started, or, for a subagent row the task list no longer knows, the row's own
  * id as the task key.
  */

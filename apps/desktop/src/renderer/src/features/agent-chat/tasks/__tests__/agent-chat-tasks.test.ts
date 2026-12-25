@@ -8,7 +8,6 @@ import {
     agentChatTaskKind,
     agentChatTaskLinkForItem,
     agentChatTurnSubagents,
-    isAgentChatTaskItemRunning,
 } from '../agent-chat-tasks';
 
 function task(overrides: Partial<AgentChatTask> & Pick<AgentChatTask, 'id'>): AgentChatTask {
@@ -129,18 +128,6 @@ describe('agentChatTurnSubagents', () => {
                 byItem,
             ).map((subagent) => subagent.title),
         ).toEqual(['Survey the project', 'Review the billing plan', undefined]);
-    });
-});
-
-describe('isAgentChatTaskItemRunning', () => {
-    it('holds only for a row whose task is still running', () => {
-        const byItem = agentChatTasksByItem([
-            task({ id: 'a', itemId: 'running' }),
-            task({ id: 'b', itemId: 'done', status: 'completed' }),
-        ]);
-        expect(isAgentChatTaskItemRunning(byItem, toolCall('running', 'Task'))).toBe(true);
-        expect(isAgentChatTaskItemRunning(byItem, toolCall('done', 'Task'))).toBe(false);
-        expect(isAgentChatTaskItemRunning(undefined, toolCall('running', 'Task'))).toBe(false);
     });
 });
 

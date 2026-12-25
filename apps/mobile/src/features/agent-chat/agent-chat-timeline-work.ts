@@ -30,21 +30,19 @@ const agentChatWorkEntryId = (itemId: string): string => `work:${itemId}`;
 
 /**
  * A run of consecutive work as the timeline's `work` entry, without its `kind`. Back-to-back thoughts merge into one
- * row titled by the latest, and independent tasks keep their own rows (`splitAgentChatWork`). Once the run settles, a
- * summary of one call adds nothing over the call itself, so that call becomes its own row, as on Desktop. The running
- * turn's trailing run (`isOpen`) keeps its summary, so a second call joining it does not reshape the row.
+ * row titled by the latest, and all tools (including subagents, workflows, and background shells) join the summary
+ * (`splitAgentChatWork`). Once the run settles, a summary of one call adds nothing over the call itself, so that call
+ * becomes its own row, as on Desktop. The running turn's trailing run (`isOpen`) keeps its summary, so a second call
+ * joining it does not reshape the row.
  */
 function agentChatWorkEntry(
     work: readonly AgentChatWorkItem[],
-    taskItemIds: ReadonlySet<string>,
     isOpen: boolean,
     isSteerReply: boolean,
 ): Omit<AgentChatWorkEntry, 'kind'> | undefined {
     const first = work.at(0);
     if (!first) return undefined;
-    const split = splitAgentChatWork(mergeAgentChatReasoning(work), (item) =>
-        taskItemIds.has(item.id),
-    );
+    const split = splitAgentChatWork(mergeAgentChatReasoning(work));
     const isSingle = !isOpen && split.summarized.length === 1;
     return {
         id: agentChatWorkEntryId(first.id),
@@ -63,7 +61,6 @@ function agentChatWorkEntry(
  */
 export function agentChatWorkEntries(
     work: readonly AgentChatWorkItem[],
-    taskItemIds: ReadonlySet<string>,
     isOpen: boolean,
     steerReplies: ReadonlySet<string>,
 ): AgentChatWorkEntry[] {
@@ -77,7 +74,6 @@ export function agentChatWorkEntries(
     return runs.flatMap((run, index) => {
         const entry = agentChatWorkEntry(
             run.items,
-            taskItemIds,
             isOpen && index === runs.length - 1,
             run.isSteerReply,
         );
