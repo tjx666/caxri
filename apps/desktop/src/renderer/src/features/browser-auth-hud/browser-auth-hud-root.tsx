@@ -67,11 +67,11 @@ function BrowserAuthCard({ card }: { card: BrowserAuthHudCard }) {
 }
 
 /**
- * Floating, non-activating, click-through top-center HUD rendering stacked attribution cards for background browser
+ * Floating, non-activating, click-through bottom-right HUD rendering stacked attribution cards for background browser
  * opens (OAuth device logins, approval pages, and external links).
  */
 export function BrowserAuthHudRoot() {
-    const [state, setState] = useState<BrowserAuthHudState>({ cards: [] });
+    const [state, setState] = useState<BrowserAuthHudState>({ cards: [], isCursorNear: false });
 
     useEffect(() => {
         let isActive = true;
@@ -93,7 +93,11 @@ export function BrowserAuthHudRoot() {
     if (state.cards.length === 0) return null;
 
     return (
-        <div className="browser-auth-hud-stack flex flex-col" data-browser-auth-hud="true">
+        <div
+            className="browser-auth-hud-stack flex flex-col-reverse"
+            data-browser-auth-hud="true"
+            data-cursor-near={state.isCursorNear ? 'true' : 'false'}
+        >
             {state.cards.map((card) => (
                 <BrowserAuthCard card={card} key={card.id} />
             ))}

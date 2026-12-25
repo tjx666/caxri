@@ -9,17 +9,19 @@ import {
     RENDERER_ERROR_CHANNELS,
 } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
-import type { BrowserWindow, IpcMainEvent, IpcMainInvokeEvent } from 'electron';
-import { ipcMain, screen } from 'electron';
+import type { IpcMainEvent, IpcMainInvokeEvent, Rectangle } from 'electron';
+import { app, BrowserWindow, ipcMain, screen } from 'electron';
 
 import type { BrowserAuthHudState } from '../../shared/browser-auth-hud';
 import { BROWSER_AUTH_HUD_CHANNELS } from '../../shared/browser-auth-hud';
 import { createAuxiliaryWindow } from '../auxiliary-window/auxiliary-window';
 import { mainLocale } from '../locale';
 import { resolveRendererEntryUrl } from '../renderer-entry';
-import { computeBrowserAuthHudBounds, selectVisibleHudCards } from './layout';
+import { computeBrowserAuthHudBounds, isCursorNearHudCards, selectVisibleHudCards } from './layout';
 
 const IDLE_DESTROY_DELAY_MS = 5_000;
+const FOCUS_BLUR_DEBOUNCE_MS = 50;
+const CURSOR_POLL_INTERVAL_MS = 80;
 
 export interface BrowserAuthHudController {
     dispose(): void;
@@ -29,6 +31,7 @@ export interface BrowserAuthHudController {
 interface BrowserAuthHudControllerOptions {
     currentDirectory: string;
     enabled?: boolean;
+    isAppFocused?: () => boolean;
     isPackaged: boolean;
     isSessionShown: (sessionId: string) => boolean;
     loadLanguage: () => Promise<AppLocale | null>;
@@ -41,9 +44,10 @@ function areHudStatesEqual(left: BrowserAuthHudState, right: BrowserAuthHudState
 }
 
 /**
- * Owns the non-activating, click-through top-center floating HUD shown on macOS when a background Session opens an
+ * Owns the non-activating, click-through bottom-right floating HUD shown on macOS when a background Session opens an
  * external browser page (OAuth device login, approval link, or web page). Matches the visual ergonomics of the
- * standalone helper card while keeping zero idle memory by destroying the BrowserWindow shortly after it hides.
+ * standalone helper card while avoiding browser top-center prompts, auto-hiding when Caxri gains focus, fading on
+ * cursor proximity, and keeping zero idle memory by destroying the BrowserWindow shortly after it hides.
  */
 export function createBrowserAuthHudController(
     options: BrowserAuthHudControllerOptions,
@@ -52,13 +56,19 @@ export function createBrowserAuthHudController(
         options.enabled ?? (process.platform === 'darwin' && process.env.CAXRI_E2E !== '1');
     if (!enabled) return { dispose: () => {}, observe: () => {} };
 
+    const isAppFocused = options.isAppFocused ?? (() => BrowserWindow.getFocusedWindow() !== null);
     let isDisposed = false;
     let window: BrowserWindow | undefined;
     let isWindowReady = false;
+    let isShown = false;
+    let lastBounds: Rectangle | undefined;
+    let lastCardCount = 0;
     let lastSignals: SessionSignals | undefined;
-    let currentState: BrowserAuthHudState = { cards: [] };
+    let currentState: BrowserAuthHudState = { cards: [], isCursorNear: false };
     let expiryTimer: ReturnType<typeof setTimeout> | undefined;
     let destroyTimer: ReturnType<typeof setTimeout> | undefined;
+    let blurTimer: ReturnType<typeof setTimeout> | undefined;
+    let cursorTimer: ReturnType<typeof setInterval> | undefined;
     let isIpcInstalled = false;
 
     const assertTrustedSender = (sender: unknown): void => {
@@ -120,6 +130,44 @@ export function createBrowserAuthHudController(
         destroyTimer = undefined;
     };
 
+    const clearBlurTimer = (): void => {
+        clearTimeout(blurTimer);
+        blurTimer = undefined;
+    };
+
+    const stopCursorTimer = (): void => {
+        clearInterval(cursorTimer);
+        cursorTimer = undefined;
+    };
+
+    const syncCursorProximity = (): void => {
+        if (
+            isDisposed ||
+            !window ||
+            !isWindowReady ||
+            !lastBounds ||
+            currentState.cards.length === 0 ||
+            window.isDestroyed()
+        )
+            return;
+        const isCursorNear = isCursorNearHudCards(screen.getCursorScreenPoint(), lastBounds);
+        if (isCursorNear === currentState.isCursorNear) return;
+        currentState = { ...currentState, isCursorNear };
+        window.webContents.send(BROWSER_AUTH_HUD_CHANNELS.stateChanged, currentState);
+    };
+
+    const ensureCursorTimer = (): void => {
+        if (
+            cursorTimer ||
+            isDisposed ||
+            !isWindowReady ||
+            !lastBounds ||
+            currentState.cards.length === 0
+        )
+            return;
+        cursorTimer = setInterval(syncCursorProximity, CURSOR_POLL_INTERVAL_MS);
+    };
+
     const rendererUrl = (): string => {
         const url = new URL(
             resolveRendererEntryUrl({
@@ -135,10 +183,25 @@ export function createBrowserAuthHudController(
 
     const applyBoundsAndShow = (target: BrowserWindow, cardCount: number): void => {
         if (target.isDestroyed()) return;
-        const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-        target.setBounds(computeBrowserAuthHudBounds(display.workArea, cardCount), false);
+        const cursor = screen.getCursorScreenPoint();
+        const display =
+            isShown && lastBounds
+                ? screen.getDisplayMatching(lastBounds)
+                : screen.getDisplayNearestPoint(cursor);
+        const bounds = computeBrowserAuthHudBounds(display.workArea, cardCount);
+        lastBounds = bounds;
+        lastCardCount = cardCount;
+        const isCursorNear = isCursorNearHudCards(cursor, bounds);
+        if (isCursorNear !== currentState.isCursorNear) {
+            currentState = { ...currentState, isCursorNear };
+            if (isWindowReady)
+                target.webContents.send(BROWSER_AUTH_HUD_CHANNELS.stateChanged, currentState);
+        }
+        target.setBounds(bounds, false);
         target.setAlwaysOnTop(true, 'status');
         target.showInactive();
+        isShown = true;
+        ensureCursorTimer();
     };
 
     const ensureWindow = (): BrowserWindow => {
@@ -192,19 +255,43 @@ export function createBrowserAuthHudController(
             showOnReady: false,
         });
         created.setIgnoreMouseEvents(true);
-        created.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+        // `skipTransformProcessType: true` is required on macOS: without it Electron calls `DockHide()` and demotes
+        // the entire Caxri app to `UIElement`, breaking its Dock icon and native fullscreen menu bar ownership.
+        // `type: 'panel'` already uses `ElectronNSPanel` (`NSWindowStyleMaskNonactivatingPanel` +
+        // `FullScreenAuxiliary`) to float over fullscreen Spaces without transforming the process type.
+        created.setVisibleOnAllWorkspaces(true, {
+            visibleOnFullScreen: true,
+            skipTransformProcessType: true,
+        });
         created.setAlwaysOnTop(true, 'status');
         created.once('ready-to-show', () => {
             if (window !== created || created.isDestroyed()) return;
             isWindowReady = true;
-            created.webContents.send(BROWSER_AUTH_HUD_CHANNELS.stateChanged, currentState);
-            if (!isDisposed && currentState.cards.length > 0)
+            if (!isDisposed && currentState.cards.length > 0) {
+                const cursor = screen.getCursorScreenPoint();
+                const display = screen.getDisplayNearestPoint(cursor);
+                const bounds = computeBrowserAuthHudBounds(
+                    display.workArea,
+                    currentState.cards.length,
+                );
+                currentState = {
+                    ...currentState,
+                    isCursorNear: isCursorNearHudCards(cursor, bounds),
+                };
+                created.webContents.send(BROWSER_AUTH_HUD_CHANNELS.stateChanged, currentState);
                 applyBoundsAndShow(created, currentState.cards.length);
+                return;
+            }
+            created.webContents.send(BROWSER_AUTH_HUD_CHANNELS.stateChanged, currentState);
         });
         created.on('closed', () => {
             if (window !== created) return;
+            stopCursorTimer();
             window = undefined;
             isWindowReady = false;
+            isShown = false;
+            lastBounds = undefined;
+            lastCardCount = 0;
         });
         window = created;
         return created;
@@ -216,8 +303,12 @@ export function createBrowserAuthHudController(
             destroyTimer = undefined;
             if (!window || currentState.cards.length > 0 || window.isDestroyed()) return;
             const target = window;
+            stopCursorTimer();
             window = undefined;
             isWindowReady = false;
+            isShown = false;
+            lastBounds = undefined;
+            lastCardCount = 0;
             target.destroy();
         }, IDLE_DESTROY_DELAY_MS);
     };
@@ -227,14 +318,24 @@ export function createBrowserAuthHudController(
         clearExpiryTimer();
         const selection = selectVisibleHudCards(lastSignals, {
             now: Date.now(),
+            isAppFocused,
             isSessionShown: options.isSessionShown,
         });
-        const nextState: BrowserAuthHudState = { cards: selection.cards };
+        const isEmpty = selection.cards.length === 0;
+        const nextCursorNear = isEmpty ? false : (currentState.isCursorNear ?? false);
+        const nextState: BrowserAuthHudState = {
+            cards: selection.cards,
+            isCursorNear: nextCursorNear,
+        };
         const isChanged = !areHudStatesEqual(nextState, currentState);
         currentState = nextState;
-        if (currentState.cards.length === 0) {
+        if (isEmpty) {
+            stopCursorTimer();
+            isShown = false;
+            lastBounds = undefined;
+            lastCardCount = 0;
             if (window && !window.isDestroyed()) {
-                if (isWindowReady)
+                if (isWindowReady && isChanged)
                     window.webContents.send(BROWSER_AUTH_HUD_CHANNELS.stateChanged, currentState);
                 window.hide();
                 scheduleDestroyIfEmpty();
@@ -244,9 +345,13 @@ export function createBrowserAuthHudController(
         clearDestroyTimer();
         const target = ensureWindow();
         if (isWindowReady) {
-            if (isChanged)
+            if (!isShown || lastCardCount !== currentState.cards.length) {
+                if (isChanged)
+                    target.webContents.send(BROWSER_AUTH_HUD_CHANNELS.stateChanged, currentState);
+                applyBoundsAndShow(target, currentState.cards.length);
+            } else if (isChanged) {
                 target.webContents.send(BROWSER_AUTH_HUD_CHANNELS.stateChanged, currentState);
-            applyBoundsAndShow(target, currentState.cards.length);
+            }
         }
         if (selection.nextExpiryMs !== undefined) {
             expiryTimer = setTimeout(() => {
@@ -255,6 +360,22 @@ export function createBrowserAuthHudController(
             }, selection.nextExpiryMs + 25);
         }
     };
+
+    const handleWindowFocus = (): void => {
+        clearBlurTimer();
+        sync();
+    };
+
+    const handleWindowBlur = (): void => {
+        clearBlurTimer();
+        blurTimer = setTimeout(() => {
+            blurTimer = undefined;
+            sync();
+        }, FOCUS_BLUR_DEBOUNCE_MS);
+    };
+
+    app.on('browser-window-focus', handleWindowFocus);
+    app.on('browser-window-blur', handleWindowBlur);
 
     const isLiveWindow = (target: BrowserWindow): boolean =>
         !isDisposed && window === target && isWindowReady && !target.isDestroyed();
@@ -277,10 +398,17 @@ export function createBrowserAuthHudController(
             isDisposed = true;
             clearExpiryTimer();
             clearDestroyTimer();
+            clearBlurTimer();
+            stopCursorTimer();
+            app.removeListener('browser-window-focus', handleWindowFocus);
+            app.removeListener('browser-window-blur', handleWindowBlur);
             removeIpc();
             if (window && !window.isDestroyed()) window.destroy();
             window = undefined;
             isWindowReady = false;
+            isShown = false;
+            lastBounds = undefined;
+            lastCardCount = 0;
         },
         observe: (event) => {
             if (isDisposed) return;
