@@ -85,18 +85,31 @@ export function antigravityGroupLabel(name: string): string {
 }
 
 function readWindows(groups: unknown[]): UsageLimit['windows'] {
-    const windows: UsageLimit['windows'] = [];
-    for (const group of groups) {
+    const candidates: Array<{ groupIndex: number; window: UsageLimit['windows'][number] }> = [];
+    for (const [groupIndex, group] of groups.entries()) {
         if (!isRecord(group) || !Array.isArray(group.buckets)) continue;
         const groupName = stringField(group.name);
         const label = groupName ? antigravityGroupLabel(groupName) : undefined;
         for (const bucket of group.buckets) {
             const window = bucketWindow(bucket, label);
-            if (window) windows.push(window);
-            if (windows.length === MAX_WINDOWS) return windows;
+            if (window) candidates.push({ groupIndex, window });
         }
     }
-    return windows;
+    // Keep the shortest windows across all groups before capping at MAX_WINDOWS so a `monthly` bucket in an earlier
+    // group cannot crowd out an active `5h` or `weekly` window in a later group, then restore group order.
+    return candidates
+        .toSorted(
+            (left, right) =>
+                left.window.windowMinutes - right.window.windowMinutes ||
+                left.groupIndex - right.groupIndex,
+        )
+        .slice(0, MAX_WINDOWS)
+        .toSorted(
+            (left, right) =>
+                left.groupIndex - right.groupIndex ||
+                left.window.windowMinutes - right.window.windowMinutes,
+        )
+        .map(({ window }) => window);
 }
 
 /**

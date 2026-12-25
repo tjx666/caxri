@@ -7,6 +7,7 @@ import {
     resolveServerExecutable,
     runExternalCommand,
 } from '../executables';
+import { ANTIGRAVITY_HELPER_ENVIRONMENT } from './providers/antigravity/usage-command';
 
 const executableNames: Record<AgentProvider, string> = Object.fromEntries(
     agentProviderIds.map((provider) => [provider, agentProviderCatalog[provider].executableName]),
@@ -45,6 +46,7 @@ export async function readVersion(
         const { stdout, stderr } = await runExternalCommand(executable, ['--version'], {
             timeout: 5_000,
             maxBuffer: 64 * 1024,
+            ...(provider === 'antigravity' && { env: ANTIGRAVITY_HELPER_ENVIRONMENT }),
         });
         const version = (stdout || stderr).trim();
         if (version) versionCache.set(provider, { executable, version });

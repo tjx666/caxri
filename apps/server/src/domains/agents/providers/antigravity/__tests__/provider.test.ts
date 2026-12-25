@@ -69,6 +69,8 @@ describe('Antigravity launch contract', () => {
                 '-r',
                 '--resume=x',
                 '--remote-agent',
+                '--hub',
+                '--hub-port=4400',
                 '-c',
                 '--print',
                 '-p',

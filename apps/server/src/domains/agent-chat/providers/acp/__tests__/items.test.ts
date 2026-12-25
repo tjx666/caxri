@@ -1,4 +1,9 @@
-import { MAX_AGENT_CHAT_DIFF_LENGTH } from '@caxri/protocol';
+import {
+    agentChatDiffLines,
+    agentChatDiffStat,
+    agentChatHunkNewStart,
+    MAX_AGENT_CHAT_DIFF_LENGTH,
+} from '@caxri/protocol';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -146,6 +151,52 @@ describe('mapGrokToolCall', () => {
         ]);
     });
 
+    it('emits line-numbered unified diffs for updates, normalizes CRLF, and skips unchanged files', () => {
+        const lines = Array.from({ length: 12 }, (_, index) => `line ${index + 1}`);
+        const updated = [...lines];
+        updated[8] = 'line 9 changed';
+        const item = mapGrokToolCall(
+            call({
+                kind: 'edit',
+                status: 'completed',
+                content: [
+                    {
+                        type: 'diff',
+                        path: '/repo/a.ts',
+                        oldText: `${lines.join('\n')}\n`,
+                        newText: `${updated.join('\n')}\n`,
+                    },
+                    {
+                        type: 'diff',
+                        path: '/repo/crlf.ts',
+                        oldText: 'one\r\ntwo\r\nthree\r\n',
+                        newText: 'one\nTWO\nthree\n',
+                    },
+                    {
+                        type: 'diff',
+                        path: '/repo/same.ts',
+                        oldText: 'alpha\r\nbeta\r\n',
+                        newText: 'alpha\nbeta\n',
+                    },
+                ],
+            }),
+            undefined,
+            false,
+        );
+        expect(item.type).toBe('fileChange');
+        if (item.type !== 'fileChange') return;
+        const [edited, crlf, same] = item.changes;
+        const header = edited.diff.split('\n', 1)[0];
+        expect(agentChatHunkNewStart(header)).toBe(6);
+        expect(agentChatDiffStat(edited)).toEqual({ additions: 1, deletions: 1 });
+        expect(agentChatDiffLines(edited).find((line) => line.kind === 'added')).toMatchObject({
+            text: 'line 9 changed',
+            newLine: 9,
+        });
+        expect(agentChatDiffStat(crlf)).toEqual({ additions: 1, deletions: 1 });
+        expect(same.diff).toBe('');
+    });
+
     it('shows any other tool by its title with a one-line subject', () => {
         expect(
             mapGrokToolCall(
@@ -228,6 +279,11 @@ describe('Grok Build permissions', () => {
         expect(
             mapGrokPermission(call({ kind: 'edit' }), [PERMISSION_OPTIONS[0]]),
         ).not.toHaveProperty('paths');
+        expect(
+            mapGrokPermission(call({ kind: 'edit', rawInput: { Path: '/repo/fallback.ts' } }), [
+                PERMISSION_OPTIONS[0],
+            ]),
+        ).toMatchObject({ kind: 'fileChange', paths: ['/repo/fallback.ts'] });
     });
 
     it('answers with the matching option, or cancelled when none matches', () => {

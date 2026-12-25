@@ -366,7 +366,7 @@ describe('AgentChatService with a fake Grok Build ACP agent', () => {
             {
                 path: expect.stringMatching(/src\/app\.ts$/u) as string,
                 kind: 'update',
-                diff: '@@\n-const value = 1;\n+const value = 2;',
+                diff: '@@ -1,1 +1,1 @@\n-const value = 1;\n+const value = 2;',
             },
         ]);
     });

@@ -152,6 +152,34 @@ describe('antigravityToolPresentation', () => {
                 antigravityToolPresentation,
             ),
         ).toMatchObject({ name: 'Swarm', summary: 'add @reviewer' });
+
+        expect(
+            mapAcpToolCall(
+                call({
+                    name: 'exit_plan_mode',
+                    kind: 'other',
+                    status: 'completed',
+                    rawInput: { Description: 'Start implementation' },
+                }),
+                't1',
+                false,
+                antigravityToolPresentation,
+            ),
+        ).toMatchObject({ name: 'ExitPlanMode', summary: 'Start implementation' });
+
+        expect(
+            mapAcpToolCall(
+                call({
+                    name: 'generate_image',
+                    kind: 'other',
+                    status: 'completed',
+                    rawInput: { ScriptPath: '/repo/scripts/render.py', toolSummary: 'Render' },
+                }),
+                't1',
+                false,
+                antigravityToolPresentation,
+            ),
+        ).toMatchObject({ name: 'ImageGeneration', summary: '/repo/scripts/render.py' });
     });
 });
 

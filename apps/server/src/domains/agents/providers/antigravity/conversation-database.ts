@@ -9,18 +9,13 @@ import Database from 'better-sqlite3';
 
 import type { AgentEnvironment } from '../../contract';
 import { isOpaqueAgentSessionId } from '../../contract';
+import type { AntigravityGeneration, StepTimes } from './conversation/generations';
+import { readGenerations, readStepTime } from './conversation/generations';
 import type { AntigravityStoreReadSite } from './diagnostics/store-read-failures';
 import { clearStoreReadFailure, reportStoreReadFailure } from './diagnostics/store-read-failures';
 import { antigravityStateDirectory } from './paths';
 import type { WireField } from './protobuf-wire';
-import {
-    decodeWireFields,
-    wireMessage,
-    wireRepeatedVarint,
-    wireString,
-    wireTimestampMs,
-    wireVarint,
-} from './protobuf-wire';
+import { decodeWireFields, wireMessage, wireString } from './protobuf-wire';
 
 /**
  * Antigravity stores each conversation as `conversations/<id>.db`, a SQLite database in WAL mode whose `steps` and
@@ -39,47 +34,20 @@ export const ANTIGRAVITY_SUBAGENT_SOURCE = 16;
  * Bounds one read: a conversation past this many steps keeps its first ones. Far above a real conversation.
  */
 const MAX_STEPS = 50_000;
-const MAX_GENERATIONS = 50_000;
-const MAX_MODEL_NAME_CHARS = 200;
 /**
  * `agy` names every conversation with a UUID; the same directory holds no other databases today, but a name that is not
  * one is never read as a conversation.
  */
 const CONVERSATION_FILE_PATTERN = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}\.db$/iu;
 
-const Step = { metadata: 5, userInput: 19, plannerResponse: 20 } as const;
-const StepMetadata = { createdAt: 1 } as const;
+const Step = { userInput: 19, plannerResponse: 20 } as const;
 const UserInput = { query: 1, items: 3 } as const;
 const TextOrScopeItem = { text: 1 } as const;
 const PlannerResponse = { response: 1, modifiedResponse: 8 } as const;
-const GeneratorMetadata = { chatModel: 1, stepIndices: 2 } as const;
-const ChatModel = { usage: 4, responseModel: 19 } as const;
-const ModelUsage = {
-    input: 2,
-    output: 3,
-    cacheWrite: 4,
-    cacheRead: 5,
-    thinkingOutput: 9,
-} as const;
 
 interface AntigravityMessage {
     role: 'user' | 'assistant';
     text: string;
-}
-
-/**
- * One model call's billed tokens. `input` excludes cache reads, which Antigravity reports separately; `output` already
- * includes `reasoning` (`thinking_output_tokens`).
- */
-interface AntigravityGeneration {
-    index: number;
-    at?: number;
-    model: string;
-    input: number;
-    output: number;
-    cacheRead: number;
-    cacheWrite: number;
-    reasoning: number;
 }
 
 export interface AntigravityConversation {
@@ -270,55 +238,10 @@ function plannerText(response: readonly WireField[]): string {
     return modified.trim() ? modified : wireString(response, PlannerResponse.response);
 }
 
-function count(usage: readonly WireField[], number: number): number {
-    return wireVarint(usage, number);
-}
-
-interface StepTimes {
-    activity: number[];
-    byIndex: Map<number, number>;
-}
-
-function readStepTime(times: StepTimes, index: number, metadataBlob: unknown): void {
-    const metadata = decodeWireFields(blob(metadataBlob));
-    const at = wireTimestampMs(wireMessage(metadata, StepMetadata.createdAt));
-    if (at === undefined) return;
-    times.activity.push(at);
-    times.byIndex.set(index, at);
-}
-
 function readSource(database: Database.Database): number | undefined {
     const meta = database.prepare('SELECT source FROM trajectory_meta LIMIT 1').get() as
         { source?: unknown } | undefined;
     return typeof meta?.source === 'number' ? meta.source : undefined;
-}
-
-function readGenerations(database: Database.Database, times: StepTimes): AntigravityGeneration[] {
-    const rows = database
-        .prepare(`SELECT idx, data FROM gen_metadata ORDER BY idx LIMIT ${MAX_GENERATIONS}`)
-        .all() as Array<{ idx: number; data: unknown }>;
-    const generations: AntigravityGeneration[] = [];
-    for (const row of rows) {
-        const fields = decodeWireFields(blob(row.data));
-        const chatModel = wireMessage(fields, GeneratorMetadata.chatModel);
-        const usage = chatModel && wireMessage(chatModel, ChatModel.usage);
-        if (!usage) continue;
-        const stepIndex = wireRepeatedVarint(fields, GeneratorMetadata.stepIndices).at(0);
-        const at = stepIndex === undefined ? undefined : times.byIndex.get(stepIndex);
-        generations.push({
-            index: row.idx,
-            ...(at !== undefined && { at }),
-            model:
-                wireString(chatModel, ChatModel.responseModel).slice(0, MAX_MODEL_NAME_CHARS) ||
-                'unknown',
-            input: count(usage, ModelUsage.input),
-            output: count(usage, ModelUsage.output),
-            cacheRead: count(usage, ModelUsage.cacheRead),
-            cacheWrite: count(usage, ModelUsage.cacheWrite),
-            reasoning: count(usage, ModelUsage.thinkingOutput),
-        });
-    }
-    return generations;
 }
 
 function userStepText(payload: Uint8Array): string {

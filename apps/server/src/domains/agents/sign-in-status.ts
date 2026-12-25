@@ -2,10 +2,7 @@ import type { AgentProvider } from '@caxri/protocol';
 import { readBoundedRegularFileText, readE2EAgentPolicy } from '@caxri/system';
 
 import { runExternalCommand } from '../executables';
-import {
-    ANTIGRAVITY_USAGE_ARGUMENTS,
-    parseAntigravityUsage,
-} from './providers/antigravity/usage-command';
+import { ANTIGRAVITY_HELPER_ENVIRONMENT } from './providers/antigravity/usage-command';
 
 /**
  * What a CLI's own status command says about its sign-in. `unknown` covers a provider without such a command, a
@@ -19,7 +16,7 @@ interface CommandOutcome {
      */
     exitCode: number | undefined;
     /**
-     * Read only by parsers whose CLI reports a status on stderr, such as a signed-out `agy usage`.
+     * Read only by parsers whose CLI reports a status on stderr, such as a signed-out `agy login --status`.
      */
     stderr?: string;
     stdout: string;
@@ -28,6 +25,10 @@ interface CommandOutcome {
 interface SignInCommand {
     arguments_: readonly string[];
     parse: (outcome: CommandOutcome) => AgentSignInStatus;
+    /**
+     * Optional environment variables merged into the status command, such as Antigravity helper flags.
+     */
+    env?: Readonly<Record<string, string>>;
     /**
      * How long the command may run; defaults to {@link SIGN_IN_TIMEOUT_MS}.
      */
@@ -59,13 +60,20 @@ export function parseCodexLoginStatus({ exitCode, stdout }: CommandOutcome): Age
 }
 
 /**
- * `agy usage --json` answers from the account without a model call: a `SUCCESS` envelope when signed in, a sign-in
- * error on stderr and exit 1 when not (without waiting for input, because stdin is closed). Any other answer is
- * unknown.
+ * `agy login --status` (added in `agy` 1.5.28) checks local authentication without a network round trip: exit 0 for
+ * Google OAuth or `GEMINI_API_KEY`, exit 1 with `not signed in` when signed out. Any other failure is unknown.
  */
-export function parseAntigravityUsageStatus({ stderr, stdout }: CommandOutcome): AgentSignInStatus {
-    const answer = parseAntigravityUsage(stdout, Date.now(), stderr);
-    return answer.status;
+export const ANTIGRAVITY_LOGIN_STATUS_ARGUMENTS = ['login', '--status'] as const;
+
+export function parseAntigravityLoginStatus({
+    exitCode,
+    stderr,
+    stdout,
+}: CommandOutcome): AgentSignInStatus {
+    if (exitCode === 0) return 'signedIn';
+    return exitCode === 1 && /\bnot signed in\b/iu.test(`${stdout}\n${stderr ?? ''}`)
+        ? 'signedOut'
+        : 'unknown';
 }
 
 /**
@@ -74,10 +82,9 @@ export function parseAntigravityUsageStatus({ stderr, stdout }: CommandOutcome):
  */
 const SIGN_IN_COMMANDS: Partial<Record<AgentProvider, SignInCommand>> = {
     antigravity: {
-        arguments_: ANTIGRAVITY_USAGE_ARGUMENTS,
-        parse: parseAntigravityUsageStatus,
-        // The account round trip is slower than a local status file read.
-        timeoutMs: 20_000,
+        arguments_: ANTIGRAVITY_LOGIN_STATUS_ARGUMENTS,
+        env: ANTIGRAVITY_HELPER_ENVIRONMENT,
+        parse: parseAntigravityLoginStatus,
     },
     claude: { arguments_: ['auth', 'status', '--json'], parse: parseClaudeAuthStatus },
     codex: { arguments_: ['login', 'status'], parse: parseCodexLoginStatus },
@@ -97,8 +104,7 @@ const SIGN_IN_FRESH_MS = 120_000;
 const SIGN_IN_UNKNOWN_FRESH_MS = 30_000;
 /**
  * How long a read with nothing cached waits for the status command before answering `unknown` and letting the command
- * finish in the background. `agy usage --json` is a remote account round trip that measured 5 to 7 seconds; the menus
- * show "unknown" (no marker) for that first open rather than hold every Agent's availability behind it.
+ * finish in the background, so menus never hang on a slow CLI status check.
  */
 const SIGN_IN_FIRST_READ_BUDGET_MS = 1_500;
 
@@ -106,17 +112,20 @@ type RunCommand = (
     executable: string,
     arguments_: readonly string[],
     timeoutMs: number,
+    environment?: Readonly<Record<string, string>>,
 ) => Promise<CommandOutcome>;
 
 async function runStatusCommand(
     executable: string,
     arguments_: readonly string[],
     timeoutMs: number,
+    environment?: Readonly<Record<string, string>>,
 ): Promise<CommandOutcome> {
     try {
         const { stderr, stdout } = await runExternalCommand(executable, arguments_, {
             maxBuffer: 256 * 1024,
             timeout: timeoutMs,
+            ...(environment && { env: environment }),
         });
         return { exitCode: 0, stderr, stdout };
     } catch (error) {
@@ -157,7 +166,12 @@ async function readStatus(
     command: SignInCommand,
 ): Promise<AgentSignInStatus> {
     return command.parse(
-        await run(executable, command.arguments_, command.timeoutMs ?? SIGN_IN_TIMEOUT_MS),
+        await run(
+            executable,
+            command.arguments_,
+            command.timeoutMs ?? SIGN_IN_TIMEOUT_MS,
+            command.env,
+        ),
     );
 }
 

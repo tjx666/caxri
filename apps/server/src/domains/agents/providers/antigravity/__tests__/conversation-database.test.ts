@@ -22,7 +22,7 @@ import {
 } from '../conversation-database';
 import type { StoreReadFailureReport } from '../diagnostics/store-read-failures';
 import { setStoreReadFailureSink } from '../diagnostics/store-read-failures';
-import { decodeWireFields } from '../protobuf-wire';
+import { decodeWireFields, wireMessage } from '../protobuf-wire';
 import { writeAntigravityConversation } from './fixtures/conversation-database';
 import { encodeMessage } from './fixtures/protobuf-encode';
 
@@ -221,6 +221,72 @@ describe('Antigravity conversation database', () => {
             [20, 'answer'],
         ]);
         expect(decodeWireFields(message.subarray(0, -2))).toEqual([{ number: 1, varint: 15 }]);
+    });
+
+    it('skips unwanted protobuf fields while keeping wanted fields intact', () => {
+        const nested = encodeMessage([
+            [1, 'ignored'],
+            [2, 42],
+        ]);
+        const message = encodeMessage([
+            [1, 7],
+            [2, 'large-unwanted-payload'],
+            [3, nested],
+        ]);
+        expect(decodeWireFields(message, new Set([1, 3]))).toEqual([
+            { number: 1, varint: 7 },
+            { number: 3, bytes: nested },
+        ]);
+        const decoded = decodeWireFields(message, new Set([3]));
+        expect(wireMessage(decoded, 3, new Set([2]))).toEqual([{ number: 2, varint: 42 }]);
+    });
+
+    it('falls back to normalized model_display_name when response_model is empty', async () => {
+        const path = await writeAntigravityConversation(home, {
+            id: ID,
+            turns: [
+                {
+                    prompt: 'Display fallback',
+                    reply: 'Reply',
+                    at: 1_790_000_000,
+                    model: '',
+                    usage: { input: 10, output: 5 },
+                },
+            ],
+        });
+        const database = new Database(path);
+        const usagePayload = encodeMessage([
+            [2, 10],
+            [3, 5],
+        ]);
+        const chatModel = encodeMessage([
+            [4, usagePayload],
+            [21, 'Gemini Neon (High)'],
+        ]);
+        database.prepare('UPDATE gen_metadata SET data = ? WHERE idx = 0').run(
+            encodeMessage([
+                [1, chatModel],
+                [2, 1],
+            ]),
+        );
+        database.close();
+        expect(readAntigravityConversationUsage(path)?.generations[0]?.model).toBe('gemini-neon');
+
+        const claudeDatabase = new Database(path);
+        const claudeModel = encodeMessage([
+            [4, usagePayload],
+            [21, 'Claude Opus 5.5 (High)'],
+        ]);
+        claudeDatabase.prepare('UPDATE gen_metadata SET data = ? WHERE idx = 0').run(
+            encodeMessage([
+                [1, claudeModel],
+                [2, 1],
+            ]),
+        );
+        claudeDatabase.close();
+        expect(readAntigravityConversationUsage(path)?.generations[0]?.model).toBe(
+            'claude-opus-5-5',
+        );
     });
 
     it('counts and reads inline raster images from USER_INPUT media fields only', async () => {

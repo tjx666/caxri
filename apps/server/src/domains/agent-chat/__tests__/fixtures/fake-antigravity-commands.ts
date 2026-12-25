@@ -49,6 +49,7 @@ export function maybeRejectStaleModelOnce(configId: unknown, value: string): voi
 }
 
 export function shouldReturnEmptyModelsOnce(): boolean {
+    if (process.env.FAKE_ANTIGRAVITY_EMPTY_MODELS_ALWAYS === '1') return true;
     const emptyFlagPath = process.env.FAKE_ANTIGRAVITY_EMPTY_MODELS_ONCE_FILE;
     if (!emptyFlagPath || fs.existsSync(emptyFlagPath)) return false;
     fs.writeFileSync(emptyFlagPath, 'empty-once');
