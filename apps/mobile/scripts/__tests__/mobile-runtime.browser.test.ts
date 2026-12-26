@@ -124,6 +124,7 @@ describe('mobile runtime browser boundaries', () => {
                     export const pairMobileGateway = async (input) => {
                         const name = input.pairingLink;
                         const connection = { close: () => globalThis.fixture.closed.push(name),
+                            attachTelemetry: () => () => {},
                             setForeground() {}, onObservation: () => () => {}, onTermination: () => () => {} };
                         try {
                             if (name !== 'B') await new Promise(resolve => { globalThis.fixture.delayed[name] = resolve; });
@@ -436,6 +437,7 @@ describe('mobile runtime browser boundaries', () => {
                     credential: { serverId: 'server-fixture', deviceId: 'device-fixture', generation: 1 },
                     connection: {
                         close() {}, setForeground() {}, hasOutstandingMutation: () => false,
+                        attachTelemetry: () => () => {},
                         onObservation(listener) { globalThis.fixture.observation = listener; return () => {}; },
                         onTermination(listener) { globalThis.fixture.termination = listener; return () => {}; }
                     }
