@@ -11,9 +11,7 @@ import { probeRelayHealth } from './relay-health-probe';
 import type { SpeedTestProgress } from './speed-test';
 import { runConnectionSpeedTest } from './speed-test';
 
-const HEALTH_POLL_INTERVAL_MS = 3_000;
-const DIAGNOSTICS_POLL_INTERVAL_MS = 3_000;
-const LATENCY_PROBE_INTERVAL_MS = 2_000;
+const LIVE_POLL_INTERVAL_MS = 3_000;
 const TRAFFIC_WINDOW_SECONDS = 60;
 
 const initialSpeedTestProgress: SpeedTestProgress = {
@@ -49,7 +47,8 @@ const computeTrafficWindow = (
     trafficBuckets: ReadonlyArray<{ second: number; bytesDown: number; bytesUp: number }>,
     nowTick: number,
 ) => {
-    const nowSecond = Math.floor(nowTick / 1_000);
+    const latestBucketSecond = trafficBuckets.at(-1)?.second ?? 0;
+    const nowSecond = Math.max(Math.floor(nowTick / 1_000), latestBucketSecond);
     const bySecond = new Map(trafficBuckets.map((bucket) => [bucket.second, bucket]));
     const down: number[] = [];
     const up: number[] = [];
@@ -147,16 +146,6 @@ const useSpeedTestController = (
     };
 };
 
-const useNowTick = (isActive: boolean) => {
-    const [nowTick, setNowTick] = useState(() => Date.now());
-    useEffect(() => {
-        if (!isActive) return;
-        const timer = setInterval(() => setNowTick(Date.now()), 1_000);
-        return () => clearInterval(timer);
-    }, [isActive]);
-    return nowTick;
-};
-
 const resolveEndpointLabel = (activeEndpoint: string | null, relayUrl: string | null) =>
     activeEndpoint ?? (relayUrl ? relayUrl.replace(/^wss?:\/\//u, '') : null);
 
@@ -187,7 +176,7 @@ export const useConnectionStatus = () => {
 
     const isFocused = useIsFocused();
     const isActive = isFocused && isForeground;
-    const nowTick = useNowTick(isActive);
+    const [nowTick, setNowTick] = useState(() => Date.now());
     const [isProbing, setIsProbing] = useState(false);
     const networkKey = useNetworkTypeKey();
     const isConnected = status === 'connected';
@@ -214,7 +203,7 @@ export const useConnectionStatus = () => {
         networkMode: 'always',
         queryFn: ({ signal }) => probeRelayHealth(relayUrl!, { signal }),
         queryKey: healthQueryKey,
-        refetchInterval: relayUrl !== null && isActive ? HEALTH_POLL_INTERVAL_MS : false,
+        refetchInterval: false,
         refetchIntervalInBackground: false,
         refetchOnReconnect: false,
         refetchOnWindowFocus: false,
@@ -229,7 +218,7 @@ export const useConnectionStatus = () => {
         networkMode: 'always',
         queryFn: () => request('mobile.connection.diagnostics', {}),
         queryKey: diagnosticsQueryKey,
-        refetchInterval: isConnected && isActive ? DIAGNOSTICS_POLL_INTERVAL_MS : false,
+        refetchInterval: false,
         refetchIntervalInBackground: false,
         refetchOnReconnect: false,
         refetchOnWindowFocus: false,
@@ -252,15 +241,29 @@ export const useConnectionStatus = () => {
         }
     }, [isConnected, probeLatency]);
 
-    // Sample E2E RTT periodically while idle so the chart fills smoothly on screen.
+    // Synchronize clock ticks, Relay /health, Server diagnostics, and E2E probes onto one 3s cadence so the screen
+    // settles cleanly between refreshes instead of re-rendering continuously.
     useEffect(() => {
-        if (!isConnected || !isActive || isRunningSpeedTest) return;
-        void probeLatency();
+        if (!isActive || isRunningSpeedTest) return;
+        if (isConnected) void probeLatency();
         const timer = setInterval(() => {
-            void probeLatency();
-        }, LATENCY_PROBE_INTERVAL_MS);
+            setNowTick(Date.now());
+            if (relayUrl !== null) void refetchHealth();
+            if (isConnected) {
+                void refetchDiagnostics();
+                void probeLatency();
+            }
+        }, LIVE_POLL_INTERVAL_MS);
         return () => clearInterval(timer);
-    }, [isConnected, isActive, isRunningSpeedTest, probeLatency]);
+    }, [
+        isActive,
+        isConnected,
+        isRunningSpeedTest,
+        probeLatency,
+        refetchDiagnostics,
+        refetchHealth,
+        relayUrl,
+    ]);
 
     const refreshAll = useCallback(async () => {
         const tasks: Array<Promise<unknown>> = [];

@@ -85,7 +85,7 @@ async function waitForConnectionScreenSamples(serial: string): Promise<void> {
         20_000,
         'connection status latency chart',
     );
-    await new Promise((resolve) => setTimeout(resolve, 3_500));
+    await new Promise((resolve) => setTimeout(resolve, 4_000));
 }
 
 /**
@@ -160,6 +160,8 @@ export async function executeMobileConnectionStatusScenario(
 
         await scrollUntilVisible(serial, 'connection-speed-test-button');
         await tapMobileCheckByBounds(serial, 'connection-speed-test-button');
+        // Let the bounded speed test run past its rapid progress-meter updates before polling UIAutomator.
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
         await waitForCheck(serial, 'connection-speed-test-results', 30_000);
         await new Promise((resolve) => setTimeout(resolve, 400));
         await capture(environment, 'speed-test-done', artifacts);

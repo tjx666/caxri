@@ -25,17 +25,17 @@ While the screen is focused and the app is in the foreground:
   in-memory ring buffers of E2E heartbeat/probe RTT samples (60), rolling 1-second encrypted frame
   byte buckets (60), handshake timings, reconnect count, and lifecycle events (40). Traffic updates
   throttle notifications to 500 ms.
-- **Relay `/health` probe** (every 3 seconds, even while disconnected): fetches the Relay's public
-  `/health` endpoint (`status`, `protocolVersion`, `hosts`, `connections`, `standbys`, plus optional
-  `pending`, `uptimeMs`, `bufferedBytes`, and `maxBufferedBytes`) directly from the phone and
-  records Phone to Relay HTTP RTT.
-- **Server diagnostics** (`mobile.connection.diagnostics`, every 3 seconds while connected): reads
-  active route (`lan` or `relay`), Server socket `bufferedAmount`, handshake breakdown, and Relay
-  connector state (`standbyReady`, `pingRttMs`, `reconnectCount`). Polling triggers a cooldown-gated
-  WebSocket ping on the computer's Relay control socket.
-- **Foreground latency probe** (every 2 seconds while connected, paused during active speed tests):
-  sends an application heartbeat probe without touching Server Core domain queries or closing the
-  socket on timeout.
+- **Relay `/health` probe** (synchronized every 3 seconds, even while disconnected): fetches the
+  Relay's public `/health` endpoint (`status`, `protocolVersion`, `hosts`, `connections`,
+  `standbys`, plus optional `pending`, `uptimeMs`, `bufferedBytes`, and `maxBufferedBytes`)
+  directly from the phone and records Phone to Relay HTTP RTT.
+- **Server diagnostics** (`mobile.connection.diagnostics`, synchronized every 3 seconds while
+  connected): reads active route (`lan` or `relay`), Server socket `bufferedAmount`, handshake
+  breakdown, and Relay connector state (`standbyReady`, `pingRttMs`, `reconnectCount`). Polling
+  triggers a cooldown-gated WebSocket ping on the computer's Relay control socket.
+- **Foreground latency probe** (synchronized every 3 seconds while connected, paused during active
+  speed tests): sends an application heartbeat probe without touching Server Core domain queries or
+  closing the socket on timeout.
 
 Both `mobile.connection.diagnostics` and `mobile.connection.speedTest` are registered in
 `fastMobileReadMethods` so a slow transfer chunk never trips deferred-mutation teardown.
