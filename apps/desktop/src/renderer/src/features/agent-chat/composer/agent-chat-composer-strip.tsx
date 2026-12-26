@@ -17,6 +17,7 @@ import { useAgentChatSeenFailures } from './strip/agent-chat-seen-failures';
 import {
     agentChatBackgroundWork,
     agentChatBackgroundWorkCounts,
+    agentChatLatestTurnEnd,
     agentChatLatestTurnStart,
     agentChatPlanSection,
 } from './strip/agent-chat-strip-sections';
@@ -117,8 +118,14 @@ export function AgentChatComposerStrip({
     const { t } = useTranslation();
     const canShowDelegated = useCanShowDelegatedSessions();
     const plan = agentChatPlanSection({ activity, plan: snapshot?.plan });
+    const isTurnActive =
+        isTurnRunning ||
+        activeTurnId !== undefined ||
+        snapshot?.turns.at(-1)?.status === 'running' ||
+        activity?.kind === 'compacting';
     const work = agentChatBackgroundWork({
-        latestTurnStartedAt: agentChatLatestTurnStart(snapshot),
+        isTurnActive,
+        latestTurnEndedAt: agentChatLatestTurnEnd(snapshot),
         seenFailureIds: useAgentChatSeenFailures(terminalId),
         tasks: snapshot?.tasks,
     });

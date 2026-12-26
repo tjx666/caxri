@@ -343,10 +343,45 @@ function startWorkflow(io: FakeClaudeIo, startedAt: number, finishAfterMs?: numb
 }
 
 /**
+ * Starts two background Bash commands that both fail after the turn ends without waking the main thread, so tests can
+ * exercise the Background work header's bulk `Dismiss failed` action and post-turn clearing.
+ */
+function startTwoFailedBackgroundShells(io: FakeClaudeIo, startedAt: number) {
+    const specs = [
+        { command: 'bun run build', description: 'Build client', failAfterMs: 200 },
+        { command: 'bun run lint', description: 'Run lint', failAfterMs: 250 },
+    ];
+    for (const { command, description, failAfterMs } of specs) {
+        const toolUseId = `toolu_${crypto.randomUUID()}`;
+        const taskId = `b${tasks.nextTaskId++}`;
+        io.assistant(`msg_${crypto.randomUUID()}`, {
+            type: 'tool_use',
+            id: toolUseId,
+            name: 'Bash',
+            input: { command, description, run_in_background: true },
+        });
+        tasks.background.set(taskId, { kind: 'shell', toolUseId, description });
+        tasks.outputs.set(taskId, `${description} failed.\n`);
+        io.system('background_tasks_changed', { tasks: liveBackground() });
+        io.system('task_started', {
+            task_id: taskId,
+            tool_use_id: toolUseId,
+            description,
+            task_type: 'local_bash',
+            is_backgrounded: true,
+        });
+        io.toolResult(toolUseId, `Command running in background with ID: ${taskId}`);
+        setTimeout(() => endBackground(io, taskId, 'failed'), failAfterMs);
+    }
+    io.result(startedAt, 'done');
+}
+
+/**
  * Starts the background task a message asks for, or returns false when it asks for none.
  */
 export function didStartBackgroundTask(io: FakeClaudeIo, startedAt: number, text: string): boolean {
     if (text.includes('resume the audit')) resumeBackgroundAgent(io, startedAt);
+    else if (text.includes('two failed background')) startTwoFailedBackgroundShells(io, startedAt);
     else if (text.includes('quick workflow')) startWorkflow(io, startedAt, 300);
     else if (text.includes('workflow')) startWorkflow(io, startedAt);
     else if (text.includes('waiting background agent')) startWaitingBackgroundAgent(io, startedAt);

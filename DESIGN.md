@@ -1515,8 +1515,10 @@ names the current step and the Background work header the latest task to start, 
 With a single running task and no failure, Background work drops its header and fold: that task's row is the whole
 section, with an `Ended N` button beside its Stop, since `1 running` would only repeat the row. The plan list scrolls past
 192px. The Plan section shows while the Chat is busy and after the turn only while the plan is
-unfinished; Background work shows while anything runs or a failure from the latest turn is
-unseen, and its X dismisses those failures. The status row is the one place the turn's live state
+unfinished; Background work shows while anything runs or a task failed after the latest turn
+ended. In-turn failures stay out of the strip because the Agent handles them in the conversation,
+starting a new turn clears earlier task failures, each row's X dismisses a failure, and two or more
+failed tasks offer `Dismiss failed` in the header. The status row is the one place the turn's live state
 shows, except while a turn works on an active goal, when the goal row below takes its place: on the left Buddy, the turn's verb (which swaps with a short rise, blur, and fade), and the
 elapsed time (`4m 23s`); on the right the turn's spend as bare icon-and-figure pairs with details in
 tooltips (cost without a `$`). Rows and the strip's frame appear and leave at once, with no fade or

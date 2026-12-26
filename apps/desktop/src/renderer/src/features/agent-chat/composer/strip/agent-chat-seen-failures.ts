@@ -10,8 +10,8 @@ interface AgentChatSeenFailuresState {
 }
 
 /**
- * Remembered for this window's lifetime only: after a restart, `agentChatBackgroundWork` already ignores failures older
- * than the latest turn, so only the latest turn's failures can call for attention again.
+ * Remembered for this window's lifetime only: after a restart, `agentChatBackgroundWork` already suppresses in-turn
+ * failures and ignores failures that settled before the latest finished turn ended.
  */
 const useSeenFailuresStore = createStore<AgentChatSeenFailuresState>(
     'agentChatSeenTaskFailures',

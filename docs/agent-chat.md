@@ -583,12 +583,16 @@ diff`, and a work summary whose waits name one subagent reads `waited for Review
   what matters while folded; the toggle is per Chat for the window's lifetime (`agentChatStripFolds`). Unfolded, every
   row shows and the strip's height cap scrolls them. A delegated interruption that settled before the window opened
   (its Terminal or a restart cut it short in an earlier run) takes no row: the header's right edge counts them
-  (`N interrupted earlier`), which shows their rows on click, and its `Clear` dismisses them all, so a restart never
+  (`N interrupted earlier`), which shows their rows on click, and its `Dismiss interrupted` dismisses them all, so a restart never
   refills the list with the tasks it cut short. A real failure keeps its row and its retry actions however old it is.
-  `Clear` and `Stop all` (two or more running tasks can be stopped) appear while the pointer or focus is on the
-  header. Each row opens on click, and its status
-  glyph gives way to Stop while it runs or to Dismiss for a failure. The list is live status, not a log: a finished
-  task leaves at once, and the list leaves once the last task ends and its failures were dismissed, since the Agent reports the result in the conversation
+  `Dismiss interrupted`, `Dismiss failed` (two or more failed background tasks), and `Stop all` (two
+  or more running tasks can be stopped) appear while the pointer or focus is on the header. Each row
+  opens on click, and its status glyph gives way to Stop while it runs or to Dismiss for a failure.
+  The list is live status, not a log: a finished task leaves at once, failures that happened during an
+  active turn (or compaction) stay out of the strip, only tasks that failed after the latest finished
+  turn stay until dismissed or until a new turn starts, and the list leaves once the last task ends
+  and its failures were dismissed or superseded, since the Agent reports the result in the
+  conversation
   (`agentChatTaskStrip` in `packages/protocol/src/agent/agent-chat-tasks.ts`, whose `agentChatTaskStripView` the
   phone shows; see [Mobile](#mobile)). A finished task stays reachable from its
   timeline row.

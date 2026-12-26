@@ -122,6 +122,9 @@ export const agentChatChanges = {
     'agentChat.tasks.showInterruptedEarlier': 'Show the Sessions interrupted before Caxri reopened',
     'agentChat.tasks.hideInterruptedEarlier': 'Hide the Sessions interrupted before Caxri reopened',
     'agentChat.tasks.dismissAll': 'Dismiss interrupted',
+    'agentChat.tasks.dismissFailed': 'Dismiss failed',
+    'agentChat.tasks.dismissFailedLabel': 'Dismiss all {{count}} failed background tasks',
+    'agentChat.tasks.dismissFailedDetail': 'Dismiss failed tasks; they stay in the conversation',
     'agentChat.tasks.dismissInterruptedEarlier': 'Dismiss the Sessions interrupted earlier',
     'agentChat.tasks.dismissInterruptedEarlierDetail':
         'Dismiss them all; the Sessions stay in the sidebar',

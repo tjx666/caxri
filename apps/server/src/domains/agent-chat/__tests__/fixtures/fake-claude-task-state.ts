@@ -78,21 +78,25 @@ export function liveBackground(): Json[] {
     }));
 }
 
-export function endBackground(io: FakeClaudeIo, taskId: string, status: 'completed' | 'stopped') {
+export function endBackground(
+    io: FakeClaudeIo,
+    taskId: string,
+    status: 'completed' | 'failed' | 'stopped',
+) {
     const task = tasks.background.get(taskId);
     if (!task) return;
     clearInterval(task.timer);
     tasks.background.delete(taskId);
     io.system('task_updated', {
         task_id: taskId,
-        patch: { status: status === 'stopped' ? 'killed' : 'completed', end_time: Date.now() },
+        patch: { status: status === 'stopped' ? 'killed' : status, end_time: Date.now() },
     });
     io.system('task_notification', {
         task_id: taskId,
         tool_use_id: task.toolUseId,
         status,
         output_file: '',
-        summary: status === 'stopped' ? 'Stopped' : 'Finished',
+        summary: status === 'stopped' ? 'Stopped' : status === 'failed' ? 'Failed' : 'Finished',
         usage: { total_tokens: 0, tool_uses: 0, duration_ms: 300 },
     });
     io.system('background_tasks_changed', { tasks: liveBackground() });
