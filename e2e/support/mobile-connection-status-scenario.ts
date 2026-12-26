@@ -68,7 +68,16 @@ async function scrollUntilVisible(serial: string, checkId: string, maxSwipes = 8
         const nodes = await mobileSemantics(serial);
         const target = nodes.find((node) => node.checkId === checkId);
         const bounds = target ? androidBounds(target.bounds) : null;
-        if (bounds && bounds.top >= 180 && bounds.bottom <= 2150 && bounds.bottom > bounds.top)
+        const viewportNode = nodes.find((node) => node.checkId === 'connection-status-scroll');
+        const viewport = viewportNode ? androidBounds(viewportNode.bounds) : null;
+        const minTop = viewport?.top ?? 180;
+        const maxBottom = viewport?.bottom ?? 2340;
+        if (
+            bounds &&
+            bounds.top >= minTop &&
+            bounds.bottom <= maxBottom &&
+            bounds.bottom > bounds.top
+        )
             return;
         // eslint-disable-next-line no-await-in-loop -- Swipes must run sequentially.
         await scrollDown(serial);

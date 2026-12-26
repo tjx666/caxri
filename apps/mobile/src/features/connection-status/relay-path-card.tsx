@@ -122,7 +122,8 @@ const HandshakeBreakdown = ({
     theme: MobileTheme;
 }) => {
     const { t } = useTranslation();
-    const totalMs = serverHandshake?.handshakeMs ?? clientHandshake?.handshakeMs;
+    // Prefer the phone-side total handshake duration so it aligns with grace, socket open, and Relay splice timings.
+    const totalMs = clientHandshake?.handshakeMs ?? serverHandshake?.handshakeMs;
     if (totalMs === undefined) return null;
     const graceMs = serverHandshake?.clientGraceMs ?? clientHandshake?.graceMs;
     const openMs = serverHandshake?.clientOpenMs ?? clientHandshake?.openMs;
