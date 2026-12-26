@@ -13,10 +13,11 @@ import { assertE2EAgentChatInput, readE2EAgentPolicy, SingleFlight } from '@caxr
 import { AgentRunAutonomy } from '../agents';
 import { readChatContext } from './chat-context';
 import { ChatDelegationLinks } from './chat-delegation';
-import type { ChatExitHost } from './chat-exit';
+import type { ChatCloseHost, ChatExitHost } from './chat-exit';
+import { closeChatSession, closeChatTerminal, forgetChatSession } from './chat-exit';
 import type { CreateForkSession } from './chat-fork';
 import { forkChat } from './chat-fork';
-import { requireChatTerminal } from './chat-launch';
+import { readStandingChatPlanLimits, requireChatTerminal } from './chat-launch';
 import { ChatMobileWatchers } from './chat-mobile-watchers';
 import { ChatPermissionSwitches } from './chat-permission-switch';
 import type { AgentChatProviderSession, ChatSideExchange } from './chat-provider';
@@ -30,7 +31,6 @@ import { ChatEndpointLease } from './endpoint/lease';
 import { readChatTerminalHistory } from './history/read';
 import { resetChatChoice, switchChatChoice } from './model-choice/chat-choice';
 import { ChatPlanImplementations } from './plan/chat-plan-implement';
-import { readChatPlanLimits } from './providers/antigravity/standing-plan-limits';
 import * as queueActions from './queue/actions';
 import type { ChatRewindHost, ChatRewindRequest } from './rewind/chat-rewind';
 import { restoreChatFiles, rewindChat } from './rewind/chat-rewind';
@@ -353,10 +353,13 @@ export class AgentChatService {
     }
 
     /**
-     * Plan rate limits from this Chat's running process, never starting one; see {@link readChatPlanLimits}.
+     * Plan rate limits from this Chat's running process, or the driver's standing reader without starting a Chat.
      */
     async readPlanLimits(terminalId: string) {
-        return readChatPlanLimits(this.options, this.states.get(terminalId)?.session, terminalId);
+        const session = this.states.get(terminalId)?.session;
+        if (session?.isOpen) return session.readPlanLimits?.();
+        const terminal = this.options.database.getTerminal(terminalId);
+        return terminal ? readStandingChatPlanLimits(this.options, terminal) : undefined;
     }
 
     /**
@@ -479,41 +482,35 @@ export class AgentChatService {
         return this.options.database.getTerminal(terminalId) ?? terminal;
     }
 
-    /**
-     * Stops a Chat whose Terminal is being closed, deleted, archived, detached, or switched to a PTY, and forgets its
-     * projection. The state retires synchronously, before the stop awaits anything, so input queued behind it rejects.
-     */
-    async close(terminalId: string, reason: 'closed' | 'detached' = 'closed'): Promise<void> {
-        const state = this.states.get(terminalId);
-        if (state) state.retiring = reason;
-        await this.stop(terminalId);
-        this.states.forget(terminalId, true);
-        if (reason === 'closed') this.delegation.forget(terminalId);
+    private closeHost(): ChatCloseHost {
+        return {
+            database: this.options.database,
+            delegation: this.delegation,
+            states: this.states,
+            isLive: (id) => this.isLive(id),
+            stop: (id) => this.stop(id),
+        };
     }
 
     /**
-     * Stops a Session's Chats for an archive (`closed`) or a hand-over to another client (`detached`). A detach parks
-     * only the Chats that are live, as `detached`, mirroring `TerminalSuspensionService.detachSession` for PTYs: a read
-     * then returns the projection without relaunching, and input fails, until `resumeSession` or an explicit restart.
+     * Stops a Chat and forgets its projection; see {@link closeChatTerminal}.
      */
-    async closeSession(sessionId: string, reason: 'closed' | 'detached' = 'closed'): Promise<void> {
-        const ids = this.options.database
-            .listTerminals(sessionId)
-            .filter((terminal) => this.states.has(terminal.id))
-            .map((terminal) => terminal.id);
-        if (reason === 'closed') {
-            await Promise.all(ids.map((id) => this.close(id)));
-            return;
-        }
-        // Each Chat is marked as soon as it stops: a read between its stop and a sibling's would otherwise relaunch it.
-        await Promise.all(
-            ids
-                .filter((id) => this.isLive(id))
-                .map(async (id) => {
-                    await this.close(id, 'detached');
-                    this.states.markDetached(id);
-                }),
-        );
+    close(terminalId: string, reason: 'closed' | 'detached' = 'closed'): Promise<void> {
+        return closeChatTerminal(this.closeHost(), terminalId, reason);
+    }
+
+    /**
+     * Stops a Session's Chats for archive (`closed`) or hand-over (`detached`); see {@link closeChatSession}.
+     */
+    closeSession(sessionId: string, reason: 'closed' | 'detached' = 'closed'): Promise<void> {
+        return closeChatSession(this.closeHost(), sessionId, reason);
+    }
+
+    /**
+     * Permanently forgets every Chat in a deleted Session; see {@link forgetChatSession}.
+     */
+    forgetSession(sessionId: string): Promise<void> {
+        return forgetChatSession(this.closeHost(), sessionId);
     }
 
     /**

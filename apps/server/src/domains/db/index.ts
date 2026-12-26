@@ -1,4 +1,5 @@
 export { caxriBotIdentity, type CaxriBotRowReader, caxriBotTerminal } from './bot-rows';
+export { restrictSqliteDirectory, restrictSqliteFiles } from './connection';
 export { CaxriDatabaseConnection } from './database-connection';
 export { AgentChatStateModel } from './models/agent-chat-state';
 export type { StoredAgentDelegation } from './models/agent-delegations';

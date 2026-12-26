@@ -23,6 +23,7 @@ import type { AgentEnvironment, AgentLifecycleSignal, ReportedAgentSkill } from 
 import type { McpServerReport } from './chat-mcp-servers';
 import type { ProviderGroupRegistration } from './provider-process-groups';
 import type { ChatTurnHoldHost } from './providers/chat-turn-hold';
+import type { StandingPlanLimitsReader } from './providers/standing-plan-limits';
 
 /**
  * The seam between `AgentChatService` and one provider's structured protocol. The service owns the Terminal row, the
@@ -586,6 +587,10 @@ export interface AgentChatProviderSession {
 
 export interface AgentChatDriver {
     create(host: AgentChatSessionHost): AgentChatProviderSession;
+    /**
+     * Reads account plan limits for a Terminal with no running Chat, without starting one.
+     */
+    readStandingPlanLimits?: StandingPlanLimitsReader;
 }
 
 /**

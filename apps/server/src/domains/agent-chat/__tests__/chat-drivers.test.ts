@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import {
     agentProviderCatalog,
     agentProviderIds,
@@ -70,4 +73,14 @@ describe('agentChatDrivers', () => {
             );
         },
     );
+
+    it('declares standing plan limit reading only on Antigravity and keeps provider imports out of service.ts', () => {
+        expect(typeof agentChatDrivers.antigravity?.readStandingPlanLimits).toBe('function');
+        expect(agentChatDrivers.claude?.readStandingPlanLimits).toBeUndefined();
+        expect(agentChatDrivers.codex?.readStandingPlanLimits).toBeUndefined();
+        expect(agentChatDrivers.grok?.readStandingPlanLimits).toBeUndefined();
+
+        const serviceSource = readFileSync(join(import.meta.dirname, '../service.ts'), 'utf8');
+        expect(serviceSource).not.toMatch(/from\s+['"]\.\/providers\//u);
+    });
 });

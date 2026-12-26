@@ -1,6 +1,7 @@
 import type { AgentProvider } from '@caxri/protocol';
 import { logEventCatalog } from '@caxri/system';
 
+import type { ChatDelegationLinks } from './chat-delegation';
 import { forwardChatLifecycle, logChatProcessExited } from './chat-launch';
 import type { AgentChatExit } from './chat-provider';
 import type { ChatState, ChatStates } from './chat-states';
@@ -103,4 +104,74 @@ export function abandonChatStart(
     if (isShuttingDown || !database.getTerminal(terminalId)) return;
     states.recordRequestedStop(terminalId, state);
     states.publish(terminalId);
+}
+
+/**
+ * What closing or permanently forgetting a Chat needs from the service that owns it.
+ */
+export interface ChatCloseHost {
+    database: AgentChatServiceOptions['database'];
+    delegation: Pick<ChatDelegationLinks, 'forget'>;
+    states: ChatStates;
+    isLive: (terminalId: string) => boolean;
+    stop: (terminalId: string) => Promise<void>;
+}
+
+/**
+ * Stops a Chat whose Terminal is being closed, deleted, archived, detached, or switched to a PTY, and forgets its
+ * projection. The state retires synchronously, before the stop awaits anything, so input queued behind it rejects.
+ */
+export async function closeChatTerminal(
+    host: ChatCloseHost,
+    terminalId: string,
+    reason: 'closed' | 'detached' = 'closed',
+    options?: { dropRevisionFloor?: boolean },
+): Promise<void> {
+    const state = host.states.get(terminalId);
+    if (state) state.retiring = reason;
+    await host.stop(terminalId);
+    host.states.forget(terminalId, true, options);
+    if (reason === 'closed') host.delegation.forget(terminalId);
+}
+
+/**
+ * Stops a Session's live/open Chats for an archive (`closed`) or a hand-over to another client (`detached`).
+ */
+export async function closeChatSession(
+    host: ChatCloseHost,
+    sessionId: string,
+    reason: 'closed' | 'detached' = 'closed',
+): Promise<void> {
+    const ids = host.database
+        .listTerminals(sessionId)
+        .filter((terminal) => host.states.has(terminal.id))
+        .map((terminal) => terminal.id);
+    if (reason === 'closed') {
+        await Promise.all(ids.map((id) => closeChatTerminal(host, id)));
+        return;
+    }
+    // Each Chat is marked as soon as it stops: a read between its stop and a sibling's would otherwise relaunch it.
+    await Promise.all(
+        ids
+            .filter((id) => host.isLive(id))
+            .map(async (id) => {
+                await closeChatTerminal(host, id, 'detached');
+                host.states.markDetached(id);
+            }),
+    );
+}
+
+/**
+ * Stops and forgets every Chat belonging to a Session being deleted, including Chats that already stopped while their
+ * Terminal rows remained, so revision floors, waits, retries, and delegation links cannot leak.
+ */
+export async function forgetChatSession(host: ChatCloseHost, sessionId: string): Promise<void> {
+    const ids = host.database.listTerminals(sessionId).map((terminal) => terminal.id);
+    for (const id of ids) {
+        const state = host.states.get(id);
+        if (state) state.retiring = 'closed';
+    }
+    await Promise.all(
+        ids.map((id) => closeChatTerminal(host, id, 'closed', { dropRevisionFloor: true })),
+    );
 }

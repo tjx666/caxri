@@ -1,3 +1,9 @@
+import type { AgentChatAutoContinue, AgentChatAutoContinueSkipReason } from '@caxri/protocol';
+import {
+    AGENT_CHAT_AUTO_CONTINUE_HORIZON_MS,
+    AGENT_CHAT_AUTO_CONTINUE_MAX_ATTEMPTS,
+} from '@caxri/protocol';
+
 /**
  * How often waits are checked. A continuation lands at most this long after its stagger ends.
  */
@@ -20,6 +26,34 @@ const MAX_STAGGER_MS = 120_000;
 /**
  * The stagger for one Chat, from a `random` value in [0, 1).
  */
-export function usageLimitWaitStagger(random: number): number {
+function usageLimitWaitStagger(random: number): number {
     return MIN_STAGGER_MS + Math.round(random * (MAX_STAGGER_MS - MIN_STAGGER_MS));
+}
+
+/**
+ * Whether a limit resetting at `resetsAt` may be waited for, or why not.
+ */
+export function planUsageLimitWait(input: {
+    attempt: number;
+    isUsageGuarded: boolean;
+    now: number;
+    random?: () => number;
+    resetsAt: number | undefined;
+    source: 'usageGuard' | 'usageLimit';
+}): AgentChatAutoContinue {
+    const skip = (reason: AgentChatAutoContinueSkipReason): AgentChatAutoContinue => ({
+        status: 'skipped',
+        reason,
+    });
+    if (input.attempt > AGENT_CHAT_AUTO_CONTINUE_MAX_ATTEMPTS) return skip('attemptsUsed');
+    // A reset already past, or none at all, is not a time to continue at: the provider's figure is wrong or stale.
+    if (input.resetsAt === undefined || input.resetsAt <= input.now) return skip('resetUnknown');
+    if (input.resetsAt - input.now > AGENT_CHAT_AUTO_CONTINUE_HORIZON_MS)
+        return skip('resetTooFar');
+    // A used-up 5-hour window resets without lifting the guard; a guard-stopped turn waits for the guard itself.
+    if (input.source === 'usageLimit' && input.isUsageGuarded) return skip('usageGuard');
+    return {
+        status: 'waiting',
+        at: input.resetsAt + usageLimitWaitStagger(input.random?.() ?? Math.random()),
+    };
 }

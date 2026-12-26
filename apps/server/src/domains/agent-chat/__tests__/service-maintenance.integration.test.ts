@@ -107,4 +107,19 @@ describe('Agent Chat idle maintenance', () => {
             snapshot.items.some((item) => 'kind' in item && item.kind === 'compacted'),
         );
     });
+
+    it('forgets an already-stopped Chat and drops its revision floor when forgetting a Session', async () => {
+        const { service, terminal, until } = await fixture();
+        await until((snapshot) => snapshot.status === 'ready');
+        service.states.setStatus(terminal.id, 'ready');
+        expect(service.states.open(terminal.id).projection.snapshot.revision).toBeGreaterThan(0);
+
+        // Stopping without deleting the Terminal row mirrors an idle/stopped Chat right before Session deletion.
+        await service.closeSession(terminal.sessionId);
+        expect(service.states.has(terminal.id)).toBe(false);
+
+        await service.forgetSession(terminal.sessionId);
+
+        expect(service.states.open(terminal.id).projection.snapshot.revision).toBe(0);
+    });
 });

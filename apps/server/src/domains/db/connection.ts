@@ -324,18 +324,32 @@ export interface OpenedDatabase {
 }
 
 /**
+ * Creates (if missing) and restricts the directory owning a SQLite file to the current user (`0o700`).
+ */
+export function restrictSqliteDirectory(path: string): void {
+    // oxlint-disable-next-line node/no-sync -- deliberate startup boundary before the synchronous `Database` open.
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    /**
+     * Electron owns this userData directory, so restricting it also protects adjacent Caxri configuration and logs.
+     */
+    restrictPath(dirname(path), 0o700);
+}
+
+/**
+ * Restricts a SQLite database file and its WAL sidecars (`-wal`, `-shm`) to the current user (`0o600`).
+ */
+export function restrictSqliteFiles(path: string): void {
+    restrictPath(path, 0o600);
+    restrictPath(`${path}-wal`, 0o600);
+    restrictPath(`${path}-shm`, 0o600);
+}
+
+/**
  * Opens (creating if needed) the Caxri SQLite database: restricts the owning directory and file to the current user,
  * enables WAL/foreign-keys/busy-timeout, runs schema initialization, and recovers from any unclean previous shutdown.
  */
 export function openDatabase(path: string): OpenedDatabase {
-    if (path !== ':memory:') {
-        // oxlint-disable-next-line node/no-sync -- deliberate startup boundary before the synchronous `Database` open below.
-        mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-        /**
-         * Electron owns this userData directory, so restricting it also protects adjacent Caxri configuration and logs.
-         */
-        restrictPath(dirname(path), 0o700);
-    }
+    if (path !== ':memory:') restrictSqliteDirectory(path);
     const startedAt = performance.now();
     const database = new Database(path);
     try {
@@ -353,10 +367,7 @@ export function openDatabase(path: string): OpenedDatabase {
         const { droppedTableCount, version: fromVersion } = initializeSchema(database);
         const database_ = drizzle(database, { schema });
         const marks = markShutdown(database_, Date.now(), 'unclean');
-        if (path !== ':memory:') {
-            restrictPath(`${path}-wal`, 0o600);
-            restrictPath(`${path}-shm`, 0o600);
-        }
+        if (path !== ':memory:') restrictSqliteFiles(path);
         return {
             database,
             db: database_,

@@ -61,4 +61,38 @@ describe('ChatStates revision floors', () => {
 
         expect(states.open(chat.id).projection.snapshot.revision).toBe(0);
     });
+
+    it('drops the floor when explicitly requested even while the Terminal row still exists', async () => {
+        const { chat, states } = await setup();
+        advance(states, chat.id);
+
+        states.forget(chat.id, true, { dropRevisionFloor: true });
+
+        expect(states.open(chat.id).projection.snapshot.revision).toBe(0);
+    });
+
+    it('cancels usage-limit waits as closed when a Chat closes', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'caxri-chat-floors-waits-'));
+        const database = new CaxriDatabase(join(directory, 'state.db'));
+        onTestFinished(async () => {
+            database.close();
+            await rm(directory, { recursive: true, force: true });
+        });
+        const project = database.createProject(join(directory, 'project'));
+        const { session } = database.createSession(project.id, null);
+        const chat = database.createTerminal(session.id, 'claude', undefined, 'chat');
+        const cancel = vi.fn();
+        const states = new ChatStates({
+            database,
+            enqueue: () => Promise.resolve(),
+            logger: { write: vi.fn() } as unknown as StructuredLogger,
+            send: vi.fn(),
+            usageLimitWaits: { cancel } as never,
+        });
+        advance(states, chat.id);
+
+        states.forget(chat.id, true);
+
+        expect(cancel).toHaveBeenCalledWith(chat.id, 'closed');
+    });
 });
