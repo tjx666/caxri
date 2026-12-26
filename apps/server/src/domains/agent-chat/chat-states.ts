@@ -18,7 +18,6 @@ import { delegatedTaskDetails } from './chat-delegated-task';
 import { requireChatTerminal } from './chat-launch';
 import { ChatProjection } from './chat-projection';
 import type { AgentChatProviderSession } from './chat-provider';
-import { chatStateStore } from './chat-state-store';
 import { ChatSubagentSummaries } from './chat-subagent-summaries';
 import { bindProjectionUsageLimitWaits } from './continuation/attach-continuations';
 import type { ChatNetworkRetries } from './continuation/chat-network-retries';
@@ -26,8 +25,10 @@ import { bindProjectionNetworkRetries } from './continuation/chat-network-retrie
 import type { ChatUsageContinuation } from './continuation/chat-usage-continuation';
 import type { ChatUsageLimitWaits } from './continuation/chat-usage-limit-waits';
 import { forgetParsedTranscript } from './history/read';
+import { bindProjectionHtmlRenders } from './html-renders/stamp';
 import { ChatOnePasswordRequests } from './one-password/one-password-requests';
 import { ChatFollowUpQueue } from './queue/follow-up-queue';
+import { bindProjectionAnsweredNotices } from './stamps/answered-notices';
 import { deliveredNoticeOf } from './stamps/delegation-notices';
 import { ChatBackgroundTaskCounts } from './tasks/background-task-counts';
 import { forgetTaskRevisions } from './tasks/projections';
@@ -303,21 +304,8 @@ export class ChatStates {
                         this.options.networkRetries,
                     ),
                 }),
-                answeredNotices: {
-                    load: () =>
-                        chatStateStore(this.options.database).answeredNotices.list(terminalId),
-                    save: (notice, after) =>
-                        chatStateStore(this.options.database).answeredNotices.save(
-                            terminalId,
-                            notice,
-                            after,
-                        ),
-                    remove: (itemIds) =>
-                        chatStateStore(this.options.database).answeredNotices.remove(
-                            terminalId,
-                            itemIds,
-                        ),
-                },
+                answeredNotices: bindProjectionAnsweredNotices(this.options.database, terminalId),
+                htmlRenders: bindProjectionHtmlRenders(this.options.database, terminalId),
             }),
             sendQueue: Promise.resolve(),
             followUps: new ChatFollowUpQueue({

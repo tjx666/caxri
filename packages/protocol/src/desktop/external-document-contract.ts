@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { htmlRenderIdSchema } from '../agent/html-renders/contract.js';
 import { MAX_CONFIGURABLE_FILE_BYTES } from '../configuration/settings-spec.js';
 import { identifierSchema, pathSchema } from '../domain/identifiers.js';
 import { fileAssetSchema } from '../domain/preview-asset.js';
@@ -106,6 +107,23 @@ export const externalDocumentDesktopMethods = {
             z.strictObject({ documentId: identifierSchema }),
         ]),
         result: z.strictObject({ url: z.string().min(1).max(16_384) }),
+    },
+    /**
+     * The isolated `caxri-html:` URL and message `instanceId` for an inline Agent Chat HTML card. Main reads the
+     * immutable snapshot from the active environment's Server Core connection (supporting SSH Hosts without touching
+     * local paths) and registers a single-document memory grant scoped to the calling window and environment.
+     */
+    'htmlPreview.chatRenderUrl': {
+        ...desktopRead,
+        params: z.strictObject({
+            terminalId: identifierSchema,
+            renderId: htmlRenderIdSchema,
+            versionId: z.string().min(1).max(200).optional(),
+        }),
+        result: z.strictObject({
+            url: z.string().min(1).max(16_384),
+            instanceId: identifierSchema,
+        }),
     },
 } as const;
 

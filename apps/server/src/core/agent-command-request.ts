@@ -33,7 +33,8 @@ type AgentCommandRequest =
                   | 'agent.delegation.history'
                   | 'agent.delegation.wait'
                   | 'agent.dispatch.start'
-                  | 'agent.dispatch.resume';
+                  | 'agent.dispatch.resume'
+                  | 'agent.htmlRender.create';
           }
       >
     | AgentSessionRequest;
@@ -90,6 +91,27 @@ export function agentCommandRequest(
     requestId: string,
     endpoints: AgentEndpointRegistry,
 ): ServerOperationRequest {
+    if (request.method === 'agent.htmlRender.create') {
+        if (context.principal.kind !== 'agent')
+            throw new CaxriError(
+                'FORBIDDEN',
+                'Only an Agent running in Caxri publishes HTML cards',
+            );
+        const { endpoint } = endpoints.context(context);
+        return {
+            method: 'agent.htmlRender.createInternal',
+            params: {
+                ...request.params,
+                caller: {
+                    projectId: endpoint.projectId,
+                    sessionId: endpoint.sessionId,
+                    terminalId: endpoint.terminalId,
+                    endpointId: endpoint.ref.endpointId,
+                    generation: endpoint.ref.generation,
+                },
+            },
+        };
+    }
     if (isAgentSessionRequest(request)) return agentSessionRequest(request, context, endpoints);
     if (request.method === 'agent.dispatch.start' || request.method === 'agent.dispatch.resume') {
         assertProjectScope(context, request.params.projectId);

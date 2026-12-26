@@ -14,6 +14,7 @@ import {
 import { protocol } from 'electron';
 
 import { externalDocumentPath } from '../external-documents/registry';
+import { chatRenderResponse, isChatRenderHost } from './chat-render-store';
 
 /**
  * At most this many folders are served at once. A grant is reused for every page under the same root, so the cap is
@@ -177,6 +178,7 @@ export async function htmlPreviewResponse(request: Request): Promise<Response> {
     } catch {
         return new Response(null, { status: 400 });
     }
+    if (isChatRenderHost(url.hostname)) return chatRenderResponse(url);
     const grant = grants.get(url.hostname);
     if (!grant) return new Response(null, { status: 404 });
     const { root, mode } = grant;

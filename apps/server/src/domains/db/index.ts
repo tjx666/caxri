@@ -30,6 +30,7 @@ export type {
     DelegationQuestionsModel,
     StoredDelegationQuestion,
 } from './models/delegation-questions';
+export { htmlRenderConversationKey, type HtmlRenderMountRow } from './models/html-renders/model';
 export type {
     DelegationClientRow,
     DelegationClientStore,

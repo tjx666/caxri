@@ -11,6 +11,7 @@ import { requireChatTerminal } from '../chat-launch';
 import type { ChatResumePoint } from '../chat-provider';
 import { chatStateStore } from '../chat-state-store';
 import type { ChatStateDelivery, ChatStates } from '../chat-states';
+import { commitHtmlRendersRewind, rebindHtmlRenderConversation } from '../html-renders/lifecycle';
 import type { AgentChatServiceOptions } from '../service-options';
 import type { KeptChatVersion } from './chat-versions';
 import {
@@ -163,6 +164,12 @@ export async function rewindChat(
                 version = undefined;
                 throw error;
             }
+            commitHtmlRendersRewind(
+                host.options.database,
+                terminalId,
+                version.agentSessionId,
+                version.htmlRenderIds,
+            );
             /**
              * Retire the rewound process before the send chain moves on, so input that arrives before the restart
              * (another client, a queued follow-up) is refused instead of reaching a conversation that was cut short.
@@ -184,8 +191,16 @@ export async function rewindChat(
     // Every turn is gone: the next start opens a new Agent Session instead of resuming the emptied one.
     if (resumePoint?.kind === 'fresh') host.options.coordinator.prepareTerminalStart(terminalId);
     // The provider copied the kept turns into a new Agent Session: the restart resumes that one.
-    if (resumePoint?.kind === 'switchTo')
+    if (resumePoint?.kind === 'switchTo') {
+        rebindHtmlRenderConversation(
+            host.options.database,
+            terminalId,
+            version?.agentSessionId ??
+                host.options.database.getTerminal(terminalId)?.agentSessionId,
+            resumePoint.agentSessionId,
+        );
         host.options.database.rebindAgentSession(terminalId, provider, resumePoint.agentSessionId);
+    }
     try {
         await host.restart(terminalId);
         if (version)

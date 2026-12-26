@@ -40,6 +40,7 @@ export type CoreHandledMethod = Extract<
     | 'agent.delegation.wait'
     | 'agent.grant'
     | 'agent.grants'
+    | 'agent.htmlRender.create'
     | 'agent.list'
     | 'agent.revoke'
     | 'desktop.focus'

@@ -9,6 +9,7 @@ import type {
 import { agentChatDiffLines, agentChatDiffLinesStat } from '../agent-chat-diff.js';
 import type { AgentChatLabelTranslate } from '../agent-chat-labels.js';
 import { translateAgentChatLabel } from '../agent-chat-labels.js';
+import type { AgentChatHtmlRenderReference } from '../html-renders/contract.js';
 import type { AgentChatTrackerArtifact } from '../trackers/agent-chat-tracker-artifact.js';
 import { collectAgentChatTrackers } from '../trackers/agent-chat-trackers.js';
 import type { AgentChatMemoryArtifact } from './agent-chat-memory-artifacts.js';
@@ -50,6 +51,7 @@ export interface AgentChatTurnArtifacts {
     files: readonly AgentChatEditedFile[];
     memories: readonly AgentChatMemoryArtifact[];
     trackers: readonly AgentChatTrackerArtifact[];
+    htmlRenders?: readonly AgentChatHtmlRenderReference[];
     /**
      * Set by the Client when the projection's item budget dropped the start of this turn, so `files` covers only what
      * remained and Undo would restore part of the turn: a file created and then edited would only lose the edit.
@@ -156,9 +158,18 @@ function partitionAgentChatMemoryFiles(files: readonly AgentChatEditedFile[]): {
 export function collectAgentChatTurnArtifacts(
     turnId: string,
     items: readonly AgentChatItem[],
+    htmlRenders?: readonly AgentChatHtmlRenderReference[],
 ): AgentChatTurnArtifacts | undefined {
     const { files, memories } = partitionAgentChatMemoryFiles(collectAgentChatEditedFiles(items));
     const trackers = collectAgentChatTrackers(items);
-    if (files.length === 0 && memories.length === 0 && trackers.length === 0) return undefined;
-    return { turnId, files, memories, trackers };
+    const hasHtmlRenders = Boolean(htmlRenders && htmlRenders.length > 0);
+    if (!hasHtmlRenders && files.length === 0 && memories.length === 0 && trackers.length === 0)
+        return undefined;
+    return {
+        turnId,
+        files,
+        memories,
+        trackers,
+        ...(hasHtmlRenders && { htmlRenders }),
+    };
 }

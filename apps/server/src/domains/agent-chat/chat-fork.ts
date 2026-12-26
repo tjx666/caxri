@@ -5,6 +5,8 @@ import { logEventCatalog } from '@caxri/system';
 import { requireChatTerminal } from './chat-launch';
 import type { ChatForkTarget } from './chat-provider';
 import type { ChatStateDelivery } from './chat-states';
+import type { ForkHtmlRenderCut } from './html-renders/lifecycle';
+import { computeForkHtmlRenderCut } from './html-renders/lifecycle';
 import type { AgentChatServiceOptions } from './service-options';
 
 const FORK_REFUSALS: Record<AgentChatRewindRefusal, string> = {
@@ -31,6 +33,7 @@ interface ChatForkSession {
     cwd: string;
     agentSessionId: string | undefined;
     sourceTerminalId: string;
+    htmlRenderCut?: ForkHtmlRenderCut;
 }
 
 export type CreateForkSession = (
@@ -90,6 +93,7 @@ export async function forkChat(
     let keptTurns: number | undefined;
     let skippedRecords: number | undefined;
     let agentSessionId: string | undefined;
+    let htmlRenderCut: ForkHtmlRenderCut | undefined;
     const log = (outcome: 'failed' | 'forked' | 'refused', code: string | null = null): void =>
         logger.write('info', logEventCatalog.agentChat.forked, {
             fields: {
@@ -110,6 +114,7 @@ export async function forkChat(
             const { snapshot } = state.projection;
             const cut = forkCut(snapshot, itemId);
             keptTurns = cut.keptTurns;
+            htmlRenderCut = computeForkHtmlRenderCut(snapshot, cut.keptTurns, itemId === undefined);
             /**
              * Nothing comes before the message, so the new Chat starts a conversation of its own: a provider record
              * without a turn may not be resumable (Codex writes no rollout until the first turn).
@@ -125,6 +130,7 @@ export async function forkChat(
             cwd: terminal.cwd,
             agentSessionId,
             sourceTerminalId: terminalId,
+            ...(htmlRenderCut && { htmlRenderCut }),
         });
         log('forked');
         return created;

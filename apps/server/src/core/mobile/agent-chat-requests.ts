@@ -6,6 +6,7 @@ import type {
     AgentChatSnapshot,
     AgentChatTaskSnapshot,
     AgentUsageReadout,
+    MobileHtmlRenderChunkResult,
     Principal,
     ServerOperationRequest,
     ServerRequest,
@@ -30,6 +31,7 @@ import { agentChatContinuationParameters } from './agent-chat-continuation';
 import type { MobileAgentChatImage } from './agent-chat-images';
 import { mobileAgentChatThumbnail, readMobileAgentChatOriginal } from './agent-chat-images';
 import { invokeMobileAgentChatUsageRequest } from './agent-chat-usage-requests';
+import { readMobileAgentChatHtmlRenderChunk } from './html-renders/reader';
 
 /**
  * Every phone Chat method. The access controller routes the whole namespace here, so a new `mobile.agentChat.*` method
@@ -51,6 +53,7 @@ const mobileAgentChatReads: ReadonlySet<MobileAgentChatRequest['method']> = new 
     'mobile.agentChat.read',
     'mobile.agentChat.requests',
     'mobile.agentChat.readImage',
+    'mobile.agentChat.readHtmlRender',
     'mobile.agentChat.readTask',
     'mobile.agentChat.readHistory',
     'mobile.agentChat.readUsage',
@@ -184,6 +187,7 @@ export async function invokeMobileAgentChatRequest(
     | AgentChatTaskSnapshot
     | AgentUsageReadout
     | (MobileAgentChatImage & { chunkIndex: number; chunkCount: number })
+    | MobileHtmlRenderChunkResult
     | AgentChatImagePending
     | { requests: AgentChatRequest[] }
     | { text: string }
@@ -223,6 +227,15 @@ export async function invokeMobileAgentChatRequest(
             ]);
             reauthorize();
             return windowAgentChatHistoryPageForMobile(page, projectRoot);
+        }
+        case 'mobile.agentChat.readHtmlRender': {
+            const chunk = await readMobileAgentChatHtmlRenderChunk(domainService, {
+                terminalId,
+                renderId: request.params.renderId,
+                chunkIndex: request.params.chunkIndex,
+            });
+            reauthorize();
+            return chunk;
         }
         case 'mobile.agentChat.readImage': {
             const { itemId, index, variant, chunkIndex } = request.params;

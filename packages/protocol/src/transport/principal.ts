@@ -32,6 +32,7 @@ export const capabilityIds = [
     'agents.delegation.access',
     'agents.control',
     'agents.grant',
+    'agents.render',
     'secrets.use',
     'bot',
     'desktop.window',

@@ -210,6 +210,11 @@ CLI has no secret commands. See [Agent secrets](agent-secrets.md).
 or run a command in Termux on it. They require the `devices.control` capability, which the human
 CLI and every Agent Endpoint hold. See [Mobile device actions](mobile/device-actions.md).
 
+`html render <file.html> --title <title> [--height <px>]` publishes a standalone HTML file (with
+local images inlined) as a theme-adaptive, offline-sandboxed inline card in the calling Agent Chat
+turn. It requires an Agent Endpoint principal with `agents.render` and prints only the opaque
+`renderId` under `--quiet`. See [Agent Chat](agent-chat.md#pane).
+
 Agent automation deliberately separates Peer Messages (`agent message`), durable Agent lifecycle
 operations (`agent dispatch` and `agent control`), and owner-only simulated input
 (`terminal send`). They do not alias or fall back to one another. See

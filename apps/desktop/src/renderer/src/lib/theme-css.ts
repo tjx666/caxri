@@ -10,7 +10,7 @@ const MIN_GRAPHIC_CONTRAST = 3;
  * dark poles. This keeps button, checkbox, and switch glyphs readable for light themes without adding presentation-only
  * colors to the persisted theme contract.
  */
-function readableForeground(fill: string, theme: ThemeTokens): string {
+export function readableForeground(fill: string, theme: ThemeTokens): string {
     const candidates = [theme.colors.background, theme.colors.foreground, '#ffffff', '#000000'];
     return (
         candidates.find((candidate) => contrastRatio(fill, candidate) >= MIN_TEXT_CONTRAST) ??

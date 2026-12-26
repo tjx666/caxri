@@ -68,7 +68,7 @@ async function compose() {
                 observeChatProgress,
             } as unknown as AgentDelegationService,
         },
-        dependencies: {},
+        dependencies: { userDataPath: directory },
         logger: { write: vi.fn() } as never,
         onObservationLeaseReady: vi.fn(),
         send,

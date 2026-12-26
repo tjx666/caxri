@@ -55,6 +55,8 @@ const expectedLanes: Record<string, ControlLane> = {
     'agent.dispatch.startInternal': 'ordered',
     'agent.dispatch.wakeInternal': 'ordered',
     'agent.grant': 'ordered',
+    'agent.htmlRender.create': 'ordered',
+    'agent.htmlRender.createInternal': 'ordered',
     'agent.message.approve': 'ordered',
     'agent.message.deny': 'ordered',
     'agent.message.policy.set': 'ordered',

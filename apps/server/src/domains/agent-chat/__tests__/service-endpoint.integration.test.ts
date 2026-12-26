@@ -1,5 +1,6 @@
 import {
     agentDisplayLanguageInstruction,
+    BUILT_IN_AGENT_CHAT_HTML_RENDER_INSTRUCTION,
     BUILT_IN_AGENT_SESSION_INSTRUCTIONS,
 } from '@caxri/protocol';
 import { describe, expect, it, vi } from 'vitest';
@@ -48,7 +49,7 @@ describe('Agent Chat Endpoint', () => {
         await until((snapshot) => snapshot.status === 'ready');
 
         expect((await threadOpens()).at(-1)).toMatchObject({
-            developerInstructions: BUILT_IN_AGENT_SESSION_INSTRUCTIONS,
+            developerInstructions: `${BUILT_IN_AGENT_SESSION_INSTRUCTIONS}\n\n${BUILT_IN_AGENT_CHAT_HTML_RENDER_INSTRUCTION}`,
         });
     });
 
@@ -92,7 +93,7 @@ describe('Agent Chat Endpoint', () => {
         await until((snapshot) => snapshot.status === 'ready');
 
         expect((await threadOpens()).at(-1)).toMatchObject({
-            developerInstructions: `${BUILT_IN_AGENT_SESSION_INSTRUCTIONS}\n\n${agentDisplayLanguageInstruction('zh-CN')}\n\nReply in haiku.`,
+            developerInstructions: `${BUILT_IN_AGENT_SESSION_INSTRUCTIONS}\n\n${BUILT_IN_AGENT_CHAT_HTML_RENDER_INSTRUCTION}\n\n${agentDisplayLanguageInstruction('zh-CN')}\n\nReply in haiku.`,
         });
     });
 

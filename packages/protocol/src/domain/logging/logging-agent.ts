@@ -22,6 +22,11 @@ export const agentChatLogEvents = {
      */
     turnFinished: 'agent_chat.turn_finished',
     /**
+     * An Agent Chat HTML card publish attempt with a closed `outcome` (`published`, `reused`, `rejected`), closed
+     * `reason` on rejection, snapshot `byteSize`, and `hasSourcePath`. Never carries HTML content, titles, or paths.
+     */
+    htmlRenderPublished: 'agent_chat.html_render_published',
+    /**
      * A provider request or response Caxri could not honor, with a closed `reason`.
      */
     protocolRejected: 'agent_chat.protocol_rejected',

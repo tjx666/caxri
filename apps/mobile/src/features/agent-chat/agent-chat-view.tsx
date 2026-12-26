@@ -211,6 +211,7 @@ const AgentChatBody = ({
                 onRetryClippedMessage={hydrated.retryMessage}
                 onToggle={toggleExpansion}
                 provider={provider}
+                terminalId={terminalId}
                 theme={theme}
             />
         ),
@@ -219,6 +220,7 @@ const AgentChatBody = ({
             hydrated.clippedNotices,
             hydrated.retryMessage,
             provider,
+            terminalId,
             theme,
             toggleExpansion,
         ],

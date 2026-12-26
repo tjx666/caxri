@@ -264,6 +264,23 @@ because a path outside every Project arrives from Server Core unresolved, and a 
 symlink to an `.app` or a script would otherwise launch it. Behavior is
 in [File preview](../../../../docs/file-preview.md#html).
 
+Inline Agent Chat HTML visual cards share the `caxri-html:` scheme through isolated
+`render-<24hex>` hosts (`apps/desktop/src/main/html-preview/chat-render-store.ts`). Unlike file
+previews, `htmlPreview.chatRenderUrl` carries the `any` environment policy so SSH Host windows can
+fetch authorized snapshots from the remote Server Core while storing them in an in-memory LRU
+bounded to 64 entries and 64 MiB, evicted on window or environment close. The handler serves only
+`/render.html` with `HTML_RENDER_CSP` (offline: `default-src 'none'`, `connect-src 'none'`,
+`script-src 'unsafe-inline'`, `style-src 'unsafe-inline'`, `img-src data: blob:`, `font-src data:`,
+no frames, objects, workers, forms, or base URI), `cache-control: no-store`,
+`referrer-policy: no-referrer`, `x-content-type-options: nosniff`, and no CORS header. Main's
+`will-frame-navigate` guard (`apps/desktop/src/main/workbench-renderer-guards.ts`) locks every
+`caxri-html://render-...` frame to its own origin and path while ignoring `#hash` theme updates,
+and Renderer callers validate `event.source` plus `instanceId` before applying height messages. On
+Mobile, fullscreen viewing uses `buildMobileHtmlRenderOuterDocument` to enforce `HTML_RENDER_CSP` on
+both the outer document and a sandboxed inner `srcdoc` iframe with no native bridge, after checking
+total byte size and SHA-256 across gateway chunks. Behavior is in
+[Agent Chat](../../../../docs/agent-chat.md#pane).
+
 ## Accepted test seams
 
 - **Preload E2E bridge** (`apps/desktop/src/preload/index.ts`): `window.caxriE2E` (request gates,

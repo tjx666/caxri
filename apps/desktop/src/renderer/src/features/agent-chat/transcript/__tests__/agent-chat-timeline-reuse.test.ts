@@ -70,4 +70,30 @@ describe('buildAgentChatTimeline entry reuse', () => {
         expect(fold(before)).toBeDefined();
         expect(fold(after)).not.toBe(fold(before));
     });
+
+    it('keeps artifacts identical when a rebuilt turns array carries equal htmlRenders', () => {
+        const items = [user('u1', 't1'), reply('r1', 't1')];
+        const reference = {
+            renderId: 'htmlr-0123456789abcdef01234567',
+            title: 'Summary',
+            height: 240,
+        };
+        const before = buildAgentChatTimeline(
+            items,
+            [{ id: 't1', status: 'completed', htmlRenders: [{ ...reference }] }],
+            undefined,
+        );
+        const after = buildAgentChatTimeline(
+            [...items],
+            [{ id: 't1', status: 'completed', htmlRenders: [{ ...reference }] }],
+            undefined,
+        );
+        expect(after[1]).toBe(before[1]);
+        const changed = buildAgentChatTimeline(
+            [...items],
+            [{ id: 't1', status: 'completed', htmlRenders: [{ ...reference, title: 'Updated' }] }],
+            undefined,
+        );
+        expect(changed[1]).not.toBe(before[1]);
+    });
 });

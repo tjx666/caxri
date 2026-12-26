@@ -34,6 +34,10 @@ import {
     delegationAccessInternalMethods,
     delegationAccessMethods,
 } from '../agent/delegation/delegation-access-contract.js';
+import {
+    agentHtmlRenderInternalMethods,
+    agentHtmlRenderMethods,
+} from '../agent/html-renders/contract.js';
 import { agentSecretInternalMethods, agentSecretMethods } from '../agent/secret/secret-contract.js';
 import {
     configurationSourceSchema as configSourceSchema,
@@ -165,6 +169,7 @@ export const methods = {
     ...agentDelegationMethods,
     ...agentDelegationSessionsMethods,
     ...agentSessionMethods,
+    ...agentHtmlRenderMethods,
     ...agentSecretMethods,
     ...botMethods,
     ...botDataMethods,
@@ -506,6 +511,7 @@ export const internalMethods = {
     ...agentDispatchInternalMethods,
     ...agentDelegationInternalMethods,
     ...agentSessionInternalMethods,
+    ...agentHtmlRenderInternalMethods,
     ...agentSecretInternalMethods,
     ...botDataInternalMethods,
     ...delegationAccessInternalMethods,

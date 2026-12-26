@@ -116,6 +116,7 @@ export const effectfulCommandRecovery = {
     'agent.session.archive': 'durable',
     'agent.session.unarchive': 'durable',
     'agent.session.send': 'memory',
+    'agent.htmlRender.create': 'durable',
     'secrets.set': 'memory',
     'secrets.delete': 'memory',
     'secrets.requests.answer': 'memory',

@@ -13,7 +13,11 @@ import {
     chatStateStore,
     ChatUsageContinuation,
     ChatUsageLimitWaits,
+    createAgentChatDefaultsHandlers,
+    createAgentChatHandlers,
+    HtmlRenderBlobStore,
     reapStaleProviderGroups,
+    runHtmlRenderGarbageCollection,
 } from './agent-chat';
 import type { AgentDelegationService } from './agent-delegation';
 import type { createAgentRuntime } from './agent-runtime';
@@ -23,6 +27,7 @@ import type { CaxriDatabase } from './db';
 import { displayLocaleReader } from './display-locale';
 import type { DomainDependencies } from './domain-services';
 import { reapGroup } from './process-group';
+import type { createSessionCreator } from './session';
 import { discardEmptySession, isAirplaneModeHolding } from './session';
 import type { BrowserOpenServer } from './terminal';
 
@@ -60,7 +65,10 @@ export function createAgentChatService({
      * Late-bound: the delegation service is composed after the Chat service.
      */
     delegationState: { service?: AgentDelegationService };
-    dependencies: Pick<DomainDependencies, 'agentEndpoints' | 'systemLanguages' | 'terminal'>;
+    dependencies: Pick<
+        DomainDependencies,
+        'agentEndpoints' | 'systemLanguages' | 'terminal' | 'userDataPath'
+    >;
     logger: StructuredLogger;
     /**
      * Runs when a provider that a read alone started becomes ready, so the suspension sweep can enforce
@@ -68,7 +76,14 @@ export function createAgentChatService({
      */
     onObservationLeaseReady: () => void;
     send: (event: ServerEvent) => void;
-}): { agentChat: AgentChatService; chatDefaults: AgentChatDefaultsService } {
+}): {
+    agentChat: AgentChatService;
+    createHandlers: (options: {
+        createSessionForProject: ReturnType<typeof createSessionCreator>;
+        isRequestHeld?: (terminalId: string, requestId: string) => boolean;
+    }) => ReturnType<typeof createAgentChatDefaultsHandlers> &
+        ReturnType<typeof createAgentChatHandlers>;
+} {
     const { agentEnvironment, agentLaunchSettings, coordinator } = agentRuntime;
     /**
      * A Chat of Caxri Bot needs the same Codex overrides as a PTY one, notably the raised `project_doc_max_bytes` that
@@ -184,6 +199,12 @@ export function createAgentChatService({
             }),
         }),
     });
+    const htmlRenderStore = new HtmlRenderBlobStore(dependencies.userDataPath);
+    try {
+        runHtmlRenderGarbageCollection(database, htmlRenderStore);
+    } catch {
+        // Best-effort startup GC; publish-time quota checks retry cleanup.
+    }
     /**
      * Provider process groups a previous Server Core lifetime left behind when it was killed. The records are read
      * synchronously, before any Chat can start and record a group of this lifetime.
@@ -193,5 +214,18 @@ export function createAgentChatService({
         logger,
         reapGroup,
     });
-    return { agentChat: service, chatDefaults: defaults };
+    return {
+        agentChat: service,
+        createHandlers: ({ createSessionForProject, isRequestHeld }) => ({
+            ...createAgentChatDefaultsHandlers(defaults),
+            ...createAgentChatHandlers(service, {
+                database,
+                agentEnvironment,
+                htmlRenderStore,
+                logger,
+                createSessionForProject,
+                isRequestHeld,
+            }),
+        }),
+    };
 }

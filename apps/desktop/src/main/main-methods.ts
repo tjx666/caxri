@@ -50,6 +50,7 @@ import {
     isExternalDocumentRequest,
 } from './external-documents/methods';
 import { openExternalUrl } from './external-links';
+import { resolveChatRenderUrl } from './html-preview/chat-render-store';
 import { resolveHtmlPreviewUrl } from './html-preview/protocol';
 import { createLinkFavicons } from './link-favicons';
 import { createLinkPreviews } from './link-previews';
@@ -293,6 +294,18 @@ export function createMainMethodHandler(options: MainMethodHandlerOptions) {
                 return resolveHtmlPreviewUrl(request.params, (sessionId, path) =>
                     supervisor.request('files.authorizeOpen', { sessionId, path }),
                 );
+            case 'htmlPreview.chatRenderUrl': {
+                const environmentState = environment.get();
+                const environmentId =
+                    environmentState.kind === 'ssh' ? environmentState.hostIdentity : 'local';
+                return resolveChatRenderUrl({
+                    environmentId,
+                    windowId: requestWindowOr(mainWindow).id,
+                    params: request.params,
+                    readRender: (parameters) =>
+                        supervisor.request('agentChat.readHtmlRender', parameters),
+                });
+            }
             case 'external.open':
                 return handleExternalUrl(request.params.url, {
                     allowTrust: true,

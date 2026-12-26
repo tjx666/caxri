@@ -39,6 +39,7 @@ import {
     agentChatDelegatedTaskSchema,
     agentChatDelegationNoticeSchema,
 } from './delegation/agent-delegated-task.js';
+import { agentChatTurnHtmlRendersSchema } from './html-renders/contract.js';
 import { agentChatPathTargetSchema } from './path-targets/agent-chat-path-targets.js';
 import { agentChatWebSourcesSchema } from './web-sources/agent-chat-web-source-schema.js';
 import { agentChatWorkflowSchema } from './workflow/agent-chat-workflow-contract.js';
@@ -406,6 +407,7 @@ export const agentChatTurnSchema = z.strictObject({
      * turn still running, one replayed from provider history, or a provider that reports neither.
      */
     metrics: agentChatTurnMetricsSchema.optional(),
+    htmlRenders: agentChatTurnHtmlRendersSchema.optional(),
 });
 
 const agentChatPlanSchema = z.strictObject({

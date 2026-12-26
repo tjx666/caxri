@@ -1,11 +1,7 @@
 import { join } from 'node:path';
 import process from 'node:process';
 
-import {
-    chatStateStore,
-    createAgentChatDefaultsHandlers,
-    createAgentChatHandlers,
-} from './agent-chat';
+import { chatStateStore } from './agent-chat';
 import type { AgentDelegationService } from './agent-delegation';
 import { createDelegationCallerWaitCounts } from './agent-delegation';
 import { createAgentLifecycleFanOut } from './agent-lifecycle-fan-out';
@@ -164,7 +160,7 @@ export async function createDomainServices(
     const unsubscribeTerminalSettings = systemAppearance.onChange(() =>
         terminals.reconcileOutputRecoverySettings(),
     );
-    const { agentChat, chatDefaults } = createAgentChatService({
+    const { agentChat, createHandlers: createAgentChatDomainHandlers } = createAgentChatService({
         agentRuntime,
         botHooks,
         browserOpenState: suspensionState,
@@ -434,10 +430,7 @@ export async function createDomainServices(
         ...sessionMaintenance.handlers,
         ...agentCommands.handlers,
         ...createAppHandlers({ countRunning, database, pid, presence, snapshots, startedAt }),
-        ...createAgentChatDefaultsHandlers(chatDefaults),
-        ...createAgentChatHandlers(agentChat, {
-            database,
-            agentEnvironment,
+        ...createAgentChatDomainHandlers({
             createSessionForProject,
             isRequestHeld: (terminalId, requestId) =>
                 delegationState.service?.approvals.isHeld(terminalId, requestId) === true,

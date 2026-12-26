@@ -1,6 +1,8 @@
 import type { TerminalKind, TerminalRecord, TerminalSurface } from '@caxri/protocol';
 import { canUseAgentChat, CaxriError } from '@caxri/protocol';
 
+import type { ForkHtmlRenderCut } from '../agent-chat';
+import { copyHtmlRendersForFork } from '../agent-chat';
 import type { AgentCoordinator } from '../agents';
 import type { CaxriDatabase } from '../db';
 import { AgentChatStateModel } from '../db';
@@ -76,7 +78,13 @@ export function createSessionCreator(dependencies: {
         kind: TerminalKind,
         cwd: string,
         selection: CreationSelection,
-        fork: { agentSessionId: string | undefined; sourceTerminalId: string } | undefined,
+        fork:
+            | {
+                  agentSessionId: string | undefined;
+                  sourceTerminalId: string;
+                  htmlRenderCut?: ForkHtmlRenderCut;
+              }
+            | undefined,
     ): {
         session: ReturnType<CaxriDatabase['createSession']>['session'];
         terminal: TerminalRecord;
@@ -92,6 +100,14 @@ export function createSessionCreator(dependencies: {
         // Bound before the start, which then resumes the forked record instead of opening a new conversation.
         if (kind !== 'shell' && fork?.agentSessionId)
             database.rebindAgentSession(terminal.id, kind, fork.agentSessionId);
+        if (fork?.htmlRenderCut)
+            copyHtmlRendersForFork(
+                database,
+                fork.sourceTerminalId,
+                terminal.id,
+                fork.agentSessionId,
+                fork.htmlRenderCut,
+            );
         startChat(terminal.id);
         return { session, terminal };
     };
@@ -105,7 +121,12 @@ export function createSessionCreator(dependencies: {
          * A "Fork from here" Chat: the source Chat's cwd (already authorized for it), the forked Agent Session, and the
          * source Chat Terminal whose stored permission level and plan mode the fork inherits.
          */
-        fork?: { cwd: string; agentSessionId: string | undefined; sourceTerminalId: string },
+        fork?: {
+            cwd: string;
+            agentSessionId: string | undefined;
+            sourceTerminalId: string;
+            htmlRenderCut?: ForkHtmlRenderCut;
+        },
     ) => {
         if (signal?.aborted) throw new CaxriError('CANCELLED', 'Session creation was canceled');
         const chatAgent = surface === 'chat' ? defaultAgent : null;

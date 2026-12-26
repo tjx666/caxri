@@ -269,6 +269,7 @@ export async function startServerCore(options: ServerCoreOptions): Promise<Serve
                 case 'agent.session.unarchive':
                 case 'agent.session.send':
                 case 'agent.session.transcript':
+                case 'agent.htmlRender.create':
                     return forwardDomainOperation(
                         agentCommandRequest(request, context, invocation.requestId, agentEndpoints),
                     );

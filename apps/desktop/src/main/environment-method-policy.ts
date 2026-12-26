@@ -112,6 +112,11 @@ const environmentMethodScopes = {
      * Serves files from this Mac's disk; an SSH Host's pages live on the remote machine.
      */
     'htmlPreview.url': 'local-only',
+    /**
+     * Reads immutable HTML card snapshots through the active environment's Server Core connection without touching
+     * local paths, so both local and SSH Host Chats render cards safely.
+     */
+    'htmlPreview.chatRenderUrl': 'any',
     'editor.confirmDiscard': 'any',
     /**
      * Writes the local disk, which an SSH window's Session does not live on.
