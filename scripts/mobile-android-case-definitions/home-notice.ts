@@ -24,6 +24,13 @@ export const cases = {
         recordingOwner: 'scenario',
         scenario: 'mobile-update-notice-cold-start',
     },
+    'MOB-UPDATE-LATER-01': {
+        appLocale: 'zh-CN',
+        desktopProfile: 'managed-by-isolated-e2e',
+        media: ['screenshot'],
+        recordingOwner: 'adapter',
+        scenario: 'mobile-update-later-after-failure',
+    },
     'MOB-SESSION-ISLAND-HEADER-01': {
         desktopProfile: 'managed-by-isolated-e2e',
         media: ['screenshot'],

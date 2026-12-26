@@ -1,9 +1,10 @@
 import type { MobileUpdatePrepareResult } from '@caxri/protocol';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { MobileUpdateInstallPorts, MobileUpdatePhase } from '../mobile-update-state';
 import {
     installMobileUpdate,
+    isMobileUpdateBusy,
     mobileUpdateBannerKind,
     mobileUpdateBannerView,
     mobileUpdateCheckLabel,
@@ -14,6 +15,7 @@ import {
     mobileUpdateStore,
     newerMobileUpdate,
     preparedMobileUpdateFromRecovery,
+    startMobileUpdateInstall,
 } from '../mobile-update-state';
 
 const bundle = {
@@ -73,7 +75,21 @@ describe('mobileUpdateBannerKind', () => {
             mobileUpdateBannerKind({
                 ...base,
                 isDismissed: true,
+                phase: { kind: 'failed', message: 'Try again.' },
+            }),
+        ).toBeNull();
+        expect(
+            mobileUpdateBannerKind({
+                ...base,
+                isDismissed: true,
                 phase: { kind: 'downloading', fraction: 0.4 },
+            }),
+        ).toBe('available');
+        expect(
+            mobileUpdateBannerKind({
+                ...base,
+                isDismissed: true,
+                phase: { kind: 'installing' },
             }),
         ).toBe('available');
         expect(mobileUpdateBannerKind({ ...base, update: undefined })).toBeNull();
@@ -83,6 +99,13 @@ describe('mobileUpdateBannerKind', () => {
         const mismatch = { ...base, isRecovering: true, status: 'version-mismatch' as const };
         expect(mobileUpdateBannerKind(mismatch)).toBe('required');
         expect(mobileUpdateBannerKind({ ...mismatch, isDismissed: true })).toBe('required');
+        expect(
+            mobileUpdateBannerKind({
+                ...mismatch,
+                isDismissed: true,
+                phase: { kind: 'failed', message: 'Try again.' },
+            }),
+        ).toBe('required');
         expect(mobileUpdateBannerKind({ ...mismatch, isChecking: true, update: undefined })).toBe(
             'checking',
         );
@@ -123,6 +146,25 @@ describe('mobileUpdateBannerView', () => {
             isFailure: false,
             isRequired: false,
             title: 'Update available',
+        });
+    });
+
+    it('hides Later while an optional update is downloading or opening the installer', () => {
+        expect(
+            mobileUpdateBannerView('available', { kind: 'downloading', fraction: 0.5 }, bundle),
+        ).toMatchObject({ action: null, canDismiss: false, detail: 'Downloading 50%' });
+        expect(mobileUpdateBannerView('available', { kind: 'installing' }, bundle)).toMatchObject({
+            action: null,
+            canDismiss: false,
+        });
+        expect(
+            mobileUpdateBannerView('available', { kind: 'failed', message: 'Try again.' }, bundle),
+        ).toMatchObject({
+            action: 'install',
+            actionLabel: 'Retry',
+            canDismiss: true,
+            detail: 'Try again.',
+            isFailure: true,
         });
     });
 
@@ -229,7 +271,21 @@ describe('labels', () => {
     });
 });
 
+describe('isMobileUpdateBusy', () => {
+    it('treats only downloading and installing as busy', () => {
+        expect(isMobileUpdateBusy({ kind: 'idle' })).toBe(false);
+        expect(isMobileUpdateBusy({ kind: 'failed', message: 'Try again.' })).toBe(false);
+        expect(isMobileUpdateBusy({ kind: 'downloading', fraction: 0.3 })).toBe(true);
+        expect(isMobileUpdateBusy({ kind: 'installing' })).toBe(true);
+    });
+});
+
 describe('mobileUpdateStore', () => {
+    afterEach(() => {
+        mobileUpdateStore.clearDismissal();
+        mobileUpdateStore.setPhase({ kind: 'idle' });
+    });
+
     it('publishes phase and dismissal as a new snapshot', () => {
         const listener = vi.fn();
         const unsubscribe = mobileUpdateStore.subscribe(listener);
@@ -247,6 +303,20 @@ describe('mobileUpdateStore', () => {
         unsubscribe();
     });
 
+    it('clears dismissal and notifies only when a version was dismissed', () => {
+        mobileUpdateStore.dismiss(75);
+        const listener = vi.fn();
+        const unsubscribe = mobileUpdateStore.subscribe(listener);
+
+        mobileUpdateStore.clearDismissal();
+        expect(mobileUpdateStore.get()).toEqual({ phase: { kind: 'idle' } });
+        expect(listener).toHaveBeenCalledTimes(1);
+
+        mobileUpdateStore.clearDismissal();
+        expect(listener).toHaveBeenCalledTimes(1);
+        unsubscribe();
+    });
+
     it('notifies a later subscriber when an earlier one throws', () => {
         const failing = vi.fn(() => {
             throw new Error('mobile update listener failure');
@@ -261,6 +331,56 @@ describe('mobileUpdateStore', () => {
         expect(surviving).toHaveBeenCalledTimes(1);
         unsubscribeFailing();
         unsubscribeSurviving();
+    });
+});
+
+describe('startMobileUpdateInstall', () => {
+    afterEach(() => {
+        mobileUpdateStore.clearDismissal();
+        mobileUpdateStore.setPhase({ kind: 'idle' });
+    });
+
+    it('clears an earlier dismissal so a retried failure stays visible on Sessions', async () => {
+        const { value } = ports();
+        mobileUpdateStore.dismiss(75);
+
+        await startMobileUpdateInstall(mobileUpdateStore, {
+            ...value,
+            prepare: () => Promise.reject(new Error('socket closed')),
+        });
+
+        expect(mobileUpdateStore.get().dismissedVersionCode).toBeUndefined();
+        expect(mobileUpdateStore.get().phase.kind).toBe('failed');
+        expect(
+            mobileUpdateBannerKind({
+                canRetryCheck: false,
+                isChecking: false,
+                isDismissed: mobileUpdateStore.get().dismissedVersionCode === bundle.versionCode,
+                isRecovering: false,
+                phase: mobileUpdateStore.get().phase,
+                status: 'connected',
+                update: bundle,
+            }),
+        ).toBe('available');
+    });
+
+    it('ignores a new install request while downloading or installing without clearing dismissal', () => {
+        const prepare = vi.fn(() => Promise.resolve(prepared));
+        const { value } = ports();
+
+        for (const phase of [
+            { kind: 'downloading', fraction: 0.2 },
+            { kind: 'installing' },
+        ] as const) {
+            mobileUpdateStore.dismiss(75);
+            mobileUpdateStore.setPhase(phase);
+
+            expect(
+                startMobileUpdateInstall(mobileUpdateStore, { ...value, prepare }),
+            ).toBeUndefined();
+            expect(prepare).not.toHaveBeenCalled();
+            expect(mobileUpdateStore.get().dismissedVersionCode).toBe(75);
+        }
     });
 });
 
