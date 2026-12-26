@@ -161,6 +161,7 @@ export const sessions: TranslatedNamespace<typeof source> = {
     'sessions.home.unreachableTitle': '无法连接到你的电脑',
     'sessions.home.loading': '正在加载会话…',
     'sessions.home.computerStatus': '电脑状态',
+    'sessions.home.connectionStatus': '连接状态',
     'sessions.home.newSessionHint': '打开新建会话界面。',
     'sessions.home.pairedComputer': '已配对的电脑：{{host}}',
     'sessions.home.projectMoveEarlier': '前移',

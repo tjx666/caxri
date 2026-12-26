@@ -10,15 +10,21 @@ import type { MobileSubscriptionListener } from './mobile-frame-router';
 import type { MobileGatewaySubscriptionHandle } from './mobile-gateway-connection';
 import type { MobileRelayFailureKind } from './relay-failure';
 import type { MobileRoutePreference } from './route-preference';
+import type { MobileConnectionTelemetryStore } from './telemetry';
 
 export interface MobileClientContextValue {
     cancelPairing: () => void;
     connectionEpoch: number;
     connectionScopeKey: string | null;
+    directAddresses: readonly string[];
+    directPort: number | null;
     forgetDevice: () => Promise<void>;
     hostId: string | null;
     isForeground: boolean;
     getLastSeenAt: () => number | null;
+    probeLatency: () => Promise<number | null>;
+    relayTarget: { hostId: string; url: string } | null;
+    telemetry: MobileConnectionTelemetryStore;
     /**
      * The path the current connection took, or `null` without one. Plain-HTTP side channels on the gateway (web
      * previews) are reachable only over a `direct` route; see `docs/mobile/relay.md`.

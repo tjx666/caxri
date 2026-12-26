@@ -133,11 +133,17 @@ export const pairedGatewayRoutes = (input: {
 const unreachable = (): MobilePairingError =>
     new MobilePairingError('unreachable', 'Caxri could not be reached.');
 
+const endpointHostFromUrl = (url: string): string => {
+    const match = /^[a-z]+:\/\/([^/?#]+)/iu.exec(url);
+    return match?.[1] ?? url;
+};
+
 const openDirectSocket = async (
     route: Extract<MobileGatewayRoute, { kind: 'direct' }>,
     runtime: RouteRuntime,
     onSocket: (socket: WebSocket) => void,
-): Promise<WebSocket> => {
+): Promise<OpenedGatewaySocket> => {
+    const startedAt = Date.now();
     const socket = runtime.openWebSocket(`ws://${route.address}:${route.port}/mobile`);
     onSocket(socket);
     await new Promise<void>((resolve, reject) => {
@@ -167,7 +173,12 @@ const openDirectSocket = async (
         socket.addEventListener('error', onError, { once: true });
         socket.addEventListener('close', onError, { once: true });
     });
-    return socket;
+    return {
+        route: 'direct',
+        socket,
+        endpoint: `${route.address}:${route.port}`,
+        socketOpenMs: Math.max(0, Date.now() - startedAt),
+    };
 };
 
 interface RelayLegOptions {
@@ -193,6 +204,10 @@ const openRelaySocket = async (
     onSocket: (socket: WebSocket) => void,
     options: RelayLegOptions,
 ): Promise<OpenedGatewaySocket> => {
+    const startedAt = Date.now();
+    let socketOpenMs: number | undefined;
+    let releasedAt: number | undefined;
+    let relayReadyMs: number | undefined;
     const socket = runtime.openWebSocket(relayEndpoint(route.url, relayPaths.client));
     onSocket(socket);
     const reader = createSocketReader(socket);
@@ -242,6 +257,8 @@ const openRelaySocket = async (
                 onError();
                 return;
             }
+            relayReadyMs =
+                releasedAt === undefined ? undefined : Math.max(0, Date.now() - releasedAt);
             cleanup();
             resolve();
         };
@@ -271,11 +288,13 @@ const openRelaySocket = async (
         }
         function onOpen(): void {
             isOpen = true;
+            socketOpenMs = Math.max(0, Date.now() - startedAt);
             connect();
         }
         void options.released.then(() => {
             if (isDone) return;
             isReleased = true;
+            releasedAt = Date.now();
             timeout.handle = setTimeout(onError, RELAY_READY_TIMEOUT_MS);
             connect();
         });
@@ -283,7 +302,15 @@ const openRelaySocket = async (
         socket.addEventListener('error', onError, { once: true });
         socket.addEventListener('close', onClose, { once: true });
     });
-    return { route: 'relay', socket, reader, isHelloSent };
+    return {
+        route: 'relay',
+        socket,
+        reader,
+        isHelloSent,
+        endpoint: endpointHostFromUrl(route.url),
+        ...(socketOpenMs !== undefined && { socketOpenMs }),
+        ...(relayReadyMs !== undefined && { relayReadyMs }),
+    };
 };
 
 const openRouteSocket = async (
@@ -293,10 +320,14 @@ const openRouteSocket = async (
     relayLeg: RelayLegOptions,
 ): Promise<OpenedGatewaySocket> =>
     route.kind === 'direct'
-        ? { route: 'direct', socket: await openDirectSocket(route, runtime, onSocket) }
+        ? openDirectSocket(route, runtime, onSocket)
         : openRelaySocket(route, runtime, onSocket, relayLeg);
 
 export interface OpenedGatewaySocket {
+    /**
+     * Direct `host:port` or Relay host identifier used for display in diagnostics.
+     */
+    endpoint?: string;
     /**
      * Whether the gateway hello already went out right behind `relay-connect`.
      */
@@ -305,8 +336,10 @@ export interface OpenedGatewaySocket {
      * The reader a Relay socket needed before its first frame; a direct socket's owner creates its own.
      */
     reader?: SocketReader;
+    relayReadyMs?: number;
     route: MobileGatewayRouteKind;
     socket: WebSocket;
+    socketOpenMs?: number;
 }
 
 /**

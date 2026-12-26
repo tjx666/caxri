@@ -1,4 +1,5 @@
 import type { MobileConnectTrace } from '@caxri/mobile-transport';
+import type { MobileConnectionDiagnostics } from '@caxri/protocol';
 
 /**
  * Clock marks of one phone socket's handshake. Together with the phone's own trace they split a reconnect into the
@@ -40,4 +41,42 @@ export const handshakeTimingFields = (
         fields.clientOpenMs = timing.trace.openMs;
     }
     return fields;
+};
+
+/**
+ * Builds the `mobile.connection.diagnostics` reply from one authenticated socket and the optional Relay route.
+ */
+export const buildMobileConnectionDiagnostics = (input: {
+    now: number;
+    route: 'lan' | 'relay';
+    readyAt: number | undefined;
+    serverBufferedBytes: number;
+    timing: MobileHandshakeTiming;
+    relay?: MobileConnectionDiagnostics['relay'];
+}): MobileConnectionDiagnostics => {
+    const fields =
+        input.readyAt === undefined
+            ? undefined
+            : handshakeTimingFields(input.timing, input.readyAt);
+    return {
+        sampledAt: input.now,
+        route: input.route,
+        ...(input.readyAt !== undefined && { connectedAt: input.readyAt }),
+        serverBufferedBytes: input.serverBufferedBytes,
+        ...(fields && {
+            handshake: {
+                handshakeMs: fields.handshakeMs,
+                ...(input.timing.dialMs !== undefined && { dialMs: input.timing.dialMs }),
+                ...(input.timing.trace && {
+                    clientGraceMs: input.timing.trace.graceMs,
+                    clientOpenMs: input.timing.trace.openMs,
+                }),
+                ...(input.timing.challengeAt !== undefined &&
+                    input.timing.confirmAt !== undefined && {
+                        confirmWaitMs: input.timing.confirmAt - input.timing.challengeAt,
+                    }),
+            },
+        }),
+        ...(input.relay && { relay: input.relay }),
+    };
 };

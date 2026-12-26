@@ -85,6 +85,7 @@ What/why of current shipped behavior, core modules, protocols, and operator know
 | [mobile/apk-size.md](mobile/apk-size.md)                           | Android internal APK size                                           |
 | [mobile/authorization.md](mobile/authorization.md)                 | Mobile device pairing and method authorization                      |
 | [mobile/changes.md](mobile/changes.md)                             | Mobile read-only Git Changes segment                                |
+| [mobile/connection-status.md](mobile/connection-status.md)         | Mobile live Relay health, latency charts, and speed test            |
 | [mobile/conversation.md](mobile/conversation.md)                   | Mobile read-only Agent conversation timeline                        |
 | [mobile/desktop-update.md](mobile/desktop-update.md)               | Updating Caxri on the paired computer from the phone                |
 | [mobile/design.md](mobile/design.md)                               | Caxri Mobile design and interaction spec                            |

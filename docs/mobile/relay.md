@@ -172,7 +172,7 @@ plus once on shutdown). Summaries carry `hosts`, `connections`, `standbys`, `pen
 `bufferedBytes`, and `rssMiB`, plus `window` and `total` counters including `standbyClosed`,
 `standbyReplaced`, and `clientAbandoned`. Logs never contain addresses, keys, tickets, or payload
 bytes; a host ID appears only as an 8-character prefix. `GET /health` and `HEAD /health` return the
-protocol version and current host, standby, and connection counts. On the Server, Mobile connection
+protocol version, `uptimeMs`, `bufferedBytes`, and current host, standby, and connection counts. On the Server, Mobile connection
 records carry a `route` of `lan` or `relay`, and the Relay connector records each state transition
 with a closed cause.
 

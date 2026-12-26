@@ -27,6 +27,8 @@ const mobileEveryRoleMethods = [
      * the computer directly after it changed networks.
      */
     'mobile.computer.routes',
+    'mobile.connection.diagnostics',
+    'mobile.connection.speedTest',
     /**
      * Answering an action the computer pushed to this phone reports what the phone itself did; it reads no Desktop
      * data.

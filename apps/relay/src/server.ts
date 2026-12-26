@@ -101,6 +101,7 @@ export class RelayServer {
     readonly #config: RelayConfig;
     readonly #logger: RelayLogger;
     readonly #now: () => number;
+    readonly #startedAt: number;
     readonly #random: (bytes: number) => Buffer;
     readonly #registry: HostRegistry;
     readonly #admission: SourceAdmission;
@@ -117,6 +118,7 @@ export class RelayServer {
     ) {
         this.#config = config;
         this.#now = options.now ?? Date.now;
+        this.#startedAt = this.#now();
         this.#random = options.random ?? randomBytes;
         this.#logger = new RelayLogger(options.log, this.#now);
         this.#registry = new HostRegistry(this.#now);
@@ -176,6 +178,8 @@ export class RelayServer {
             const body = JSON.stringify({
                 status: this.#closing ? 'shutting-down' : 'ok',
                 protocolVersion: RELAY_PROTOCOL_VERSION,
+                uptimeMs: Math.max(0, this.#now() - this.#startedAt),
+                bufferedBytes: this.#bufferedBytes(),
                 ...this.stats(),
             });
             response.writeHead(this.#closing ? 503 : 200, {
@@ -448,13 +452,17 @@ export class RelayServer {
         this.#registry.sweepExpiredGrants();
     }
 
+    #bufferedBytes(): number {
+        let total = 0;
+        for (const splice of this.#registry.splices()) total += splice.bufferedAmount;
+        return total;
+    }
+
     #summaryGauges(): Record<string, number> {
-        let bufferedBytes = 0;
-        for (const splice of this.#registry.splices()) bufferedBytes += splice.bufferedAmount;
         return {
             ...this.stats(),
             pending: this.#registry.pendingCount,
-            bufferedBytes,
+            bufferedBytes: this.#bufferedBytes(),
             rssMiB: Math.round((process.memoryUsage().rss / (1024 * 1024)) * 10) / 10,
         };
     }

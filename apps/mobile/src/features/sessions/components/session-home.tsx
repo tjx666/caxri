@@ -394,6 +394,9 @@ export const SessionHome = ({
                 onChooseProject={chooseProject}
                 onMoveProject={deviceRole === 'control' ? moveShownProject : undefined}
                 onOpenArchived={() => router.navigate(`/h/${encodeURIComponent(hostId)}/archived`)}
+                onOpenConnectionStatus={() =>
+                    router.navigate(`/h/${encodeURIComponent(hostId)}/connection`)
+                }
                 onOpenMoreProjects={
                     chips.hiddenCount > 0 ? () => setIsChoosingProject(true) : undefined
                 }

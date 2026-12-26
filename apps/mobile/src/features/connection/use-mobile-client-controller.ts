@@ -1,11 +1,9 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
-import type { AppStateStatus } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import type { MobileClientCloseReason, MobileSubscriptionResource } from '@caxri/mobile-transport';
 import type { CaxriMethod, MethodResult, ParametersArgument } from '@caxri/protocol';
 import * as Device from 'expo-device';
-import * as Network from 'expo-network';
 
 import { useReadCache } from '../read-cache/read-cache-context';
 import type { MobileConnectionStatus } from './connection-state';
@@ -29,12 +27,9 @@ import type {
     MobileGatewaySubscriptionHandle,
 } from './mobile-gateway-connection';
 import { acquireMobileSubscription } from './mobile-subscription-lease';
-import type { MobileNetworkWakeAction } from './network-recovery';
-import { watchMobileNetwork } from './network-recovery';
 import { createPairingAttemptOwner } from './pairing-attempt';
 import {
     countWhileDialing,
-    foregroundRecoveryAction,
     observeMobileConnectionTermination,
     retryAttemptAfterConnectionEnded,
     terminationOutcome,
@@ -42,11 +37,15 @@ import {
 import { recoverMobileUpdate } from './recover-mobile-update';
 import type { MobileRelayFailureKind } from './relay-failure';
 import { relayFailureKindOf } from './relay-failure';
+import { createMobileConnectionTelemetryStore, useConnectionLifecycleEffects } from './telemetry';
 import { useMobileReconnect, useMobileRecoveryActions } from './use-mobile-reconnect';
 import { useRoutePreference } from './use-route-preference';
 
+const emptyDirectAddresses: readonly string[] = [];
+
 export const useMobileClientController = (): MobileClientContextValue => {
     const [credential, setCredential] = useState<MobileCredential | null>(null);
+    const [telemetry] = useState(() => createMobileConnectionTelemetryStore());
     const [connectionEpoch, setConnectionEpoch] = useState(0);
     // Authenticated output can arrive every frame; only the freshness clock samples this value.
     const lastSeenAt = useRef<number | null>(null);
@@ -71,6 +70,7 @@ export const useMobileClientController = (): MobileClientContextValue => {
     const deferredNetworkWake = useRef(false);
     const removeTerminationListener = useRef<() => void>(() => {});
     const removeObservationListener = useRef<() => void>(() => {});
+    const detachTelemetry = useRef<() => void>(() => {});
     /**
      * Reconnects after a planned Relay to direct hand-over; assigned once the reconnect callbacks exist.
      */
@@ -100,6 +100,8 @@ export const useMobileClientController = (): MobileClientContextValue => {
             removeTerminationListener.current = () => {};
             removeObservationListener.current();
             removeObservationListener.current = () => {};
+            detachTelemetry.current();
+            detachTelemetry.current = () => {};
             if (connection.current !== next) {
                 connection.current?.close(reason);
                 activeProbe.current = null;
@@ -118,13 +120,14 @@ export const useMobileClientController = (): MobileClientContextValue => {
      */
     const restartConnection = useCallback(
         (reason: MobileClientCloseReason): void => {
+            telemetry.recordReconnecting(reason);
             replaceConnection(null, reason);
             setLastSeenAt(null);
             setRetryAttempt(0);
             setRetryToken((token) => token + 1);
             setStatus('stale');
         },
-        [replaceConnection, setLastSeenAt],
+        [replaceConnection, setLastSeenAt, telemetry],
     );
 
     const probeCurrentConnection = useCallback(
@@ -189,10 +192,18 @@ export const useMobileClientController = (): MobileClientContextValue => {
                 } else setStatus('stale');
             });
             removeTerminationListener.current = observation.unsubscribe;
-            if (!observation.didTerminate) setConnectionEpoch((epoch) => epoch + 1);
+            if (!observation.didTerminate) {
+                telemetry.recordConnected({
+                    route: next.route,
+                    endpoint: next.endpoint,
+                    handshake: next.handshakeTiming,
+                });
+                detachTelemetry.current = next.attachTelemetry(telemetry);
+                setConnectionEpoch((epoch) => epoch + 1);
+            }
             return !observation.didTerminate;
         },
-        [backOffAfterConnectionEnded, readCache, replaceConnection, setLastSeenAt],
+        [backOffAfterConnectionEnded, readCache, replaceConnection, setLastSeenAt, telemetry],
     );
 
     useEffect(() => {
@@ -241,22 +252,29 @@ export const useMobileClientController = (): MobileClientContextValue => {
         },
         [adoptConnection, setLastSeenAt],
     );
-    const rejectReconnection = useCallback((error: unknown): void => {
-        if (error instanceof MobileVersionMismatchError) {
-            setRetryAttempt(0);
-            setIsDesktopNewer(error.isDesktopNewer);
-            setStatus('version-mismatch');
-            return;
-        }
-        if (error instanceof MobileReconnectError) {
-            setRetryAttempt(0);
-            setStatus('unverified');
-            return;
-        }
-        setRetryAttempt((attempt) => attempt + 1);
-        setRelayFailure(relayFailureKindOf(error));
-        setStatus('stale');
-    }, []);
+    const rejectReconnection = useCallback(
+        (error: unknown): void => {
+            if (error instanceof MobileVersionMismatchError) {
+                telemetry.recordFailed('version-mismatch');
+                setRetryAttempt(0);
+                setIsDesktopNewer(error.isDesktopNewer);
+                setStatus('version-mismatch');
+                return;
+            }
+            if (error instanceof MobileReconnectError) {
+                telemetry.recordFailed('unverified');
+                setRetryAttempt(0);
+                setStatus('unverified');
+                return;
+            }
+            const failureKind = relayFailureKindOf(error);
+            telemetry.recordFailed(failureKind ?? 'unreachable');
+            setRetryAttempt((attempt) => attempt + 1);
+            setRelayFailure(failureKind);
+            setStatus('stale');
+        },
+        [telemetry],
+    );
     const credentialReference = useRef(credential);
     useEffect(() => {
         credentialReference.current = credential;
@@ -298,76 +316,27 @@ export const useMobileClientController = (): MobileClientContextValue => {
         status,
     });
 
-    const onAppStateChange = useEffectEvent((nextState: AppStateStatus) => {
-        const wasForeground = appState.current === 'active';
-        appState.current = nextState;
-        if (nextState !== 'active') {
-            // Timers may not run again before the system ends a backgrounded app.
-            readCache.flush();
-            if (nextState === 'background' && pairingAttempts.cancel())
-                setStatus(credential ? 'stale' : 'unpaired');
-            if (wasForeground) backgroundedAt.current = Date.now();
-            setIsForeground(false);
-            return;
-        }
-        if (wasForeground) return;
-        setIsForeground(true);
-        if (!credential || status === 'version-mismatch' || status === 'unverified') return;
-        const current = connection.current;
-        const action = foregroundRecoveryAction({
-            backgroundedAt: backgroundedAt.current,
-            hasConnection: current !== null,
-            now: Date.now(),
-        });
-        backgroundedAt.current = null;
-        if (current?.hasOutstandingMutation()) {
-            if (action === 'reconnect') deferredForegroundReconnect.current = true;
-            else deferredNetworkWake.current = true;
-            return;
-        }
-        if (action === 'reconnect') {
-            restartConnection('foreground-reconnect');
-            return;
-        }
-        if (current) probeCurrentConnection(current);
-    });
-    useEffect(() => {
-        const listener = AppState.addEventListener('change', onAppStateChange);
-        return () => listener.remove();
-    }, []);
-
-    useEffect(() => {
-        connection.current?.setForeground(isForeground);
-    }, [isForeground]);
-
-    const currentNetworkContext = useEffectEvent(() => ({
-        hasOutstandingMutation: connection.current?.hasOutstandingMutation() ?? false,
+    const flushReadCache = useCallback(() => {
+        readCache.flush();
+    }, [readCache]);
+    const cancelPairingAttempt = useCallback(() => pairingAttempts.cancel(), [pairingAttempts]);
+    useConnectionLifecycleEffects({
+        appStateRef: appState,
+        backgroundedAtRef: backgroundedAt,
+        cancelPairingAttempt,
+        connectionRef: connection,
+        credential,
+        deferredForegroundReconnectRef: deferredForegroundReconnect,
+        deferredNetworkWakeRef: deferredNetworkWake,
+        dialingReconnectsRef: dialingReconnects,
+        flushReadCache,
         isForeground,
-        isReconnecting: dialingReconnects.current > 0,
+        probeCurrentConnection,
+        restartConnection,
+        setIsForeground,
+        setStatus,
         status,
-    }));
-    const onNetworkAction = useEffectEvent((action: Exclude<MobileNetworkWakeAction, 'ignore'>) => {
-        if (action === 'defer') {
-            deferredNetworkWake.current = true;
-            return;
-        }
-        if (action === 'reconnect') {
-            if (!credential) return;
-            restartConnection('network-reconnect');
-            return;
-        }
-        const current = connection.current;
-        if (current) probeCurrentConnection(current);
     });
-    useEffect(
-        () =>
-            watchMobileNetwork({
-                subscribe: (listener) => Network.addNetworkStateListener(listener),
-                context: () => currentNetworkContext(),
-                onAction: (action) => onNetworkAction(action),
-            }),
-        [],
-    );
 
     const currentConnection = useCallback(() => connection.current, []);
     const deferRestart = useCallback((): void => {
@@ -439,13 +408,14 @@ export const useMobileClientController = (): MobileClientContextValue => {
         replaceConnection(null, 'forgotten');
         // Cleared first, so a failing secure store cannot leave the forgotten computer's content behind.
         readCache.clear();
+        telemetry.reset();
         await expoMobileCredentialStore.clear();
         setCredential(null);
         setRelayFailure(null);
         setLastSeenAt(null);
         setRetryAttempt(0);
         setStatus('unpaired');
-    }, [pairingAttempts, readCache, replaceConnection, setLastSeenAt]);
+    }, [pairingAttempts, readCache, replaceConnection, setLastSeenAt, telemetry]);
 
     const retryConnection = useCallback((): void => {
         if (!credential || status === 'version-mismatch') return;
@@ -542,26 +512,44 @@ export const useMobileClientController = (): MobileClientContextValue => {
         [credential, isDesktopNewer, status],
     );
 
+    const probeLatency = useCallback(async (): Promise<number | null> => {
+        const current = connection.current;
+        if (!current) return null;
+        try {
+            return await current.probe();
+        } catch {
+            return null;
+        }
+    }, []);
+
     const connectionScopeKey = credential
         ? JSON.stringify([credential.serverId, credential.deviceId, credential.generation])
         : null;
+    const previousScopeKey = useRef<string | null>(null);
     useEffect(() => {
         readCache.setScope(connectionScopeKey);
-    }, [connectionScopeKey, readCache]);
+        if (previousScopeKey.current !== null && previousScopeKey.current !== connectionScopeKey)
+            telemetry.reset();
+        previousScopeKey.current = connectionScopeKey;
+    }, [connectionScopeKey, readCache, telemetry]);
 
     const value = useMemo<MobileClientContextValue>(
         () => ({
             cancelPairing,
             connectionEpoch,
             connectionScopeKey,
+            directAddresses: credential?.addresses ?? emptyDirectAddresses,
+            directPort: credential?.port ?? null,
             forgetDevice,
             hostId: credential?.serverId ?? null,
             isForeground,
             getLastSeenAt,
             pair,
             paired: credential !== null,
+            probeLatency,
             recoverUpdate,
             relayFailure,
+            relayTarget: credential?.relay ?? null,
             request,
             retryConnection,
             retryCredentialLoad,
@@ -571,6 +559,7 @@ export const useMobileClientController = (): MobileClientContextValue => {
             status,
             subscribe,
             subscriptionAvailable: status === 'connected' && isForeground,
+            telemetry,
         }),
         [
             cancelPairing,
@@ -581,6 +570,7 @@ export const useMobileClientController = (): MobileClientContextValue => {
             isForeground,
             getLastSeenAt,
             pair,
+            probeLatency,
             recoverUpdate,
             relayFailure,
             request,
@@ -591,6 +581,7 @@ export const useMobileClientController = (): MobileClientContextValue => {
             setRoutePreference,
             status,
             subscribe,
+            telemetry,
         ],
     );
 

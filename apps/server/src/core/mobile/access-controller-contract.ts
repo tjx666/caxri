@@ -115,6 +115,8 @@ export type MobileControlRequest = Extract<
             | 'mobile.project.reorder'
             | 'mobile.computer.rename'
             | 'mobile.computer.routes'
+            | 'mobile.connection.diagnostics'
+            | 'mobile.connection.speedTest'
             | 'mobile.panels.list'
             | 'mobile.agentUsage.read'
             | 'mobile.pullRequest.read'

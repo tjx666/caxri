@@ -4,16 +4,15 @@ import type { Socket } from 'node:net';
 
 import {
     encodeHex,
-    handshakeConfirmation,
     MOBILE_TRANSPORT_VERSION,
     mobileClientHelloSchema,
-    mobileServerHelloSchema,
     serializeMobilePairingLink,
 } from '@caxri/mobile-transport';
 import type {
     CommandDispatcher,
     CommandExecutionContext,
     MobileAccessStatus,
+    MobileConnectionDiagnostics,
     ServerEvent,
 } from '@caxri/protocol';
 import { CaxriError, createCommandDispatcher } from '@caxri/protocol';
@@ -38,8 +37,8 @@ import type {
 import { mobileConnectionEnd, MobileGatewayDiagnostics, serverTerminationEnd } from './diagnostics';
 import type { MobileGatewayOptions } from './gateway-options';
 import type { GatewaySession } from './gateway-session';
-import { beginMobileHandshake, versionMismatchFrame } from './handshake';
-import { handshakeTimingFields } from './handshake-timing';
+import { beginMobileHandshake, serverChallengeFrame, versionMismatchFrame } from './handshake';
+import { buildMobileConnectionDiagnostics, handshakeTimingFields } from './handshake-timing';
 import { createMobileGatewayListener } from './listener';
 import { MobilePairingLedger } from './pairing-ledger';
 import { adoptCurrentPairedPrincipal, currentPrincipalAdapter } from './principal-grant';
@@ -50,9 +49,10 @@ import { messageByteLength, messageBytes, messageText } from './socket-message';
 import { MobileSocketQueueBudget } from './socket-queue-budget';
 import { SourceAttemptLimiter } from './source-attempt-limiter';
 import { MobileUpdateDownloads } from './update-downloads';
+import type { MobileUpdateRecoveryExchange } from './update-recovery';
 import {
+    beginMobileUpdateRecovery,
     isMobileUpdateRecoveryHello,
-    MobileUpdateRecoveryExchange,
     sendUpdateRecoveryAnswer,
 } from './update-recovery';
 
@@ -231,6 +231,18 @@ export class MobileGateway {
         if (!localAddress || !this.#port)
             throw new CaxriError('UNAVAILABLE', 'Mobile access is disabled');
         return localAddress;
+    }
+
+    connectionDiagnostics(context: CommandExecutionContext): MobileConnectionDiagnostics {
+        const session = this.#authenticatedSession(context);
+        return buildMobileConnectionDiagnostics({
+            now: this.#now(),
+            route: session.route,
+            readyAt: session.readyAt,
+            serverBufferedBytes: session.bufferedBytes?.() ?? 0,
+            timing: session.timing,
+            relay: this.#relay.diagnostics(),
+        });
     }
 
     prepareUpdateDownload(context: CommandExecutionContext, source: MobileUpdateSource) {
@@ -463,7 +475,15 @@ export class MobileGateway {
                         return;
                     }
                     if (isMobileUpdateRecoveryHello(raw)) {
-                        recovery = this.#beginUpdateRecovery(raw, localAddress);
+                        recovery = beginMobileUpdateRecovery(raw, localAddress, this.#port, {
+                            diagnostics: this.#diagnostics,
+                            downloads: this.#updateDownloads,
+                            isRevoking: (deviceId) => this.#revokingDevices.has(deviceId),
+                            random: this.#random,
+                            registry: this.#options.registry,
+                            serverId: this.#options.protocolIdentity.serverId,
+                            updateSource: this.#options.updateSource,
+                        });
                         socket.send(recovery.challenge);
                         return;
                     }
@@ -488,6 +508,7 @@ export class MobileGateway {
                             random: this.#random,
                             registry: this.#options.registry,
                         }),
+                        bufferedBytes: () => socket.bufferedAmount,
                         localAddress,
                         route,
                         timing: {
@@ -497,18 +518,7 @@ export class MobileGateway {
                             trace: hello.mode === 'connect' ? hello.trace : undefined,
                         },
                     };
-                    const confirmation = handshakeConfirmation(session.keys, 'server');
-                    const challenge = mobileServerHelloSchema.parse({
-                        type: 'challenge',
-                        version: MOBILE_TRANSPORT_VERSION,
-                        connectionId: session.connection.connectionId,
-                        deviceId: session.deviceId,
-                        generation: session.generation,
-                        serverPublicKey: encodeHex(session.transcript.serverPublicKey),
-                        serverNonce: encodeHex(session.transcript.serverNonce),
-                        confirmation: encodeHex(confirmation),
-                    });
-                    socket.send(JSON.stringify(challenge));
+                    socket.send(serverChallengeFrame(session));
                     session.timing.challengeAt = this.#now();
                     return;
                 }
@@ -555,27 +565,6 @@ export class MobileGateway {
                 }
             })();
         });
-    }
-
-    #beginUpdateRecovery(
-        raw: unknown,
-        localAddress: string | undefined,
-    ): MobileUpdateRecoveryExchange {
-        try {
-            return MobileUpdateRecoveryExchange.begin(raw, {
-                downloads: this.#updateDownloads,
-                isRevoking: (deviceId) => this.#revokingDevices.has(deviceId),
-                origin: () =>
-                    localAddress && this.#port ? `http://${localAddress}:${this.#port}` : undefined,
-                random: this.#random,
-                registry: this.#options.registry,
-                serverId: this.#options.protocolIdentity.serverId,
-                updateSource: this.#options.updateSource,
-            });
-        } catch (error) {
-            this.#diagnostics.updateRecovery('invalid-frame');
-            throw error;
-        }
     }
 
     #authenticatedSession(context: CommandExecutionContext): GatewaySession {

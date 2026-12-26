@@ -429,6 +429,8 @@ describe('relay health', () => {
         expect(await response.json()).toEqual({
             status: 'ok',
             protocolVersion: 1,
+            uptimeMs: expect.any(Number) as number,
+            bufferedBytes: 0,
             hosts: 0,
             connections: 0,
             standbys: 0,

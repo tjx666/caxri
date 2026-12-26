@@ -8,6 +8,7 @@ import { chat } from './chat';
 import { common } from './common';
 import { components } from './components';
 import { connection } from './connection';
+import { connectionStatus } from './connection-status';
 import { conversation } from './conversation';
 import { desktopUpdate } from './desktop-update';
 import { hostStatus } from './host-status';
@@ -31,6 +32,7 @@ export const zhCNResources: TranslatedNamespace<typeof enResources> = {
     ...common,
     ...components,
     ...connection,
+    ...connectionStatus,
     ...conversation,
     ...desktopUpdate,
     ...hostStatus,

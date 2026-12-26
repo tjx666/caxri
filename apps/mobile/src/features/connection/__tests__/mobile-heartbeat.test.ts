@@ -107,20 +107,27 @@ describe('mobile heartbeat', () => {
             let fill = 0;
             const send = vi.fn();
             const onTimeout = vi.fn();
+            const onRtt = vi.fn();
+            const onProbeTimeout = vi.fn();
             const heartbeat = new MobileHeartbeat({
                 randomBytes: (size) => new Uint8Array(size).fill((fill += 1)),
                 send,
                 onTimeout,
+                onRtt,
+                onProbeTimeout,
             });
             const fastProbe = heartbeat.probe(1_500);
             expect(send).toHaveBeenCalledWith({ type: 'heartbeat', nonce: '01'.repeat(16) });
+            await vi.advanceTimersByTimeAsync(45);
             heartbeat.acknowledge('01'.repeat(16));
-            await expect(fastProbe).resolves.toBeUndefined();
+            await expect(fastProbe).resolves.toBe(45);
+            expect(onRtt).toHaveBeenCalledWith(45, 'probe');
 
             const slowProbe = heartbeat.probe(1_500);
             const rejected = expect(slowProbe).rejects.toThrow('foreground probe');
             await vi.advanceTimersByTimeAsync(1_500);
             await rejected;
+            expect(onProbeTimeout).toHaveBeenCalledWith('probe');
             // A late answer to the timed-out probe must not raise a protocol error.
             expect(() => heartbeat.acknowledge('02'.repeat(16))).not.toThrow();
             expect(onTimeout).not.toHaveBeenCalled();
