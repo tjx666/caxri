@@ -4,6 +4,8 @@ import type { AgentProvider } from '@caxri/protocol';
 import { likeSubstringPattern } from '@caxri/utils';
 import Database from 'better-sqlite3';
 
+import { restrictSqliteDirectory, restrictSqliteFiles } from '../../db';
+
 /**
  * Bumped whenever the schema or what is extracted from a transcript changes. The index is derived data, so a mismatch
  * drops the file and rebuilds it from the providers' transcripts instead of migrating.
@@ -239,14 +241,25 @@ export class SessionSearchStore {
      * read: every row can be rebuilt from the transcripts.
      */
     static async open(path: string): Promise<SessionSearchStore> {
+        if (path !== ':memory:') restrictSqliteDirectory(path);
+        let database: Database.Database;
         try {
-            return new SessionSearchStore(openIndexDatabase(path));
+            database = openIndexDatabase(path);
         } catch {
             await Promise.all(
                 ['', '-wal', '-shm'].map((suffix) => rm(`${path}${suffix}`, { force: true })),
             );
-            return new SessionSearchStore(openIndexDatabase(path));
+            database = openIndexDatabase(path);
         }
+        if (path !== ':memory:') {
+            try {
+                restrictSqliteFiles(path);
+            } catch (error) {
+                database.close();
+                throw error;
+            }
+        }
+        return new SessionSearchStore(database);
     }
 
     private constructor(private readonly database: Database.Database) {}

@@ -328,7 +328,8 @@ or at its next tool call while a turn runs, and afresh after a turn fails on the
 reading also reaches the usage guards, which keep a 5-hour guard per model group (see
 [Switching quota groups](#switching-quota-groups)). An Antigravity Terminal without a running Chat (a PTY
 `agy`, or a stopped Chat) still shows the limits: one shared reader runs the same command at most
-once a minute, without starting a Chat (`providers/antigravity/standing-plan-limits.ts`). Sign-in
+once a minute, without starting a Chat (`AgentChatService.readPlanLimits` via
+`antigravityChatDriver.readStandingPlanLimits` in `providers/antigravity/standing-plan-limits.ts`). Sign-in
 status for the new-Agent menus uses `agy login --status` (`agy` 1.5.28 or later, with
 `ANTIGRAVITY_HELPER_ENVIRONMENT`), a local check that handles both Google OAuth and
 `GEMINI_API_KEY` without a remote quota round trip (exit 0 signed in; exit 1 with `not signed in`

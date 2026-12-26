@@ -67,14 +67,6 @@ async function resolveGitCommit(): Promise<string> {
 }
 
 export default defineConfig(async ({ command }) => {
-    /**
-     * `@rolldown/plugin-babel` returns a Vite-supported Promise, but electron-vite 6 beta deep-clones each process
-     * config before Vite resolves async plugins. Resolve it here so the official React Compiler preset reaches only the
-     * Renderer pipeline as a plain plugin object.
-     */
-    const reactCompiler = await babel({
-        presets: [reactCompilerPreset(rendererReactCompilerOptions)],
-    });
     const packageJson = JSON.parse(await readFile(resolve('package.json'), 'utf8')) as {
         version: string;
     };
@@ -235,7 +227,7 @@ export default defineConfig(async ({ command }) => {
                     },
                 },
                 react(),
-                reactCompiler,
+                babel({ presets: [reactCompilerPreset(rendererReactCompilerOptions)] }),
                 tailwindcss(),
                 {
                     name: 'caxri-renderer-csp',

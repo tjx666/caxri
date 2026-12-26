@@ -12,7 +12,7 @@ import type {
  * resumable state.
  */
 interface SessionRuntimeTeardownParts {
-    agentChat: Pick<AgentChatService, 'closeSession'>;
+    agentChat: Pick<AgentChatService, 'forgetSession'>;
     agentRuntime: {
         automaticNaming: { forgetSession(sessionId: string): void };
         coordinator: Pick<AgentCoordinator, 'forgetSession'>;
@@ -42,7 +42,7 @@ export function createSessionRuntimeForgetter(
         parts.transcripts.forgetSession(sessionId);
         parts.settlementWiring.forgetSession(sessionId);
         parts.terminals.terminateSession(sessionId);
-        void parts.agentChat.closeSession(sessionId);
+        void parts.agentChat.forgetSession(sessionId);
         parts.agentRuntime.revokeAutoAllow(sessionId, 'sessionDeleted'); // Archive keeps it (caxri#1295).
     };
 }

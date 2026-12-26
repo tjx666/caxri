@@ -3,9 +3,9 @@ import type { MethodResult, ParametersArgument } from '@caxri/protocol';
 import { caxri } from '../../lib/caxri';
 
 /**
- * The Server calls the Settings dialog makes. Keeping them here rather than inline in the controller hook is the
- * boundary `caxri/server-reads-through-query` enforces: a request written inside a component or hook resolves into
- * state that dies with it, and the next feature copies whatever shape it sees.
+ * The Server calls the Settings page makes. Keeping them here rather than inline in the controller hook is the boundary
+ * `caxri/server-reads-through-query` enforces: a request written inside a component or hook resolves into state that
+ * dies with it, and the next feature copies whatever shape it sees.
  *
  * Each wrapper forwards `ParametersArgument` verbatim so the protocol registry stays the single source of truth for
  * these payloads instead of a hand-copied duplicate that can drift.

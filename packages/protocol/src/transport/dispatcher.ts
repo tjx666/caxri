@@ -11,7 +11,12 @@ import type { ProtocolFeature } from './identity.js';
 import { protocolConnectionIdentitySchema } from './identity.js';
 import type { CommandOwner, MethodSpec } from './method-spec.js';
 import type { CommandExecutionContext } from './principal.js';
-import { capabilitySchema, hasRequiredCapabilities, principalSchema } from './principal.js';
+import {
+    capabilitySchema,
+    hasRequiredCapabilities,
+    hasRequiredPrincipal,
+    principalSchema,
+} from './principal.js';
 import type { CommandReplyEnvelope } from './transport.js';
 import {
     commandReplyEnvelopeSchema,
@@ -156,6 +161,17 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
     return typeof value.then === 'function';
 }
 
+function assertAuthorized(
+    method: string,
+    context: CommandExecutionContext,
+    spec: MethodSpec,
+): void {
+    if (!hasRequiredPrincipal(context, spec.principal))
+        throw new CaxriError('FORBIDDEN', `This method is restricted to the owner: ${method}`);
+    if (!hasRequiredCapabilities(context, spec.requiredCapabilities))
+        throw new CaxriError('FORBIDDEN', `Missing capability for ${method}`);
+}
+
 /**
  * Produces the authenticated, capability-filtered welcome shared by every transport adapter.
  */
@@ -167,9 +183,10 @@ export function createProtocolWelcome(
     const hello = protocolHelloSchema.parse(rawHello);
     const context = contextSchema.parse(rawContext) as CommandExecutionContext;
     const commands = (Object.keys(methods) as Array<keyof typeof methods>).filter((method) => {
-        const spec = methods[method];
+        const spec: MethodSpec = methods[method];
         return (
             isAdapterAvailable(spec.owner, options) &&
+            hasRequiredPrincipal(context, spec.principal) &&
             hasRequiredCapabilities(context, spec.requiredCapabilities)
         );
     });
@@ -260,8 +277,7 @@ export function createCommandDispatcher(options: CommandDispatcherOptions): Comm
         persistDurableResult?: (result: unknown, isPrevalidated: boolean) => void,
     ): Promise<CommandReplyEnvelope> {
         const spec: MethodSpec = methods[request.method];
-        if (!hasRequiredCapabilities(context, spec.requiredCapabilities))
-            throw new CaxriError('FORBIDDEN', `Missing capability for ${request.method}`);
+        assertAuthorized(request.method, context, spec);
         const adapter = adapterFor(spec.owner, options);
         const isPrevalidated = isResultPrevalidated(adapter, request.method);
         const result = await adapter.invoke(request, context, {
@@ -298,6 +314,7 @@ export function createCommandDispatcher(options: CommandDispatcherOptions): Comm
                 params: methods[envelope.method].params.parse(envelope.params),
             } as CaxriRequest;
             const spec = methods[request.method];
+            assertAuthorized(request.method, context, spec);
             if (spec.idempotency === 'none') {
                 return { reply: executeSafely(envelope.id, request, context) };
             }

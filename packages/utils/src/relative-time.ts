@@ -78,22 +78,28 @@ const fallbackRelativeTime = (
  */
 const createRelativeTimeFormatter = () => {
     let cachedConstructor: RelativeTimeFormatConstructor | undefined;
-    const cachedFormatters = new Map<RelativeTimeStyle, Intl.RelativeTimeFormat | undefined>();
+    const cachedFormatters = new Map<string, Intl.RelativeTimeFormat | undefined>();
 
-    return (value: number, unit: Intl.RelativeTimeFormatUnit, style: RelativeTimeStyle): string => {
+    return (
+        value: number,
+        unit: Intl.RelativeTimeFormatUnit,
+        style: RelativeTimeStyle,
+        locale: string,
+    ): string => {
         const Constructor = Intl.RelativeTimeFormat as RelativeTimeFormatConstructor | undefined;
         if (Constructor !== cachedConstructor) {
             cachedConstructor = Constructor;
             cachedFormatters.clear();
         }
-        if (!cachedFormatters.has(style)) {
+        const key = `${locale}:${style}`;
+        if (!cachedFormatters.has(key)) {
             cachedFormatters.set(
-                style,
-                Constructor ? new Constructor('en', { numeric: 'auto', style }) : undefined,
+                key,
+                Constructor ? new Constructor(locale, { numeric: 'auto', style }) : undefined,
             );
         }
         return (
-            cachedFormatters.get(style)?.format(value, unit) ??
+            cachedFormatters.get(key)?.format(value, unit) ??
             fallbackRelativeTime(value, unit, style)
         );
     };
@@ -107,16 +113,19 @@ const formatRelativeTime = createRelativeTimeFormatter();
  * @param timestamp - Epoch milliseconds of the moment to describe.
  * @param now - Epoch milliseconds to measure from; injectable for deterministic tests.
  * @param style - `long` prose by default; `narrow` ("3m ago") for a dense row that cannot spend the width.
+ * @param locale - BCP 47 locale passed to `Intl.RelativeTimeFormat`; defaults to `'en'`. The Hermes fallback remains
+ *   English when `Intl.RelativeTimeFormat` is unavailable.
  */
 export function relativeTime(
     timestamp: number,
     now: number = Date.now(),
     style: RelativeTimeStyle = 'long',
+    locale: string = 'en',
 ): string {
     const seconds = Math.round((timestamp - now) / 1_000);
     for (const [unit, size] of RELATIVE_TIME_RANGES) {
         if (Math.abs(seconds) >= size)
-            return formatRelativeTime(Math.round(seconds / size), unit, style);
+            return formatRelativeTime(Math.round(seconds / size), unit, style, locale);
     }
-    return formatRelativeTime(seconds, 'second', style);
+    return formatRelativeTime(seconds, 'second', style, locale);
 }

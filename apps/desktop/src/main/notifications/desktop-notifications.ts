@@ -6,6 +6,7 @@ import type { BrowserWindow } from 'electron';
 import { net } from 'electron';
 
 import { resolveNotificationAppIconPath } from '../app-icon';
+import { effectiveTheme } from '../auxiliary-window/effective-theme';
 import { createBrowserAuthHudController } from '../browser-auth-hud/window';
 import type { DesktopServerConnection } from '../connection/server-connection';
 import type { EnvironmentMonitor } from '../environment-monitor';
@@ -138,6 +139,7 @@ export function createDesktopNotifications({
         isSessionShown,
         loadLanguage: async () =>
             (await supervisor.request('settings.get')).value['workbench.language'],
+        loadTheme: () => effectiveTheme(supervisor),
         logger,
         rendererUrl: process.env.ELECTRON_RENDERER_URL,
     });

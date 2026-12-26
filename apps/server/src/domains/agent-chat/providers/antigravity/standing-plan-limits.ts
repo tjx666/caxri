@@ -1,17 +1,10 @@
 import type { TerminalRecord, UsageLimit } from '@caxri/protocol';
 
 import { agentProviderStateRoot, readAntigravityUsage } from '../../../agents';
-import { prepareChatLaunch } from '../../chat-launch';
-import type { AgentChatProviderSession } from '../../chat-provider';
-import type { AgentChatServiceOptions } from '../../service-options';
+import type { PrepareStandingChatLaunch, StandingPlanLimitsOptions } from '../standing-plan-limits';
 import { AntigravityPlanLimits } from './plan-limits';
 
 type PlanLimitsReading = Omit<UsageLimit, 'provider'>;
-
-type StandingOptions = Pick<
-    AgentChatServiceOptions,
-    'agentEnvironment' | 'environment' | 'resolveExecutable' | 'launchSettings'
->;
 
 /**
  * Antigravity's plan windows for an Antigravity Terminal with no running Chat: a PTY `agy`, or a Chat that stopped or
@@ -27,13 +20,16 @@ class AntigravityStandingPlanLimits {
 
     private readonly limits = new AntigravityPlanLimits(() => this.run());
 
-    constructor(private readonly options: StandingOptions) {}
+    constructor(
+        private readonly options: StandingPlanLimitsOptions,
+        private readonly prepareLaunch: PrepareStandingChatLaunch,
+    ) {}
 
     private async run() {
         const { terminal } = this;
         if (!terminal) return { status: 'unknown' as const };
         try {
-            const prepared = await prepareChatLaunch(
+            const prepared = await this.prepareLaunch(
                 this.options,
                 'antigravity',
                 this.options.launchSettings('antigravity', terminal),
@@ -62,20 +58,17 @@ class AntigravityStandingPlanLimits {
 const standingReaders = new WeakMap<object, AntigravityStandingPlanLimits>();
 
 /**
- * Plan rate limits for one Terminal: from its running Chat when it has one, never starting one; otherwise, for an
- * Antigravity Terminal, from `/usage` directly ({@link AntigravityStandingPlanLimits}).
+ * Antigravity plan rate limits for a Terminal with no running Chat, read from `/usage` directly
+ * ({@link AntigravityStandingPlanLimits}).
  */
-export function readChatPlanLimits(
-    options: StandingOptions & Pick<AgentChatServiceOptions, 'database'>,
-    session: AgentChatProviderSession | undefined,
-    terminalId: string,
+export function readAntigravityStandingPlanLimits(
+    options: StandingPlanLimitsOptions,
+    terminal: TerminalRecord,
+    prepareLaunch: PrepareStandingChatLaunch,
 ): Promise<PlanLimitsReading | undefined> {
-    if (session?.isOpen) return session.readPlanLimits?.() ?? Promise.resolve(undefined);
-    const terminal = options.database.getTerminal(terminalId);
-    if (terminal?.provider !== 'antigravity') return Promise.resolve(undefined);
     let reader = standingReaders.get(options);
     if (!reader) {
-        reader = new AntigravityStandingPlanLimits(options);
+        reader = new AntigravityStandingPlanLimits(options, prepareLaunch);
         standingReaders.set(options, reader);
     }
     return reader.read(terminal);

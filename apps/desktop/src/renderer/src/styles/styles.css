@@ -64,17 +64,18 @@
     /*
      * Notifications are the one floating surface that deliberately outranks a modal, so this value is load-bearing
      * rather than arbitrary. DESIGN.md's rule is that a modal owns the screen and everything standing on top of the
-     * workbench hides while one is open, but every failure raised inside the Settings dialog is reported through this
-     * channel and nowhere else, so hiding it (or sinking it under the z-50 backdrop, where the blur would make it
-     * unreadable) would turn each of those failures into silence. Sitting above the dialog popup (z-51) keeps the
-     * report perceivable while the dialog still owns Escape, the backdrop, and the pointer.
+     * workbench hides while one is open. Settings moved from a modal dialog to the window-level Settings page, and
+     * failures raised inside modals (such as the archived Sessions manager floating over the Settings page) still
+     * report through Sonner toasts; sinking the toaster under the z-50 backdrop would blur and hide those reports.
+     * Sitting above the dialog popup (z-51) keeps the report perceivable while the modal still owns Escape, the
+     * backdrop, and the pointer.
      *
      * That exception is honest to assistive technology as well: Base UI's `markOthers`
      * (`@base-ui/react/floating-ui-react/utils/markOthers`) collects `body [aria-live]` into its keep set before
      * applying `aria-hidden`/`inert`, and Sonner's toaster root is `<section aria-live="polite">`, so an open dialog
      * does not hide the region from a screen reader. What the exception does not buy is operability: the dialog's focus
-     * trap still keeps the toast's own buttons out of Tab order, which is why a Settings failure ultimately belongs in
-     * the dialog rather than in a toast. Do not lower this value without moving Settings' failure reporting first.
+     * trap still keeps the toast's own buttons out of Tab order, which is why modal failures still belong inline in
+     * the dialog rather than in a toast. Do not lower this value without auditing every modal's failure reporting.
      */
     z-index: 80;
 }

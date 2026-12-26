@@ -3,10 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { createSessionRuntimeForgetter } from '../runtime-teardown';
 
 describe('createSessionRuntimeForgetter', () => {
-    it('retires the pull request settlement state of a deleted Session', () => {
+    it('retires the pull request settlement and Agent Chat state of a deleted Session', () => {
         const forgetSession = vi.fn();
+        const forgetChatSession = vi.fn(() => Promise.resolve());
         const forget = createSessionRuntimeForgetter({
-            agentChat: { closeSession: vi.fn(() => Promise.resolve()) },
+            agentChat: { forgetSession: forgetChatSession },
             agentRuntime: {
                 automaticNaming: { forgetSession: vi.fn() },
                 coordinator: { forgetSession: vi.fn() },
@@ -23,5 +24,6 @@ describe('createSessionRuntimeForgetter', () => {
         forget('s1');
 
         expect(forgetSession).toHaveBeenCalledWith('s1');
+        expect(forgetChatSession).toHaveBeenCalledWith('s1');
     });
 });

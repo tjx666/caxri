@@ -119,6 +119,10 @@ jobs:
       - name: Run network egress inventory
         run: bunx vitest run scripts/__tests__/network-egress-inventory.test.ts
 
+      # Test placement contract enforces `__tests__/` vs colocated test rules across the whole repository.
+      - name: Run test placement contract
+        run: bunx vitest run scripts/__tests__/test-placement-contract.test.ts
+
       # React Compiler skips a component silently when it meets unsupported syntax (`try`/`finally`, `??=`), so a
       # skipped component loses memoization with no build or lint error. Root dependencies only; about ten seconds.
       - name: Run React Compiler coverage

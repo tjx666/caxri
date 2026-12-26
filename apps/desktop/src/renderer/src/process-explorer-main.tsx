@@ -3,9 +3,8 @@ import './styles/process-explorer.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { processExplorerLocaleFromSearch } from './features/process-explorer/process-explorer-locale';
 import { ProcessExplorerRoot } from './features/process-explorer/process-explorer-root';
-import { applyLanguagePreference } from './i18n';
+import { applyLanguagePreference, windowLocaleFromSearch } from './i18n';
 import { observeWindowActive } from './lib/window-active';
 import { installRendererErrorReporter } from './renderer-error-reporter';
 import { RendererRoot } from './renderer-root';
@@ -13,7 +12,7 @@ import { RendererRoot } from './renderer-root';
 installRendererErrorReporter((kind) => globalThis.processExplorer.reportError(kind));
 observeWindowActive();
 // Before the first render, so the window opens in the Workbench's `workbench.language` instead of the system language.
-applyLanguagePreference(processExplorerLocaleFromSearch(location.search));
+applyLanguagePreference(windowLocaleFromSearch(location.search));
 
 /**
  * This window loads no Workbench snapshot, so the `workbench.language` setting comes over its own bridge: read once

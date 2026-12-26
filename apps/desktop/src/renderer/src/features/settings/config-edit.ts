@@ -5,8 +5,8 @@ import { applyEdits, modify } from 'jsonc-parser';
 import { formatCount } from '../../lib/locale-format';
 
 /**
- * The three configuration files editable from the Settings dialog, also used as the fixed Apply-All save order
- * (settings before keybindings before theme) so partial failures are deterministic to reproduce.
+ * The three configuration files editable from the Settings page, also used as the fixed Apply-All save order (settings
+ * before keybindings before theme) so partial failures are deterministic to reproduce.
  */
 export const CONFIG_KINDS = ['settings', 'keybindings', 'theme'] as const;
 

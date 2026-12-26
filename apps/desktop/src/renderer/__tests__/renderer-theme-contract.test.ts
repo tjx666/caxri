@@ -7,7 +7,12 @@ import { describe, expect, it } from 'vitest';
 const repoRoot = fileURLToPath(new URL('../../../../..', import.meta.url));
 const stylesRoot = join(repoRoot, 'apps/desktop/src/renderer/src/styles');
 const sharedThemeFile = 'theme.css';
-const rendererEntries = ['styles.css', 'process-explorer.css'];
+const rendererEntries = [
+    'styles.css',
+    'process-explorer.css',
+    'performance-monitor.css',
+    'browser-auth-hud.css',
+];
 const semanticColorRoles = [
     'background',
     'surface',
@@ -53,7 +58,7 @@ async function listSources(directory: string): Promise<string[]> {
 }
 
 describe('Renderer theme source contract', () => {
-    it('keeps one complete semantic theme bootstrap imported by both renderer entries', async () => {
+    it('keeps one complete semantic theme bootstrap imported by every renderer entry', async () => {
         const cssFiles = (await readdir(stylesRoot)).filter((file) => file.endsWith('.css'));
         const sources = new Map<string, string>(
             await Promise.all(
@@ -76,6 +81,40 @@ describe('Renderer theme source contract', () => {
         for (const entry of rendererEntries) {
             expect(sources.get(entry)).toContain(`@import './${sharedThemeFile}';`);
         }
+        const entrypoints = [
+            'main.tsx',
+            'caxri-bot-main.tsx',
+            'benchmark-main.tsx',
+            'process-explorer-main.tsx',
+            'performance-monitor-main.tsx',
+            'features/browser-auth-hud/browser-auth-hud-main.tsx',
+        ];
+        const rendererSourceRoot = join(repoRoot, 'apps/desktop/src/renderer/src');
+        await Promise.all(
+            entrypoints.map(async (entrypoint) => {
+                const source = await readFile(join(rendererSourceRoot, entrypoint), 'utf8');
+                const importedStyles = source
+                    .matchAll(/import\s+['"][^'"]*styles\/([^'"]+\.css)['"]/g)
+                    .map((match) => match[1])
+                    .filter((name) => name !== 'terminal-fonts.css')
+                    .toArray();
+                expect(
+                    importedStyles.length,
+                    `${entrypoint} must import a renderer entry CSS`,
+                ).toBeGreaterThan(0);
+                for (const style of importedStyles) {
+                    expect(rendererEntries, `${entrypoint} imports uncovered ${style}`).toContain(
+                        style,
+                    );
+                }
+            }),
+        );
+    });
+
+    it('keeps the Browser Auth HUD stylesheet on semantic tokens without literal colors or !important', async () => {
+        const hudCss = await readFile(join(stylesRoot, 'browser-auth-hud.css'), 'utf8');
+        const withoutComments = hudCss.replaceAll(/\/\*[\s\S]*?\*\//g, '');
+        expect(withoutComments).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|!important/);
     });
 
     it('points shadcn metadata at the shared theme source without changing its base style', async () => {

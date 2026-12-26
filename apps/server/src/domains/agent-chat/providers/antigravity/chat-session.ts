@@ -57,6 +57,7 @@ import {
 } from './plan-limits';
 import { antigravityQuestions, mapAntigravityQuestion } from './questions';
 import { annotateAntigravityReplayImages } from './replay-images';
+import { readAntigravityStandingPlanLimits } from './standing-plan-limits';
 import { AntigravityTasks, resolveAntigravityBrainDirectory } from './tasks';
 import {
     antigravityToolCallPlan,
@@ -594,4 +595,5 @@ class AntigravityChatSession extends AcpChatSession {
 
 export const antigravityChatDriver: AgentChatDriver = {
     create: (host) => new AntigravityChatSession(host),
+    readStandingPlanLimits: readAntigravityStandingPlanLimits,
 };

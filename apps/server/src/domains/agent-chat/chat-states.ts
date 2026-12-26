@@ -367,7 +367,7 @@ export class ChatStates {
      * is dropped only once the Terminal row is gone (Terminal close, Session or Project delete): an archived Session or
      * a surface switch keeps the row and may open this Chat again, and its Clients still hold the old revision.
      */
-    forget(terminalId: string, isClosed = false): void {
+    forget(terminalId: string, isClosed = false, options?: { dropRevisionFloor?: boolean }): void {
         const state = this.states.get(terminalId);
         if (state) {
             this.revisionFloors.set(terminalId, state.projection.retire());
@@ -378,10 +378,11 @@ export class ChatStates {
         }
         if (isClosed) {
             this.options.networkRetries?.cancel(terminalId, 'closed');
+            this.options.usageLimitWaits?.cancel(terminalId, 'closed');
             forgetTaskRevisions(this.taskRevisionFloors, terminalId);
             // A closed Chat never pages its history again; its parsed transcript would otherwise sit out the TTL.
             forgetParsedTranscript(terminalId);
-            if (!this.options.database.getTerminal(terminalId))
+            if (options?.dropRevisionFloor || !this.options.database.getTerminal(terminalId))
                 this.revisionFloors.delete(terminalId);
         }
     }

@@ -407,6 +407,24 @@ describe('ChatUsageLimitWaits for a turn the weekly guard stopped', () => {
         idle.subject.guardLifted('terminal-1', false);
         expect(idle.subject.guardWait('terminal-1')?.autoContinue.status).toBe('waiting');
     });
+
+    it('drops observed turn memory on close even with no active wait record, and on shutdown', async () => {
+        const closed = waits();
+        closed.subject.observeFailure('terminal-1', 'claude', notice('turn-1', NOW + HOUR_MS));
+        closed.subject.cancel('terminal-1', 'cancelled');
+        // Without closing, the same turn stays suppressed so replaying the notice does not re-arm it.
+        closed.subject.observeFailure('terminal-1', 'claude', notice('turn-1', NOW + HOUR_MS));
+        expect(closed.subject.waitingAt('terminal-1')).toBeUndefined();
+
+        closed.subject.cancel('terminal-1', 'closed');
+        closed.subject.observeFailure('terminal-1', 'claude', notice('turn-1', NOW + HOUR_MS));
+        expect(closed.subject.waitingAt('terminal-1')).toBe(NOW + HOUR_MS + 120_000);
+
+        closed.subject.cancel('terminal-1', 'cancelled');
+        await closed.subject.close();
+        closed.subject.observeFailure('terminal-1', 'claude', notice('turn-1', NOW + HOUR_MS));
+        expect(closed.subject.waitingAt('terminal-1')).toBe(NOW + HOUR_MS + 120_000);
+    });
 });
 
 describe('stampUsageContinuations', () => {

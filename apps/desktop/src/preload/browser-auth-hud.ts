@@ -1,4 +1,4 @@
-import type { AppLocale, RENDERER_ERROR_CHANNELS } from '@caxri/protocol';
+import type { AppLocale, RENDERER_ERROR_CHANNELS, ThemeTokens } from '@caxri/protocol';
 import { contextBridge, ipcRenderer } from 'electron';
 
 import type { BrowserAuthHudBridge, BrowserAuthHudState } from '../shared/browser-auth-hud';
@@ -24,6 +24,9 @@ const bridge: BrowserAuthHudBridge = {
     language: () => ipcRenderer.invoke(BROWSER_AUTH_HUD_CHANNELS.language),
     onLanguageChanged: (listener) =>
         subscribe<AppLocale | null>(BROWSER_AUTH_HUD_CHANNELS.languageChanged, listener),
+    theme: () => ipcRenderer.invoke(BROWSER_AUTH_HUD_CHANNELS.theme),
+    onThemeChanged: (listener) =>
+        subscribe<ThemeTokens>(BROWSER_AUTH_HUD_CHANNELS.themeChanged, listener),
 };
 
 contextBridge.exposeInMainWorld('browserAuthHud', bridge);

@@ -12,11 +12,18 @@ export const NETWORK_EGRESS_SECURITY_DOC =
     '.agents/skills/project-architecture/references/security.md';
 
 /**
- * Source roots the inventory scans for request call sites.
+ * Source roots the inventory scans for request call sites. Renderer sources stay out because the Desktop CSP governs
+ * browser-side loads (documented in `security.md`).
  */
 export const NETWORK_EGRESS_SCANNED_ROOTS = [
+    'apps/cli/src',
     'apps/desktop/src/main',
+    'apps/mobile/src',
+    'apps/relay/src',
     'apps/server/src',
+    'extensions',
+    'packages/client/src',
+    'packages/mobile-transport/src',
     'packages/system/src',
 ] as const;
 

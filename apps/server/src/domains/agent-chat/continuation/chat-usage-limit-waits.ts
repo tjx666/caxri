@@ -1,11 +1,5 @@
-import type {
-    AgentChatAutoContinue,
-    AgentChatAutoContinueSkipReason,
-    AppSettings,
-} from '@caxri/protocol';
+import type { AgentChatAutoContinue, AppSettings } from '@caxri/protocol';
 import {
-    AGENT_CHAT_AUTO_CONTINUE_HORIZON_MS,
-    AGENT_CHAT_AUTO_CONTINUE_MAX_ATTEMPTS,
     agentChatPendingKnownQueueLength,
     CaxriError,
     isChatTerminal,
@@ -20,11 +14,7 @@ import type { WatchHandle, WatchHub } from '../../watch';
 import type { ChatStateDelivery, ChatStates } from '../chat-states';
 import type { UsageLimitNotice } from './usage-continuation-stamp';
 import { storedWaitNotice, supersedeEarlierNotices } from './usage-continuation-stamp';
-import {
-    MISSED_AFTER_MS,
-    SWEEP_INTERVAL_MS,
-    usageLimitWaitStagger,
-} from './usage-limit-wait-timing';
+import { MISSED_AFTER_MS, planUsageLimitWait, SWEEP_INTERVAL_MS } from './usage-limit-wait-timing';
 
 type StoredWait = AppStateValue<'agentChatUsageLimitWaits'>[number];
 
@@ -74,7 +64,7 @@ interface Options {
  * the failed turn, so the wait survives a Server Core restart. The record is the notice's `autoContinue` state:
  * `waiting` until the reset plus a stagger, `continued`, `missed` when it came due too late, or `skipped` with why it
  * never waited. Anything the user does in the Chat ends the wait, and a continuation that fails again counts toward
- * {@link AGENT_CHAT_AUTO_CONTINUE_MAX_ATTEMPTS}.
+ * `AGENT_CHAT_AUTO_CONTINUE_MAX_ATTEMPTS`.
  */
 export class ChatUsageLimitWaits {
     private chat: UsageLimitWaitChatHost | undefined;
@@ -167,22 +157,14 @@ export class ChatUsageLimitWaits {
         attempt: number,
         source: StoredWait['source'],
     ): AgentChatAutoContinue {
-        const skip = (reason: AgentChatAutoContinueSkipReason): AgentChatAutoContinue => ({
-            status: 'skipped',
-            reason,
+        return planUsageLimitWait({
+            attempt,
+            isUsageGuarded: source === 'usageLimit' && this.options.isUsageGuarded(terminalId),
+            now: this.now(),
+            random: this.options.random,
+            resetsAt,
+            source,
         });
-        if (attempt > AGENT_CHAT_AUTO_CONTINUE_MAX_ATTEMPTS) return skip('attemptsUsed');
-        const now = this.now();
-        // A reset already past, or none at all, is not a time to continue at: the provider's figure is wrong or stale.
-        if (resetsAt === undefined || resetsAt <= now) return skip('resetUnknown');
-        if (resetsAt - now > AGENT_CHAT_AUTO_CONTINUE_HORIZON_MS) return skip('resetTooFar');
-        // A used-up 5-hour window resets without lifting the guard; a guard-stopped turn waits for the guard itself.
-        if (source === 'usageLimit' && this.options.isUsageGuarded(terminalId))
-            return skip('usageGuard');
-        return {
-            status: 'waiting',
-            at: resetsAt + usageLimitWaitStagger(this.options.random?.() ?? Math.random()),
-        };
     }
 
     private async deliver(
@@ -494,6 +476,10 @@ export class ChatUsageLimitWaits {
         const record = this.records.get(terminalId);
         if (turnId !== undefined && record?.turnId !== turnId)
             throw new CaxriError('CONFLICT', 'This usage limit is no longer waiting to continue');
+        if (reason === 'closed') {
+            this.observed.delete(terminalId);
+            this.resetDuringRead.delete(terminalId);
+        }
         if (!record) return;
         this.records.delete(terminalId);
         this.save(terminalId);
@@ -580,6 +566,8 @@ export class ChatUsageLimitWaits {
         await this.poller?.dispose();
         this.poller = undefined;
         await this.sweeping;
+        this.observed.clear();
+        this.resetDuringRead.clear();
     }
 
     /**

@@ -290,3 +290,19 @@ async function observeChatLifecycle(
         });
     }
 }
+
+/**
+ * Reads account plan limits through the provider driver's standing reader when no Chat is running.
+ */
+export function readStandingChatPlanLimits(
+    options: AgentChatServiceOptions,
+    terminal: TerminalRecord,
+) {
+    return terminal.provider
+        ? agentChatDrivers[terminal.provider]?.readStandingPlanLimits?.(
+              options,
+              terminal,
+              prepareChatLaunch,
+          )
+        : undefined;
+}

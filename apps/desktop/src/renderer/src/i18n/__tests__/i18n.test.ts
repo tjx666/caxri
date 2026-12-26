@@ -4,6 +4,7 @@ import { desktop as zhCNDesktop } from '@desktop-shared/i18n/zh-cn/desktop';
 import { en as lobeEn } from '@lobehub/ui/i18n';
 import { describe, expect, it } from 'vitest';
 
+import { windowLocaleFromSearch } from '../locale';
 import { useLocaleStore } from '../locale-store';
 import { enResources } from '../locales/en';
 import { zhCNResources } from '../locales/zh-cn';
@@ -20,6 +21,19 @@ describe('resolveAppLocale', () => {
         expect(resolveAppLocale(undefined, ['zh-TW'])).toBe('zh-CN');
         expect(resolveAppLocale(null, ['ja-JP', 'zh-CN'])).toBe('en');
         expect(resolveAppLocale(null, [])).toBe('en');
+    });
+});
+
+describe('windowLocaleFromSearch', () => {
+    it('reads the locale Main resolved from workbench.language', () => {
+        expect(windowLocaleFromSearch('?caxri-locale=zh-CN')).toBe('zh-CN');
+        expect(windowLocaleFromSearch('?caxri-test-render-error=1&caxri-locale=en')).toBe('en');
+    });
+
+    it('keeps the system language for an absent or unknown locale', () => {
+        expect(windowLocaleFromSearch('')).toBeUndefined();
+        expect(windowLocaleFromSearch('?caxri-locale=fr')).toBeUndefined();
+        expect(windowLocaleFromSearch('?caxri-locale=toString')).toBeUndefined();
     });
 });
 

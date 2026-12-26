@@ -11,11 +11,12 @@ import {
 } from '../network-egress-inventory-scope';
 
 /**
- * Keeps the outbound-network inventory in `security.md` from drifting silently. Electron Main, Server Core, and the
- * shared system package may only open a network request from a file listed below, and each listed file names the
- * `security.md` entries (bold list-item titles under "Main outbound requests" or "Server outbound requests") that
- * document it. Adding a request therefore fails here until the author adds the document entry and this mapping; the
- * second test fails when an entry is renamed or deleted without updating the mapping.
+ * Keeps the outbound-network inventory in `security.md` from drifting silently. Every scanned root (CLI, Desktop Main,
+ * Mobile, Relay, Server Core, Extensions, Client, mobile-transport, and system) may only open a network request from a
+ * file listed below, and each listed file names the `security.md` entries (bold list-item titles under "Main outbound
+ * requests", "Server outbound requests", or "Mobile and Client outbound requests") that document it. Adding a request
+ * therefore fails here until the author adds the document entry and this mapping; the second test fails when an entry
+ * is renamed or deleted without updating the mapping.
  *
  * Known limit: the scan matches literal call sites only. A request made through an injected `fetch` parameter that
  * defaults to the global (for example the Model price list in `usage/pricing.ts`) is reviewed by hand, not detected.
@@ -23,7 +24,7 @@ import {
 const REPOSITORY_ROOT = join(import.meta.dirname, '..', '..');
 
 const REQUEST_CALL =
-    /(?<![\w.$])fetch\(|\bnet\.(?:fetch|request)\(|\bhttps?\.request\(|\bnew WebSocket\(/;
+    /(?<![\w.$])fetch\(|\bnet\.(?:fetch|request)\(|\bhttps?\.request\(|\bnew WebSocket\(|\bFile\.downloadFileAsync\(/;
 
 /**
  * Source file to the `security.md` entry names that account for its network requests.
@@ -40,8 +41,14 @@ const ALLOWED_REQUEST_SITES: Record<string, string[]> = {
     'apps/desktop/src/main/notifications/desktop-notifications.ts': ['Environment public exit'],
     'apps/desktop/src/main/public-https-fetch.ts': ['Link favicons', 'Link previews'],
     'apps/desktop/src/main/updates/updates.ts': ['Update check and download'],
+    'apps/mobile/src/features/connection/expo-mobile-gateway-runtime.ts': [
+        'Mobile gateway WebSocket',
+    ],
+    'apps/mobile/src/features/update/mobile-update-native.ts': ['Mobile Android update download'],
     'apps/server/src/core/mobile/agent-usage-requests.ts': ['Agent provider status for mobile'],
     'apps/server/src/core/mobile/relay/host-connector.ts': ['Mobile Relay host connection'],
+    'packages/client/src/supervise/binary-stream-client-support.ts': ['Local Server binary stream'],
+    'packages/client/src/supervise/client-handshake.ts': ['Local Server control handshake'],
     'packages/system/src/network/agent-provider-status.ts': ['Agent provider status'],
     'packages/system/src/network/codex-global-reset.ts': ['Codex global reset forecast'],
 };
@@ -79,7 +86,7 @@ describe('network egress inventory', () => {
         const unlisted = filesWithRequestCalls().filter((path) => !(path in ALLOWED_REQUEST_SITES));
         expect(
             unlisted,
-            `Add a "Main outbound requests" or "Server outbound requests" entry to ${NETWORK_EGRESS_SECURITY_DOC}, then list the file in ALLOWED_REQUEST_SITES.`,
+            `Add a "Main outbound requests", "Server outbound requests", or "Mobile and Client outbound requests" entry to ${NETWORK_EGRESS_SECURITY_DOC}, then list the file in ALLOWED_REQUEST_SITES.`,
         ).toEqual([]);
     });
 
