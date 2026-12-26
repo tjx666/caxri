@@ -11,14 +11,16 @@ import { MOBILE_UPDATE_APK_FILE, MOBILE_UPDATE_MANIFEST_FILE } from '@caxri/prot
 import { createMobileAcceptanceFixture } from './mobile-acceptance-fixture';
 import type { MobileAgentScenarioEnvironment } from './mobile-agent-actions-scenarios';
 import { capture, concludeScenario, finish } from './mobile-agent-actions-scenarios';
-import { hasCheck, waitForCheck } from './mobile-agent-chat-helpers';
+import { hasCheck, waitForCheck, waitForNoCheck } from './mobile-agent-chat-helpers';
 import {
     adbShell,
     androidBounds,
+    mobileNativeControlBounds,
     mobileSemantics,
     setMobileNetworkAvailable,
     startMobileFramebufferRecording,
     tapMobileCheck,
+    waitForMobile,
 } from './mobile-android';
 import { setEmulatorNetworkDelay } from './mobile-android-network';
 
@@ -85,17 +87,22 @@ async function brightPixelsInCapsuleLead(
 }
 
 /**
- * A Desktop update directory carrying an Android build newer than any real one, so the phone always offers it. The APK
- * is never downloaded: the scenario only watches the offer.
+ * A Desktop update directory carrying an Android build newer than any real one, so the phone always offers it. When
+ * `mismatchChecksum` is true, the manifest keeps the matching `sizeBytes` (so Desktop serves it) while changing `md5`
+ * so the phone deterministically rejects the download into its retryable failed state.
  */
-const createUpdateDirectory = async (): Promise<string> => {
+const createUpdateDirectory = async (
+    options: { mismatchChecksum?: boolean } = {},
+): Promise<string> => {
     const directory = await mkdtemp(join(tmpdir(), 'caxri-mobile-update-'));
     const apk = Buffer.from('caxri acceptance placeholder apk');
     await writeFile(join(directory, MOBILE_UPDATE_APK_FILE), apk);
     await writeFile(
         join(directory, MOBILE_UPDATE_MANIFEST_FILE),
         JSON.stringify({
-            md5: createHash('md5').update(apk).digest('hex'),
+            md5: options.mismatchChecksum
+                ? '0'.repeat(32)
+                : createHash('md5').update(apk).digest('hex'),
             sizeBytes: apk.length,
             version: '999.0.0',
             versionCode: 2_000_000_000,
@@ -199,6 +206,103 @@ export async function executeMobileUpdateNoticeColdStartScenario(
     } finally {
         await setEmulatorNetworkDelay(serial, 0);
         await recording?.stop();
+        await fixture.stop();
+        await rm(updateDirectory, { force: true, recursive: true });
+    }
+}
+
+/**
+ * `MOB-UPDATE-LATER-01`: inside an open Session in Simplified Chinese (`zh-CN`), an optional update fails checksum
+ * verification and shows the danger banner with `稍后` and `重试`. Tapping `稍后` must hide the banner while Settings keeps
+ * the `重试更新` entry.
+ */
+export async function executeMobileUpdateLaterAfterFailureScenario(
+    environment: MobileAgentScenarioEnvironment,
+    artifacts: string[],
+): Promise<void> {
+    const { serial } = environment;
+    const updateDirectory = await createUpdateDirectory({ mismatchChecksum: true });
+    const fixture = await createMobileAcceptanceFixture({
+        env: { CAXRI_MOBILE_UPDATE_DIRECTORY: updateDirectory },
+        mode: 'agent-chat',
+        serial,
+    });
+    try {
+        if (!fixture.allowedSessionId) throw new Error('Chat fixture is unavailable');
+        await fixture.pair();
+        const row = `session-row-${fixture.allowedSessionId}`;
+        await waitForCheck(serial, row);
+        await waitForCheck(serial, 'mobile-update-banner', 60_000);
+        await tapMobileCheck(serial, row);
+        await waitForCheck(serial, 'session-detail-back');
+        await waitForCheck(serial, 'mobile-update-install');
+        await waitForCheck(serial, 'mobile-update-later');
+
+        await tapMobileCheck(serial, 'mobile-update-install');
+        // In zh-CN, the action label flips from `更新` to `重试` only after the install enters the failed phase.
+        await waitForMobile(
+            () => mobileNativeControlBounds(serial, { text: '重试' }),
+            Boolean,
+            30_000,
+        );
+        await capture(environment, 'failed-before-later', artifacts);
+
+        await tapMobileCheck(serial, 'mobile-update-later');
+        let isDismissed = false;
+        try {
+            await waitForNoCheck(serial, 'mobile-update-banner', 5_000);
+            isDismissed = true;
+        } catch {
+            isDismissed = false;
+        }
+        await capture(environment, 'after-later', artifacts);
+        if (!isDismissed) {
+            await concludeScenario(
+                environment,
+                artifacts,
+                { dismissed: false, settingsRetryVisible: false },
+                { 'tapping Later hides the failed update banner': false },
+            );
+            return;
+        }
+
+        await tapMobileCheck(serial, 'session-detail-back');
+        await waitForCheck(serial, 'computer-menu-button');
+        await tapMobileCheck(serial, 'computer-menu-button');
+        await waitForCheck(serial, 'settings-action');
+        await tapMobileCheck(serial, 'settings-action');
+        await waitForCheck(serial, 'settings-connection-method');
+
+        let isSettingsUpdateVisible = false;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            // eslint-disable-next-line no-await-in-loop -- each swipe reveals more of the Settings list.
+            const nodes = await mobileSemantics(serial);
+            if (hasCheck(nodes, 'settings-app-update')) {
+                isSettingsUpdateVisible = true;
+                break;
+            }
+            // eslint-disable-next-line no-await-in-loop -- see above.
+            await adbShell(serial, ['input', 'swipe', '540', '1800', '540', '400', '250']);
+        }
+        if (isSettingsUpdateVisible) {
+            await waitForCheck(serial, 'settings-app-update', 10_000);
+            await waitForMobile(
+                () => mobileNativeControlBounds(serial, { text: '重试更新' }),
+                Boolean,
+                15_000,
+            );
+        }
+        await capture(environment, 'settings-retry-kept', artifacts);
+        await concludeScenario(
+            environment,
+            artifacts,
+            { dismissed: true, settingsRetryVisible: isSettingsUpdateVisible },
+            {
+                'Settings keeps the retry update action after Later': isSettingsUpdateVisible,
+                'tapping Later hides the failed update banner': true,
+            },
+        );
+    } finally {
         await fixture.stop();
         await rm(updateDirectory, { force: true, recursive: true });
     }
