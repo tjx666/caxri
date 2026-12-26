@@ -11,11 +11,11 @@ import { MobileUpdateRecoveryRejectedError } from '../connection/recover-mobile-
 import { downloadMobileUpdate, launchMobileUpdateInstaller } from './mobile-update-native';
 import type { MobileUpdateCheckStatus, MobileUpdatePhase } from './mobile-update-state';
 import {
-    installMobileUpdate,
     mobileUpdateCheckStatus,
     mobileUpdateStore,
     newerMobileUpdate,
     preparedMobileUpdateFromRecovery,
+    startMobileUpdateInstall,
 } from './mobile-update-state';
 
 export interface MobileUpdate {
@@ -93,9 +93,8 @@ export const useMobileUpdate = (): MobileUpdate => {
         update,
     });
     const install = useCallback(() => {
-        const current = mobileUpdateStore.get().phase.kind;
-        if (current === 'downloading' || current === 'installing') return;
-        void installMobileUpdate(
+        void startMobileUpdateInstall(
+            mobileUpdateStore,
             {
                 download: downloadMobileUpdate,
                 launchInstaller: launchMobileUpdateInstaller,
@@ -105,7 +104,6 @@ export const useMobileUpdate = (): MobileUpdate => {
                         ? preparedMobileUpdateFromRecovery(await recoverUpdate())
                         : request('mobile.update.prepare'),
             },
-            mobileUpdateStore.setPhase,
             t,
         );
     }, [recoverUpdate, request, t]);

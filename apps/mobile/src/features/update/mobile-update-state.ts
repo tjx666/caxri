@@ -13,6 +13,12 @@ export type MobileUpdatePhase =
     | { kind: 'failed'; message: string };
 
 /**
+ * Whether an install is actively downloading or handing the APK to Android's installer.
+ */
+export const isMobileUpdateBusy = (phase: MobileUpdatePhase): boolean =>
+    phase.kind === 'downloading' || phase.kind === 'installing';
+
+/**
  * Offers only a strictly newer build; an unknown installed code never prompts.
  */
 export const newerMobileUpdate = (
@@ -58,7 +64,7 @@ export const mobileUpdateBannerKind = (input: {
         if (input.isRecovering && input.canRetryCheck) return 'unreachable';
         return 'mismatch';
     }
-    if (!input.update || (input.isDismissed && input.phase.kind === 'idle')) return null;
+    if (!input.update || (input.isDismissed && !isMobileUpdateBusy(input.phase))) return null;
     return 'available';
 };
 
@@ -146,7 +152,7 @@ export interface MobileUpdateBannerView {
     action: 'install' | 'retry-check' | null;
     actionLabel: string;
     /**
-     * Only an optional update offers "Later"; a required one is the app's only way to reconnect.
+     * Only an optional update that is not currently downloading or opening the installer offers "Later".
      */
     canDismiss: boolean;
     /**
@@ -166,12 +172,11 @@ export const mobileUpdateBannerView = (
 ): MobileUpdateBannerView => {
     const isRequired = kind !== 'available';
     const isFailure = phase.kind === 'failed' || kind === 'unreachable';
-    const isBusy =
-        kind === 'checking' || phase.kind === 'downloading' || phase.kind === 'installing';
+    const isBusy = kind === 'checking' || isMobileUpdateBusy(phase);
     return {
         action: isBusy ? null : kind === 'unreachable' ? 'retry-check' : 'install',
         actionLabel: t(isFailure ? 'common.retry' : 'update.action'),
-        canDismiss: !isRequired,
+        canDismiss: !isRequired && !isBusy,
         detail: mobileUpdateBannerDetail(kind, phase, update, t),
         isFailure,
         isRequired,
@@ -314,6 +319,11 @@ class MobileUpdateStore {
         this.#update({ ...this.#snapshot, dismissedVersionCode: versionCode });
     };
 
+    clearDismissal = (): void => {
+        if (this.#snapshot.dismissedVersionCode === undefined) return;
+        this.#update({ phase: this.#snapshot.phase });
+    };
+
     subscribe = (listener: Listener): (() => void) => {
         this.#listeners.add(listener);
         return () => this.#listeners.delete(listener);
@@ -329,3 +339,17 @@ class MobileUpdateStore {
 }
 
 export const mobileUpdateStore = new MobileUpdateStore();
+
+/**
+ * Starts an update install unless one is already running, clearing any earlier "Later" dismissal so a retry started
+ * from Settings surfaces its failure on Sessions again.
+ */
+export const startMobileUpdateInstall = (
+    store: Pick<MobileUpdateStore, 'clearDismissal' | 'get' | 'setPhase'>,
+    ports: MobileUpdateInstallPorts,
+    t: Translate = translate,
+): Promise<void> | undefined => {
+    if (isMobileUpdateBusy(store.get().phase)) return undefined;
+    store.clearDismissal();
+    return installMobileUpdate(ports, store.setPhase, t);
+};

@@ -3,7 +3,11 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from '../../i18n';
 import { mobileControl, mobileSpace, mobileType } from '../../theme/scale';
 import type { MobileTheme } from '../../theme/tokens';
-import { mobileUpdateSizeLabel, mobileUpdateStatusLabel } from './mobile-update-state';
+import {
+    isMobileUpdateBusy,
+    mobileUpdateSizeLabel,
+    mobileUpdateStatusLabel,
+} from './mobile-update-state';
 import type { MobileUpdate } from './use-mobile-update';
 
 /* eslint-disable no-use-before-define, @typescript-eslint/no-use-before-define -- React Native styles stay after the component they describe. */
@@ -18,7 +22,7 @@ export const MobileUpdateSettingsRow = ({
     theme: MobileTheme;
 }) => {
     const { t } = useTranslation();
-    const isBusy = phase.kind === 'downloading' || phase.kind === 'installing';
+    const isBusy = isMobileUpdateBusy(phase);
     const status = mobileUpdateStatusLabel(phase, t);
     return (
         <Pressable
