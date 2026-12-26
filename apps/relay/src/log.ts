@@ -43,11 +43,13 @@ export class RelayLogger {
     readonly #total = new Map<string, number>();
     #window = new Map<string, number>();
     readonly #startedAt: number;
+    #lastSummaryAt: number;
 
     constructor(sink: RelayLogSink, now: () => number = Date.now) {
         this.#sink = sink;
         this.#now = now;
         this.#startedAt = now();
+        this.#lastSummaryAt = this.#startedAt;
     }
 
     write(event: RelayLogEvent): void {
@@ -64,15 +66,37 @@ export class RelayLogger {
     }
 
     summary(gauges: Record<string, number>): void {
+        const now = this.#now();
+        this.#lastSummaryAt = now;
         const window = Object.fromEntries(this.#window);
         this.#window = new Map();
         this.write({
             event: 'relay.summary',
-            uptimeMs: this.#now() - this.#startedAt,
+            uptimeMs: now - this.#startedAt,
             ...gauges,
             window,
             total: Object.fromEntries(this.#total),
         });
+    }
+
+    /**
+     * Emits a summary when counters moved or connections are active; otherwise waits until `idleIntervalMs` elapses so
+     * quiet periods do not flood the log window.
+     */
+    maybeSummary(
+        gauges: Record<string, number>,
+        idleIntervalMs: number,
+        isActive: boolean,
+    ): boolean {
+        if (
+            isActive ||
+            this.#window.size > 0 ||
+            this.#now() - this.#lastSummaryAt >= idleIntervalMs
+        ) {
+            this.summary(gauges);
+            return true;
+        }
+        return false;
     }
 
     totals(): Record<string, number> {

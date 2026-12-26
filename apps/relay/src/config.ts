@@ -38,6 +38,10 @@ export interface RelayConfig {
     maxPausedMs: number;
     maxProcessBufferedBytes: number;
     summaryIntervalMs: number;
+    /**
+     * Interval for emitting `relay.summary` while no counters moved and no connections are active or pending.
+     */
+    idleSummaryIntervalMs: number;
 }
 
 export const defaultRelayConfig: RelayConfig = {
@@ -61,6 +65,7 @@ export const defaultRelayConfig: RelayConfig = {
     maxPausedMs: 30_000,
     maxProcessBufferedBytes: 64 * 1024 * 1024,
     summaryIntervalMs: 60_000,
+    idleSummaryIntervalMs: 60 * 60_000,
 };
 
 const integer = (
@@ -112,6 +117,10 @@ export const relayConfigFromEnvironment = (
         maxProcessBufferedBytes: value(
             'MAX_PROCESS_BUFFERED_BYTES',
             defaultRelayConfig.maxProcessBufferedBytes,
+        ),
+        idleSummaryIntervalMs: value(
+            'IDLE_SUMMARY_INTERVAL_MS',
+            defaultRelayConfig.idleSummaryIntervalMs,
         ),
     };
     if (config.port > 65_535) throw new Error('CAXRI_RELAY_PORT must be at most 65535');
