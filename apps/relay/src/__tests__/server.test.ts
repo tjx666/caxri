@@ -177,18 +177,148 @@ describe('relay client admission', () => {
             standby: false,
             earlyFrames: 2,
         });
+        client.socket.close(1000);
+        await waitFor(() => lines.some((line) => line.event === 'relay.connection_ended'));
+        expect(lines.find((line) => line.event === 'relay.connection_ended')).toMatchObject({
+            cause: 'client-closed',
+            closeCode: 1000,
+            bytesUp: 35,
+        });
     });
 
-    it('rejects a client that floods frames before its splice', async () => {
-        const { baseUrl } = await relayUp();
+    it('rejects a client that floods frames before its splice immediately', async () => {
+        const { baseUrl, lines } = await relayUp();
         const host = new FakeHost(baseUrl);
         await host.register([{ keyHash: device.keyHash }]);
         host.dialBack = false;
         const flood = Array.from({ length: 5 }, (_, index) => JSON.stringify({ index }));
+        const startedAt = Date.now();
         const client = await connectClient(baseUrl, host.hostId, device.accessKey, {}, flood);
         expect(await closed(client.socket)).toMatchObject({
             code: relayCloseCodes['invalid-request'],
         });
+        expect(Date.now() - startedAt).toBeLessThan(2_000);
+        const rejections = lines.filter((line) => line.event === 'relay.rejected');
+        expect(rejections).toHaveLength(1);
+        expect(rejections[0]).toMatchObject({ reason: 'invalid-request' });
+    });
+
+    it('releases pre-authentication slots when ws aborts malformed upgrades', async () => {
+        const { baseUrl } = await relayUp({ sourcePendingSockets: 2 });
+        const { port } = new URL(baseUrl);
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+            // eslint-disable-next-line no-await-in-loop -- send sequentially to assert each malformed upgrade releases its slot
+            const reply = await new Promise<string>((resolve, reject) => {
+                const socket = connect(Number(port), '127.0.0.1');
+                let received = '';
+                socket.on('data', (chunk) => (received += chunk.toString()));
+                socket.on('close', () => resolve(received));
+                socket.on('error', reject);
+                socket.write(
+                    `GET ${relayPaths.hostData} HTTP/1.1\r\nHost: relay\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+                );
+            });
+            expect(reply).toMatch(/^HTTP\/1\.1 400/u);
+        }
+
+        const host = new FakeHost(baseUrl);
+        await host.register([{ keyHash: device.keyHash }]);
+        const client = await connectClient(baseUrl, host.hostId, device.accessKey);
+        expect(await client.frames.next()).toEqual({ type: 'relay-ready', version: 1 });
+    });
+
+    it('keeps live splices when a grant is renewed in the same update', async () => {
+        const { baseUrl } = await relayUp();
+        const host = new FakeHost(baseUrl);
+        await host.register([{ keyHash: device.keyHash }]);
+        const client = await connectClient(baseUrl, host.hostId, device.accessKey);
+        await client.frames.next();
+
+        host.updateGrants(
+            [{ keyHash: device.keyHash, expiresAt: Date.now() + 60_000 }],
+            [device.keyHash],
+        );
+        client.socket.send(JSON.stringify({ renewed: true }));
+        expect(await client.frames.next()).toEqual({ renewed: true });
+    });
+
+    it('logs unexpected standby drops and separates replacements and host offline closes', async () => {
+        const { baseUrl, lines, relay } = await relayUp();
+        const host = new FakeHost(baseUrl);
+        await host.register([{ keyHash: device.keyHash }], undefined, { standby: true });
+
+        const first = await parkStandby(baseUrl, host);
+        await waitFor(() => relay.stats().standbys === 1);
+        const second = await parkStandby(baseUrl, host);
+        expect(await closed(first.socket)).toMatchObject({ code: relayCloseCodes.replaced });
+
+        second.socket.terminate();
+        await waitFor(() => lines.some((line) => line.event === 'relay.standby_ended'));
+        expect(lines.find((line) => line.event === 'relay.standby_ended')).toMatchObject({
+            cause: 'host-closed',
+            closeCode: 1006,
+        });
+
+        const third = await parkStandby(baseUrl, host);
+        await waitFor(() => relay.stats().standbys === 1);
+        const thirdClose = closed(third.socket);
+        host.control.close();
+        expect(await thirdClose).toMatchObject({ code: relayCloseCodes['host-offline'] });
+        await waitFor(() => lines.some((line) => line.event === 'relay.host_ended'));
+        expect(lines.filter((line) => line.event === 'relay.standby_ended')).toHaveLength(1);
+
+        running.length = 0;
+        await relay.close();
+        const summary = lines.findLast((line) => line.event === 'relay.summary')!;
+        expect(summary.total).toMatchObject({ standbyClosed: 1, standbyReplaced: 1 });
+    });
+
+    it('skips paused sockets in heartbeat and resets missedPongs on incoming ping', async () => {
+        const { baseUrl, lines } = await relayUp({
+            heartbeatIntervalMs: 25,
+            heartbeatMissLimit: 2,
+            hostDialTimeoutMs: 1_000,
+        });
+        const host = new FakeHost(baseUrl);
+        await host.register([{ keyHash: device.keyHash }]);
+        host.dialBack = false;
+
+        // Pending client is paused by `#holdEarlyFrames` until dial-back arrives.
+        const pending = await connectClient(baseUrl, host.hostId, device.accessKey);
+        await waitFor(() => host.incoming.length === 1);
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        await host.accept(host.incoming[0]!);
+        expect(await pending.frames.next()).toEqual({ type: 'relay-ready', version: 1 });
+
+        // Active client stops auto-ponging but sends periodic pings that prove the path is alive.
+        const pingOnly = await connectClient(baseUrl, host.hostId, device.accessKey, {
+            autoPong: false,
+        });
+        await waitFor(() => host.incoming.length === 2);
+        await host.accept(host.incoming[1]!);
+        expect(await pingOnly.frames.next()).toEqual({ type: 'relay-ready', version: 1 });
+        const pinger = setInterval(() => pingOnly.socket.ping(), 15);
+        try {
+            await new Promise((resolve) => setTimeout(resolve, 120));
+        } finally {
+            clearInterval(pinger);
+        }
+        pingOnly.socket.send(JSON.stringify({ alive: true }));
+        expect(await pingOnly.frames.next()).toEqual({ alive: true });
+        expect(lines.some((line) => line.event === 'relay.connection_ended')).toBe(false);
+    });
+
+    it('counts clients that abandon before sending relay-connect', async () => {
+        const { baseUrl, lines, relay } = await relayUp();
+        const socket = new WebSocket(relayEndpoint(baseUrl, relayPaths.client));
+        await opened(socket);
+        const done = closed(socket);
+        socket.close(1000);
+        await done;
+        running.length = 0;
+        await relay.close();
+        const summary = lines.findLast((line) => line.event === 'relay.summary')!;
+        expect(summary.total).toMatchObject({ clientAbandoned: 1 });
     });
 
     it('splices a client to a parked standby socket without a dial-back', async () => {
@@ -292,9 +422,10 @@ describe('relay client admission', () => {
 });
 
 describe('relay health', () => {
-    it('reports counts without identifiers', async () => {
+    it('reports counts without identifiers and supports HEAD /health', async () => {
         const { baseUrl } = await relayUp();
-        const response = await fetch(`${baseUrl.replace('ws:', 'http:')}${relayPaths.health}`);
+        const httpUrl = `${baseUrl.replace('ws:', 'http:')}${relayPaths.health}`;
+        const response = await fetch(httpUrl);
         expect(await response.json()).toEqual({
             status: 'ok',
             protocolVersion: 1,
@@ -302,6 +433,28 @@ describe('relay health', () => {
             connections: 0,
             standbys: 0,
         });
+        const head = await fetch(httpUrl, { method: 'HEAD' });
+        expect(head.status).toBe(200);
+        expect(head.headers.get('content-type')).toBe('application/json');
+        expect(Number(head.headers.get('content-length'))).toBeGreaterThan(0);
+        expect(await head.text()).toBe('');
+    });
+
+    it('suppresses idle summaries and emits process gauges on shutdown', async () => {
+        const { lines, relay } = await relayUp({
+            summaryIntervalMs: 25,
+            idleSummaryIntervalMs: 5_000,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(lines.filter((line) => line.event === 'relay.summary')).toHaveLength(0);
+        running.length = 0;
+        const closeStartedAt = Date.now();
+        await relay.close();
+        expect(Date.now() - closeStartedAt).toBeLessThan(500);
+        const summaries = lines.filter((line) => line.event === 'relay.summary');
+        expect(summaries).toHaveLength(1);
+        expect(summaries[0]).toMatchObject({ pending: 0, bufferedBytes: 0 });
+        expect(typeof summaries[0]?.rssMiB).toBe('number');
     });
 
     it('refuses an unparsable request target instead of crashing', async () => {

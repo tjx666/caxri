@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { createServer } from 'node:http';
+import process from 'node:process';
 import type { Duplex } from 'node:stream';
 
 import {
@@ -29,12 +30,14 @@ import { HostRegistry } from './hosts';
 import type { RelayEndCause, RelayLogSink, RelayRejection } from './log';
 import { RelayLogger, shortHostId } from './log';
 import { Rendezvous } from './rendezvous';
-import type { Splice } from './splice';
+import { closeOverBudgetSplices } from './splice';
 
 type Route = 'client' | 'host' | 'hostData';
 
 const SWEEP_INTERVAL_MS = 1_000;
 const SHUTDOWN_GRACE_MS = 1_000;
+const HTTP_HEADERS_TIMEOUT_MS = 10_000;
+const HTTP_REQUEST_TIMEOUT_MS = 15_000;
 
 interface SocketState {
     route: Route;
@@ -44,6 +47,9 @@ interface SocketState {
      * Whether this socket still holds a pre-authentication slot for its source address.
      */
     holdsSourceSlot: boolean;
+    authenticated: boolean;
+    rejected: boolean;
+    clearDeadline?: () => void;
     endCause?: RelayEndCause;
 }
 
@@ -137,6 +143,8 @@ export class RelayServer {
             perMessageDeflate: false,
         });
         this.#server = createServer((request, response) => this.#handleHttp(request, response));
+        this.#server.headersTimeout = HTTP_HEADERS_TIMEOUT_MS;
+        this.#server.requestTimeout = HTTP_REQUEST_TIMEOUT_MS;
         this.#server.on('upgrade', (request, socket, head) =>
             this.#handleUpgrade(request, socket, head),
         );
@@ -161,28 +169,44 @@ export class RelayServer {
     }
 
     #handleHttp(request: IncomingMessage, response: ServerResponse): void {
-        if (request.method === 'GET' && this.#routeOf(requestPath(request)) === 'health') {
-            response.writeHead(this.#closing ? 503 : 200, { 'content-type': 'application/json' });
-            response.end(
-                JSON.stringify({
-                    status: this.#closing ? 'shutting-down' : 'ok',
-                    protocolVersion: RELAY_PROTOCOL_VERSION,
-                    ...this.stats(),
-                }),
-            );
+        if (
+            (request.method === 'GET' || request.method === 'HEAD') &&
+            this.#routeOf(requestPath(request)) === 'health'
+        ) {
+            const body = JSON.stringify({
+                status: this.#closing ? 'shutting-down' : 'ok',
+                protocolVersion: RELAY_PROTOCOL_VERSION,
+                ...this.stats(),
+            });
+            response.writeHead(this.#closing ? 503 : 200, {
+                'content-type': 'application/json',
+                'content-length': Buffer.byteLength(body),
+            });
+            response.end(request.method === 'HEAD' ? undefined : body);
             return;
         }
         response.writeHead(404, { connection: 'close' }).end();
     }
 
     #handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void {
+        const onError = (): void => {};
+        socket.on('error', onError);
         const route = this.#routeOf(requestPath(request));
         const refuse = (status: number, reason: RelayRejection): void => {
             this.#rejected(route ?? 'unknown', reason);
+            const text =
+                status === 404
+                    ? 'Not Found'
+                    : status === 429
+                      ? 'Too Many Requests'
+                      : status === 503
+                        ? 'Service Unavailable'
+                        : 'Refused';
+            const retryAfter = status === 429 || status === 503 ? 'Retry-After: 5\r\n' : '';
+            socket.once('finish', () => socket.destroy());
             socket.end(
-                `HTTP/1.1 ${status} ${status === 429 ? 'Too Many Requests' : 'Refused'}\r\n\r\n`,
+                `HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n${retryAfter}\r\n`,
             );
-            socket.destroy();
         };
         if (!route || route === 'health') {
             refuse(404, 'not-found');
@@ -199,29 +223,50 @@ export class RelayServer {
             refuse(429, refusal);
             return;
         }
-        this.#webSocketServer.handleUpgrade(request, socket, head, (webSocket) =>
-            this.#accept(webSocket, route, source),
-        );
+        socket.off('error', onError);
+        // `ws.handleUpgrade` aborts synchronously without calling its callback on malformed handshakes, so release
+        // the admitted slot unless the callback accepted the socket.
+        const upgrade = { isAccepted: false };
+        try {
+            this.#webSocketServer.handleUpgrade(request, socket, head, (webSocket) => {
+                upgrade.isAccepted = true;
+                this.#accept(webSocket, route, source);
+            });
+        } finally {
+            if (!upgrade.isAccepted) this.#admission.release(source);
+        }
     }
 
     #accept(socket: WebSocket, route: Route, source: string): void {
-        const state: SocketState = { route, source, missedPongs: 0, holdsSourceSlot: true };
-        this.#sockets.set(socket, state);
         const deadline = setTimeout(
             () => this.#reject(socket, 'invalid-request'),
             this.#config.firstFrameTimeoutMs,
         );
         deadline.unref();
+        const state: SocketState = {
+            route,
+            source,
+            missedPongs: 0,
+            holdsSourceSlot: true,
+            authenticated: false,
+            rejected: false,
+            clearDeadline: () => clearTimeout(deadline),
+        };
+        this.#sockets.set(socket, state);
         socket.on('pong', () => (state.missedPongs = 0));
+        socket.on('ping', () => (state.missedPongs = 0));
         // Any incoming frame proves the peer path is still alive even if a control pong is delayed behind traffic.
         socket.on('message', () => (state.missedPongs = 0));
         socket.on('error', () => {});
         socket.on('close', () => {
             clearTimeout(deadline);
+            if (!state.authenticated && !state.rejected && state.route === 'client')
+                this.#logger.count('clientAbandoned');
             this.#releaseSource(state);
             this.#sockets.delete(socket);
         });
         const authenticated = (): void => {
+            state.authenticated = true;
             clearTimeout(deadline);
             this.#releaseSource(state);
         };
@@ -284,7 +329,11 @@ export class RelayServer {
                 const replacedStandby = this.#registry.host(hostId)?.standby;
                 const replaced = this.#registry.register(hostId, socket, register.grants);
                 host = this.#registry.host(hostId);
-                replacedStandby?.socket.close(relayCloseCodes.replaced);
+                if (replacedStandby) {
+                    replacedStandby.release();
+                    this.#logger.count('standbyReplaced');
+                    replacedStandby.socket.close(relayCloseCodes.replaced);
+                }
                 if (replaced) {
                     const replacedState = this.#sockets.get(replaced);
                     if (replacedState) replacedState.endCause = 'replaced';
@@ -317,11 +366,15 @@ export class RelayServer {
                     standby: Boolean(register.standby),
                 });
                 const registered = host;
-                socket.once('close', () => {
-                    if (this.#registry.host(hostId) === registered)
-                        registered?.standby?.socket.close(relayCloseCodes['host-offline']);
+                socket.once('close', (code) => {
+                    if (this.#registry.host(hostId) === registered && registered?.standby) {
+                        const standby = registered.standby;
+                        standby.release();
+                        standby.socket.close(relayCloseCodes['host-offline']);
+                    }
                     const dropped = this.#registry.unregister(hostId, socket);
                     for (const item of dropped) {
+                        item.takeEarlyFrames();
                         item.client.resume();
                         item.client.close(relayCloseCodes['host-offline']);
                     }
@@ -329,6 +382,7 @@ export class RelayServer {
                         event: 'relay.host_ended',
                         host: shortHostId(hostId),
                         cause: state.endCause ?? 'host-closed',
+                        ...(state.endCause === undefined && { closeCode: code }),
                         durationMs: this.#now() - registeredAt,
                         droppedPending: dropped.length,
                     });
@@ -351,17 +405,25 @@ export class RelayServer {
     }
 
     #reject(socket: WebSocket, reason: RelayRejection): void {
-        this.#rejected(this.#sockets.get(socket)?.route ?? 'unknown', reason);
+        const state = this.#sockets.get(socket);
+        if (state) {
+            if (state.rejected) return;
+            state.rejected = true;
+            state.clearDeadline?.();
+        }
+        this.#rejected(state?.route ?? 'unknown', reason);
+        if (socket.isPaused) socket.resume();
         if (socket.readyState === WebSocket.OPEN) socket.close(rejectionCodes[reason]);
         else socket.terminate();
     }
 
     /**
-     * Pings every socket. Mobile carriers, notably in mainland China, drop idle NAT mappings within minutes, so the
-     * Relay keeps traffic flowing and terminates a socket after consecutive unanswered pings.
+     * Pings every open, unpaused socket. Mobile carriers, notably in mainland China, drop idle NAT mappings within
+     * minutes, so the Relay keeps traffic flowing and terminates a socket after consecutive unanswered pings.
      */
     #heartbeat(): void {
         for (const [socket, state] of this.#sockets) {
+            if (socket.readyState !== WebSocket.OPEN || socket.isPaused) continue;
             if (state.missedPongs >= this.#config.heartbeatMissLimit) {
                 state.endCause ??= 'heartbeat-timeout';
                 this.#logger.count('heartbeatTimeouts');
@@ -369,26 +431,32 @@ export class RelayServer {
                 continue;
             }
             state.missedPongs += 1;
-            if (socket.readyState === WebSocket.OPEN) socket.ping();
+            socket.ping();
         }
     }
 
     /**
-     * Enforces the process-wide buffer cap by ending the single largest offender, then ages out rate-limit windows and
-     * expired pairing grants.
+     * Enforces the process-wide buffer cap by closing the largest backlogs until total queued bytes fit, then ages out
+     * rate-limit windows and expired pairing grants.
      */
     #sweep(): void {
-        const splices = this.#registry.splices();
-        let total = 0;
-        let largest: Splice | undefined;
-        for (const splice of splices) {
-            total += splice.bufferedAmount;
-            if (!largest || splice.bufferedAmount > largest.bufferedAmount) largest = splice;
-        }
-        if (largest && total > this.#config.maxProcessBufferedBytes)
-            largest.close('capacity', relayCloseCodes.capacity);
+        closeOverBudgetSplices(
+            () => this.#registry.splices(),
+            this.#config.maxProcessBufferedBytes,
+        );
         this.#admission.sweep();
         this.#registry.sweepExpiredGrants();
+    }
+
+    #summaryGauges(): Record<string, number> {
+        let bufferedBytes = 0;
+        for (const splice of this.#registry.splices()) bufferedBytes += splice.bufferedAmount;
+        return {
+            ...this.stats(),
+            pending: this.#registry.pendingCount,
+            bufferedBytes,
+            rssMiB: Math.round((process.memoryUsage().rss / (1024 * 1024)) * 10) / 10,
+        };
     }
 
     stats(): RelayStats {
@@ -411,7 +479,12 @@ export class RelayServer {
             setInterval(() => this.#heartbeat(), this.#config.heartbeatIntervalMs),
             setInterval(() => this.#sweep(), SWEEP_INTERVAL_MS),
             setInterval(
-                () => this.#logger.summary({ ...this.stats() }),
+                () =>
+                    this.#logger.maybeSummary(
+                        this.#summaryGauges(),
+                        this.#config.idleSummaryIntervalMs,
+                        this.#registry.connectionCount > 0,
+                    ),
                 this.#config.summaryIntervalMs,
             ),
         ];
@@ -436,21 +509,27 @@ export class RelayServer {
             if (socket.readyState === WebSocket.OPEN)
                 socket.close(relayCloseCodes['shutting-down']);
         }
-        await new Promise<void>((resolve) => {
-            const deadline = setTimeout(resolve, SHUTDOWN_GRACE_MS);
-            const check = setInterval(() => {
-                if (this.#sockets.size > 0) {
-                    return;
-                }
-
-                clearInterval(check);
-                clearTimeout(deadline);
-                resolve();
-            }, 20);
-        });
+        if (this.#sockets.size > 0) {
+            // Keep timers ref'd: `main.ts` awaits `close()` at top level, so unref'd handles would exit 13 before
+            // shutdown resolves or flushes the final summary. Every exit path clears both timers.
+            await new Promise<void>((resolve) => {
+                const timers: { check?: ReturnType<typeof setInterval> } = {};
+                const deadline = setTimeout(() => {
+                    clearInterval(timers.check);
+                    resolve();
+                }, SHUTDOWN_GRACE_MS);
+                timers.check = setInterval(() => {
+                    if (this.#sockets.size > 0) return;
+                    clearInterval(timers.check);
+                    clearTimeout(deadline);
+                    resolve();
+                }, 20);
+            });
+        }
         for (const socket of this.#sockets.keys()) socket.terminate();
+        this.#server.closeAllConnections();
         this.#webSocketServer.close();
-        this.#logger.summary({ ...this.stats() });
+        this.#logger.summary(this.#summaryGauges());
         await closed;
     }
 }

@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 
 const WINDOW_MS = 60_000;
+const DEFAULT_MAX_SOURCES = 10_000;
 
 /**
  * Pre-authentication budget per source address: a sliding one-minute attempt window plus a cap on sockets that have not
@@ -12,12 +13,33 @@ export class SourceAdmission {
     readonly #pending = new Map<string, number>();
     readonly #attemptsPerMinute: number;
     readonly #pendingLimit: number;
+    readonly #maxSources: number;
     readonly #now: () => number;
 
-    constructor(options: { attemptsPerMinute: number; pendingLimit: number; now?: () => number }) {
+    constructor(options: {
+        attemptsPerMinute: number;
+        pendingLimit: number;
+        maxSources?: number;
+        now?: () => number;
+    }) {
         this.#attemptsPerMinute = options.attemptsPerMinute;
         this.#pendingLimit = options.pendingLimit;
+        this.#maxSources = options.maxSources ?? DEFAULT_MAX_SOURCES;
         this.#now = options.now ?? Date.now;
+    }
+
+    #prune(times: number[], now: number): number {
+        let write = 0;
+        for (const time of times) {
+            if (!(now - time < WINDOW_MS)) {
+                continue;
+            }
+
+            times[write] = time;
+            write += 1;
+        }
+        times.length = write;
+        return write;
     }
 
     /**
@@ -30,15 +52,25 @@ export class SourceAdmission {
     ): 'rate-limited' | 'source-pending' | undefined {
         const now = this.#now();
         if (shouldCountAttempt) {
-            const recent = (this.#attempts.get(source) ?? []).filter(
-                (time) => now - time < WINDOW_MS,
-            );
-            if (recent.length >= this.#attemptsPerMinute) {
-                this.#attempts.set(source, recent);
-                return 'rate-limited';
+            const existing = this.#attempts.get(source);
+            if (existing && this.#prune(existing, now) > 0) {
+                if (existing.length >= this.#attemptsPerMinute) return 'rate-limited';
+                existing.push(now);
+            } else {
+                // Re-insert after expiry so Map iteration order tracks the refreshed bucket's recency.
+                if (existing) this.#attempts.delete(source);
+                // Sweep expired buckets before evicting the oldest entry; never reject a new legitimate source just
+                // because the map is full.
+                if (this.#attempts.size >= this.#maxSources) {
+                    this.sweep(now);
+                    while (this.#attempts.size >= this.#maxSources) {
+                        const oldest = this.#attempts.keys().next().value;
+                        if (oldest === undefined) break;
+                        this.#attempts.delete(oldest);
+                    }
+                }
+                this.#attempts.set(source, [now]);
             }
-            recent.push(now);
-            this.#attempts.set(source, recent);
         }
         const pending = this.#pending.get(source) ?? 0;
         if (pending >= this.#pendingLimit) return 'source-pending';
@@ -55,12 +87,9 @@ export class SourceAdmission {
     /**
      * Drops attempt windows that aged out so idle sources do not accumulate.
      */
-    sweep(): void {
-        const now = this.#now();
+    sweep(now = this.#now()): void {
         for (const [source, times] of this.#attempts) {
-            const recent = times.filter((time) => now - time < WINDOW_MS);
-            if (recent.length === 0) this.#attempts.delete(source);
-            else this.#attempts.set(source, recent);
+            if (this.#prune(times, now) === 0) this.#attempts.delete(source);
         }
     }
 }

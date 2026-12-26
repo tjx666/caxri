@@ -58,23 +58,33 @@ export class Rendezvous {
      * reads, but `ws` still emits frames already parsed from the same TCP read, so they are held here until the splice
      * forwards them ahead of everything else.
      */
-    #holdEarlyFrames(socket: WebSocket): () => EarlyFrame[] {
+    #holdEarlyFrames(socket: WebSocket, onOverflow: () => void): () => EarlyFrame[] {
         socket.pause();
-        const frames: EarlyFrame[] = [];
+        let frames: EarlyFrame[] = [];
         let bytes = 0;
+        let isDetached = false;
         const hold = (data: RawData, isBinary: boolean): void => {
+            if (isDetached) return;
             bytes += rawByteLength(data);
             if (frames.length >= MAX_EARLY_FRAMES || bytes > this.#deps.config.maxPayloadBytes) {
-                this.#deps.reject(socket, 'invalid-request');
+                isDetached = true;
+                socket.off('message', hold);
+                frames = [];
+                onOverflow();
                 return;
             }
             frames.push({ data, isBinary });
         };
-        socket.on('message', hold);
-        return () => {
+        const detach = (): EarlyFrame[] => {
+            if (isDetached) return [];
+            isDetached = true;
             socket.off('message', hold);
-            return frames;
+            const taken = frames;
+            frames = [];
+            return taken;
         };
+        socket.on('message', hold);
+        return detach;
     }
 
     #acceptDialBack(socket: WebSocket, accept: RelayHostAccept, authenticated: () => void): void {
@@ -90,6 +100,7 @@ export class Rendezvous {
         authenticated();
         const { client } = pending;
         if (client.readyState !== WebSocket.OPEN) {
+            pending.takeEarlyFrames();
             socket.close(relayCloseCodes['peer-gone']);
             return;
         }
@@ -117,18 +128,40 @@ export class Rendezvous {
             return;
         }
         authenticated();
+        const parkedAt = this.#deps.now();
+        // Captured now because the Relay deletes socket state before this close handler runs.
+        const endCause = this.#deps.endCauseOf(socket);
+        let isReleased = false;
         const onMessage = (): void => this.#deps.reject(socket, 'invalid-request');
-        const onClose = (): void => this.#deps.registry.forgetStandby(standby.hostId, socket);
-        socket.on('message', onMessage);
+        const onClose = (code: number): void => {
+            this.#deps.registry.forgetStandby(standby.hostId, socket);
+            if (isReleased) return;
+            isReleased = true;
+            const recorded = endCause?.();
+            this.#deps.logger.count('standbyClosed');
+            this.#deps.logger.write({
+                event: 'relay.standby_ended',
+                host: shortHostId(standby.hostId),
+                cause: recorded ?? 'host-closed',
+                ...(recorded === undefined && { closeCode: code }),
+                durationMs: this.#deps.now() - parkedAt,
+            });
+        };
+        socket.once('message', onMessage);
         socket.once('close', onClose);
         const replaced = this.#deps.registry.park(host, {
             socket,
             release: () => {
+                isReleased = true;
                 socket.off('message', onMessage);
                 socket.off('close', onClose);
             },
         });
-        replaced?.socket.close(relayCloseCodes.replaced);
+        if (replaced) {
+            replaced.release();
+            this.#deps.logger.count('standbyReplaced');
+            replaced.socket.close(relayCloseCodes.replaced);
+        }
         this.#deps.logger.count('standbyParked');
     }
 
@@ -160,8 +193,11 @@ export class Rendezvous {
                 }),
             ),
         );
-        for (const early of input.earlyFrames)
+        let initialBytesUp = 0;
+        for (const early of input.earlyFrames) {
+            initialBytesUp += rawByteLength(early.data);
             hostSocket.send(early.data, { binary: early.isBinary });
+        }
         const host = shortHostId(input.hostId);
         // Captured now: the socket close handler forgets each state before the Splice sees the close.
         const states = new Map([
@@ -173,6 +209,7 @@ export class Rendezvous {
             host: hostSocket,
             hostId: input.hostId,
             keyHash: input.keyHash,
+            initialBytesUp,
             limits: this.#deps.config,
             now: this.#deps.now,
             recordedCause: (ended) => states.get(ended)?.(),
@@ -183,7 +220,7 @@ export class Rendezvous {
             },
         });
         this.#deps.registry.addSplice(splice);
-        client.resume();
+        if (client.isPaused) client.resume();
         this.#deps.logger.count('connectionsSpliced');
         if (input.isStandby) this.#deps.logger.count('standbySpliced');
         this.#deps.logger.write({
@@ -216,27 +253,36 @@ export class Rendezvous {
         }
         authenticated();
         const startedAt = this.#deps.now();
-        const takeEarlyFrames = this.#holdEarlyFrames(socket);
         const standby = this.#deps.registry.takeStandby(host);
-        if (standby?.socket.readyState === WebSocket.OPEN) {
+        if (standby) {
             standby.release();
-            this.#splice({
-                client: socket,
-                hostSocket: standby.socket,
-                hostId: host.hostId,
-                keyHash,
-                startedAt,
-                earlyFrames: takeEarlyFrames(),
-                isStandby: true,
-            });
+            if (standby.socket.readyState === WebSocket.OPEN) {
+                this.#splice({
+                    client: socket,
+                    hostSocket: standby.socket,
+                    hostId: host.hostId,
+                    keyHash,
+                    startedAt,
+                    earlyFrames: [],
+                    isStandby: true,
+                });
+                return;
+            }
+        }
+        // `ws.send()` on a closing socket drops frames silently instead of throwing, so verify OPEN explicitly.
+        if (host.control.readyState !== WebSocket.OPEN) {
+            this.#deps.reject(socket, 'host-offline');
             return;
         }
         const connectionId = this.#deps.random(RELAY_CONNECTION_ID_BYTES).toString('hex');
+        const takeEarlyFrames = this.#holdEarlyFrames(socket, () => {
+            if (!this.#deps.registry.takePending(connectionId)) return;
+            this.#deps.reject(socket, 'invalid-request');
+        });
         const ticket = this.#deps.random(RELAY_TICKET_BYTES);
         const timer = setTimeout(() => {
             if (!this.#deps.registry.takePending(connectionId)) return;
             takeEarlyFrames();
-            socket.resume();
             this.#deps.reject(socket, 'host-timeout');
         }, this.#deps.config.hostDialTimeoutMs);
         timer.unref();
@@ -250,7 +296,10 @@ export class Rendezvous {
             ticket,
             timer,
         });
-        socket.once('close', () => this.#deps.registry.takePending(connectionId));
+        socket.once('close', () => {
+            const item = this.#deps.registry.takePending(connectionId);
+            item?.takeEarlyFrames();
+        });
         const incoming = relayIncomingSchema.parse({
             type: 'relay-incoming',
             connectionId,

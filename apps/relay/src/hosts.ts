@@ -94,6 +94,10 @@ export class HostRegistry {
         return total;
     }
 
+    get pendingCount(): number {
+        return this.#pending.size;
+    }
+
     get connectionCount(): number {
         let total = this.#pending.size;
         for (const splices of this.#splices.values()) total += splices.size;
@@ -152,9 +156,17 @@ export class HostRegistry {
         if (next.size > RELAY_MAX_GRANTS) throw new Error('Grant limit exceeded');
         host.grants = next;
         const removed = new Set(remove);
-        return [...(this.#splices.get(host.hostId) ?? [])].filter((splice) =>
-            removed.has(splice.keyHash),
-        );
+        for (const grant of add) {
+            if (host.grants.has(grant.keyHash)) removed.delete(grant.keyHash);
+        }
+        if (removed.size === 0) return [];
+        const existing = this.#splices.get(host.hostId);
+        if (!existing) return [];
+        const revoked: Splice[] = [];
+        for (const splice of existing) {
+            if (removed.has(splice.keyHash)) revoked.push(splice);
+        }
+        return revoked;
     }
 
     hasGrant(host: RegisteredHost, keyHash: string): boolean {
@@ -250,11 +262,8 @@ export class HostRegistry {
         if (set?.size === 0) this.#splices.delete(splice.hostId);
     }
 
-    splices(): Splice[] {
-        return this.#splices
-            .values()
-            .flatMap((set) => set.values())
-            .toArray();
+    *splices(): IterableIterator<Splice> {
+        for (const set of this.#splices.values()) yield* set;
     }
 
     sweepExpiredGrants(): void {

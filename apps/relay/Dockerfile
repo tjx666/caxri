@@ -27,6 +27,6 @@ COPY --from=build /repo/apps/relay/dist/relay.mjs ./relay.mjs
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
-    CMD ["node", "-e", "fetch('http://127.0.0.1:'+process.env.CAXRI_RELAY_PORT+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+    CMD ["node", "-e", "const base=(process.env.CAXRI_RELAY_BASE_PATH||'').replace(/\\/+$/,'');const port=process.env.CAXRI_RELAY_PORT||'8080';fetch('http://127.0.0.1:'+port+base+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 STOPSIGNAL SIGTERM
 CMD ["node", "relay.mjs"]

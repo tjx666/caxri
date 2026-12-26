@@ -118,18 +118,19 @@ should prefer Hong Kong, Singapore, or Tokyo, measure from both Wi-Fi and cellul
 it, and avoid serverless edge platforms whose default domains are blocked there. One process handles
 one region; add regions as separate deployments rather than clustering.
 
-| Variable                                 | Default   | Meaning                                                  |
-| ---------------------------------------- | --------- | -------------------------------------------------------- |
-| `CAXRI_RELAY_PORT`                       | `8080`    | Listen port; `0` picks an ephemeral port                 |
-| `CAXRI_RELAY_HOST`                       | `0.0.0.0` | Listen address                                           |
-| `CAXRI_RELAY_BASE_PATH`                  | empty     | Path prefix when the Relay shares an origin              |
-| `CAXRI_RELAY_TRUST_PROXY`                | `0`       | `1` takes the client address from `X-Forwarded-For`      |
-| `CAXRI_RELAY_MAX_HOSTS`                  | `10000`   | Registered hosts per process                             |
-| `CAXRI_RELAY_MAX_CONNECTIONS_PER_HOST`   | `32`      | Relayed phone connections per host                       |
-| `CAXRI_RELAY_SOURCE_ATTEMPTS_PER_MINUTE` | `30`      | Upgrade attempts per source address before rejection     |
-| `CAXRI_RELAY_SOURCE_PENDING_SOCKETS`     | `8`       | Unauthenticated sockets per source address               |
-| `CAXRI_RELAY_HEARTBEAT_INTERVAL_MS`      | `20000`   | WebSocket ping interval; two missed pongs close a socket |
-| `CAXRI_RELAY_MAX_PROCESS_BUFFERED_BYTES` | 64 MiB    | Total queued bytes before the largest backlog is closed  |
+| Variable                                 | Default   | Meaning                                                    |
+| ---------------------------------------- | --------- | ---------------------------------------------------------- |
+| `CAXRI_RELAY_PORT`                       | `8080`    | Listen port; `0` picks an ephemeral port                   |
+| `CAXRI_RELAY_HOST`                       | `0.0.0.0` | Listen address                                             |
+| `CAXRI_RELAY_BASE_PATH`                  | empty     | Path prefix when the Relay shares an origin                |
+| `CAXRI_RELAY_TRUST_PROXY`                | `0`       | `1` takes the client address from `X-Forwarded-For`        |
+| `CAXRI_RELAY_MAX_HOSTS`                  | `10000`   | Registered hosts per process                               |
+| `CAXRI_RELAY_MAX_CONNECTIONS_PER_HOST`   | `32`      | Relayed phone connections per host                         |
+| `CAXRI_RELAY_SOURCE_ATTEMPTS_PER_MINUTE` | `30`      | Upgrade attempts per source address before rejection       |
+| `CAXRI_RELAY_SOURCE_PENDING_SOCKETS`     | `8`       | Unauthenticated sockets per source address                 |
+| `CAXRI_RELAY_HEARTBEAT_INTERVAL_MS`      | `20000`   | WebSocket ping interval; two missed pongs close a socket   |
+| `CAXRI_RELAY_MAX_PROCESS_BUFFERED_BYTES` | 64 MiB    | Total queued bytes before the largest backlogs are closed  |
+| `CAXRI_RELAY_IDLE_SUMMARY_INTERVAL_MS`   | `3600000` | Summary interval while no counters moved or sockets active |
 
 Each spliced direction pauses its source above 256 KiB queued, resumes below 64 KiB, and closes
 with `capacity` when one direction stays above 8 MiB or paused for 30 seconds. The 20 second ping
@@ -159,14 +160,21 @@ a Server to another region keeps its host key, but its phones pair again to lear
 ## Observability
 
 The Relay writes one JSON line per event to stdout: `relay.host_registered`, `relay.host_ended`
-(cause, duration), `relay.connection_spliced` (setup time, whether a standby carried it, and how
-many early frames were held), `relay.connection_ended` (cause,
-duration, bytes in each direction; a heartbeat timeout, such as a carrier NAT dropping an idle mapping, ends
-either kind of socket with cause `heartbeat-timeout`), `relay.rejected` (closed reason), and a `relay.summary` every
-minute. Logs never contain addresses, keys, tickets, or payload bytes; a host ID appears only as an
-8-character prefix. `GET /health` returns the protocol version and current host, standby, and connection
-counts. On the Server, Mobile connection records carry a `route` of `lan` or `relay`, and the Relay
-connector records each state transition with a closed cause.
+(cause, duration, and peer `closeCode` when ended by the host), `relay.standby_ended` (cause,
+`closeCode`, and duration when a parked standby drops unexpectedly), `relay.connection_spliced`
+(setup time, whether a standby carried it, and how many early frames were held),
+`relay.connection_ended` (cause, duration, bytes in each direction, peer `closeCode` when ended by a
+peer, and `backpressurePauses`/`pausedMs` when backpressure engaged; a heartbeat timeout, such as a
+carrier NAT dropping an idle mapping, ends either kind of socket with cause `heartbeat-timeout`),
+`relay.rejected` (closed reason), and a `relay.summary` emitted every minute while counters moved or
+connections are active or pending (and once per `CAXRI_RELAY_IDLE_SUMMARY_INTERVAL_MS` while idle,
+plus once on shutdown). Summaries carry `hosts`, `connections`, `standbys`, `pending`,
+`bufferedBytes`, and `rssMiB`, plus `window` and `total` counters including `standbyClosed`,
+`standbyReplaced`, and `clientAbandoned`. Logs never contain addresses, keys, tickets, or payload
+bytes; a host ID appears only as an 8-character prefix. `GET /health` and `HEAD /health` return the
+protocol version and current host, standby, and connection counts. On the Server, Mobile connection
+records carry a `route` of `lan` or `relay`, and the Relay connector records each state transition
+with a closed cause.
 
 `mobile_gateway.connection_established` splits a reconnect into its legs, all in milliseconds:
 `clientGraceMs` and `clientOpenMs` (the phone's route grace and its time until the socket was open,

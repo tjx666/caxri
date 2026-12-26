@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type WebSocket from 'ws';
 
 import type { SpliceEnd } from '../splice';
-import { Splice } from '../splice';
+import { closeOverBudgetSplices, Splice } from '../splice';
 
 /**
  * A socket double whose send buffer the test controls, since loopback sockets drain too fast to cross a watermark.
@@ -50,19 +50,26 @@ const limits = {
     maxPausedMs: 200,
 };
 
-const splice = () => {
+const splice = (options?: {
+    initialBytesUp?: number;
+    now?: () => number;
+    recordedCause?: (socket: WebSocket) => 'heartbeat-timeout' | undefined;
+}) => {
     const client = new FakeSocket();
     const host = new FakeSocket();
     const ends: SpliceEnd[] = [];
-    new Splice({
+    const instance = new Splice({
         client: client as unknown as WebSocket,
         host: host as unknown as WebSocket,
         hostId: 'a'.repeat(32),
         keyHash: 'b'.repeat(64),
         limits,
+        initialBytesUp: options?.initialBytesUp,
+        now: options?.now,
+        recordedCause: options?.recordedCause,
         onEnd: (end) => ends.push(end),
     });
-    return { client, host, ends };
+    return { client, host, ends, instance };
 };
 
 afterEach(() => {
@@ -100,14 +107,84 @@ describe('Splice', () => {
         const stuck = splice();
         stuck.host.bufferedAmount = 150;
         stuck.client.emit('message', Buffer.from('x'), false);
+        expect(stuck.client.isPaused).toBe(true);
         vi.advanceTimersByTime(300);
+        expect(stuck.client.isPaused).toBe(false);
         expect(stuck.client.closedWith?.code).toBe(relayCloseCodes.capacity);
-        expect(stuck.ends[0]?.cause).toBe('capacity');
+        expect(stuck.host.closedWith?.code).toBe(1006);
+        expect(stuck.ends[0]).toMatchObject({
+            cause: 'capacity',
+            backpressurePauses: 1,
+        });
+        expect(stuck.ends[0]?.pausedMs).toBeGreaterThanOrEqual(200);
+        expect(stuck.ends[0]?.closeCode).toBeUndefined();
 
         const flooded = splice();
         flooded.client.bufferedAmount = 2_000;
         flooded.host.emit('message', Buffer.from('x'), false);
         expect(flooded.host.closedWith?.code).toBe(relayCloseCodes.capacity);
+        expect(flooded.client.closedWith?.code).toBe(1006);
+        expect(flooded.ends[0]?.closeCode).toBeUndefined();
+    });
+
+    it('records peer closeCode, initialBytesUp, and omits backpressure fields when unused', () => {
+        const clean = splice({ initialBytesUp: 42 });
+        clean.client.emit('message', Buffer.from('hi'), false);
+        clean.client.close(4001, Buffer.from('bye'));
+        expect(clean.ends[0]).toMatchObject({
+            cause: 'client-closed',
+            bytesUp: 44,
+            closeCode: 4001,
+        });
+        expect(clean.ends[0]?.backpressurePauses).toBeUndefined();
+        expect(clean.ends[0]?.pausedMs).toBeUndefined();
+
+        const timedOut = splice({ recordedCause: () => 'heartbeat-timeout' });
+        timedOut.host.close(1006);
+        expect(timedOut.ends[0]?.cause).toBe('heartbeat-timeout');
+        expect(timedOut.ends[0]?.closeCode).toBeUndefined();
+    });
+
+    it('tracks backpressure pause count and duration across resume and resumes on peer close', () => {
+        vi.useFakeTimers();
+        let now = 1_000;
+        const paused = splice({ now: () => now });
+        paused.host.bufferedAmount = 150;
+        paused.client.emit('message', Buffer.from('a'), false);
+        expect(paused.client.isPaused).toBe(true);
+
+        now = 1_080;
+        paused.host.bufferedAmount = 0;
+        vi.advanceTimersByTime(30);
+        expect(paused.client.isPaused).toBe(false);
+
+        paused.host.bufferedAmount = 150;
+        paused.client.emit('message', Buffer.from('b'), false);
+        expect(paused.client.isPaused).toBe(true);
+
+        now = 1_120;
+        paused.host.close(1000);
+        expect(paused.client.isPaused).toBe(false);
+        expect(paused.ends[0]).toMatchObject({
+            cause: 'host-closed',
+            closeCode: 1000,
+            backpressurePauses: 2,
+            pausedMs: 120,
+        });
+    });
+
+    it('closes the largest splices descending until total buffered bytes fit', () => {
+        const small = splice();
+        const medium = splice();
+        const large = splice();
+        small.host.bufferedAmount = 100;
+        medium.host.bufferedAmount = 400;
+        large.host.bufferedAmount = 600;
+
+        closeOverBudgetSplices(() => [small.instance, medium.instance, large.instance], 200);
+        expect(large.client.closedWith?.code).toBe(relayCloseCodes.capacity);
+        expect(medium.client.closedWith?.code).toBe(relayCloseCodes.capacity);
+        expect(small.client.closedWith).toBeUndefined();
     });
 
     it('mirrors application close codes and maps transport failures to peer-gone', () => {
