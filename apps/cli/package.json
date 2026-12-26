@@ -1,6 +1,6 @@
 {
     "name": "@caxri/cli",
-    "version": "0.0.222",
+    "version": "0.0.223",
     "private": true,
     "description": "Command-line application for Caxri Server.",
     "type": "module",
