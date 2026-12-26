@@ -98,6 +98,7 @@ function BackgroundList({
         if (item.kind === 'delegated') dismissDelegatedBackgroundItems([item.id]);
         else markAgentChatFailuresSeen(terminalId, [item.id]);
     };
+    const dismissibleTaskIds = (work?.failed ?? []).map(({ id }) => id);
     const stoppableTaskIds = (work?.running ?? []).filter(canStopAgentChatTask).map(({ id }) => id);
     const rows = agentChatBackgroundRows(current, earlier, isEarlierShown);
     return (
@@ -105,6 +106,7 @@ function BackgroundList({
             actions={
                 <AgentChatBackgroundHeaderActions
                     currentCount={current.length}
+                    dismissibleTaskIds={dismissibleTaskIds}
                     earlierCount={earlier.length}
                     isEarlierShown={isEarlierShown}
                     listId={listId}
@@ -112,6 +114,9 @@ function BackgroundList({
                     terminalId={terminalId}
                     onClearEarlier={() =>
                         dismissDelegatedBackgroundItems(earlier.map(({ id }) => id))
+                    }
+                    onDismissFailedTasks={() =>
+                        markAgentChatFailuresSeen(terminalId, dismissibleTaskIds)
                     }
                     onToggleEarlier={() => {
                         // Showing the earlier rows inside a folded section would show nothing.

@@ -89,6 +89,49 @@ test('a Claude Chat follows a workflow run by phase, opens a member, and stops t
         ).toBeVisible();
         await expect(done.getByText('Read failed: permission denied')).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath('workflow-completed.png') });
+
+        // Starting a new turn clears the earlier post-turn failure and keeps it cleared after the new turn ends.
+        await expect(strip.getByRole('button', { name: /^Open review/u })).toBeVisible();
+        await message.fill('hello');
+        await message.press('Enter');
+        await expect(chat.getByText('You said: hello')).toBeVisible();
+        await expect(strip).toHaveCount(0);
+    } finally {
+        await closeAppQuietly(running.app);
+        await rm(directory, { recursive: true, force: true });
+    }
+});
+
+// eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured fixture argument.
+test('a Claude Chat bulk-dismisses multiple post-turn failed background tasks and restores focus', async ({}, testInfo) => {
+    const temporary = await mkdtemp(join(tmpdir(), 'caxri-claude-failed-strip-'));
+    const directory = await realpath(temporary);
+    const userData = join(directory, 'user-data');
+    const root = join(directory, 'project');
+    await mkdir(root, { recursive: true });
+    const agentMode = await fakeClaudeChatAgentMode(userData);
+    const running = await launchCaxri({ agentMode, userDataDir: userData, testRootPath: root });
+    try {
+        const { page } = running;
+        await createProjectSession(page, 'shell');
+        await openAgentChat(page, 'Claude Chat');
+        const chat = page.locator(VISIBLE_SESSION);
+        const message = chat.getByRole('textbox', { name: 'Message' });
+
+        await message.fill('two failed background');
+        await message.press('Enter');
+        const strip = chat.getByRole('region', { name: 'Background work' });
+        const fold = strip.locator('[data-agent-chat-strip-fold]');
+        await expect(fold).toContainText('2 need you');
+        await fold.hover();
+        const dismissFailed = strip.getByRole('button', {
+            name: 'Dismiss all 2 failed background tasks',
+        });
+        await expect(dismissFailed).toBeVisible();
+        await page.screenshot({ path: testInfo.outputPath('failed-strip-hover.png') });
+        await dismissFailed.click();
+        await expect(strip).toHaveCount(0);
+        await expect(message).toBeFocused();
     } finally {
         await closeAppQuietly(running.app);
         await rm(directory, { recursive: true, force: true });

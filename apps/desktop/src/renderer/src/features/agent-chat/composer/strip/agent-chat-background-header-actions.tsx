@@ -103,30 +103,59 @@ function EarlierInterruptionsToggle({
 }
 
 /**
+ * Moves focus before a header dismiss button removes itself (and possibly the header), so keyboard focus never drops to
+ * `document.body`. When no current rows stay but earlier interruptions remain, the fold toggle becomes disabled, so
+ * focus moves to the earlier-interruptions toggle instead.
+ */
+function focusAfterHeaderDismiss(
+    button: HTMLButtonElement,
+    remainingCurrentCount: number,
+    remainingEarlierCount: number,
+): void {
+    const section = button.closest('section');
+    const target =
+        remainingCurrentCount >= 2 || (remainingCurrentCount === 1 && remainingEarlierCount > 0)
+            ? section?.querySelector<HTMLButtonElement>('[data-agent-chat-strip-fold]')
+            : remainingEarlierCount > 0
+              ? section?.querySelector<HTMLButtonElement>('[data-agent-chat-background-earlier]')
+              : button
+                    .closest('[data-agent-chat-composer-strip]')
+                    ?.parentElement?.querySelector<HTMLElement>(
+                        ':scope form [contenteditable="true"]',
+                    );
+    target?.focus();
+}
+
+/**
  * What the Background work header carries after its toggle, in this order so the always-visible count holds the right
- * edge: Dismiss interrupted (dismisses every earlier interruption, as each row's own dismiss would) and Stop all (two
- * or more running tasks can be stopped), both shown on hover or focus, then the `N interrupted earlier` toggle.
+ * edge: Dismiss interrupted (dismisses every earlier interruption, as each row's own dismiss would), Dismiss failed
+ * (two or more failed background tasks), and Stop all (two or more running tasks can be stopped), all shown on hover or
+ * focus, then the `N interrupted earlier` toggle.
  */
 export function AgentChatBackgroundHeaderActions({
     currentCount,
+    dismissibleTaskIds,
     earlierCount,
     isEarlierShown,
     listId,
     stoppableTaskIds,
     terminalId,
     onClearEarlier,
+    onDismissFailedTasks,
     onToggleEarlier,
 }: {
     /**
-     * How many rows stay once the earlier interruptions are dismissed; the header stays only for two or more.
+     * How many rows are currently visible in the section (excluding collapsed earlier interruptions).
      */
     currentCount: number;
+    dismissibleTaskIds: readonly string[];
     earlierCount: number;
     isEarlierShown: boolean;
     listId: string;
     stoppableTaskIds: readonly string[];
     terminalId: string;
     onClearEarlier: () => void;
+    onDismissFailedTasks: () => void;
     onToggleEarlier: () => void;
 }) {
     const { t } = useTranslation();
@@ -140,29 +169,33 @@ export function AgentChatBackgroundHeaderActions({
                         size="sm"
                         variant="ghost"
                         onClick={(event) => {
-                            /*
-                             * The button and the count both leave with the rows, so focus moves to the section's fold
-                             * toggle first instead of falling to the document body. When at most one row stays, the
-                             * header leaves too (a lone row takes none, and no row means no list), so focus goes to
-                             * the composer's message editor below it.
-                             */
-                            const button = event.currentTarget;
-                            const fold = button
-                                .closest('section')
-                                ?.querySelector<HTMLButtonElement>('[data-agent-chat-strip-fold]');
-                            const target =
-                                fold && currentCount >= 2
-                                    ? fold
-                                    : button
-                                          .closest('[data-agent-chat-composer-strip]')
-                                          ?.parentElement?.querySelector<HTMLElement>(
-                                              ':scope form [contenteditable="true"]',
-                                          );
-                            target?.focus();
+                            focusAfterHeaderDismiss(event.currentTarget, currentCount, 0);
                             onClearEarlier();
                         }}
                     >
                         {t('agentChat.tasks.dismissAll')}
+                    </Button>
+                </Tooltip>
+            )}
+            {dismissibleTaskIds.length >= 2 && (
+                <Tooltip content={t('agentChat.tasks.dismissFailedDetail')}>
+                    <Button
+                        aria-label={t('agentChat.tasks.dismissFailedLabel', {
+                            count: dismissibleTaskIds.length,
+                        })}
+                        className={HOVER_ACTION_CLASS_NAME}
+                        size="sm"
+                        variant="ghost"
+                        onClick={(event) => {
+                            focusAfterHeaderDismiss(
+                                event.currentTarget,
+                                Math.max(0, currentCount - dismissibleTaskIds.length),
+                                earlierCount,
+                            );
+                            onDismissFailedTasks();
+                        }}
+                    >
+                        {t('agentChat.tasks.dismissFailed')}
                     </Button>
                 </Tooltip>
             )}

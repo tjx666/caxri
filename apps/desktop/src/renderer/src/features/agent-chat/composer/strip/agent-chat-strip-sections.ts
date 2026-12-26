@@ -18,8 +18,8 @@ export interface AgentChatBackgroundWork {
      */
     running: AgentChatTask[];
     /**
-     * Failures from the latest turn the user has not dismissed, most recent first: listed before the running tasks so a
-     * failure is never buried.
+     * Failures that settled after the latest finished turn and have not been dismissed, most recent first: listed
+     * before running tasks so a post-turn failure is never buried.
      */
     failed: AgentChatTask[];
 }
@@ -33,8 +33,7 @@ export interface AgentChatPlanSection {
 }
 
 /**
- * When the latest turn started. A failure older than that is history the conversation already reported, so reopening a
- * Chat never lights up every failure it ever had.
+ * When the latest turn started.
  */
 export function agentChatLatestTurnStart(
     snapshot: Pick<AgentChatSnapshot, 'turns'> | undefined,
@@ -43,25 +42,44 @@ export function agentChatLatestTurnStart(
 }
 
 /**
- * The tasks of the Background work list above the composer, or `undefined` for none. It shows while anything runs or a
- * failure from the latest turn waits for the user, so a task that failed after the turn ended is not lost; once the
- * last task ends and every failure was dismissed it leaves, since the Agent reports results in the conversation and
- * each task's timeline row still opens it.
+ * When the latest finished turn ended, or `undefined` while it is still running or lacks a start timestamp. Only
+ * background task failures that settle after this point stay unseen: in-turn failures are handled by the running turn,
+ * and starting a new turn clears earlier idle failures.
+ */
+export function agentChatLatestTurnEnd(
+    snapshot: Pick<AgentChatSnapshot, 'turns'> | undefined,
+): number | undefined {
+    const latest = snapshot?.turns.at(-1);
+    if (!latest || latest.status === 'running' || latest.startedAt === undefined) return undefined;
+    return latest.durationMs !== undefined
+        ? latest.startedAt + latest.durationMs
+        : latest.startedAt;
+}
+
+/**
+ * The tasks of the Background work list above the composer, or `undefined` for none. It shows while anything runs or
+ * while idle with a task failure that settled after the latest finished turn, so post-turn failures are not lost.
+ * Failures during an active turn (or compaction) stay out of the strip because the Agent observes them in-turn, and
+ * starting a new turn clears earlier failures. Once the last task ends and every post-turn failure is dismissed or
+ * superseded, the section leaves.
  */
 export function agentChatBackgroundWork({
-    latestTurnStartedAt,
+    isTurnActive = false,
+    latestTurnEndedAt,
     seenFailureIds,
     tasks,
 }: {
-    latestTurnStartedAt: number | undefined;
+    isTurnActive?: boolean;
+    latestTurnEndedAt: number | undefined;
     seenFailureIds: ReadonlySet<string>;
     tasks: readonly AgentChatTask[] | undefined;
 }): AgentChatBackgroundWork | undefined {
     const { running, ended: allEnded } = agentChatTaskStrip(tasks);
     const isUnseenFailure = (task: AgentChatTask): boolean =>
+        !isTurnActive &&
         hasAgentChatTaskFailed(task) &&
         !seenFailureIds.has(task.id) &&
-        (latestTurnStartedAt === undefined || (task.endedAt ?? 0) >= latestTurnStartedAt);
+        (latestTurnEndedAt === undefined || (task.endedAt ?? 0) > latestTurnEndedAt);
     const failed = allEnded.filter((task) => isUnseenFailure(task));
     if (running.length === 0 && failed.length === 0) return undefined;
     return { running, failed };

@@ -25,6 +25,8 @@
  *   on its own and then wakes the main thread, which starts a turn without a user message.
  * - `quick background`: a background Bash command that finishes on its own and then wakes the main thread, which starts a
  *   turn without a user message.
+ * - `two failed background`: two background Bash commands that both fail after the turn ends without waking the main
+ *   thread.
  * - `background`: a background Bash command that prints a tick every 100 ms until `stop_task`.
  * - Anything else: thinking, a todo list, and a streamed reply quoting the message.
  *
