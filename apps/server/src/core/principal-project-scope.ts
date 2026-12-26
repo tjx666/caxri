@@ -1,5 +1,5 @@
 import type { CommandExecutionContext } from '@caxri/protocol';
-import { CaxriError, getMethodSpec } from '@caxri/protocol';
+import { CaxriError, getMethodSpec, hasRequiredPrincipal } from '@caxri/protocol';
 
 export const projectScope = (context: CommandExecutionContext): string[] | null => {
     switch (context.principal.kind) {
@@ -25,7 +25,6 @@ export const assertProjectScope = (context: CommandExecutionContext, projectId: 
  * the only source, so a new owner-only method cannot be left open by a forgotten list.
  */
 export const assertOwnerOnlyMethod = (context: CommandExecutionContext, method: string): void => {
-    if (getMethodSpec(method)?.principal !== 'owner') return;
-    if (context.principal.kind === 'desktop' || context.principal.kind === 'human-cli') return;
-    throw new CaxriError('FORBIDDEN', 'This method is restricted to the owner');
+    if (!hasRequiredPrincipal(context, getMethodSpec(method)?.principal))
+        throw new CaxriError('FORBIDDEN', 'This method is restricted to the owner');
 };

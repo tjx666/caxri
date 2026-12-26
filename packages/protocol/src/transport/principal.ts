@@ -95,6 +95,21 @@ export interface CommandExecutionContext {
     principal: Principal;
 }
 
+export function isOwnerPrincipal(principal: Principal): boolean {
+    return principal.kind === 'desktop' || principal.kind === 'human-cli';
+}
+
+/**
+ * Methods declaring `principal: 'owner'` accept only the user's own clients (Desktop, human CLI). Capabilities alone
+ * cannot express that boundary because an Agent Endpoint grant may carry the same capability.
+ */
+export function hasRequiredPrincipal(
+    context: CommandExecutionContext,
+    required?: 'owner',
+): boolean {
+    return required !== 'owner' || isOwnerPrincipal(context.principal);
+}
+
 /**
  * Desktop is the local owner principal; every other principal, including a bundled extension, needs each declared
  * capability. An extension must never inherit the Desktop bypass merely because both execute on the same machine.

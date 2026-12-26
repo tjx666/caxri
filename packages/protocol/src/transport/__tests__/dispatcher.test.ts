@@ -375,4 +375,65 @@ describe('createCommandDispatcher adapter availability', () => {
             error: { code: 'INTERNAL' },
         });
     });
+
+    it('enforces principal: owner in welcome, dispatch, and admit before receipt lookup', async () => {
+        const invoke = vi.fn(() => ({ conversations: [] }));
+        const getReceipt = vi.fn();
+        const saveReceipt = vi.fn();
+        const durableReceipts: DurableCommandReceiptStore = { getReceipt, saveReceipt };
+        const dispatch = createCommandDispatcher({
+            durableReceipts,
+            server: { invoke },
+        });
+        const agentContext: CommandExecutionContext = {
+            capabilities: ['agents.control'],
+            connection: durableDesktop.connection,
+            principal: {
+                kind: 'agent',
+                id: 'agent:e1',
+                endpointId: 'e1',
+                generation: 1,
+                projectIds: ['project-1'],
+            },
+        };
+        const cliContext: CommandExecutionContext = {
+            capabilities: ['agents.control'],
+            connection: durableDesktop.connection,
+            principal: { kind: 'human-cli', id: 'cli-1' },
+        };
+
+        const agentWelcome = createProtocolWelcome(
+            { server: { invoke } },
+            { supportedVersions: [2] },
+            agentContext,
+        );
+        const cliWelcome = createProtocolWelcome(
+            { server: { invoke } },
+            { supportedVersions: [2] },
+            cliContext,
+        );
+        expect(agentWelcome.commands).not.toContain('bot.conversations');
+        expect(cliWelcome.commands).toContain('bot.conversations');
+
+        await expect(
+            dispatch(request('owner-1', 'bot.conversations', {}), agentContext),
+        ).resolves.toMatchObject({
+            ok: false,
+            error: { code: 'FORBIDDEN' },
+        });
+        expect(invoke).not.toHaveBeenCalled();
+
+        // Idempotent owner-only request must be refused before durable/in-memory receipt lookup.
+        const admission = await dispatch.admit(
+            request('owner-2', 'bot.session.takeBack', { sessionId: 'session-1' }),
+            agentContext,
+        );
+        await expect(admission.reply).resolves.toMatchObject({
+            ok: false,
+            error: { code: 'FORBIDDEN' },
+        });
+        expect(getReceipt).not.toHaveBeenCalled();
+        expect(saveReceipt).not.toHaveBeenCalled();
+        expect(invoke).not.toHaveBeenCalled();
+    });
 });
