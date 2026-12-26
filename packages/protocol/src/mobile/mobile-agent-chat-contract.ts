@@ -6,6 +6,10 @@ import { MAX_AGENT_CHAT_IMAGES } from '../agent/agent-chat-limits.js';
 import { agentChatMethods } from '../agent/agent-chat-methods.js';
 import { agentChatHistoryPageSchema } from '../agent/agent-chat-patch-contract.js';
 import { agentChatTaskSnapshotSchema } from '../agent/agent-chat-task-contract.js';
+import {
+    htmlRenderIdSchema,
+    mobileHtmlRenderChunkResultSchema,
+} from '../agent/html-renders/contract.js';
 import { agentChatImagePendingSchema } from '../agent/images/agent-chat-image-contract.js';
 import { identifierSchema } from '../domain/identifiers.js';
 import { agentUsageReadoutSchema, usageNoticeSchema } from '../domain/usage-contract.js';
@@ -363,6 +367,15 @@ export const mobileAgentChatMethods = {
      * `mobile.agentChat.editQueued` does. The phone never restores files; a running turn, a message with images, or one
      * that did not start its turn fails with `CONFLICT` before anything changes.
      */
+    'mobile.agentChat.readHtmlRender': {
+        ...commandPolicy('server', 'read', ['sessions.read']),
+        params: z.strictObject({
+            ...terminalTarget,
+            renderId: htmlRenderIdSchema,
+            chunkIndex: z.number().int().nonnegative().max(1_000).default(0),
+        }),
+        result: mobileHtmlRenderChunkResultSchema.nullable(),
+    },
     'mobile.agentChat.rewind': {
         ...commandPolicy('server', 'control', ['terminals.steer']),
         params: z.strictObject({

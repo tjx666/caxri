@@ -87,6 +87,7 @@ export const AgentChatTimelineEntry = memo(
         onRetryClippedMessage,
         onToggle,
         provider,
+        terminalId,
         theme,
     }: {
         /**
@@ -110,6 +111,7 @@ export const AgentChatTimelineEntry = memo(
          * The Agent's name, for a usage-limit notice's headline.
          */
         provider: string;
+        terminalId?: string;
         theme: MobileTheme;
     }) => {
         const disclose = useConversationDisclosure();
@@ -169,7 +171,13 @@ export const AgentChatTimelineEntry = memo(
                 );
             }
             case 'artifacts': {
-                return <AgentChatTurnArtifacts artifacts={entry.artifacts} theme={theme} />;
+                return (
+                    <AgentChatTurnArtifacts
+                        artifacts={entry.artifacts}
+                        terminalId={terminalId}
+                        theme={theme}
+                    />
+                );
             }
             case 'replyActions': {
                 return (

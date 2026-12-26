@@ -1,8 +1,12 @@
 import { AGENT_CHAT_WAITING_MAX_CHATS, CaxriError } from '@caxri/protocol';
+import type { StructuredLogger } from '@caxri/system';
 
 import type { DomainHandlers } from '../domain-services';
 import type { createSessionCreator } from '../session';
 import { readChatImage } from './chat-images';
+import { publishChatHtmlRender } from './html-renders/publish';
+import { readChatHtmlRender } from './html-renders/read';
+import type { HtmlRenderBlobStore } from './html-renders/store';
 import { listChatVersions, readChatVersion } from './rewind/chat-versions';
 import type { AgentChatService } from './service';
 import type { AgentChatServiceOptions } from './service-options';
@@ -20,6 +24,8 @@ export function createAgentChatHandlers(
     agentChat: AgentChatService,
     records: Pick<AgentChatServiceOptions, 'agentEnvironment' | 'database'> & {
         createSessionForProject: ReturnType<typeof createSessionCreator>;
+        htmlRenderStore: HtmlRenderBlobStore;
+        logger: StructuredLogger;
         /**
          * Whether a delegating Agent still holds a request quietly; held requests stay out of the waiting popup.
          */
@@ -27,6 +33,7 @@ export function createAgentChatHandlers(
     },
 ): Pick<
     DomainHandlers,
+    | 'agent.htmlRender.createInternal'
     | 'agentChat.askSideQuestion'
     | 'agentChat.bypassUsageGuard'
     | 'agentChat.continueWithModel'
@@ -43,6 +50,7 @@ export function createAgentChatHandlers(
     | 'agentChat.read'
     | 'agentChat.readContext'
     | 'agentChat.readHistory'
+    | 'agentChat.readHtmlRender'
     | 'agentChat.readImage'
     | 'agentChat.readTask'
     | 'agentChat.readVersion'
@@ -66,6 +74,16 @@ export function createAgentChatHandlers(
         return continuation;
     };
     return {
+        'agent.htmlRender.createInternal': (parameters) =>
+            publishChatHtmlRender(
+                {
+                    database: records.database,
+                    logger: records.logger,
+                    states: agentChat.states,
+                    store: records.htmlRenderStore,
+                },
+                parameters,
+            ),
         'agentChat.askSideQuestion': ({ terminalId, question, history }) =>
             agentChat.askSideQuestion(terminalId, question, history),
         'agentChat.continuationTargets': async ({ terminalId }) => ({
@@ -156,7 +174,14 @@ export function createAgentChatHandlers(
             agentChat.fork(
                 terminalId,
                 itemId,
-                async ({ projectId, provider, cwd, agentSessionId, sourceTerminalId }) => {
+                async ({
+                    projectId,
+                    provider,
+                    cwd,
+                    agentSessionId,
+                    sourceTerminalId,
+                    htmlRenderCut,
+                }) => {
                     const created = await records.createSessionForProject(
                         projectId,
                         provider,
@@ -164,7 +189,12 @@ export function createAgentChatHandlers(
                         'preserve',
                         undefined,
                         'chat',
-                        { cwd, agentSessionId, sourceTerminalId },
+                        {
+                            cwd,
+                            agentSessionId,
+                            sourceTerminalId,
+                            ...(htmlRenderCut && { htmlRenderCut }),
+                        },
                     );
                     return { sessionId: created.session.id, terminalId: created.terminal!.id };
                 },
@@ -221,6 +251,11 @@ export function createAgentChatHandlers(
         },
         'agentChat.readImage': ({ terminalId, itemId, index }) =>
             readChatImage(records, terminalId, itemId, index),
+        'agentChat.readHtmlRender': (parameters) =>
+            readChatHtmlRender(
+                { database: records.database, store: records.htmlRenderStore },
+                parameters,
+            ),
         'agentChat.readHistory': ({ terminalId, beforeItemId, taskId }) =>
             agentChat.readHistory(terminalId, beforeItemId, taskId),
         'agentChat.readTask': ({ terminalId, taskId }) => agentChat.readTask(terminalId, taskId),

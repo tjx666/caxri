@@ -41,6 +41,7 @@ const BASELINE_CAPABILITIES = [
     'agents.read',
     'agents.message',
     'agents.delegate',
+    'agents.render',
     'projects.read',
     'projects.write',
     'secrets.use',

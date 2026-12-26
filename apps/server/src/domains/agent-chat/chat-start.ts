@@ -149,7 +149,13 @@ async function startChat(
             options.sessionInstructions &&
             environment.CAXRI_CLI &&
             database.caxriBotRows()?.terminalId !== terminalId
-                ? agentSessionInstructions(options.sessionInstructions(), options.displayLocale?.())
+                ? agentSessionInstructions(
+                      options.sessionInstructions(),
+                      options.displayLocale?.(),
+                      {
+                          surface: 'chat',
+                      },
+                  )
                 : undefined;
         const logCallbacks = chatSessionLogCallbacks(options, terminalId, state);
         const runContext = agentRunContext(terminal, launchId);

@@ -116,6 +116,9 @@ describe('agentChatVersionView', () => {
             stored,
         );
         expect(texts(twice)).toEqual(['t1', 't2', 't3']);
+        expect(twice.earlierTurnVersionIds.get('t2')).toBe('outer');
+        expect(twice.earlierTurnVersionIds.get('t3')).toBe('inner');
+        expect(twice.earlierTurnVersionIds.get('t1')).toBeUndefined();
     });
 });
 

@@ -1331,6 +1331,35 @@ side)`, the selected diff lines with their signs in a `diff` fence, then the com
   the draft it opens with. The review covers finished turns, where the card appears, and only the
   changes the provider reported; it takes no Git snapshot. Logic lives in
   `agent-chat-turn-review.ts`.
+- **Inline HTML visual cards.** An Agent Chat can publish standalone `.html` visual cards (KPIs,
+  tables, charts, diagrams, or interactive prototypes) through
+  `"$CAXRI_CLI" html render <file.html> --title <title> [--height <px>]`. Because the Agent writes a
+  portable `.html` file and keeps its chat reply in plain Markdown, exporting or opening the session
+  in another tool never leaks private HTML or custom JSON. The CLI validates the document start,
+  inlines local image assets (at most 32 images, 2 MiB each, 16 MiB total read), and calls
+  `agent.htmlRender.create` (`agents.render` capability, Agent Endpoint only). Server Core rejects
+  empty documents, files over 4 MiB, non-HTML starts, and CSS viewport-height units (`vh`, `svh`,
+  `lvh`, `dvh`, `vb`, `svb`, `lvb`, `dvb`, `vmax`), stores immutable blobs under
+  `<userDataDir>/html-renders/<renderId>.html` (`html_render_blobs`), and mounts branch-scoped rows
+  in `agent_chat_html_renders` (up to 10 cards per turn, 256 MiB profile budget with startup and
+  quota garbage collection). Rewinding turns with "Edit from here" preserves referenced cards in
+  `agent_chat_version_html_renders` for read-only earlier versions; Fork copies the live branch
+  mounts up to the forked turn.
+  Cards render inside a strictly offline sandboxed iframe (`HTML_RENDER_CSP`, no network, no CORS,
+  `sandbox="allow-scripts"`) served from `caxri-html://render-<hex>/render.html`, with Desktop
+  passing the 14 public `--caxri-*` theme variables (`--caxri-background`, `--caxri-surface`,
+  `--caxri-elevated`, `--caxri-foreground`, `--caxri-muted`, `--caxri-border`, `--caxri-accent`,
+  `--caxri-accent-foreground`, `--caxri-success`, `--caxri-warning`, `--caxri-danger`,
+  `--caxri-chart`, `--caxri-font-sans`, `--caxri-font-mono`) via the initial `#caxri-theme=`
+  fragment and live `postMessage` updates so theme switches never reload the frame. Authors pair
+  each variable with a CSS fallback so the raw `.html` file stays readable in any browser. Auto-height
+  sizing uses a `ResizeObserver`, a 256-entry LRU cache quantized to 16 px widths (160 px floor),
+  inline height clamped to 80 to 1200 px, and `createHtmlRenderHeightFollower` to freeze feedback
+  loops after 4 direction flips within a second. Each card also opens a fullscreen dialog viewer.
+  Logic lives in `packages/protocol/src/agent/html-renders/`,
+  `apps/server/src/domains/agent-chat/html-renders/`,
+  `apps/desktop/src/main/html-preview/chat-render-store.ts`, and
+  `apps/desktop/src/renderer/src/features/agent-chat/html-renders/`.
 
 ## Mobile
 
@@ -1590,7 +1619,15 @@ after this turn`, or `Queue paused · sends nothing until you resume` with Resum
   command; like Desktop's, the command waits for Core instead of showing optimistically. Draft parsing and the menu model (`agentChatSlashQuery`, `parseAgentChatCommand`,
   `agentChatMenuActions`, `agentChatDraftMatches`, `completeAgentChatAction`) live in
   `packages/protocol/src/agent/agent-chat-commands.ts`, shared with Desktop; the ranking
-  (`searchAgentActions`) lives beside it in `agent-action-search.ts`.
+  Desktop; the ranking (`searchAgentActions`) lives beside it in `agent-action-search.ts`.
+- Inline HTML visual cards. On Mobile, turns with `htmlRenders` show lightweight artifact rows with
+  zero inline WebViews inside the scrolling conversation list. Tapping a row opens a fullscreen modal
+  that fetches the immutable snapshot in integrity-checked 45,000-character base64 chunks via
+  `mobile.agentChat.readHtmlRender` (verifying byte size, SHA-256, and fatal UTF-8), then mounts a
+  fresh hardened `<WebView>` wrapped by `buildMobileHtmlRenderOuterDocument` with the offline CSP on
+  both the outer document and the sandboxed inner `srcdoc` iframe, no native bridge, and theme
+  tokens from `MobileTheme`. Code lives in
+  `apps/mobile/src/features/agent-chat/html-renders/`.
 
 ## Images and slash commands
 

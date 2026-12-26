@@ -14,6 +14,12 @@ export { ChatUsageContinuation } from './continuation/chat-usage-continuation';
 export { ChatUsageLimitWaits } from './continuation/chat-usage-limit-waits';
 export { agentChatEndpoint } from './endpoint/agent-endpoint';
 export { createAgentChatHandlers } from './handlers';
+export {
+    copyHtmlRendersForFork,
+    type ForkHtmlRenderCut,
+    runHtmlRenderGarbageCollection,
+} from './html-renders/lifecycle';
+export { HtmlRenderBlobStore } from './html-renders/store';
 export { AgentChatDefaultsService } from './model-choice/chat-defaults';
 export { createAgentChatDefaultsHandlers } from './model-choice/handlers';
 export { ProviderProcess } from './provider-process';

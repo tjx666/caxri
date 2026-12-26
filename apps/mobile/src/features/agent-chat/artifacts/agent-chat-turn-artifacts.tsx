@@ -21,6 +21,7 @@ import { conversationStyles } from '../../conversation/conversation-styles';
 import { AgentChatFileDiff } from '../agent-chat-file-changes';
 import { AgentChatResultRow } from '../agent-chat-result-row';
 import { AgentChatTrackerCard } from '../agent-chat-tracker-card';
+import { AgentChatHtmlRenderList } from '../html-renders/agent-chat-html-render-list';
 import { AgentChatMemoryCard } from './agent-chat-memory-card';
 
 const EditedFile = ({
@@ -117,17 +118,24 @@ const AgentChatEditedFiles = ({
 };
 
 /**
- * What a finished turn left behind, under its final reply: the edited-files card, a card for each memory the Agent
- * saved, then a card for each pull request, issue, or acceptance report it filed.
+ * What a finished turn left behind, under its final reply: visual HTML cards first, then the edited-files card, a card
+ * for each memory the Agent saved, and a card for each pull request, issue, or acceptance report it filed.
  */
 export const AgentChatTurnArtifacts = ({
     artifacts,
+    terminalId,
     theme,
 }: {
     artifacts: Artifacts;
+    terminalId?: string;
     theme: MobileTheme;
 }) => (
     <View style={[conversationStyles.message, styles.root]}>
+        <AgentChatHtmlRenderList
+            htmlRenders={artifacts.htmlRenders}
+            terminalId={terminalId}
+            theme={theme}
+        />
         {artifacts.files.length > 0 ? (
             <AgentChatEditedFiles files={artifacts.files} theme={theme} turnId={artifacts.turnId} />
         ) : null}

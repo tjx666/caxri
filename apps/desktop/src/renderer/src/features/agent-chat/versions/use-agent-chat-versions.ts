@@ -30,6 +30,10 @@ export interface AgentChatVersions {
      * Whether an item on screen belongs to an earlier version, which offers no Edit, Fork, or Restore code.
      */
     isEarlier: (itemId: string) => boolean;
+    /**
+     * The archived version id owning a turn displayed from an earlier version, or `undefined` for the live branch.
+     */
+    versionIdForTurn: (turnId: string) => string | undefined;
 }
 
 export const AgentChatVersionsContext = createContext<AgentChatVersions | undefined>(undefined);
@@ -95,6 +99,7 @@ export function useAgentChatVersionView(
             switcher: (itemId) => view.switchers.get(itemId),
             step: (switcher, index) => stepAgentChatVersion(terminalId, switcher, index),
             isEarlier: (itemId) => view.earlierItemIds.has(itemId),
+            versionIdForTurn: (turnId) => view.earlierTurnVersionIds.get(turnId),
         };
     }, [terminalId, view]);
     const versionEditActions = useMemo(

@@ -20,6 +20,13 @@ import type { AppSettings } from './settings-schema.js';
 export const BUILT_IN_AGENT_SESSION_INSTRUCTIONS = `You are running inside Caxri, a desktop workbench that lists every Agent Session in the user's sidebar. Work in this repository stays in this Session: batching, parallelizing, or delegating it means subagents and workflows, not new Sessions. Create another Session for this repository only when the user asks for one; for an unrelated new task you may suggest one. Changes to another repository belong to a Session in that repository's Project, where its own agent files and skills apply; reading it for reference needs no Session. Start and manage Sessions with the Caxri CLI, never a background process: run \`"$CAXRI_CLI" skills get caxri-cli --full\` and follow its "Start work in another Session" section. For a second opinion or a code review by another Agent, run \`"$CAXRI_CLI" agent delegate create --type second-opinion|review\` as its "Ask another Agent" section describes. Each Session owns its own branch, PRs, and user questions: never edit another Session's branch, adopt its PRs, or answer or relay its questions; route changes to it through Caxri.`;
 
 /**
+ * Chat-only guidance for publishing standalone `.html` visual cards instead of pasting raw HTML into reply prose. Kept
+ * separate from {@link BUILT_IN_AGENT_SESSION_INSTRUCTIONS} so PTY hooks never receive instructions for a surface that
+ * cannot mount inline cards.
+ */
+export const BUILT_IN_AGENT_CHAT_HTML_RENDER_INSTRUCTION = `When the user requests a visual report, chart, architecture diagram, or interactive prototype, or when one materially clarifies a complex result, write a standalone .html file and publish it with \`"$CAXRI_CLI" html render\` as described in the "Render HTML cards in Chat" section of \`"$CAXRI_CLI" skills get caxri-cli --full\`. Keep ordinary answers in Markdown and never paste HTML into the reply.`;
+
+/**
  * Points an Agent at the `computer-use` delegate, added only when `agents.sessionInstructions.computerUse` is on. It is
  * off by default because an Agent cannot reliably tell whether a CLI it already has (such as `agent-desktop`) counts as
  * "computer-use tools of your own": naming the delegate made it hand signed-in browser or desktop work to another Agent
@@ -102,10 +109,14 @@ export function agentDisplayLanguageInstruction(locale: AppLocale): string {
 export function agentSessionInstructions(
     settings: AgentSessionInstructionSettings,
     locale?: AppLocale,
+    options?: { surface?: 'chat' | 'pty' },
 ): string | undefined {
     const parts: string[] = [];
     if (settings.includeBuiltIn) {
         parts.push(BUILT_IN_AGENT_SESSION_INSTRUCTIONS);
+        if (options?.surface === 'chat') {
+            parts.push(BUILT_IN_AGENT_CHAT_HTML_RENDER_INSTRUCTION);
+        }
         if (locale) parts.push(agentDisplayLanguageInstruction(locale));
     }
     if (settings.includeComputerUse) parts.push(COMPUTER_USE_DELEGATION_INSTRUCTION);

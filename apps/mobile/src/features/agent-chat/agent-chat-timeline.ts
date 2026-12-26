@@ -416,6 +416,7 @@ export function buildAgentChatTimeline(
     t: Translate = translate,
 ): AgentChatTimelineEntry[] {
     const { activeTurnId, items, turns } = snapshot;
+    const turnsById = new Map(turns.map((turn) => [turn.id, turn]));
     const finished = new Map(
         turns
             .filter((turn) => turn.status !== 'running' && turn.id !== activeTurnId)
@@ -430,22 +431,40 @@ export function buildAgentChatTimeline(
         const segment = items.slice(start, end);
         const visible = segment.filter((item) => isAgentChatItemVisible(item));
         const turn = turnId === undefined ? undefined : finished.get(turnId);
-        entries.push(
-            ...(turn
-                ? finishedTurnEntries(
-                      visible,
-                      turn,
-                      collectAgentChatTurnArtifacts(turn.id, segment),
-                      expandedIds,
-                      t,
-                  )
-                : groupEntries(
-                      visible,
-                      t,
-                      turnId !== undefined && turnId === activeTurnId,
-                      agentChatSteerReplyThoughtIds(visible),
-                  )),
-        );
+        if (turn) {
+            entries.push(
+                ...finishedTurnEntries(
+                    visible,
+                    turn,
+                    collectAgentChatTurnArtifacts(turn.id, segment, turn.htmlRenders),
+                    expandedIds,
+                    t,
+                ),
+            );
+        } else {
+            entries.push(
+                ...groupEntries(
+                    visible,
+                    t,
+                    turnId !== undefined && turnId === activeTurnId,
+                    agentChatSteerReplyThoughtIds(visible),
+                ),
+            );
+            const runningTurn = turnId === undefined ? undefined : turnsById.get(turnId);
+            if (runningTurn?.htmlRenders?.length) {
+                entries.push({
+                    kind: 'artifacts',
+                    id: `artifacts:${runningTurn.id}`,
+                    artifacts: {
+                        turnId: runningTurn.id,
+                        files: [],
+                        memories: [],
+                        trackers: [],
+                        htmlRenders: runningTurn.htmlRenders,
+                    },
+                });
+            }
+        }
         start = end;
     }
     return entries.map((entry) =>

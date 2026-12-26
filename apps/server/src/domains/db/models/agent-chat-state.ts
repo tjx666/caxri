@@ -10,6 +10,7 @@ import { AgentChatAnsweredNoticesModel } from './agent-chat-answered-notices';
 import { AgentChatProcessGroupsModel } from './agent-chat-process-groups';
 import { AgentChatSubagentsModel } from './agent-chat-subagents';
 import { AgentChatVersionsModel } from './agent-chat-versions';
+import { AgentChatHtmlRendersModel } from './html-renders/model';
 
 /**
  * Agent Chat state that no provider history can rebuild, for the Agent Chat domain to read through the Server's open
@@ -23,6 +24,7 @@ export class AgentChatStateModel {
     readonly processGroups: AgentChatProcessGroupsModel;
     readonly subagents: AgentChatSubagentsModel;
     readonly versions: AgentChatVersionsModel;
+    readonly htmlRenders: AgentChatHtmlRendersModel;
 
     constructor(connection: Database.Database) {
         this.database = drizzle(connection, { schema });
@@ -30,6 +32,7 @@ export class AgentChatStateModel {
         this.processGroups = new AgentChatProcessGroupsModel(this.database);
         this.subagents = new AgentChatSubagentsModel(this.database);
         this.versions = new AgentChatVersionsModel(this.database);
+        this.htmlRenders = new AgentChatHtmlRendersModel(this.database);
     }
 
     /**

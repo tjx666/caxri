@@ -72,6 +72,7 @@ export type MobileControlRequest = Extract<
             | 'mobile.agentChat.read'
             | 'mobile.agentChat.requests'
             | 'mobile.agentChat.readImage'
+            | 'mobile.agentChat.readHtmlRender'
             | 'mobile.agentChat.readTask'
             | 'mobile.agentChat.readHistory'
             | 'mobile.agentChat.readUsage'

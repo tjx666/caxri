@@ -62,6 +62,7 @@ describe('isNonExpiringViewOperation', () => {
  * justification.
  */
 const shortLivedDurableMethods = new Set<string>([
+    'agent.htmlRender.create',
     'agent.control.interrupt',
     'agent.control.stop',
     'agent.delegation.create',

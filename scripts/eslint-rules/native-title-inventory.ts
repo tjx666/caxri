@@ -36,6 +36,16 @@ export const approvedNativeTitles: Readonly<Partial<Record<string, ApprovedNativ
             count: 1,
             reason: 'CodeMirror widget DOM outside React; the Session title is also the chip aria-label a screen reader announces.',
         },
+    'apps/desktop/src/renderer/src/features/agent-chat/html-renders/agent-chat-html-render-card.tsx':
+        {
+            count: 1,
+            reason: "An iframe's title is its accessible name (WCAG H64), not a hover hint; the card title is also visible in the header.",
+        },
+    'apps/desktop/src/renderer/src/features/agent-chat/html-renders/agent-chat-html-render-dialog.tsx':
+        {
+            count: 1,
+            reason: "An iframe's title is its accessible name (WCAG H64), not a hover hint; the card title is also visible in the dialog header.",
+        },
     'apps/desktop/src/renderer/src/features/preview/html/html-preview.tsx': {
         count: 1,
         reason: "An iframe's title is its accessible name (WCAG H64), not a hover hint; the page name is also the tab title.",

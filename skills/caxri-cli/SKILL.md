@@ -12,7 +12,7 @@ Inside a Caxri Terminal or Agent Chat, the `CAXRI_CLI` environment variable name
 matches the Server which started you. Run `"${CAXRI_CLI:-caxri}"` wherever this guide writes `caxri`:
 a `caxri` found on `PATH` can belong to another installed version that lacks newer commands.
 
-<!-- caxri-capabilities: agents.control,agents.delegate,agents.dispatch,agents.message,agents.read,bot,devices.control,diagnostics.read,projects.read,projects.write,secrets.use,sessions.read,settings.read,settings.write,terminals.steer -->
+<!-- caxri-capabilities: agents.control,agents.delegate,agents.dispatch,agents.message,agents.read,agents.render,bot,devices.control,diagnostics.read,projects.read,projects.write,secrets.use,sessions.read,settings.read,settings.write,terminals.steer -->
 
 ## Start with live introspection
 
@@ -563,6 +563,35 @@ caxri bot inbox show item-1 --json
 caxri bot inbox ack item-1 --sequence 1 --json
 caxri bot inbox resolve item-1 --json
 ```
+
+## Render HTML cards in Chat
+
+When a KPI summary, comparison table, chart, diagram, or interactive prototype reads better as a
+visual card than plain prose, write a standalone `.html` file and publish it with
+`caxri html render` into the current Agent Chat turn instead of pasting raw HTML or private JSON
+into your reply:
+
+```bash
+"$CAXRI_CLI" html render /tmp/summary.html --title "Latency comparison" --json
+```
+
+- Requires `agents.render` in an Agent Chat session. Returns `{"renderId":"htmlr-..."}`.
+- Pass `--height <80-1200>` only when a specific initial inline height improves the layout; cards
+  auto-measure their content height by default.
+- Keep your assistant reply concise Markdown so the transcript remains clean if exported to another
+  tool. Never paste raw HTML, `<script>` blocks, or private markup into chat text.
+- Theme cleanly with `--caxri-*` CSS variables and dark-safe fallbacks:
+  `--caxri-background`, `--caxri-surface`, `--caxri-elevated`, `--caxri-foreground`,
+  `--caxri-muted`, `--caxri-border`, `--caxri-accent`, `--caxri-accent-foreground`,
+  `--caxri-success`, `--caxri-warning`, `--caxri-danger`, `--caxri-chart`,
+  `--caxri-font-sans`, `--caxri-font-mono`.
+- Cards run completely offline in a strict sandbox: no CDNs, remote fonts, remote images, `fetch()`,
+  or navigation. Inline scripts, inline `<style>`, inline `<svg>`, and Canvas are supported.
+- Avoid viewport-height CSS units (`vh`, `svh`, `lvh`, `dvh`, `vb`, `svb`, `lvb`, `dvb`, `vmax`)
+  because cards auto-size.
+- Local `<img src="./chart.png">` or `file://` PNG, JPEG, GIF, WebP, and SVG files are inlined by
+  the CLI automatically (max 2 MiB per image, 32 images, 16 MiB total read, 4 MiB final HTML).
+  Remote URLs are never fetched.
 
 ## Inspect the matching skill offline
 

@@ -11,6 +11,10 @@ vi.mock('../../chat-launch', () => ({
     readChatTranscript: vi.fn(),
 }));
 
+vi.mock('../../chat-state-store', () => ({
+    chatStateStore: () => ({ htmlRenders: { listMounts: () => [] } }),
+}));
+
 vi.mock('../claude-history', () => ({
     claudeHistoryItems: () => ({
         items: [0, 1, 2].map((index): AgentChatItem => ({

@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { defaultAgentProviderSettings } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
@@ -15,6 +18,7 @@ import type { ChatDelegationHooks } from '../chat-delegation';
 import { ChatDelegationLinks } from '../chat-delegation';
 import type { ChatState } from '../chat-states';
 import { createAgentChatHandlers } from '../handlers';
+import { HtmlRenderBlobStore } from '../html-renders/store';
 import { fixture } from './chat-service-fixture';
 
 /**
@@ -284,10 +288,14 @@ describe('AgentChatService as a delegated child', () => {
         const { service, terminal, until, database, agentEnvironment } = await fixture({
             delegation,
         });
+        const renderDirectory = mkdtempSync(join(tmpdir(), 'caxri-html-test-'));
+        onTestFinished(() => rmSync(renderDirectory, { recursive: true, force: true }));
         const handlers = createAgentChatHandlers(service, {
             database,
             agentEnvironment,
             createSessionForProject: vi.fn(),
+            htmlRenderStore: new HtmlRenderBlobStore(renderDirectory),
+            logger: { write: vi.fn() } as unknown as StructuredLogger,
         });
         await service.send(terminal.id, { text: 'slow please' }, 'queue', 'delegation');
         await until((current) => current.activeTurnId !== undefined);

@@ -11,6 +11,10 @@ import { CaxriError } from '@caxri/protocol';
 import type { CaxriDatabase } from '../../db';
 import { requireChatTerminal } from '../chat-launch';
 import { chatStateStore } from '../chat-state-store';
+import {
+    linkHtmlRendersForRewindVersion,
+    rebindHtmlRenderConversation,
+} from '../html-renders/lifecycle';
 
 /**
  * The earlier version one rewind keeps, from its save before the provider rewinds to its final anchor after the
@@ -19,6 +23,7 @@ import { chatStateStore } from '../chat-state-store';
 export interface KeptChatVersion {
     id: string;
     agentSessionId: string | null;
+    htmlRenderIds: string[];
 }
 
 /**
@@ -45,7 +50,14 @@ export function keepChatVersion(
         items: snapshot.items.slice(Math.max(start, 0)),
         turns: snapshot.turns.slice(target.keptTurns),
     });
-    return { id, agentSessionId };
+    const htmlRenderIds = linkHtmlRendersForRewindVersion(
+        database,
+        terminalId,
+        id,
+        snapshot.turns.slice(target.keptTurns),
+        snapshot.items,
+    );
+    return { id, agentSessionId, htmlRenderIds };
 }
 
 /**
@@ -91,6 +103,7 @@ export function followChatVersionSession(
     const current = database.getTerminal(terminalId)?.agentSessionId ?? null;
     if (current === null) return;
     chatStateStore(database).versions.moveSession(terminalId, version.agentSessionId, current);
+    rebindHtmlRenderConversation(database, terminalId, version.agentSessionId, current);
 }
 
 /**

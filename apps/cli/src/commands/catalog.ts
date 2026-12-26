@@ -9,6 +9,7 @@ import {
 } from './delegation';
 import { DEVICE_COMMANDS } from './device';
 import { HOST_COMMANDS } from './host';
+import { HTML_COMMANDS } from './html/commands';
 import {
     agentGrant,
     agentMessage,
@@ -295,6 +296,7 @@ export const CLI_COMMANDS = [
     },
     ...RECORD_COMMANDS,
     ...SECRET_COMMANDS,
+    ...HTML_COMMANDS,
     ...DEVICE_COMMANDS,
     {
         kind: 'remote',

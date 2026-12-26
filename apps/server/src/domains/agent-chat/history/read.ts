@@ -1,9 +1,12 @@
 import type { AgentChatHistoryPage, AgentChatItem, AgentChatTurn } from '@caxri/protocol';
 import { agentChatHistoryPageSchema } from '@caxri/protocol';
 
+import { htmlRenderConversationKey } from '../../db';
 import { readChatTranscript, requireChatTerminal } from '../chat-launch';
 import type { ChatProjection } from '../chat-projection';
+import { chatStateStore } from '../chat-state-store';
 import type { ChatStates } from '../chat-states';
+import { stampHtmlRendersOnTurns } from '../html-renders/stamp';
 import type { AgentChatServiceOptions } from '../service-options';
 import { chatHistoryPageStart, chatHistoryTurns } from './archive';
 import { claudeHistoryItems } from './claude-history';
@@ -129,16 +132,25 @@ async function readRecordPage(
     beforeItemId: string,
 ): Promise<Omit<AgentChatHistoryPage, 'historyId'>> {
     const unavailable = { items: [], turns: [], hasMore: false, truncated: true };
-    const { provider } = requireChatTerminal(options.database, terminalId);
-    if (provider !== 'claude') return unavailable;
+    const terminal = requireChatTerminal(options.database, terminalId);
+    if (terminal.provider !== 'claude') return unavailable;
     const transcript = await parseTranscript(options, terminalId, historyId);
     const end = transcript?.items.findIndex((item) => item.id === beforeItemId) ?? -1;
     if (!transcript || end === -1) return unavailable;
     const start = chatHistoryPageStart(transcript.items, end);
     const items = transcript.items.slice(start, end);
+    const mounts = chatStateStore(options.database).htmlRenders.listMounts(
+        terminalId,
+        htmlRenderConversationKey(terminalId, terminal.agentSessionId),
+    );
+    const turns = stampHtmlRendersOnTurns(
+        chatHistoryTurns(items, (turnId) => transcript.turns.get(turnId)),
+        items,
+        mounts,
+    );
     return {
         items,
-        turns: chatHistoryTurns(items, (turnId) => transcript.turns.get(turnId)),
+        turns: [...turns],
         hasMore: start > 0,
         truncated: start === 0 && transcript.isTruncated,
     };

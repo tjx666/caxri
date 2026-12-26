@@ -65,6 +65,11 @@ export interface AgentChatVersionView {
      */
     earlierItemIds: ReadonlySet<string>;
     /**
+     * The innermost archived version owning each turn shown from an earlier version, for version-scoped reads such as
+     * inline HTML cards.
+     */
+    earlierTurnVersionIds: ReadonlyMap<string, string>;
+    /**
      * Whether an earlier version replaces part of the conversation on screen.
      */
     isViewingEarlier: boolean;
@@ -105,6 +110,7 @@ export function agentChatVersionView(
 ): AgentChatVersionView {
     const switchers = new Map<string, AgentChatVersionSwitcher>();
     const earlierItemIds = new Set<string>();
+    const earlierTurnVersionIds = new Map<string, string>();
     const missing: string[] = [];
     let isViewingEarlier = false;
 
@@ -148,6 +154,9 @@ export function agentChatVersionView(
             isViewingEarlier = true;
             const tail = walk(picks, versionId, switcher);
             for (const item of tail.items) earlierItemIds.add(item.id);
+            for (const tailTurn of tail.turns)
+                if (!earlierTurnVersionIds.has(tailTurn.id))
+                    earlierTurnVersionIds.set(tailTurn.id, versionId);
             return {
                 items: [...items.slice(0, cut), ...tail.items],
                 turns: [...turns.slice(0, index), ...tail.turns],
@@ -157,7 +166,15 @@ export function agentChatVersionView(
     };
 
     const { items, turns } = walk(base, null, undefined);
-    return { items, turns, switchers, earlierItemIds, isViewingEarlier, missing };
+    return {
+        items,
+        turns,
+        switchers,
+        earlierItemIds,
+        earlierTurnVersionIds,
+        isViewingEarlier,
+        missing,
+    };
 }
 
 /**

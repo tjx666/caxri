@@ -1,5 +1,14 @@
 import type { TerminalSubagentSummary } from '@caxri/protocol';
-import { check, index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import {
+    check,
+    foreignKey,
+    index,
+    integer,
+    primaryKey,
+    sqliteTable,
+    text,
+    uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 
 import { closedValues, isOneOf } from './constraints';
 import { terminals } from './core';
@@ -112,5 +121,83 @@ export const agentChatVersions = sqliteTable(
     (table) => [
         primaryKey({ columns: [table.terminalId, table.id] }),
         index('agent_chat_versions_terminal').on(table.terminalId, table.createdAt),
+    ],
+);
+
+/**
+ * Immutable HTML card snapshots stored on disk under `<userDataDir>/html-renders/<render_id>.html`. Mount rows and
+ * archived version links reference this table with `restrict`, so a blob is only removed once no branch or version
+ * points at it. Contains metadata only, never HTML source.
+ */
+export const htmlRenderBlobs = sqliteTable('html_render_blobs', {
+    renderId: text('render_id').primaryKey(),
+    digest: text('digest').notNull(),
+    byteSize: integer('byte_size').notNull(),
+    createdAt: integer('created_at').notNull(),
+});
+
+/**
+ * Branch-scoped mounts linking an immutable HTML card snapshot to one Chat Terminal and conversation key
+ * (`agent_session_id`, or `terminal:<terminal_id>` before the provider binds one). Fork copies only pre-cut rows into
+ * the child Terminal before it starts; Rewind moves rewound rows into `agent_chat_version_html_renders`.
+ */
+export const agentChatHtmlRenders = sqliteTable(
+    'agent_chat_html_renders',
+    {
+        terminalId: text('terminal_id')
+            .notNull()
+            .references(() => terminals.id, { onDelete: 'cascade' }),
+        conversationKey: text('conversation_key').notNull(),
+        renderId: text('render_id')
+            .notNull()
+            .references(() => htmlRenderBlobs.renderId, { onDelete: 'restrict' }),
+        turnIdHint: text('turn_id_hint'),
+        sequence: integer('sequence').notNull(),
+        title: text('title').notNull(),
+        height: integer('height'),
+        sourcePath: text('source_path'),
+        requestKey: text('request_key'),
+        createdAt: integer('created_at').notNull(),
+    },
+    (table) => [
+        primaryKey({ columns: [table.terminalId, table.conversationKey, table.renderId] }),
+        index('agent_chat_html_renders_conversation').on(
+            table.terminalId,
+            table.conversationKey,
+            table.sequence,
+        ),
+        index('agent_chat_html_renders_render').on(table.renderId),
+        uniqueIndex('agent_chat_html_renders_request_key').on(
+            table.terminalId,
+            table.conversationKey,
+            table.requestKey,
+        ),
+    ],
+);
+
+/**
+ * HTML card references preserved for an archived Chat version after "Edit from here" rewound those turns out of the
+ * live branch. Cascaded away when the owning version row is trimmed or its Terminal is deleted.
+ */
+export const agentChatVersionHtmlRenders = sqliteTable(
+    'agent_chat_version_html_renders',
+    {
+        terminalId: text('terminal_id').notNull(),
+        versionId: text('version_id').notNull(),
+        renderId: text('render_id')
+            .notNull()
+            .references(() => htmlRenderBlobs.renderId, { onDelete: 'restrict' }),
+        title: text('title').notNull(),
+        height: integer('height'),
+        sequence: integer('sequence').notNull(),
+        createdAt: integer('created_at').notNull(),
+    },
+    (table) => [
+        primaryKey({ columns: [table.terminalId, table.versionId, table.renderId] }),
+        foreignKey({
+            columns: [table.terminalId, table.versionId],
+            foreignColumns: [agentChatVersions.terminalId, agentChatVersions.id],
+        }).onDelete('cascade'),
+        index('agent_chat_version_html_renders_render').on(table.renderId),
     ],
 );

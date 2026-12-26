@@ -268,7 +268,18 @@ export function applyAgentChatOperation(
             const next: AgentChatSnapshot = { ...snapshot };
             const { state } = operation;
             if (state.status !== undefined) next.status = state.status;
-            if (state.turns !== undefined) next.turns = state.turns;
+            if (state.turns !== undefined) {
+                const previousRenders = new Map(
+                    snapshot.turns
+                        .filter((turn) => turn.htmlRenders !== undefined)
+                        .map((turn) => [turn.id, turn.htmlRenders]),
+                );
+                next.turns = state.turns.map((turn) => {
+                    if (turn.htmlRenders !== undefined) return turn;
+                    const preserved = previousRenders.get(turn.id);
+                    return preserved === undefined ? turn : { ...turn, htmlRenders: preserved };
+                });
+            }
             if (state.requests !== undefined) next.requests = state.requests;
             if (state.truncated !== undefined) next.truncated = state.truncated;
             if (state.historyId !== undefined) next.historyId = state.historyId;

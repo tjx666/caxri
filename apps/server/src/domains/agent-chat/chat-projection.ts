@@ -20,6 +20,7 @@ import {
 import type { StructuredLogger } from '@caxri/system';
 import { logEventCatalog } from '@caxri/system';
 
+import type { HtmlRenderMountRow } from '../db';
 import type { DelegatedRedirect, DelegatedTaskDetails } from './chat-delegated-task';
 import { stampDelegatedTasks } from './chat-delegated-task';
 import { isCompactionFailureNotice } from './chat-items';
@@ -33,7 +34,14 @@ import {
 } from './continuation/usage-continuation-stamp';
 import { ChatHistoryArchive } from './history/archive';
 import { chatHistoryIdentity, isSameChatHistory } from './history/replay-identity';
+import { stampHtmlRendersOnOperations } from './html-renders/stamp';
 import { ChatPathTargets } from './path-targets/path-targets';
+import type { AnsweredNoticeStore } from './stamps/answered-notices';
+import {
+    answeredNoticeEntries,
+    carryAnsweredNoticeEntries,
+    carryAnsweredNotices,
+} from './stamps/answered-notices';
 import type { CommandDelegationSource } from './stamps/command-delegations';
 import { CommandDelegationStamper } from './stamps/command-delegations';
 import { stampDelegationNotices } from './stamps/delegation-notices';
@@ -105,86 +113,13 @@ interface ChatProjectionOptions {
      * Where `answered` notices outlive this Server Core process; see {@link AnsweredNoticeStore}.
      */
     answeredNotices?: AnsweredNoticeStore;
+    /**
+     * Authorized HTML card mounts for this Chat's active conversation branch.
+     */
+    htmlRenders?: () => readonly HtmlRenderMountRow[];
 }
 
-/**
- * Durable storage for the `answered` notices of one Chat, so a history replay after a Server Core restart can put them
- * back (see {@link carryAnsweredNotices}).
- */
-interface AnsweredNoticeStore {
-    load(): readonly AnsweredNoticeEntry[];
-    save(notice: AgentChatItem, after: string | undefined): void;
-    remove(itemIds: readonly string[]): void;
-}
-
-/**
- * An `answered` notice with the id of the item it followed, the anchor a replay re-inserts it after.
- */
-interface AnsweredNoticeEntry {
-    notice: AgentChatItem;
-    after: string | undefined;
-}
-
-/**
- * The `answered` notices among `items`, each with the item that precedes it.
- */
-function answeredNoticeEntries(items: readonly AgentChatItem[]): AnsweredNoticeEntry[] {
-    return items.flatMap((item, index) =>
-        item.type === 'notice' && item.kind === 'answered' && item.turnId !== undefined
-            ? [{ notice: item, after: index > 0 ? items[index - 1].id : undefined }]
-            : [],
-    );
-}
-
-/**
- * Keeps each `answered` notice through a history replay. Server Core records the notice itself when the user answers a
- * question (`agentChatAnsweredNotice`); no provider's history carries it, so the `reset` batch that rebuilds a resumed
- * Chat (Retry after a crash, any restart of the provider process, or a Server Core restart) would otherwise drop it and
- * leave the Agent acting on a choice the transcript no longer mentions. A notice stays only while the replay still
- * holds its turn, so a rewind past that turn drops it. It goes back after the item it followed, or after its turn's
- * first item (the user's message) when that item's replayed id differs. Notices are persisted (see
- * {@link AnsweredNoticeStore}); `dropped` lists the ones this replay no longer holds a place for.
- */
-function carryAnsweredNoticeEntries(
-    entries: readonly AnsweredNoticeEntry[],
-    operations: readonly AgentChatPatchOperation[],
-): { operations: readonly AgentChatPatchOperation[]; dropped: string[] } {
-    const resetIndex = operations.findIndex((operation) => operation.op === 'reset');
-    if (resetIndex === -1 || entries.length === 0) return { operations, dropped: [] };
-    const carried = [...operations];
-    let isChanged = false;
-    const dropped: string[] = [];
-    const upsertIndex = (isMatch: (item: AgentChatItem) => boolean): number =>
-        carried.findIndex(
-            (operation, index) =>
-                index > resetIndex && operation.op === 'upsertItem' && isMatch(operation.item),
-        );
-    for (const { notice, after } of entries) {
-        if (upsertIndex((item) => item.id === notice.id) !== -1) continue;
-        let index =
-            after === undefined
-                ? -1
-                : upsertIndex((item) => item.id === after && item.turnId === notice.turnId);
-        if (index === -1) index = upsertIndex((item) => item.turnId === notice.turnId);
-        if (index === -1) {
-            dropped.push(notice.id);
-            continue;
-        }
-        carried.splice(index + 1, 0, { op: 'upsertItem', item: notice });
-        isChanged = true;
-    }
-    return { operations: isChanged ? carried : operations, dropped };
-}
-
-/**
- * {@link carryAnsweredNoticeEntries} over the notices found in `previous` items.
- */
-export function carryAnsweredNotices(
-    previous: readonly AgentChatItem[],
-    operations: readonly AgentChatPatchOperation[],
-): readonly AgentChatPatchOperation[] {
-    return carryAnsweredNoticeEntries(answeredNoticeEntries(previous), operations).operations;
-}
+export { carryAnsweredNotices };
 
 /**
  * One Chat's in-memory projection: the snapshot every Client mirrors, its task projections, and the operations not yet
@@ -462,10 +397,14 @@ export class ChatProjection {
             this.stops,
         );
         observeGuardStops(timed, isHistoryReplay, this.options.usageLimitWaits);
-        const stamped = stampUsageContinuations(
-            this.stampDelegations(timed),
-            (turnId) => this.options.usageContinuedIn?.(turnId),
-            (turnId) => this.options.usageLimitWaits?.stateOf(turnId),
+        const stamped = stampHtmlRendersOnOperations(
+            stampUsageContinuations(
+                this.stampDelegations(timed),
+                (turnId) => this.options.usageContinuedIn?.(turnId),
+                (turnId) => this.options.usageLimitWaits?.stateOf(turnId),
+            ),
+            this.snapshot.items,
+            this.options.htmlRenders?.() ?? [],
         );
         if (isHistoryReplay) this.replacedItems = [];
         const isReplacement = stamped.some((operation) => operation.op === 'reset');

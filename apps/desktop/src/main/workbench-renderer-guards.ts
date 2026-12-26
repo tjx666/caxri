@@ -1,11 +1,20 @@
+import { HTML_PREVIEW_SCHEME } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 import { logEventCatalog } from '@caxri/system';
 import type { BrowserWindow } from 'electron';
 
 import { isBenignRendererErrorMessage } from '../shared/renderer-error-policy';
 import { consoleErrorLogFields } from './console-error-fields';
+import { evictChatRendersForWindow } from './html-preview/chat-render-store';
 import { observeRendererCrashes } from './renderer-crash-recovery';
 import { observeRendererHangs } from './renderer-hang-observer';
+
+const CHAT_RENDER_URL_PREFIX = `${HTML_PREVIEW_SCHEME}://render-`;
+
+function stripHash(url: string): string {
+    const index = url.indexOf('#');
+    return index === -1 ? url : url.slice(0, index);
+}
 
 /**
  * Locks a Workbench Renderer to its own page and mirrors its console errors, preload failures, and hangs into Main's
@@ -22,6 +31,19 @@ function installRendererGuards(
     window.webContents.on('will-navigate', (event, url) => {
         if (url !== window.webContents.getURL()) event.preventDefault();
     });
+    /**
+     * Inline Agent Chat HTML card frames must never navigate away from their registered snapshot URL. Hash-only updates
+     * stay allowed so the bootstrap can read `#caxri-theme=...`, while initial `about:blank` loads, file preview tabs
+     * (`caxri-html://<24hex>/...`), and Vite HMR remain untouched.
+     */
+    window.webContents.on('will-frame-navigate', (details) => {
+        const frameUrl = details.frame?.url ?? '';
+        if (!frameUrl.startsWith(CHAT_RENDER_URL_PREFIX)) return;
+        if (stripHash(details.url) !== stripHash(frameUrl)) details.preventDefault();
+    });
+    // Capture `window.id` before destruction; Electron throws if read inside `closed`.
+    const windowId = window.id;
+    window.on('closed', () => evictChatRendersForWindow(windowId));
     /**
      * Renderer console errors are otherwise invisible in logs; mirror them so triage can see UI faults.
      */
