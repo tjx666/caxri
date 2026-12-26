@@ -110,6 +110,7 @@ export async function executeMobileConnectionStatusScenario(
             'device online over Relay',
         );
     try {
+        await pageRequest(fixture.running.page, 'mobile.access.enable');
         const access = await pageRequest<MobileAccessStatus>(
             fixture.running.page,
             'mobile.access.status',
