@@ -199,6 +199,15 @@ calls carry the user's own CLI credentials and are not covered by the Node `fetc
   call. It runs `gh repo view` then `gh pr merge` only for an explicit user merge action (Desktop
   or a `control` mobile device), with the method chosen from the repository settings.
 
+## Mobile and Client outbound requests
+
+Mobile and local client code open only these outbound connections; `scripts/__tests__/network-egress-inventory.test.ts` scans `apps/mobile/src`, `packages/mobile-transport/src`, `packages/client/src`, `apps/cli/src`, `apps/relay/src`, and `extensions` alongside Main, Server Core, and `packages/system/src`.
+
+- **Mobile gateway WebSocket** (`apps/mobile/src/features/connection/expo-mobile-gateway-runtime.ts`): opens sealed v2 WebSockets to a paired Desktop's direct LAN/Tailscale endpoint or configured Relay URL when the phone connects or reconnects.
+- **Mobile Android update download** (`apps/mobile/src/features/update/mobile-update-native.ts`): calls `File.downloadFileAsync` to download a paired Desktop's Android APK into private app cache after the user triggers an update, then verifies its size and MD5 before launching the installer.
+- **Local Server control handshake** (`packages/client/src/supervise/client-handshake.ts`): opens a local `ws` WebSocket to the Server Core manifest endpoint with `CONTROL_TRANSPORT_MAX_FRAME_BYTES` frame cap and handshake timeout.
+- **Local Server binary stream** (`packages/client/src/supervise/binary-stream-client-support.ts`): opens a local `ws` WebSocket authorized by a single-use ticket to the Server Core binary stream path, capped at `BINARY_STREAM_MAX_CHUNK_BYTES + 16` per frame.
+
 ## Renderer-requested path opener
 
 `agentChat.openPathReference` lets the Renderer ask Main to open a path from a file or folder chip

@@ -63,6 +63,15 @@ describe('network egress inventory selection', () => {
         expect(
             contractTestCandidates(['apps/server/src/domains/external-status/github.ts'], []),
         ).toContain(NETWORK_EGRESS_INVENTORY);
+        expect(
+            contractTestCandidates(
+                ['apps/mobile/src/features/connection/expo-mobile-gateway-runtime.ts'],
+                [],
+            ),
+        ).toContain(NETWORK_EGRESS_INVENTORY);
+        expect(
+            contractTestCandidates(['packages/client/src/supervise/client-handshake.ts'], []),
+        ).toContain(NETWORK_EGRESS_INVENTORY);
         expect(contractTestCandidates([], ['apps/desktop/src/main/link-favicons.ts'])).toContain(
             NETWORK_EGRESS_INVENTORY,
         );
@@ -104,5 +113,27 @@ describe('Agent provider capability contract selection', () => {
         expect(
             contractTestCandidates(['packages/protocol/src/agent/agent-chat.ts'], []),
         ).not.toContain(DESKTOP);
+    });
+});
+
+describe('test placement contract selection', () => {
+    const PLACEMENT = 'scripts/__tests__/test-placement-contract.test.ts';
+
+    it('selects the placement contract when a test file changes', () => {
+        expect(contractTestCandidates(['apps/server/src/domains/foo/bar.test.ts'], [])).toContain(
+            PLACEMENT,
+        );
+        expect(
+            contractTestCandidates(['apps/desktop/src/renderer/src/foo.test.tsx'], []),
+        ).toContain(PLACEMENT);
+    });
+
+    it('skips it for non-test sources and deletions', () => {
+        expect(contractTestCandidates(['apps/server/src/domains/foo/bar.ts'], [])).not.toContain(
+            PLACEMENT,
+        );
+        expect(
+            contractTestCandidates([], ['apps/server/src/domains/foo/bar.test.ts']),
+        ).not.toContain(PLACEMENT);
     });
 });

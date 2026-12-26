@@ -181,4 +181,19 @@ describe('focused CI checks', () => {
             expect(focusedCheckArguments(['a.ts'], scope)).not.toContain('--knip');
         }
     });
+
+    it('runs the test placement contract for existing test files outside docs and e2e scopes', () => {
+        const placement = 'scripts/__tests__/test-placement-contract.test.ts';
+        const testFile = 'apps/desktop/src/main/foo.test.ts';
+        const tsxTest = 'apps/desktop/src/renderer/src/foo.test.tsx';
+        expect(focusedRegressionPaths('affected', [testFile], [testFile])).toContain(placement);
+        expect(focusedRegressionPaths('focused-source', [tsxTest], [tsxTest])).toContain(placement);
+        expect(focusedRegressionPaths('focused-docs', [testFile], [testFile])).not.toContain(
+            placement,
+        );
+        expect(focusedRegressionPaths('focused-e2e', [testFile], [testFile])).not.toContain(
+            placement,
+        );
+        expect(focusedRegressionPaths('affected', [testFile], [])).not.toContain(placement);
+    });
 });

@@ -31,10 +31,10 @@ stored credential cannot authenticate remains indistinguishable from an invalid 
 endpoint, so it retains the credential, stops automatic retry, and asks the user to retry or forget it.
 
 `apps/mobile` is the Expo and React Native companion application. Its `app/` and `src/` runtime graph
-may import only `@caxri/mobile-transport`, `@caxri/protocol`, the dependency-free
-`@caxri/markdown/file-reference` subpath (cited-file detection shared with Desktop's Chat), and the
-`@caxri/markdown/prose-web-links` subpath (user-message URL detection, backed by the `markdown-it`
-the phone already bundles); tests may
+may import only `@caxri/mobile-transport`, `@caxri/protocol`, and the `@caxri/markdown` subpaths
+`blocks`, `file-reference` (cited-file detection shared with Desktop's Chat), `live-preview-marks`,
+`prose-web-links` (user-message URL detection, backed by the `markdown-it` the phone already
+bundles), and `user-message-blocks`; tests may
 additionally consume browser-safe pure utilities. Runtime type-checking exposes only ECMAScript plus worker-safe Web APIs,
 excluding both Node.js ambient types and browser document/window globals that React Native does not
 provide. Node-powered Expo plugins and build scripts remain outside that runtime configuration.

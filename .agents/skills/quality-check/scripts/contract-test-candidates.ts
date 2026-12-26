@@ -43,7 +43,16 @@ export function contractTestCandidates(
         ...loggingContractTestCandidates(files),
         ...networkEgressContractTestCandidates(files, removedFiles),
         ...agentProviderCapabilityContractTestCandidates(files, removedFiles),
+        ...testPlacementContractTestCandidates(files),
     ];
+}
+
+const TEST_PLACEMENT_CONTRACT_TEST = 'scripts/__tests__/test-placement-contract.test.ts';
+
+function testPlacementContractTestCandidates(files: readonly string[]): string[] {
+    return files.some((file) => /\.test\.tsx?$/u.test(file.replaceAll('\\', '/')))
+        ? [TEST_PLACEMENT_CONTRACT_TEST]
+        : [];
 }
 
 const AGENT_PROVIDER_CATALOG_SOURCE = 'packages/protocol/src/agent/agents.ts';
