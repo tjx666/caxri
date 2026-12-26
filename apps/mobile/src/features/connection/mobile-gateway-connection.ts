@@ -38,11 +38,12 @@ import {
     MobileGatewayRequestError,
     MobileGatewayTimeoutError,
 } from './mobile-gateway-errors';
-import type { EstablishedSession } from './mobile-gateway-session';
+import type { EstablishedSession, MobileClientHandshakeTiming } from './mobile-gateway-session';
 import { HANDSHAKE_TIMEOUT_MS, receiveSealed, sendSealed } from './mobile-gateway-session';
 import { MobileHeartbeat } from './mobile-heartbeat';
 import { isFastMobileRead } from './mobile-read-timeouts';
 import { connectionClosedError } from './socket-reader';
+import type { MobileConnectionTelemetryObserver } from './telemetry/telemetry-store';
 
 const READ_REQUEST_TIMEOUT_MS = 3_000;
 const RELAY_READ_REQUEST_TIMEOUT_MS = 8_000;
@@ -107,6 +108,7 @@ export interface MobileGatewayConnectionOptions {
      * missing, late, or foreign `ready` ends the connection.
      */
     expectReady?: ExpectedReady;
+    telemetry?: MobileConnectionTelemetryObserver;
 }
 
 export class MobileGatewayConnection {
@@ -127,6 +129,7 @@ export class MobileGatewayConnection {
     #isForeground = false;
     #outstandingMutations = 0;
     #readyTimer?: ReturnType<typeof setTimeout>;
+    #telemetry?: MobileConnectionTelemetryObserver;
     #termination?: MobileGatewayTermination;
 
     constructor(
@@ -136,6 +139,7 @@ export class MobileGatewayConnection {
     ) {
         this.#session = session;
         this.#clearCredential = clearCredential;
+        if (options.telemetry) this.attachTelemetry(options.telemetry);
         if (session.route === 'relay' && options.directProbe)
             this.#directRoute = new DirectRouteProbe({
                 probe: options.directProbe,
@@ -150,6 +154,12 @@ export class MobileGatewayConnection {
                     ),
             });
         this.#heartbeat = new MobileHeartbeat({
+            onRtt: (rttMs, source) => {
+                this.#telemetry?.recordRtt(rttMs, source, this.#session.route);
+            },
+            onProbeTimeout: (source) => {
+                this.#telemetry?.recordTimeout(source, this.#session.route);
+            },
             onTimeout: () => {
                 const error = new Error('Caxri did not acknowledge the heartbeat.');
                 if (this.hasOutstandingMutation())
@@ -210,6 +220,10 @@ export class MobileGatewayConnection {
         this.#router.rejectAll(error);
         this.#session.reader.close();
         if (closeReason !== undefined) closeSocketFor(this.#session.socket, closeReason);
+        this.#telemetry?.recordDisconnected(
+            closeReason ?? reason,
+            reason === 'route-upgrade' ? 'route-upgrade' : 'disconnected',
+        );
         // Isolates each termination subscriber so one throwing screen cannot stop the rest from observing this
         // connection's termination. Mobile has no structured-log sink to report into yet, so the failure is isolated
         // silently rather than reported.
@@ -310,8 +324,23 @@ export class MobileGatewayConnection {
         this.#directRoute?.stop();
         this.#router.rejectAll(connectionClosedError());
         this.#session.reader.close();
+        this.#session.onBytesSent = undefined;
+        this.#session.onBytesReceived = undefined;
+        this.#telemetry = undefined;
         this.#listeners.clear();
         this.#observationListeners.clear();
+    }
+
+    attachTelemetry(observer: MobileConnectionTelemetryObserver): () => void {
+        this.#telemetry = observer;
+        this.#session.onBytesSent = (bytes) => observer.recordBytesSent(bytes);
+        this.#session.onBytesReceived = (bytes) => observer.recordBytesReceived(bytes);
+        return () => {
+            if (this.#telemetry !== observer) return;
+            this.#telemetry = undefined;
+            this.#session.onBytesSent = undefined;
+            this.#session.onBytesReceived = undefined;
+        };
     }
 
     onTermination(listener: (reason: MobileGatewayTermination) => void): () => void {
@@ -333,6 +362,14 @@ export class MobileGatewayConnection {
      */
     get route(): MobileGatewayRouteKind {
         return this.#session.route;
+    }
+
+    get endpoint(): string | null {
+        return this.#session.endpoint ?? null;
+    }
+
+    get handshakeTiming(): MobileClientHandshakeTiming | null {
+        return this.#session.handshakeTiming ?? null;
     }
 
     setForeground(isForeground: boolean): void {
@@ -450,12 +487,12 @@ export class MobileGatewayConnection {
      * Sends a lightweight heartbeat probe after a wake or network change. A late answer rejects the probe without
      * closing the connection: the owner dials a replacement and keeps whichever proves alive first.
      */
-    async probe(): Promise<void> {
+    async probe(): Promise<number> {
         if (this.#termination || this.#closedByOwner) throw connectionClosedError();
         const timeoutMs =
             this.#session.route === 'relay'
                 ? RELAY_FOREGROUND_PROBE_TIMEOUT_MS
                 : FOREGROUND_PROBE_TIMEOUT_MS;
-        await this.#heartbeat.probe(timeoutMs);
+        return this.#heartbeat.probe(timeoutMs);
     }
 }

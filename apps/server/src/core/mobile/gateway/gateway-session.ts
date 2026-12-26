@@ -16,6 +16,10 @@ import type { MobileHandshakeTiming } from './handshake-timing';
  */
 export interface GatewaySession {
     application?: MobileGatewayFrameRouter;
+    /**
+     * Live queued outbound bytes on the underlying WebSocket for connection diagnostics.
+     */
+    bufferedBytes?: () => number;
     candidate?: MobileDeviceRecord;
     connection: ProtocolConnectionIdentity;
     deviceId: string;

@@ -9,6 +9,7 @@ import {
     FolderPlus,
     Gauge,
     Pencil,
+    Radio,
     Search,
     Settings,
 } from 'lucide-react-native';
@@ -56,6 +57,7 @@ export const SessionHomeHeader = ({
     onChooseProject,
     onMoveProject,
     onOpenArchived,
+    onOpenConnectionStatus,
     onOpenInbox,
     onOpenMoreProjects,
     onOpenSearch,
@@ -78,6 +80,10 @@ export const SessionHomeHeader = ({
      */
     onMoveProject?: (projectId: string, toIndex: number) => void;
     onOpenArchived: () => void;
+    /**
+     * Opens the live Relay and link diagnostics screen for every device role.
+     */
+    onOpenConnectionStatus: () => void;
     /**
      * Present only for a control device: the Bot Inbox spans every Project, beyond a narrower device grant. Its entry
      * appears under the filters only while Caxri Bot has raised something.
@@ -218,6 +224,16 @@ export const SessionHomeHeader = ({
                         theme={theme}
                     />
                 ) : null}
+                <PopoverAction
+                    icon={Radio}
+                    label={t('sessions.home.connectionStatus')}
+                    onPress={() => {
+                        closeMenu();
+                        onOpenConnectionStatus();
+                    }}
+                    testID="connection-status-action"
+                    theme={theme}
+                />
                 <PopoverDivider theme={theme} />
                 <PopoverAction
                     icon={Archive}

@@ -158,3 +158,29 @@ export const countWhileDialing = async <Result>(
         dialing.current -= 1;
     }
 };
+
+/**
+ * Decides what a user-requested reconnect does: ignore when unpaired or version-mismatched, defer while a mutation is
+ * in flight so its outcome is never lost, tear down and redial an idle live socket, or nudge a stale retry loop.
+ */
+export const manualRetryAction = ({
+    hasConnection,
+    hasCredential,
+    hasOutstandingMutation,
+    status,
+}: {
+    hasConnection: boolean;
+    hasCredential: boolean;
+    hasOutstandingMutation: boolean;
+    status: string;
+}): 'defer' | 'ignore' | 'nudge' | 'restart' => {
+    if (!hasCredential || status === 'version-mismatch') return 'ignore';
+    if (!hasConnection) return 'nudge';
+    return hasOutstandingMutation ? 'defer' : 'restart';
+};
+
+/**
+ * Speed-test chunks share fast-read deadlines; letting a saturated link hedge them would churn a healthy socket.
+ */
+export const shouldHedgeReadTimeout = (method: string): boolean =>
+    method !== 'mobile.connection.speedTest';

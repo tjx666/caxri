@@ -4,11 +4,14 @@ import type { HandshakeTranscript, MobileClientHello } from '@caxri/mobile-trans
 import {
     decodeHex,
     deriveMobileSessionKeys,
+    encodeHex,
     HANDSHAKE_NONCE_BYTES,
+    handshakeConfirmation,
     MOBILE_TRANSPORT_VERSION,
     MobileFrameCounter,
     mobilePublicKey,
     MobileReplayGuard,
+    mobileServerHelloSchema,
     mobileVersionMismatchSchema,
     PAIRING_SECRET_BYTES,
     X25519_KEY_BYTES,
@@ -159,6 +162,25 @@ export function versionMismatchFrame(raw: unknown): string | undefined {
         mobileVersionMismatchSchema.parse({
             type: 'version-mismatch',
             supportedVersion: MOBILE_TRANSPORT_VERSION,
+        }),
+    );
+}
+
+/**
+ * Serializes the Server's handshake challenge frame for an initiated session.
+ */
+export function serverChallengeFrame(session: GatewaySession): string {
+    const confirmation = handshakeConfirmation(session.keys, 'server');
+    return JSON.stringify(
+        mobileServerHelloSchema.parse({
+            type: 'challenge',
+            version: MOBILE_TRANSPORT_VERSION,
+            connectionId: session.connection.connectionId,
+            deviceId: session.deviceId,
+            generation: session.generation,
+            serverPublicKey: encodeHex(session.transcript.serverPublicKey),
+            serverNonce: encodeHex(session.transcript.serverNonce),
+            confirmation: encodeHex(confirmation),
         }),
     );
 }

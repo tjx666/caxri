@@ -85,6 +85,18 @@ export class MobileRelayRoute {
         };
     }
 
+    diagnostics() {
+        if (!this.#connector) return;
+        this.#connector.probePing();
+        const { lastFailure, state, telemetry } = this.#connector;
+        return {
+            configured: true,
+            state: state === 'stopped' ? ('offline' as const) : state,
+            ...(lastFailure && { lastFailure }),
+            ...telemetry,
+        };
+    }
+
     /**
      * Applies a new setting value. Resolves after the host key is loaded, so a pairing created right after carries the
      * Relay target.

@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Unlink } from 'lucide-react-native';
 
 import { Button } from '../../components/button';
@@ -33,6 +33,7 @@ import { SettingsRow, SettingsSection } from './settings-rows';
  */
 export const SettingsScreen = () => {
     const router = useRouter();
+    const { 'host-id': hostId } = useLocalSearchParams<{ 'host-id': string }>();
     const theme = useMobileTheme();
     const { t } = useTranslation();
     const { relayFailure, route, status } = useMobileClient();
@@ -84,6 +85,10 @@ export const SettingsScreen = () => {
                         detail={connection.detail}
                         isLast={!desktopUpdateRows}
                         label={t('settings.status')}
+                        onPress={() =>
+                            router.navigate(`/h/${encodeURIComponent(hostId)}/connection`)
+                        }
+                        showsChevron
                         testID="settings-connection-status"
                         theme={theme}
                         value={connection.value}

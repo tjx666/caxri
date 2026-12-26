@@ -40,7 +40,7 @@ import { invokeMobilePanelRequest } from './panel-requests';
 import { createMobilePreviewRequests } from './preview';
 import { createMobilePairing, invokeMobileProjectRequest } from './project-requests';
 import { mergeMobilePullRequest, readMobilePullRequest } from './pull-request-requests';
-import { createRelaySettingFollower } from './relay';
+import { createRelaySettingFollower, handleMobileSpeedTest } from './relay';
 import { sessionForPrincipal } from './session-management';
 import { invokeMobileSessionRequest, isMobileSessionRequest } from './session-requests';
 import {
@@ -427,10 +427,16 @@ export const openMobileAccessController = (options: {
                     });
                 }
                 case 'mobile.computer.routes':
-                case 'mobile.computer.rename': {
+                case 'mobile.computer.rename':
+                case 'mobile.connection.diagnostics':
+                case 'mobile.connection.speedTest': {
                     currentPairedPrincipal(context.principal, request.method);
                     if (request.method === 'mobile.computer.routes')
                         return activeGateway.currentRoutes();
+                    if (request.method === 'mobile.connection.diagnostics')
+                        return activeGateway.connectionDiagnostics(context);
+                    if (request.method === 'mobile.connection.speedTest')
+                        return handleMobileSpeedTest(request.params);
                     return { hostDisplayName: await computerName.rename(request.params.name) };
                 }
                 case 'mobile.project.browse':

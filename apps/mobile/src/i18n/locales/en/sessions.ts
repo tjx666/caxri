@@ -170,6 +170,7 @@ export const sessions = {
     'sessions.home.unreachableTitle': "Can't reach your computer",
     'sessions.home.loading': 'Loading Sessions…',
     'sessions.home.computerStatus': 'Computer status',
+    'sessions.home.connectionStatus': 'Connection status',
     'sessions.home.newSessionHint': 'Opens the New Session screen.',
     'sessions.home.pairedComputer': 'Paired computer: {{host}}',
     'sessions.home.projectMoveEarlier': 'Move earlier',

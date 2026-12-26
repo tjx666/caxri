@@ -271,6 +271,18 @@ export const relayStandbySplicedSchema = z.strictObject({
     version: z.literal(RELAY_PROTOCOL_VERSION),
 });
 
+export const relayHealthResponseSchema = z.object({
+    status: z.enum(['ok', 'shutting-down']),
+    protocolVersion: z.number().int().positive(),
+    hosts: z.number().int().nonnegative(),
+    connections: z.number().int().nonnegative(),
+    standbys: z.number().int().nonnegative(),
+    pending: z.number().int().nonnegative().optional(),
+    uptimeMs: z.number().nonnegative().optional(),
+    bufferedBytes: z.number().int().nonnegative().optional(),
+    maxBufferedBytes: z.number().int().positive().optional(),
+});
+
 export type RelayGrant = z.infer<typeof relayGrantSchema>;
 export type RelayHostAccept = z.infer<typeof relayHostAcceptSchema>;
 export type RelayHostStandby = z.infer<typeof relayHostStandbySchema>;

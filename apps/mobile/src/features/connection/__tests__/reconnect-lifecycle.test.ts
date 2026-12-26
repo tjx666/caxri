@@ -5,10 +5,12 @@ import {
     countWhileDialing,
     foregroundRecoveryAction,
     hedgeSuspectConnection,
+    manualRetryAction,
     observeMobileConnectionTermination,
     reconnectWaitForAttempt,
     retryAttemptAfterConnectionEnded,
     runReconnectAttempt,
+    shouldHedgeReadTimeout,
     STABLE_CONNECTION_MS,
     terminationOutcome,
 } from '../reconnect-lifecycle';
@@ -249,5 +251,55 @@ describe('suspect connection hedge', () => {
         await expect(hedging).resolves.toBe('kept');
         expect(onReplaced).not.toHaveBeenCalled();
         expect(fixture.listenerCount()).toBe(0);
+    });
+});
+
+describe('manualRetryAction and shouldHedgeReadTimeout', () => {
+    it('defers while a mutation is in flight, restarts idle sockets, and nudges stale loops', () => {
+        expect(
+            manualRetryAction({
+                hasConnection: true,
+                hasCredential: false,
+                hasOutstandingMutation: false,
+                status: 'connected',
+            }),
+        ).toBe('ignore');
+        expect(
+            manualRetryAction({
+                hasConnection: false,
+                hasCredential: true,
+                hasOutstandingMutation: false,
+                status: 'version-mismatch',
+            }),
+        ).toBe('ignore');
+        expect(
+            manualRetryAction({
+                hasConnection: true,
+                hasCredential: true,
+                hasOutstandingMutation: true,
+                status: 'connected',
+            }),
+        ).toBe('defer');
+        expect(
+            manualRetryAction({
+                hasConnection: true,
+                hasCredential: true,
+                hasOutstandingMutation: false,
+                status: 'connected',
+            }),
+        ).toBe('restart');
+        expect(
+            manualRetryAction({
+                hasConnection: false,
+                hasCredential: true,
+                hasOutstandingMutation: false,
+                status: 'stale',
+            }),
+        ).toBe('nudge');
+    });
+
+    it('never hedges speed-test chunk timeouts', () => {
+        expect(shouldHedgeReadTimeout('mobile.connection.speedTest')).toBe(false);
+        expect(shouldHedgeReadTimeout('mobile.session.list')).toBe(true);
     });
 });

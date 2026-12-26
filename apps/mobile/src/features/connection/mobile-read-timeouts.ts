@@ -12,6 +12,8 @@ const fastMobileReadMethods: ReadonlySet<CaxriMethod> = new Set([
      * direct upgrade it serves.
      */
     'mobile.computer.routes',
+    'mobile.connection.diagnostics',
+    'mobile.connection.speedTest',
     'terminal.preview',
 ]);
 

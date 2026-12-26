@@ -20,65 +20,32 @@ import {
     relayStandbySplicedSchema,
     signRelayHostChallenge,
 } from '@caxri/mobile-transport';
-import type { MobileRelayFailure } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 import { logEventCatalog } from '@caxri/system';
 import type { RawData } from 'ws';
 import WebSocket from 'ws';
 
 import { messageText } from '../gateway/socket-message';
+import type {
+    RelayConnectorState,
+    RelayConnectorTiming,
+    RelayDialFailure,
+    RelayFailure,
+    RelayStateCause,
+} from './telemetry';
+import {
+    computeJitteredBackoff,
+    defaultRelayConnectorTiming,
+    grantList,
+    RelayConnectorTelemetry,
+} from './telemetry';
 
-export type RelayConnectorState = 'connecting' | 'offline' | 'online' | 'stopped';
-
-/**
- * Why the Relay registration changed state. Closed so a log reader can count outcomes without parsing text.
- */
-export type RelayStateCause =
-    | 'closed-by-relay'
-    | 'disabled'
-    | 'heartbeat-timeout'
-    | 'network-error'
-    | 'protocol-error'
-    | 'registered'
-    | 'registration-rejected'
-    | 'registration-timeout'
-    | 'started';
-
-/**
- * The subset of state causes that mean the registration was lost or refused; `MobileRelayFailure` is its wire form.
- */
-export type RelayFailure = MobileRelayFailure & RelayStateCause;
-
-export type RelayDialFailure = 'accept-rejected' | 'capacity' | 'dial-failed' | 'standby-failed';
-
-export interface RelayConnectorTiming {
-    initialBackoffMs: number;
-    maxBackoffMs: number;
-    /**
-     * A registration that survives this long resets the backoff, so one flap after hours online retries quickly.
-     */
-    stableAfterMs: number;
-    pingIntervalMs: number;
-    pongTimeoutMs: number;
-    /**
-     * Bound for the host-data dial-back; the Relay itself gives up on a waiting phone after its own ticket timeout.
-     */
-    dialTimeoutMs: number;
-    /**
-     * Bound for a control socket to reach `host-registered`, counted from socket creation. Protocol pings keep the
-     * heartbeat satisfied, so a Relay that upgrades and then stays silent would otherwise leave `connecting` forever.
-     */
-    registrationTimeoutMs: number;
-}
-
-const defaultRelayConnectorTiming: RelayConnectorTiming = {
-    initialBackoffMs: 1_000,
-    maxBackoffMs: 30_000,
-    stableAfterMs: 30_000,
-    pingIntervalMs: 20_000,
-    pongTimeoutMs: 45_000,
-    dialTimeoutMs: 10_000,
-    registrationTimeoutMs: 15_000,
+export type {
+    RelayConnectorState,
+    RelayConnectorTiming,
+    RelayDialFailure,
+    RelayFailure,
+    RelayStateCause,
 };
 
 export interface RelayHostConnectorOptions {
@@ -106,12 +73,6 @@ export interface RelayHostConnectorOptions {
 }
 
 const wireOptions = { maxPayload: MOBILE_GATEWAY_MAX_WIRE_BYTES, perMessageDeflate: false };
-
-const grantList = (grants: Map<string, number | undefined>): RelayGrant[] =>
-    [...grants].map(([keyHash, expiresAt]) => ({
-        keyHash,
-        ...(expiresAt !== undefined && { expiresAt }),
-    }));
 
 /**
  * Keeps one outbound control registration with a Caxri Relay and dials back for each phone the Relay admits. The Relay
@@ -146,6 +107,7 @@ export class RelayHostConnector {
     #standbyTicket?: string;
     #standbyTimer?: ReturnType<typeof setTimeout>;
     #state: RelayConnectorState = 'stopped';
+    readonly #telemetry = new RelayConnectorTelemetry();
     readonly hostId: string;
 
     constructor(options: RelayHostConnectorOptions) {
@@ -167,6 +129,24 @@ export class RelayHostConnector {
      */
     get lastFailure(): RelayFailure | undefined {
         return this.#lastFailure;
+    }
+
+    get telemetry() {
+        return this.#telemetry.snapshot();
+    }
+
+    probePing(): void {
+        const control = this.#control;
+        const now = this.#now();
+        if (
+            !control ||
+            this.#state !== 'online' ||
+            control.readyState !== WebSocket.OPEN ||
+            !this.#telemetry.shouldProbePing(now)
+        )
+            return;
+        this.#telemetry.markPingSent(now);
+        control.ping();
     }
 
     start(): void {
@@ -241,7 +221,9 @@ export class RelayHostConnector {
         });
         this.#failControl = fail;
         control.on('pong', () => {
-            this.#lastPongAt = this.#now();
+            const now = this.#now();
+            this.#lastPongAt = now;
+            this.#telemetry.recordPong(now);
             clearTimeout(this.#controlProbeTimer);
             this.#controlProbeTimer = undefined;
         });
@@ -312,6 +294,7 @@ export class RelayHostConnector {
         clearTimeout(this.#registrationTimer);
         this.#registeredAt = this.#now();
         this.#lastFailure = undefined;
+        this.#telemetry.markOnline(this.#registeredAt);
         this.#transition('online', 'registered');
         clearTimeout(this.#stableTimer);
         this.#stableTimer = setTimeout(() => {
@@ -331,7 +314,10 @@ export class RelayHostConnector {
                 onTimeout();
                 return;
             }
-            if (control.readyState === WebSocket.OPEN) control.ping();
+            if (control.readyState === WebSocket.OPEN) {
+                this.#telemetry.markPingSent(this.#now());
+                control.ping();
+            }
         }, this.#timing.pingIntervalMs);
         this.#pingTimer.unref();
     }
@@ -419,6 +405,7 @@ export class RelayHostConnector {
             clearInterval(pingTimer);
             if (this.#standby !== socket) return;
             this.#standby = undefined;
+            this.#telemetry.setStandbyReady(false);
             this.#dialFailed('standby-failed', {
                 closeCode: code,
                 ...(openedAt !== undefined && { connectedMs: this.#now() - openedAt }),
@@ -442,6 +429,7 @@ export class RelayHostConnector {
             socket.removeAllListeners('error');
             this.#standby = undefined;
             this.#standbyAttempt = 0;
+            this.#telemetry.setStandbyReady(false);
             if (this.#options.canAccept()) this.#options.onConnection(socket, 0);
             else {
                 socket.close();
@@ -479,20 +467,22 @@ export class RelayHostConnector {
                     ticket,
                 }),
             );
+            this.#telemetry.setStandbyReady(true);
         });
     }
 
     #scheduleStandby(): void {
         if (!this.#isStarted || this.#state !== 'online') return;
         this.#standbyAttempt += 1;
-        const ceiling = Math.min(
-            this.#timing.maxBackoffMs,
-            this.#timing.initialBackoffMs * 2 ** Math.min(this.#standbyAttempt - 1, 16),
-        );
         clearTimeout(this.#standbyTimer);
         this.#standbyTimer = setTimeout(
             () => this.#parkStandby(),
-            Math.round(ceiling * (0.5 + this.#random() * 0.5)),
+            computeJitteredBackoff(
+                this.#standbyAttempt,
+                this.#timing.initialBackoffMs,
+                this.#timing.maxBackoffMs,
+                this.#random,
+            ),
         );
         this.#standbyTimer.unref();
     }
@@ -509,6 +499,7 @@ export class RelayHostConnector {
         // A broken host-to-Relay path often kills the standby socket first; probe control immediately so recovery does
         // not wait for the full 45s regular heartbeat window.
         const probeWindowMs = Math.min(5_000, this.#timing.pongTimeoutMs);
+        this.#telemetry.markPingSent(this.#now());
         control.ping();
         this.#controlProbeTimer = setTimeout(() => {
             this.#controlProbeTimer = undefined;
@@ -550,17 +541,19 @@ export class RelayHostConnector {
         const control = this.#control;
         this.#control = undefined;
         this.#sentGrants = new Map();
+        this.#telemetry.markOffline();
         if (control && control.readyState !== WebSocket.CLOSED) control.terminate();
     }
 
     #scheduleReconnect(cause: RelayFailure, relayReason?: RelayCloseReason): void {
         if (!this.#isStarted) return;
         this.#attempt += 1;
-        const ceiling = Math.min(
+        const delay = computeJitteredBackoff(
+            this.#attempt,
+            this.#timing.initialBackoffMs,
             this.#timing.maxBackoffMs,
-            this.#timing.initialBackoffMs * 2 ** Math.min(this.#attempt - 1, 16),
+            this.#random,
         );
-        const delay = Math.round(ceiling * (0.5 + this.#random() * 0.5));
         this.#lastFailure = cause;
         this.#transition('offline', cause, relayReason);
         this.#reconnectTimer = setTimeout(() => this.#connect(cause), delay);

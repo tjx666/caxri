@@ -13,7 +13,8 @@ const MAXIMUM_ABANDONED_NONCES = 8;
 
 interface PendingProbe {
     reject: (error: Error) => void;
-    resolve: () => void;
+    resolve: (rttMs: number) => void;
+    sentAt: number;
     timeout: ReturnType<typeof setTimeout>;
 }
 
@@ -21,11 +22,14 @@ interface PendingProbe {
  * Application heartbeat is paused in background; the Server may close the idle socket.
  */
 export class MobileHeartbeat {
+    readonly #now: () => number;
+    readonly #onProbeTimeout?: (source: 'heartbeat' | 'probe') => void;
+    readonly #onRtt?: (rttMs: number, source: 'heartbeat' | 'probe') => void;
     readonly #onTimeout: () => void;
     readonly #randomBytes: (size: number) => Uint8Array;
     readonly #send: (payload: MobileClientPayload) => void;
     #interval?: ReturnType<typeof setInterval>;
-    #pending?: { nonce: string; timeout: ReturnType<typeof setTimeout> };
+    #pending?: { nonce: string; sentAt: number; timeout: ReturnType<typeof setTimeout> };
     readonly #probes = new Map<string, PendingProbe>();
     /**
      * Unacknowledged nonces abandoned by background pauses or timed-out probes. A stalled Server or high-RTT Relay may
@@ -34,10 +38,16 @@ export class MobileHeartbeat {
     readonly #abandonedNonces = new Set<string>();
 
     constructor(input: {
+        now?: () => number;
+        onProbeTimeout?: (source: 'heartbeat' | 'probe') => void;
+        onRtt?: (rttMs: number, source: 'heartbeat' | 'probe') => void;
         onTimeout: () => void;
         randomBytes: (size: number) => Uint8Array;
         send: (payload: MobileClientPayload) => void;
     }) {
+        this.#now = input.now ?? Date.now;
+        this.#onProbeTimeout = input.onProbeTimeout;
+        this.#onRtt = input.onRtt;
         this.#onTimeout = input.onTimeout;
         this.#randomBytes = input.randomBytes;
         this.#send = input.send;
@@ -64,10 +74,11 @@ export class MobileHeartbeat {
             }
             const timeout = setTimeout(() => {
                 if (this.#pending?.nonce !== nonce) return;
+                this.#onProbeTimeout?.('heartbeat');
                 this.stop();
                 this.#onTimeout();
             }, HEARTBEAT_ACK_DEADLINE_MS);
-            this.#pending = { nonce, timeout };
+            this.#pending = { nonce, sentAt: this.#now(), timeout };
         }, HEARTBEAT_INTERVAL_MS);
     }
 
@@ -75,15 +86,17 @@ export class MobileHeartbeat {
      * Sends a lightweight one-shot heartbeat probe and waits for its acknowledgement without touching Server Core
      * domain queries or closing the connection on timeout.
      */
-    probe(timeoutMs: number): Promise<void> {
+    probe(timeoutMs: number): Promise<number> {
         const nonce = encodeHex(this.#randomBytes(16));
-        return new Promise<void>((resolve, reject) => {
+        const sentAt = this.#now();
+        return new Promise<number>((resolve, reject) => {
             const timeout = setTimeout(() => {
                 if (!this.#probes.delete(nonce)) return;
                 this.#rememberAbandoned(nonce);
+                this.#onProbeTimeout?.('probe');
                 reject(new Error('Caxri did not respond to the foreground probe.'));
             }, timeoutMs);
-            this.#probes.set(nonce, { reject, resolve, timeout });
+            this.#probes.set(nonce, { reject, resolve, sentAt, timeout });
             try {
                 this.#send({ type: 'heartbeat', nonce });
             } catch (error) {
@@ -97,17 +110,21 @@ export class MobileHeartbeat {
     acknowledge(nonce: string): void {
         const probe = this.#probes.get(nonce);
         if (probe) {
+            const rttMs = Math.max(0, Math.round(this.#now() - probe.sentAt));
             this.#probes.delete(nonce);
             clearTimeout(probe.timeout);
-            probe.resolve();
+            this.#onRtt?.(rttMs, 'probe');
+            probe.resolve(rttMs);
             return;
         }
         if (this.#abandonedNonces.delete(nonce)) return;
         if (!this.#pending) return;
         if (this.#pending.nonce !== nonce)
             throw new Error('Caxri returned an unexpected heartbeat nonce.');
+        const rttMs = Math.max(0, Math.round(this.#now() - this.#pending.sentAt));
         clearTimeout(this.#pending.timeout);
         this.#pending = undefined;
+        this.#onRtt?.(rttMs, 'heartbeat');
     }
 
     stop(): void {

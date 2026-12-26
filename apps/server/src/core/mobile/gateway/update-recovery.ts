@@ -191,6 +191,28 @@ export class MobileUpdateRecoveryExchange {
 }
 
 /**
+ * Begins an `update-recovery-v1` exchange for a gateway socket, recording invalid-frame diagnostics on failure.
+ */
+export function beginMobileUpdateRecovery(
+    raw: unknown,
+    localAddress: string | undefined,
+    port: number | undefined,
+    dependencies: Omit<MobileUpdateRecoveryDependencies, 'origin'> & {
+        diagnostics: MobileGatewayDiagnostics;
+    },
+): MobileUpdateRecoveryExchange {
+    try {
+        return MobileUpdateRecoveryExchange.begin(raw, {
+            ...dependencies,
+            origin: () => (localAddress && port ? `http://${localAddress}:${port}` : undefined),
+        });
+    } catch (error) {
+        dependencies.diagnostics.updateRecovery('invalid-frame');
+        throw error;
+    }
+}
+
+/**
  * Sends the single recovery answer and closes; the socket never becomes an application session.
  */
 export async function sendUpdateRecoveryAnswer(

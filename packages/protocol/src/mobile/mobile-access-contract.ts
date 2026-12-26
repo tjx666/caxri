@@ -5,7 +5,7 @@ import { z } from 'zod';
  * `mobile_gateway.relay_state` log event, so Settings can name the reason without free text, and never carries the
  * Relay address or any credential.
  */
-const mobileRelayFailureSchema = z.enum([
+export const mobileRelayFailureSchema = z.enum([
     'closed-by-relay',
     'heartbeat-timeout',
     'network-error',

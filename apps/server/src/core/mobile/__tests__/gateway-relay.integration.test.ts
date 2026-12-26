@@ -30,6 +30,7 @@ import WebSocket from 'ws';
 
 import { MobileGateway } from '../gateway';
 import { messageText } from '../gateway/socket-message';
+import { handleMobileSpeedTest } from '../relay';
 import {
     authorizeMethod,
     connectDevice,
@@ -185,6 +186,10 @@ describe('MobileGateway over a real Relay', () => {
             const write = vi.fn();
             const holder: { gateway?: MobileGateway } = {};
             const invoke = vi.fn<CommandAdapter['invoke']>((request, context) => {
+                if (request.method === 'mobile.connection.diagnostics')
+                    return holder.gateway!.connectionDiagnostics(context);
+                if (request.method === 'mobile.connection.speedTest')
+                    return handleMobileSpeedTest(request.params);
                 if (request.method === 'mobile.update.prepare') {
                     const bundle = {
                         md5: '0'.repeat(32),
@@ -270,6 +275,62 @@ describe('MobileGateway over a real Relay', () => {
                     url: 'https://github.com/tjx666/caxri/releases/download/v0.0.143/Caxri-Mobile-0.0.143-android-arm64.apk',
                 },
             });
+            const diagnostics = (await client.request({
+                protocolVersion: CAXRI_PROTOCOL_VERSION,
+                id: 'diagnostics',
+                method: 'mobile.connection.diagnostics',
+                params: {},
+            })) as {
+                ok: boolean;
+                result?: {
+                    route: string;
+                    serverBufferedBytes: number;
+                    handshake?: { handshakeMs: number; dialMs?: number };
+                    relay?: {
+                        configured: boolean;
+                        state: string;
+                        standbyReady: boolean;
+                        reconnectCount: number;
+                        pingRttMs?: number;
+                    };
+                };
+            };
+            expect(diagnostics).toMatchObject({
+                ok: true,
+                result: {
+                    route: 'relay',
+                    serverBufferedBytes: 0,
+                    handshake: { handshakeMs: expect.any(Number) as number },
+                    relay: {
+                        configured: true,
+                        state: 'online',
+                        standbyReady: expect.any(Boolean) as boolean,
+                        reconnectCount: 0,
+                    },
+                },
+            });
+            const speedDownload = (await client.request({
+                protocolVersion: CAXRI_PROTOCOL_VERSION,
+                id: 'speed-down',
+                method: 'mobile.connection.speedTest',
+                params: { mode: 'download', responseBytes: 1_024 },
+            })) as { ok: boolean; result?: { payload?: string; receivedBytes: number } };
+            expect(speedDownload).toMatchObject({
+                ok: true,
+                result: { receivedBytes: 0 },
+            });
+            expect(speedDownload.result?.payload?.length).toBe(1_024);
+            const speedUpload = (await client.request({
+                protocolVersion: CAXRI_PROTOCOL_VERSION,
+                id: 'speed-up',
+                method: 'mobile.connection.speedTest',
+                params: { mode: 'upload', payload: 'abcd' },
+            })) as { ok: boolean; result?: { receivedBytes: number; payload?: string } };
+            expect(speedUpload).toMatchObject({
+                ok: true,
+                result: { receivedBytes: 4 },
+            });
+            expect(speedUpload.result?.payload).toBeUndefined();
             expect(write).toHaveBeenCalledWith('info', 'mobile_gateway.connection_established', {
                 fields: expect.objectContaining({
                     deviceId: device.deviceId,

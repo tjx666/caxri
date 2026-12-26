@@ -48,12 +48,24 @@ export const openSocket = async (
 ): Promise<WebSocket> =>
     (await openGatewaySocket(gatewayRoutes({ addresses, port }), runtime)).socket;
 
+export interface MobileClientHandshakeTiming {
+    graceMs: number;
+    openMs: number;
+    relayReadyMs?: number;
+    handshakeMs: number;
+    endpoint?: string;
+}
+
 export interface EstablishedSession {
     connectionId: Uint8Array;
     deviceId: string;
+    endpoint?: string;
     generation: number;
+    handshakeTiming?: MobileClientHandshakeTiming;
     inbound: MobileReplayGuard;
     keys: MobileSessionKeys;
+    onBytesReceived?: (bytes: number) => void;
+    onBytesSent?: (bytes: number) => void;
     outbound: MobileFrameCounter;
     reader: SocketReader;
     /**
@@ -77,7 +89,7 @@ export const receiveSealed = async (
     if (!(frame instanceof Uint8Array)) throw new Error('Expected a binary sealed frame.');
     const { ciphertext, counter } = decodeSealedFrame(frame);
     session.inbound.assertAndAdvance(counter);
-    return openMobilePayloadWith(
+    const payload = await openMobilePayloadWith(
         session.runtime.frameCipher,
         session.keys.serverToClient,
         {
@@ -88,6 +100,8 @@ export const receiveSealed = async (
         },
         ciphertext,
     );
+    session.onBytesReceived?.(frame.byteLength);
+    return payload;
 };
 
 /**
@@ -121,6 +135,7 @@ export const sendSealed = (session: EstablishedSession, payload: unknown): Promi
     const sent = (async () => {
         const [frame] = await Promise.all([sealed, previous]);
         session.socket.send(frame);
+        session.onBytesSent?.(frame.byteLength);
     })();
     session.sendQueue = settled(sent);
     return sent;
@@ -206,10 +221,19 @@ export const establish = async (input: {
         });
         socket.send(JSON.stringify(confirmation));
         input.signal?.removeEventListener('abort', onAbort);
+        const handshakeTiming: MobileClientHandshakeTiming = {
+            graceMs,
+            openMs: opened.socketOpenMs ?? Math.max(0, Date.now() - startedAt),
+            ...(opened.relayReadyMs !== undefined && { relayReadyMs: opened.relayReadyMs }),
+            handshakeMs: Math.max(0, Date.now() - startedAt),
+            ...(opened.endpoint && { endpoint: opened.endpoint }),
+        };
         return {
             connectionId: transcript.connectionId,
             deviceId: challenge.deviceId,
+            ...(opened.endpoint && { endpoint: opened.endpoint }),
             generation: challenge.generation,
+            handshakeTiming,
             inbound: new MobileReplayGuard(),
             keys,
             outbound: new MobileFrameCounter(),

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import {
+    MOBILE_SPEED_TEST_MAX_BYTES,
+    mobileConnectionDiagnosticsResultSchema,
+    mobileConnectionSpeedTestParametersSchema,
+    mobileConnectionSpeedTestResultSchema,
+} from '../mobile-computer-contract.js';
 import { mobileSessionCreateResultSchema } from '../mobile-contract.js';
 
 describe('mobile Session creation result', () => {
@@ -36,6 +42,68 @@ describe('mobile Session creation result', () => {
                     code: 'TERMINAL_START_FAILED',
                     message: 'x'.repeat(257),
                 },
+            }).success,
+        ).toBe(false);
+    });
+});
+
+describe('mobile connection diagnostics and speed-test contracts', () => {
+    it('validates content-free diagnostics payloads and rejects unknown fields', () => {
+        const parsed = mobileConnectionDiagnosticsResultSchema.parse({
+            sampledAt: 1_700_000_000_000,
+            route: 'relay',
+            connectedAt: 1_699_999_990_000,
+            serverBufferedBytes: 128,
+            handshake: {
+                handshakeMs: 140,
+                dialMs: 0,
+                clientGraceMs: 300,
+                clientOpenMs: 280,
+                confirmWaitMs: 65,
+            },
+            relay: {
+                configured: true,
+                state: 'online',
+                pingRttMs: 42,
+                pingSampledAt: 1_700_000_000_000,
+                standbyReady: true,
+                connectedSince: 1_699_999_900_000,
+                reconnectCount: 2,
+            },
+        });
+        expect(parsed.relay?.pingRttMs).toBe(42);
+        expect(
+            mobileConnectionDiagnosticsResultSchema.safeParse({
+                ...parsed,
+                relayUrl: 'wss://relay.example.test',
+            }).success,
+        ).toBe(false);
+    });
+
+    it('bounds speed-test payloads to fit one sealed gateway frame', () => {
+        expect(
+            mobileConnectionSpeedTestParametersSchema.safeParse({
+                mode: 'upload',
+                payload: 'x'.repeat(MOBILE_SPEED_TEST_MAX_BYTES),
+            }).success,
+        ).toBe(true);
+        expect(
+            mobileConnectionSpeedTestParametersSchema.safeParse({
+                mode: 'upload',
+                payload: 'x'.repeat(MOBILE_SPEED_TEST_MAX_BYTES + 1),
+            }).success,
+        ).toBe(false);
+        expect(
+            mobileConnectionSpeedTestParametersSchema.safeParse({
+                mode: 'download',
+                responseBytes: MOBILE_SPEED_TEST_MAX_BYTES + 1,
+            }).success,
+        ).toBe(false);
+        expect(
+            mobileConnectionSpeedTestResultSchema.safeParse({
+                serverTime: 1_700_000_000_000,
+                receivedBytes: 0,
+                payload: 'x'.repeat(MOBILE_SPEED_TEST_MAX_BYTES + 1),
             }).success,
         ).toBe(false);
     });
