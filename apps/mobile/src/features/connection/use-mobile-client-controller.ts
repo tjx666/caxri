@@ -32,13 +32,19 @@ import {
     countWhileDialing,
     observeMobileConnectionTermination,
     retryAttemptAfterConnectionEnded,
+    shouldHedgeReadTimeout,
     terminationOutcome,
 } from './reconnect-lifecycle';
 import { recoverMobileUpdate } from './recover-mobile-update';
 import type { MobileRelayFailureKind } from './relay-failure';
 import { relayFailureKindOf } from './relay-failure';
 import { createMobileConnectionTelemetryStore, useConnectionLifecycleEffects } from './telemetry';
-import { useMobileReconnect, useMobileRecoveryActions } from './use-mobile-reconnect';
+import {
+    useManualRetry,
+    useMobileReconnect,
+    useMobileRecoveryActions,
+    useStoredCredentialLoad,
+} from './use-mobile-reconnect';
 import { useRoutePreference } from './use-route-preference';
 
 const emptyDirectAddresses: readonly string[] = [];
@@ -206,25 +212,16 @@ export const useMobileClientController = (): MobileClientContextValue => {
         [backOffAfterConnectionEnded, readCache, replaceConnection, setLastSeenAt, telemetry],
     );
 
-    useEffect(() => {
-        let isActive = true;
-        const loadCredential = async (): Promise<void> => {
-            const result = await loadMobileCredentialAtStart(expoMobileCredentialStore, readCache);
-            if (!isActive) return;
-            if (result.kind === 'storage-error') {
-                setStatus('storage-error');
-                return;
-            }
-            setCredential(result.credential);
-            setStatus(result.credential ? 'stale' : 'unpaired');
-        };
-        void loadCredential();
-        return () => {
-            isActive = false;
-            pairingAttempts.invalidate();
-            replaceConnection(null, 'unmounted');
-        };
-    }, [credentialLoadAttempt, pairingAttempts, readCache, replaceConnection]);
+    useStoredCredentialLoad({
+        attempt: credentialLoadAttempt,
+        loadCredential: loadMobileCredentialAtStart,
+        pairingAttempts,
+        readCache,
+        replaceConnection,
+        setCredential,
+        setStatus,
+        store: expoMobileCredentialStore,
+    });
 
     const dialingReconnects = useRef(0);
     const reconnect = useCallback(
@@ -417,11 +414,16 @@ export const useMobileClientController = (): MobileClientContextValue => {
         setStatus('unpaired');
     }, [pairingAttempts, readCache, replaceConnection, setLastSeenAt, telemetry]);
 
-    const retryConnection = useCallback((): void => {
-        if (!credential || status === 'version-mismatch') return;
-        setRetryAttempt(0);
-        setStatus('stale');
-    }, [credential, status]);
+    const retryConnection = useManualRetry({
+        credential,
+        currentConnection,
+        deferRestart,
+        restartConnection,
+        setRetryAttempt,
+        setRetryToken,
+        setStatus,
+        status,
+    });
     const retryCredentialLoad = useCallback((): void => {
         if (status !== 'storage-error') return;
         setStatus('booting');
@@ -464,6 +466,7 @@ export const useMobileClientController = (): MobileClientContextValue => {
                 ) {
                     deferredNetworkWake.current = true;
                 } else if (
+                    shouldHedgeReadTimeout(method) &&
                     error instanceof MobileGatewayTimeoutError &&
                     connection.current === current
                 ) {

@@ -81,7 +81,7 @@ export const connectionStatus: TranslatedNamespace<typeof source> = {
     'connectionStatus.relay.stateUnreachable': '不可达',
     'connectionStatus.relay.stateChecking': '检测中…',
     'connectionStatus.relay.version': '版本',
-    'connectionStatus.relay.splices': '活跃转发',
+    'connectionStatus.relay.splices': '连接 / 备用',
     'connectionStatus.relay.hostsPending': '在线电脑 / 等待中',
     'connectionStatus.relay.buffered': '中继缓冲',
     'connectionStatus.relay.uptime': '运行时长',
@@ -130,7 +130,7 @@ export const connectionStatus: TranslatedNamespace<typeof source> = {
     'connectionStatus.diag.offline.tip': '可点击“立即重连”，或在下方切换连接方式。',
     'connectionStatus.diag.relay-overloaded.title': '中继服务器负载偏高',
     'connectionStatus.diag.relay-overloaded.detail':
-        '活跃转发 ({{splices}}/{{maxSplices}})、排队请求或缓冲字节数偏高。',
+        '活跃连接 ({{connections}})、排队请求 ({{pending}}) 或缓冲字节数偏高。',
     'connectionStatus.diag.relay-overloaded.tip':
         '请稍后重试，或检查中继服务器的 CPU、内存和带宽。',
     'connectionStatus.diag.unstable-heartbeat.title': '近期频繁断连或心跳超时',

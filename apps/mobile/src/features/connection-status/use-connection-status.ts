@@ -122,6 +122,7 @@ const useSpeedTestController = (
             },
         })
             .catch((error: unknown) => {
+                if (speedAbort.current !== null && speedAbort.current !== controller) return;
                 if (controller.signal.aborted) {
                     setSpeedTest((current) => ({ ...current, phase: 'cancelled' }));
                     return;

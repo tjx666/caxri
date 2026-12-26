@@ -1,18 +1,6 @@
-import { relayPaths } from '@caxri/mobile-transport';
-import { z } from 'zod';
+import { relayHealthResponseSchema, relayPaths } from '@caxri/mobile-transport';
 
 const RELAY_HEALTH_TIMEOUT_MS = 5_000;
-
-const relayHealthPayloadSchema = z.object({
-    ok: z.boolean(),
-    version: z.string(),
-    hosts: z.number().int().nonnegative(),
-    splices: z.number().int().nonnegative(),
-    pending: z.number().int().nonnegative(),
-    maxSplices: z.number().int().positive(),
-    uptimeMs: z.number().nonnegative().optional(),
-    bufferedBytes: z.number().int().nonnegative().optional(),
-});
 
 type RelayHealthFailureReason =
     'http-error' | 'invalid-response' | 'invalid-url' | 'network' | 'timeout';
@@ -22,13 +10,14 @@ export type RelayHealthProbeResult =
           kind: 'ok';
           rttMs: number;
           sampledAt: number;
-          version: string;
+          protocolVersion: number;
           hosts: number;
-          splices: number;
-          pending: number;
-          maxSplices: number;
+          connections: number;
+          standbys: number;
+          pending?: number;
           uptimeMs?: number;
           bufferedBytes?: number;
+          maxBufferedBytes?: number;
       }
     | {
           kind: 'unreachable';
@@ -109,21 +98,24 @@ export async function probeRelayHealth(
         } catch {
             return { kind: 'unreachable', reason: 'invalid-response', sampledAt: now() };
         }
-        const parsed = relayHealthPayloadSchema.safeParse(json);
-        if (!parsed.success || !parsed.data.ok)
+        const parsed = relayHealthResponseSchema.safeParse(json);
+        if (!parsed.success || parsed.data.status !== 'ok')
             return { kind: 'unreachable', reason: 'invalid-response', sampledAt: now() };
         return {
             kind: 'ok',
             rttMs,
             sampledAt: now(),
-            version: parsed.data.version,
+            protocolVersion: parsed.data.protocolVersion,
             hosts: parsed.data.hosts,
-            splices: parsed.data.splices,
-            pending: parsed.data.pending,
-            maxSplices: parsed.data.maxSplices,
+            connections: parsed.data.connections,
+            standbys: parsed.data.standbys,
+            ...(parsed.data.pending !== undefined && { pending: parsed.data.pending }),
             ...(parsed.data.uptimeMs !== undefined && { uptimeMs: parsed.data.uptimeMs }),
             ...(parsed.data.bufferedBytes !== undefined && {
                 bufferedBytes: parsed.data.bufferedBytes,
+            }),
+            ...(parsed.data.maxBufferedBytes !== undefined && {
+                maxBufferedBytes: parsed.data.maxBufferedBytes,
             }),
         };
     } catch {

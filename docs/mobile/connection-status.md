@@ -26,8 +26,9 @@ While the screen is focused and the app is in the foreground:
   byte buckets (60), handshake timings, reconnect count, and lifecycle events (40). Traffic updates
   throttle notifications to 500 ms.
 - **Relay `/health` probe** (every 3 seconds, even while disconnected): fetches the Relay's public
-  `/health` endpoint (`uptimeMs`, `bufferedBytes`, `splices`, `maxSplices`, `hosts`, `pending`, and
-  `version`) directly from the phone and records Phone to Relay HTTP RTT.
+  `/health` endpoint (`status`, `protocolVersion`, `hosts`, `connections`, `standbys`, plus optional
+  `pending`, `uptimeMs`, `bufferedBytes`, and `maxBufferedBytes`) directly from the phone and
+  records Phone to Relay HTTP RTT.
 - **Server diagnostics** (`mobile.connection.diagnostics`, every 3 seconds while connected): reads
   active route (`lan` or `relay`), Server socket `bufferedAmount`, handshake breakdown, and Relay
   connector state (`standbyReady`, `pingRttMs`, `reconnectCount`). Polling triggers a cooldown-gated

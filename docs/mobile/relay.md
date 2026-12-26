@@ -171,8 +171,9 @@ connections are active or pending (and once per `CAXRI_RELAY_IDLE_SUMMARY_INTERV
 plus once on shutdown). Summaries carry `hosts`, `connections`, `standbys`, `pending`,
 `bufferedBytes`, and `rssMiB`, plus `window` and `total` counters including `standbyClosed`,
 `standbyReplaced`, and `clientAbandoned`. Logs never contain addresses, keys, tickets, or payload
-bytes; a host ID appears only as an 8-character prefix. `GET /health` and `HEAD /health` return the
-protocol version, `uptimeMs`, `bufferedBytes`, and current host, standby, and connection counts. On the Server, Mobile connection
+bytes; a host ID appears only as an 8-character prefix. `GET /health` and `HEAD /health` return `status`, `protocolVersion`, `uptimeMs`, `bufferedBytes`,
+`maxBufferedBytes`, `pending`, and current host, standby, and connection counts. On the Server,
+Mobile connection
 records carry a `route` of `lan` or `relay`, and the Relay connector records each state transition
 with a closed cause.
 

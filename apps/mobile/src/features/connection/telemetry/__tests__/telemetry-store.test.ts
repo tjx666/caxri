@@ -88,25 +88,34 @@ describe('createMobileConnectionTelemetryStore', () => {
         });
 
         clock = 9_000;
-        store.recordDisconnected('heartbeat-timeout');
+        store.recordReconnecting('network-reconnect');
         expect(store.getSnapshot()).toMatchObject({
             connectionStartedAt: null,
-            lastDisconnectedAt: 9_000,
             activeRoute: null,
             activeEndpoint: null,
         });
 
         clock = 10_000;
-        store.recordReconnecting('network-reconnect');
+        store.recordConnected({ route: 'relay', endpoint: 'relay.example.test' });
         clock = 11_000;
-        store.recordFailed('host-offline');
+        store.recordDisconnected('heartbeat-timeout');
+        expect(store.getSnapshot()).toMatchObject({
+            connectionStartedAt: null,
+            lastDisconnectedAt: 11_000,
+            activeRoute: null,
+            activeEndpoint: null,
+        });
+
         clock = 12_000;
+        store.recordFailed('host-offline');
+        clock = 13_000;
         store.recordConnected({ route: 'direct', endpoint: '192.168.1.2:4180' });
-        expect(store.getSnapshot().reconnectCount).toBe(1);
+        expect(store.getSnapshot().reconnectCount).toBe(2);
         expect(store.getSnapshot().events.map((event) => event.kind)).toEqual([
             'connected',
-            'disconnected',
             'reconnecting',
+            'connected',
+            'disconnected',
             'failed',
             'connected',
         ]);

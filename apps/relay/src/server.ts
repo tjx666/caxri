@@ -180,6 +180,8 @@ export class RelayServer {
                 protocolVersion: RELAY_PROTOCOL_VERSION,
                 uptimeMs: Math.max(0, this.#now() - this.#startedAt),
                 bufferedBytes: this.#bufferedBytes(),
+                maxBufferedBytes: this.#config.maxProcessBufferedBytes,
+                pending: this.#registry.pendingCount,
                 ...this.stats(),
             });
             response.writeHead(this.#closing ? 503 : 200, {

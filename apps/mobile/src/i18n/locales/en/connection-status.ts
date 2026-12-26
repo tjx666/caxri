@@ -77,7 +77,7 @@ export const connectionStatus = {
     'connectionStatus.relay.stateUnreachable': 'Unreachable',
     'connectionStatus.relay.stateChecking': 'Checking…',
     'connectionStatus.relay.version': 'Version',
-    'connectionStatus.relay.splices': 'Splices',
+    'connectionStatus.relay.splices': 'Connections / standbys',
     'connectionStatus.relay.hostsPending': 'Hosts / pending',
     'connectionStatus.relay.buffered': 'Relay buffer',
     'connectionStatus.relay.uptime': 'Relay uptime',
@@ -131,7 +131,7 @@ export const connectionStatus = {
         'Tap Reconnect now or switch your connection method below.',
     'connectionStatus.diag.relay-overloaded.title': 'Relay is under heavy load',
     'connectionStatus.diag.relay-overloaded.detail':
-        'Active splices ({{splices}}/{{maxSplices}}), pending handshakes, or relay buffers are high.',
+        'Active connections ({{connections}}), pending handshakes ({{pending}}), or Relay buffers are high.',
     'connectionStatus.diag.relay-overloaded.tip':
         'Try reconnecting later or check Relay CPU, memory, and bandwidth.',
     'connectionStatus.diag.unstable-heartbeat.title': 'Frequent disconnects or timeouts',

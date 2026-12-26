@@ -58,17 +58,17 @@ const RelayMetricsGrid = ({
             <KvCell
                 label={t('connectionStatus.relay.version')}
                 theme={theme}
-                value={ok ? ok.version : '--'}
+                value={ok ? `v${ok.protocolVersion}` : '--'}
             />
             <KvCell
                 label={t('connectionStatus.relay.splices')}
                 theme={theme}
-                value={ok ? `${ok.splices} / ${ok.maxSplices}` : '--'}
+                value={ok ? `${ok.connections} / ${ok.standbys}` : '--'}
             />
             <KvCell
                 label={t('connectionStatus.relay.hostsPending')}
                 theme={theme}
-                value={ok ? `${ok.hosts} / ${ok.pending}` : '--'}
+                value={ok ? `${ok.hosts} / ${ok.pending ?? 0}` : '--'}
             />
             <KvCell
                 label={t('connectionStatus.relay.buffered')}
@@ -192,7 +192,8 @@ export const RelayPathCard = ({
 }) => {
     const { t } = useTranslation();
     const phoneRelayRttMs = relayHealth?.kind === 'ok' ? relayHealth.rttMs : null;
-    const macRelayRttMs = diagnostics?.relay?.pingRttMs ?? null;
+    const macRelayRttMs =
+        diagnostics?.relay?.state === 'online' ? (diagnostics.relay.pingRttMs ?? null) : null;
 
     return (
         <Card testID="connection-relay-card" theme={theme}>

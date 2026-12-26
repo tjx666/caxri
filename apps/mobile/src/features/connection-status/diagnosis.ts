@@ -73,25 +73,23 @@ export function diagnoseConnection(input: DiagnoseConnectionInput): ConnectionDi
     if (!isConnected) {
         if (input.relayFailure === 'unauthorized')
             return makeDiagnosis('relay-unauthorized', 'error');
+        if (input.relayFailure === 'host-offline') return makeDiagnosis('host-offline', 'error');
         if (input.relayConfigured && input.relayHealth?.kind === 'unreachable')
             return makeDiagnosis('relay-unreachable', 'error');
-        if (
-            input.relayFailure === 'host-offline' ||
-            (relayOk && input.diagnostics?.relay?.state === 'offline')
-        )
+        if (relayOk && input.diagnostics?.relay?.state === 'offline')
             return makeDiagnosis('host-offline', 'error');
         return makeDiagnosis('offline', 'error');
     }
 
     if (
         relayOk &&
-        (relayOk.splices / Math.max(1, relayOk.maxSplices) >= 0.85 ||
-            (relayOk.bufferedBytes ?? 0) >= 4_194_304 ||
-            relayOk.pending >= 10)
+        ((relayOk.bufferedBytes ?? 0) >=
+            Math.min(4_194_304, Math.floor((relayOk.maxBufferedBytes ?? 67_108_864) * 0.5)) ||
+            (relayOk.pending ?? 0) >= 10)
     ) {
         return makeDiagnosis('relay-overloaded', 'warn', {
-            splices: relayOk.splices,
-            maxSplices: relayOk.maxSplices,
+            connections: relayOk.connections,
+            pending: relayOk.pending ?? 0,
         });
     }
 
@@ -108,10 +106,13 @@ export function diagnoseConnection(input: DiagnoseConnectionInput): ConnectionDi
 
     if (input.route === 'relay') {
         const phoneRtt = relayOk?.rttMs ?? null;
-        const macRtt = input.diagnostics?.relay?.pingRttMs ?? null;
+        const macRtt =
+            input.diagnostics?.relay?.state === 'online'
+                ? (input.diagnostics.relay.pingRttMs ?? null)
+                : null;
         if (phoneRtt !== null && phoneRtt >= 200 && (macRtt === null || phoneRtt >= macRtt * 1.5))
             return makeDiagnosis('phone-leg-slow', 'warn', { rttMs: Math.round(phoneRtt) });
-        if (macRtt !== null && macRtt >= 200 && (phoneRtt === null || macRtt >= phoneRtt * 1.5))
+        if (macRtt !== null && phoneRtt !== null && macRtt >= 200 && macRtt >= phoneRtt * 1.5)
             return makeDiagnosis('mac-leg-slow', 'warn', { rttMs: Math.round(macRtt) });
     }
 

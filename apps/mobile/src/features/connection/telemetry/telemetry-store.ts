@@ -240,6 +240,9 @@ export function createMobileConnectionTelemetryStore(
         },
         recordReconnecting: (reason) => {
             const at = now();
+            connectionStartedAt = null;
+            activeRoute = null;
+            activeEndpoint = null;
             appendCapped(
                 events,
                 {

@@ -14,18 +14,17 @@ describe('relay-health-probe', () => {
         expect(relayHealthUrl('ftp://relay.example.test')).toBeNull();
     });
 
-    it('parses both legacy /health and extended /health payloads with uptimeMs and bufferedBytes', async () => {
+    it('parses both minimal and extended /health payloads matching relayHealthResponseSchema', async () => {
         const fetchImpl = vi
             .fn<typeof fetch>()
             .mockResolvedValueOnce(
                 Response.json(
                     {
-                        ok: true,
-                        version: '1.0.0',
+                        status: 'ok',
+                        protocolVersion: 1,
                         hosts: 2,
-                        splices: 1,
-                        pending: 0,
-                        maxSplices: 64,
+                        connections: 1,
+                        standbys: 1,
                     },
                     { status: 200 },
                 ),
@@ -33,14 +32,15 @@ describe('relay-health-probe', () => {
             .mockResolvedValueOnce(
                 Response.json(
                     {
-                        ok: true,
-                        version: '1.1.0',
+                        status: 'ok',
+                        protocolVersion: 1,
                         hosts: 3,
-                        splices: 2,
+                        connections: 2,
+                        standbys: 1,
                         pending: 1,
-                        maxSplices: 64,
                         uptimeMs: 60_000,
                         bufferedBytes: 1_024,
+                        maxBufferedBytes: 67_108_864,
                     },
                     { status: 200 },
                 ),
@@ -51,19 +51,25 @@ describe('relay-health-probe', () => {
         const first = await probeRelayHealth('wss://relay.example.test', { fetchImpl, now });
         expect(first).toMatchObject({
             kind: 'ok',
-            version: '1.0.0',
+            protocolVersion: 1,
             hosts: 2,
-            splices: 1,
-            maxSplices: 64,
+            connections: 1,
+            standbys: 1,
         });
         expect(first.kind === 'ok' ? first.uptimeMs : undefined).toBeUndefined();
+        expect(first.kind === 'ok' ? first.pending : undefined).toBeUndefined();
 
         const second = await probeRelayHealth('wss://relay.example.test', { fetchImpl, now });
         expect(second).toMatchObject({
             kind: 'ok',
-            version: '1.1.0',
+            protocolVersion: 1,
+            hosts: 3,
+            connections: 2,
+            standbys: 1,
+            pending: 1,
             uptimeMs: 60_000,
             bufferedBytes: 1_024,
+            maxBufferedBytes: 67_108_864,
         });
         expect(fetchImpl).toHaveBeenCalledWith('https://relay.example.test/health', {
             method: 'GET',
@@ -72,7 +78,7 @@ describe('relay-health-probe', () => {
         });
     });
 
-    it('returns discriminated unreachable errors on HTTP failure, invalid payload, and timeout', async () => {
+    it('returns discriminated unreachable errors on HTTP failure, invalid payload, shutting-down, and timeout', async () => {
         const httpError = await probeRelayHealth('wss://relay.example.test', {
             fetchImpl: vi.fn<typeof fetch>().mockResolvedValue(new Response('no', { status: 503 })),
         });
@@ -84,6 +90,22 @@ describe('relay-health-probe', () => {
                 .mockResolvedValue(Response.json({ ok: false }, { status: 200 })),
         });
         expect(invalid).toMatchObject({ kind: 'unreachable', reason: 'invalid-response' });
+
+        const shuttingDown = await probeRelayHealth('wss://relay.example.test', {
+            fetchImpl: vi.fn<typeof fetch>().mockResolvedValue(
+                Response.json(
+                    {
+                        status: 'shutting-down',
+                        protocolVersion: 1,
+                        hosts: 0,
+                        connections: 0,
+                        standbys: 0,
+                    },
+                    { status: 200 },
+                ),
+            ),
+        });
+        expect(shuttingDown).toMatchObject({ kind: 'unreachable', reason: 'invalid-response' });
 
         vi.useFakeTimers();
         try {
