@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import process from 'node:process';
 
-import type { AppLocale, ServerEvent, SessionSignals } from '@caxri/protocol';
+import type { AppLocale, ServerEvent, SessionSignals, ThemeTokens } from '@caxri/protocol';
 import {
     CaxriError,
     isRendererErrorKind,
@@ -10,7 +10,7 @@ import {
 } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 import type { IpcMainEvent, IpcMainInvokeEvent, Rectangle } from 'electron';
-import { app, BrowserWindow, ipcMain, screen } from 'electron';
+import { app, BrowserWindow, ipcMain, nativeTheme, screen } from 'electron';
 
 import type { BrowserAuthHudState } from '../../shared/browser-auth-hud';
 import { BROWSER_AUTH_HUD_CHANNELS } from '../../shared/browser-auth-hud';
@@ -35,6 +35,7 @@ interface BrowserAuthHudControllerOptions {
     isPackaged: boolean;
     isSessionShown: (sessionId: string) => boolean;
     loadLanguage: () => Promise<AppLocale | null>;
+    loadTheme: () => Promise<ThemeTokens>;
     logger: () => StructuredLogger | undefined;
     rendererUrl?: string;
 }
@@ -90,6 +91,11 @@ export function createBrowserAuthHudController(
         }
     };
 
+    const handleGetTheme = (event: IpcMainInvokeEvent): Promise<ThemeTokens> => {
+        assertTrustedSender(event.sender);
+        return options.loadTheme();
+    };
+
     const handleRendererError = (event: IpcMainEvent, rawKind: unknown): void => {
         if (!window || window.isDestroyed() || event.sender !== window.webContents) return;
         if (!isRendererErrorKind(rawKind)) return;
@@ -109,6 +115,7 @@ export function createBrowserAuthHudController(
         isIpcInstalled = true;
         ipcMain.handle(BROWSER_AUTH_HUD_CHANNELS.getState, handleGetState);
         ipcMain.handle(BROWSER_AUTH_HUD_CHANNELS.language, handleGetLanguage);
+        ipcMain.handle(BROWSER_AUTH_HUD_CHANNELS.theme, handleGetTheme);
         ipcMain.on(RENDERER_ERROR_CHANNELS.browserAuthHud, handleRendererError);
     };
 
@@ -117,6 +124,7 @@ export function createBrowserAuthHudController(
         isIpcInstalled = false;
         ipcMain.removeHandler(BROWSER_AUTH_HUD_CHANNELS.getState);
         ipcMain.removeHandler(BROWSER_AUTH_HUD_CHANNELS.language);
+        ipcMain.removeHandler(BROWSER_AUTH_HUD_CHANNELS.theme);
         ipcMain.removeListener(RENDERER_ERROR_CHANNELS.browserAuthHud, handleRendererError);
     };
 
@@ -393,6 +401,26 @@ export function createBrowserAuthHudController(
             target.webContents.send(BROWSER_AUTH_HUD_CHANNELS.languageChanged, locale);
     };
 
+    const pushTheme = async (): Promise<void> => {
+        const target = window;
+        if (isDisposed || !target || !isWindowReady || target.isDestroyed()) return;
+        let theme: ThemeTokens;
+        try {
+            theme = await options.loadTheme();
+        } catch {
+            // Keep the current theme if the Server is temporarily unreachable.
+            return;
+        }
+        if (isLiveWindow(target))
+            target.webContents.send(BROWSER_AUTH_HUD_CHANNELS.themeChanged, theme);
+    };
+
+    const handleSystemThemeUpdated = (): void => {
+        void pushTheme();
+    };
+
+    nativeTheme.on('updated', handleSystemThemeUpdated);
+
     return {
         dispose: () => {
             isDisposed = true;
@@ -402,6 +430,7 @@ export function createBrowserAuthHudController(
             stopCursorTimer();
             app.removeListener('browser-window-focus', handleWindowFocus);
             app.removeListener('browser-window-blur', handleWindowBlur);
+            nativeTheme.removeListener('updated', handleSystemThemeUpdated);
             removeIpc();
             if (window && !window.isDestroyed()) window.destroy();
             window = undefined;
@@ -417,7 +446,12 @@ export function createBrowserAuthHudController(
                 sync();
                 return;
             }
-            if (event.event === 'settings.changed') void pushLanguage();
+            if (event.event === 'settings.changed') {
+                void pushLanguage();
+                void pushTheme();
+                return;
+            }
+            if (event.event === 'theme.changed') void pushTheme();
         },
     };
 }

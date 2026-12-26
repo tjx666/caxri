@@ -484,7 +484,8 @@ export function installWorkbenchIpc(options: WorkbenchIpcOptions): void {
         });
     });
     ipcMain.on('caxri:renderer-events-ready', (event, environmentId: unknown) => {
-        const role = assertSender(event.sender);
+        const role = senderRole(event.sender);
+        if (!role) return;
         if (environmentId !== undefined && environmentId !== null) {
             try {
                 environmentRoute(event.sender, role, environmentId)?.onEventsReady();

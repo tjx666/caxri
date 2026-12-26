@@ -101,6 +101,8 @@ const globalStylesheets = [
     'styles.css',
     'markdown-preview.css',
     'process-explorer.css',
+    'performance-monitor.css',
+    'browser-auth-hud.css',
 ];
 /**
  * Bare form-control element selectors Tailwind preflight owns inside `@layer base`.

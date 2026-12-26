@@ -6,7 +6,10 @@ const probes = vi.hoisted(() => ({
     detectUnsignedOrAdHoc: vi.fn(() => Promise.resolve(true)),
     isAlerterAvailable: vi.fn(() => Promise.resolve(true)),
 }));
-vi.mock('electron', () => ({ Notification: class {} }));
+vi.mock('electron', () => ({
+    nativeTheme: { shouldUseDarkColors: true },
+    Notification: class {},
+}));
 /**
  * The menu bar binds Electron's `app` and `BrowserWindow`, which this suite does not exercise.
  */

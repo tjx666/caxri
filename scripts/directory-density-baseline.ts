@@ -74,7 +74,7 @@ export const DIRECTORY_DENSITY_OWNERS: readonly DirectoryDensityOwner[] = [
     { cap: 38, directory: 'apps/desktop/src/renderer/src/features/preview' },
     { cap: 74, directory: 'apps/desktop/src/renderer/src/features/primary-sidebar' },
     { cap: 24, directory: 'apps/desktop/src/renderer/src/features/primary-sidebar/hooks' },
-    { cap: 13, directory: 'apps/desktop/src/renderer/src/features/process-explorer' },
+    { cap: 12, directory: 'apps/desktop/src/renderer/src/features/process-explorer' },
     { cap: 46, directory: 'apps/desktop/src/renderer/src/features/session' },
     { cap: 80, directory: 'apps/desktop/src/renderer/src/features/settings' },
     { cap: 23, directory: 'apps/desktop/src/renderer/src/features/ssh-host' },

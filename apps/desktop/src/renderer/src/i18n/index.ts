@@ -1,4 +1,5 @@
 export { I18nProvider } from './i18n-provider';
+export { windowLocaleFromSearch } from './locale';
 export { applyLanguagePreference, useLocaleStore } from './locale-store';
 export type { TranslationKey } from './resources';
 export { isTranslationKey } from './resources';

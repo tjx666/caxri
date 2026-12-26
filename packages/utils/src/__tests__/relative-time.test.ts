@@ -47,6 +47,13 @@ describe('relativeTime', () => {
         expect(relativeTime(NOW - 8 * 60_000, NOW, 'narrow')).toBe('8m ago');
     });
 
+    it('formats other locales without letting cached formatters leak across locales', () => {
+        expect(relativeTime(NOW - 8 * 60_000, NOW, 'long', 'zh-CN')).toBe('8分钟前');
+        expect(relativeTime(NOW - 8 * 60_000, NOW, 'long', 'en')).toBe('8 minutes ago');
+        expect(relativeTime(NOW - 8 * 60_000, NOW, 'narrow', 'zh-CN')).toBe('8分钟前');
+        expect(relativeTime(NOW - 8 * 60_000, NOW, 'narrow', 'en')).toBe('8m ago');
+    });
+
     it('loads and formats when Intl.RelativeTimeFormat is unavailable', async () => {
         vi.resetModules();
         vi.stubGlobal('Intl', { ...Intl, RelativeTimeFormat: undefined });

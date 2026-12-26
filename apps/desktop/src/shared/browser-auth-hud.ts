@@ -1,4 +1,9 @@
-import type { AppLocale, RendererErrorKind, SessionBrowserAuthKind } from '@caxri/protocol';
+import type {
+    AppLocale,
+    RendererErrorKind,
+    SessionBrowserAuthKind,
+    ThemeTokens,
+} from '@caxri/protocol';
 
 export const BROWSER_AUTH_HUD_LAYOUT = {
     cardWidth: 528,
@@ -17,6 +22,8 @@ export const BROWSER_AUTH_HUD_CHANNELS = {
     stateChanged: 'caxri:browser-auth-hud:state-changed',
     language: 'caxri:browser-auth-hud:language',
     languageChanged: 'caxri:browser-auth-hud:language-changed',
+    theme: 'caxri:browser-auth-hud:theme',
+    themeChanged: 'caxri:browser-auth-hud:theme-changed',
 } as const;
 
 export interface BrowserAuthHudCard {
@@ -44,4 +51,6 @@ export interface BrowserAuthHudBridge {
     onStateChanged(listener: (state: BrowserAuthHudState) => void): () => void;
     language(): Promise<AppLocale | null>;
     onLanguageChanged(listener: (locale: AppLocale | null) => void): () => void;
+    theme(): Promise<ThemeTokens>;
+    onThemeChanged(listener: (theme: ThemeTokens) => void): () => void;
 }

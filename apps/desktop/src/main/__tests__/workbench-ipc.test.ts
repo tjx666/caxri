@@ -79,7 +79,7 @@ describe('workbench IPC sender boundary', () => {
     it('accepts the Renderer event-readiness signal only from the trusted workbench', () => {
         const ready = electronMock.listeners.get('caxri:renderer-events-ready')!;
 
-        expect(() => ready({ sender: {} })).toThrow('Untrusted IPC sender');
+        expect(() => ready({ sender: {} })).not.toThrow();
         expect(onEventsReady).not.toHaveBeenCalled();
         ready({ sender: renderer });
         expect(onEventsReady).toHaveBeenCalledOnce();
