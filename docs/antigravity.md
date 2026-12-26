@@ -205,7 +205,13 @@ names an older release, which has no ACP server to answer it.
   rejects a model switch on an idle process with `Unknown model ID` (excluding internal
   `MODEL_PLACEHOLDER_*` enums), Caxri recycles the idle `agy acp` process once and retries the
   switch. If `session/new` or `session/load` opens with no models at all, Caxri recycles the idle
-  process once before failing startup as `handshake_failed`.
+  process once before failing startup as `handshake_failed`. If the opening
+  `available_commands_update` arrives without `/compact` (which happens when `FetchAvailableModels`
+  hits a transient `EOF` during startup and recovers on retry, leaving the process command registry
+  degraded), Caxri waits up to 1 s for opening commands and recycles the idle process at most once;
+  if `/compact` stays omitted (for example when account policy disables it), the Chat still opens
+  `ready`. Each idle recycle logs `agent_chat.process_recycled` with `reason` (`empty_models`,
+  `missing_compact`, or `stale_model`).
 - `/logout` is withheld from `available_commands_update` so a Chat command cannot wipe the shared
   machine-wide login. `/goal` is marked as Antigravity's native goal command (`goal: true`) only
   when `agy acp` advertises a single unambiguous built-in `goal` command. Starting `/goal

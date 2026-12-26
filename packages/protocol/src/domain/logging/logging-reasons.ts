@@ -121,3 +121,10 @@ export type PromptAnswerOutcome = 'current' | 'failed' | 'stale' | 'superseded';
  */
 export type PromptStopReason =
     'cancelled' | 'end_turn' | 'max_tokens' | 'max_turn_requests' | 'none' | 'other' | 'refusal';
+
+/**
+ * Closed reason set for `agent_chat.process_recycled`: `empty_models` (the opening `session/new` or `session/load`
+ * result reported no models), `missing_compact` (Antigravity's opening `available_commands_update` omitted `/compact`),
+ * or `stale_model` (`session/set_config_option` rejected a model switch with `Unknown model ID`).
+ */
+export type ProcessRecycleReason = 'empty_models' | 'missing_compact' | 'stale_model';

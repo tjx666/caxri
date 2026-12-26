@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 type EmitUpdate = (payload: Record<string, unknown>, isRecorded?: boolean) => void;
 
-export const FAKE_ANTIGRAVITY_COMMANDS = [
+const FAKE_ANTIGRAVITY_COMMANDS = [
     { name: 'logout', description: 'Sign out of Antigravity', input: null },
     { name: 'compact', description: 'Compact conversation', input: null },
     {
@@ -46,6 +46,17 @@ export function maybeRejectStaleModelOnce(configId: unknown, value: string): voi
         error.data = { details: `Unknown model ID: ${value}` };
         throw error;
     }
+}
+
+export function openingAntigravityCommands() {
+    if (process.env.FAKE_ANTIGRAVITY_OMIT_COMPACT_ALWAYS === '1')
+        return FAKE_ANTIGRAVITY_COMMANDS.filter((command) => command.name !== 'compact');
+    const omitFlagPath = process.env.FAKE_ANTIGRAVITY_OMIT_COMPACT_ONCE_FILE;
+    if (omitFlagPath && !fs.existsSync(omitFlagPath)) {
+        fs.writeFileSync(omitFlagPath, 'omitted-once');
+        return FAKE_ANTIGRAVITY_COMMANDS.filter((command) => command.name !== 'compact');
+    }
+    return FAKE_ANTIGRAVITY_COMMANDS;
 }
 
 export function shouldReturnEmptyModelsOnce(): boolean {

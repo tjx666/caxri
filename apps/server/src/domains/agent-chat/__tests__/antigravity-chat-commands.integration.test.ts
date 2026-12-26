@@ -279,4 +279,101 @@ describe('Antigravity ACP commands, in-band errors, and stale model recovery', (
             resetsAt,
         });
     });
+
+    it('recycles once on session/new when opening commands omit /compact and logs the recycle', async () => {
+        const flagDirectory = mkdtempSync(join(tmpdir(), 'caxri-agy-missing-compact-new-'));
+        try {
+            vi.stubEnv(
+                'FAKE_ANTIGRAVITY_OMIT_COMPACT_ONCE_FILE',
+                join(flagDirectory, 'omit-compact-once'),
+            );
+            const { logWrite, sessionOpens, until } = await fixture({ provider: 'antigravity' });
+            const ready = await until(
+                (snapshot) =>
+                    snapshot.status === 'ready' &&
+                    Boolean(snapshot.commands?.some((command) => command.name === 'compact')),
+            );
+            expect(ready.commands?.some((command) => command.name === 'compact')).toBe(true);
+            expect((await sessionOpens()).map((open) => open.method)).toEqual([
+                'session/new',
+                'session/new',
+            ]);
+            const recycleCalls = logWrite.mock.calls.filter(
+                ([level, event]) => level === 'warn' && event === 'agent_chat.process_recycled',
+            );
+            expect(recycleCalls).toHaveLength(1);
+            expect(recycleCalls[0]?.[2]?.fields).toMatchObject({
+                provider: 'antigravity',
+                reason: 'missing_compact',
+                commandCount: 1,
+            });
+        } finally {
+            rmSync(flagDirectory, { recursive: true, force: true });
+        }
+    });
+
+    it('recycles once on session/load when opening commands omit /compact while preserving model and effort', async () => {
+        const flagDirectory = mkdtempSync(join(tmpdir(), 'caxri-agy-missing-compact-load-'));
+        try {
+            const { logWrite, service, sessionOpens, terminal, until } = await fixture({
+                provider: 'antigravity',
+            });
+            await until((snapshot) => snapshot.status === 'ready');
+            await service.configure(terminal.id, { model: 'gemini-fake-pro', effort: 'low' });
+            await until(
+                (snapshot) => snapshot.model === 'gemini-fake-pro' && snapshot.effort === 'low',
+            );
+            await service.send(terminal.id, { text: 'bind conversation' });
+            await until(
+                (snapshot) =>
+                    snapshot.turns.length === 1 && snapshot.turns[0].status === 'completed',
+            );
+
+            vi.stubEnv(
+                'FAKE_ANTIGRAVITY_OMIT_COMPACT_ONCE_FILE',
+                join(flagDirectory, 'omit-compact-once'),
+            );
+            await service.restart(terminal.id);
+            const recovered = await until(
+                (snapshot) =>
+                    snapshot.status === 'ready' &&
+                    snapshot.model === 'gemini-fake-pro' &&
+                    snapshot.effort === 'low' &&
+                    Boolean(snapshot.commands?.some((command) => command.name === 'compact')),
+            );
+            expect(recovered.model).toBe('gemini-fake-pro');
+            expect(recovered.effort).toBe('low');
+            expect((await sessionOpens()).map((open) => open.method)).toEqual([
+                'session/new',
+                'session/load',
+                'session/load',
+            ]);
+            const recycleCalls = logWrite.mock.calls.filter(
+                ([level, event]) => level === 'warn' && event === 'agent_chat.process_recycled',
+            );
+            expect(recycleCalls).toHaveLength(1);
+            expect(recycleCalls[0]?.[2]?.fields).toMatchObject({
+                provider: 'antigravity',
+                reason: 'missing_compact',
+                commandCount: 1,
+            });
+        } finally {
+            rmSync(flagDirectory, { recursive: true, force: true });
+        }
+    });
+
+    it('opens ready after one recycle when /compact stays omitted', async () => {
+        vi.stubEnv('FAKE_ANTIGRAVITY_OMIT_COMPACT_ALWAYS', '1');
+        const { logWrite, sessionOpens, until } = await fixture({ provider: 'antigravity' });
+        const ready = await until((snapshot) => snapshot.status === 'ready');
+        expect(ready.commands?.some((command) => command.name === 'compact')).toBe(false);
+        expect((await sessionOpens()).map((open) => open.method)).toEqual([
+            'session/new',
+            'session/new',
+        ]);
+        const recycleCalls = logWrite.mock.calls.filter(
+            ([level, event]) => level === 'warn' && event === 'agent_chat.process_recycled',
+        );
+        expect(recycleCalls).toHaveLength(1);
+    });
 });

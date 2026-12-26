@@ -22,6 +22,7 @@ import type { AgentChatExit, ChatLifecycleEvent, ChatProcessEnd } from '../../ch
 import { chatTextDigest } from '../../chat-turn-answer';
 import { withCacheRewriteEstimate } from '../../chat-usage';
 import type { AcpDialect } from './dialect';
+import type { AcpToolCall } from './items';
 
 /**
  * The pure pieces of an ACP turn: the content blocks a `session/prompt` carries, and the projection items and
@@ -110,16 +111,28 @@ export function userMessageItem(
 }
 
 /**
- * The proposed-plan reply a plan-mode tool call's plan shows as, which `agentChat.implementPlan` builds from.
+ * Returns the upsert operation for a proposed-plan reply when a completed plan-mode tool call carries one, which
+ * `agentChat.implementPlan` builds from.
  */
-export function proposedPlanItem(callId: string, turnId: string, plan: string): AgentChatItem {
+export function proposedPlanOperation(
+    dialect: Pick<AcpDialect, 'proposedPlan'>,
+    snapshot: Pick<AgentChatSnapshot, 'planMode'>,
+    turnId: string | undefined,
+    call: AcpToolCall,
+): AgentChatPatchOperation | undefined {
+    if (!turnId || call.status !== 'completed' || snapshot.planMode !== true) return undefined;
+    const plan = dialect.proposedPlan?.(call);
+    if (!plan) return undefined;
     return {
-        id: clip(`${callId}:plan`, 200),
-        turnId,
-        type: 'agentMessage',
-        text: clip(plan, MAX_AGENT_CHAT_TEXT_LENGTH),
-        streaming: false,
-        proposedPlan: true,
+        op: 'upsertItem',
+        item: {
+            id: clip(`${call.id}:plan`, 200),
+            turnId,
+            type: 'agentMessage',
+            text: clip(plan, MAX_AGENT_CHAT_TEXT_LENGTH),
+            streaming: false,
+            proposedPlan: true,
+        },
     };
 }
 

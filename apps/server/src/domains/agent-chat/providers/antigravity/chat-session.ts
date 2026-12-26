@@ -1,4 +1,5 @@
 import type {
+    AgentChatCommand,
     AgentChatMessageInput,
     AgentChatModelChange,
     AgentChatPermission,
@@ -35,36 +36,30 @@ import type { AcpActiveTurn } from '../acp/dialect';
 import type { AcpToolCall } from '../acp/items';
 import { AcpChatSession, TURN_REQUEST_TIMEOUT_MS } from '../acp/session';
 import { refinedUsageLimitOperations } from '../acp/turn-operations';
+import { createAntigravityDialect } from './dialect';
 import {
-    antigravityCommands,
     antigravityConfigState,
-    antigravityInBandError,
     antigravityMode,
     antigravityModels,
     antigravityPermission,
-    antigravityProposedPlan,
     antigravitySystemPromptMeta,
     antigravityUsage,
-    antigravityUsageLimitError,
     extractAntigravityModelEfforts,
-    isAntigravityNoOpCompaction,
     isAntigravityUnknownModelIdError,
 } from './items';
+import {
+    ANTIGRAVITY_OPENING_COMMANDS_WAIT_MS,
+    AntigravityOpeningCommands,
+    hasCompactCommand,
+} from './opening-commands';
 import {
     antigravityFallbackModel,
     AntigravityPlanLimits,
     antigravityUsageLimit,
 } from './plan-limits';
-import { antigravityQuestions, mapAntigravityQuestion } from './questions';
-import { annotateAntigravityReplayImages } from './replay-images';
+import { mapAntigravityQuestion } from './questions';
 import { readAntigravityStandingPlanLimits } from './standing-plan-limits';
 import { AntigravityTasks, resolveAntigravityBrainDirectory } from './tasks';
-import {
-    antigravityToolCallPlan,
-    antigravityToolPresentation,
-    isAntigravityBackgroundTaskCall,
-    isAntigravityChildToolCallId,
-} from './tools';
 
 /**
  * One live `agy acp` process: standard ACP with the model and its thinking level as config options, and session modes
@@ -106,6 +101,14 @@ class AntigravityChatSession extends AcpChatSession {
     private hasRetriedEmptyModels = false;
 
     /**
+     * Bounds automatic recovery when opening commands omit `/compact` (degraded startup after a transient model fetch
+     * failure) to one idle recycle per session, since account policy can also disable `/compact`.
+     */
+    private hasRetriedMissingCompact = false;
+
+    private readonly openingCommands = new AntigravityOpeningCommands();
+
+    /**
      * Tracks whether the most recent `session/new` or `session/load` result reported a model or model list, avoiding
      * false negatives from a persisted `snapshot.model` when a resumed or restarted Chat opens empty.
      */
@@ -118,56 +121,7 @@ class AntigravityChatSession extends AcpChatSession {
     private modelEfforts: ReadonlyMap<string, readonly string[]> | undefined;
 
     constructor(options: AgentChatSessionHost) {
-        super(
-            options,
-            {
-                provider: 'antigravity',
-                label: 'Antigravity',
-                presentation: antigravityToolPresentation,
-                questions: antigravityQuestions,
-                // Without it, `agy` never sends its `ask_question` questions (agy 1.5.16), and the turn ends unanswered.
-                clientCapabilities: { elicitation: { form: {} } },
-                configState: antigravityConfigState,
-                // `agy acp` replays no turn ends, so every replayed turn finished.
-                settledReplayTurns: 'completed',
-                images: true,
-                // A superseding `session/prompt` is sent at once and carries on as the running turn, never queued.
-                exactTurnSteer: true,
-                proposedPlan: antigravityProposedPlan,
-                usageLimitError: (message) => antigravityUsageLimitError(message),
-                // A command `agy` started as a daemon (`IsDaemon`) or explicitly moved into its background task
-                // manager runs asynchronously; a foreground one is still the turn's work.
-                shouldHoldTurn: (call) =>
-                    call.kind === 'execute' &&
-                    call.rawInput.IsDaemon !== true &&
-                    !isAntigravityBackgroundTaskCall(call),
-                // `agy acp` opened full model access to third-party ACP clients in 1.5.1 (1.5.0 allowlisted editors).
-                minimumVersion: '1.5.1',
-                // `agy` runs `/goal <objective>` natively for that single prompt turn without ACP goal events.
-                nativeGoal: true,
-                commands: antigravityCommands,
-                // `agy` 1.5.21+ relays child subagent/workflow tool calls onto the root ACP stream; drop them here
-                // since `AntigravityTasks` projects child work separately.
-                shouldIgnoreToolCallId: isAntigravityChildToolCallId,
-                // `agy acp` updates checklists via `update_steps` tool calls instead of ACP `plan` updates.
-                toolCallPlan: antigravityToolCallPlan,
-                // `agy` emits a pre-compaction `usage_update` during `/compact`; suppress and clear it on finish,
-                // unless `agy` reported "Nothing to compact".
-                compactionUsageIsStale: true,
-                isNoOpCompaction: isAntigravityNoOpCompaction,
-                // `agy acp` frames some fatal turn errors as `\n⚠ <error>\n` chunks with `end_turn`.
-                inBandTurnError: antigravityInBandError,
-                // `agy acp`'s `session/load` replays only text chunks for user messages; restore image placeholders
-                // from the conversation database so `[Image #N]` pills and thumbnails resolve via `agentChat.readImage`.
-                annotateReplay: (operations, sessionId) =>
-                    annotateAntigravityReplayImages(
-                        options.agentEnvironment,
-                        sessionId,
-                        operations,
-                    ),
-            },
-            options.agentSessionId,
-        );
+        super(options, createAntigravityDialect(options.agentEnvironment), options.agentSessionId);
         this.planLimits = new AntigravityPlanLimits(
             () =>
                 readAntigravityUsage({
@@ -221,6 +175,10 @@ class AntigravityChatSession extends AcpChatSession {
                 isAntigravityUnknownModelIdError(detail, value)
             ) {
                 this.hasRecycledForStaleModel = true;
+                this.options.onProcessRecycled?.({
+                    provider: 'antigravity',
+                    reason: 'stale_model',
+                });
                 await this.recycleIdleProcess();
                 try {
                     result = await send();
@@ -338,6 +296,10 @@ class AntigravityChatSession extends AcpChatSession {
         if (!this.openedHasModels) {
             if (!this.hasRetriedEmptyModels && !this.activeTurn) {
                 this.hasRetriedEmptyModels = true;
+                this.options.onProcessRecycled?.({
+                    provider: 'antigravity',
+                    reason: 'empty_models',
+                });
                 await this.recycleIdleProcess();
                 return;
             }
@@ -350,6 +312,23 @@ class AntigravityChatSession extends AcpChatSession {
             ...(this.launchedPermission && { permissionMode: this.launchedPermission }),
             planMode: this.launchedPlanMode,
         });
+        const commands = await this.openingCommands.wait(ANTIGRAVITY_OPENING_COMMANDS_WAIT_MS);
+        if (!this.isOpen) return;
+        if (
+            commands !== undefined &&
+            !this.activeTurn &&
+            !this.hasRetriedMissingCompact &&
+            !hasCompactCommand(commands)
+        ) {
+            this.hasRetriedMissingCompact = true;
+            this.options.onProcessRecycled?.({
+                provider: 'antigravity',
+                reason: 'missing_compact',
+                commandCount: commands.length,
+            });
+            await this.recycleIdleProcess();
+            return;
+        }
         this.tasks.start(this.requireSessionId(), outcome === 'resumed');
     }
 
@@ -371,7 +350,16 @@ class AntigravityChatSession extends AcpChatSession {
         return this.tasks.onTurnFinished(turnId, status);
     }
 
+    protected override onOpening(): void {
+        this.openingCommands.reset();
+    }
+
+    protected override onCommands(commands: readonly AgentChatCommand[]): void {
+        this.openingCommands.observe(commands);
+    }
+
     protected onSessionEnded(): void {
+        this.openingCommands.close();
         this.tasks.close();
     }
 
