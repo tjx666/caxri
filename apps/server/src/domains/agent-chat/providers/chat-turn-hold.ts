@@ -1,4 +1,10 @@
-import type { PromptAnswerOutcome, PromptStopReason, TurnHoldReleaseReason } from '@caxri/protocol';
+import type {
+    AgentProvider,
+    ProcessRecycleReason,
+    PromptAnswerOutcome,
+    PromptStopReason,
+    TurnHoldReleaseReason,
+} from '@caxri/protocol';
 
 /**
  * A held turn's transition, content-free: a provider holds a turn's end open while a foreground command still runs
@@ -23,9 +29,20 @@ interface ChatPromptAnsweredEvent {
 }
 
 /**
+ * An idle provider child process recycle event, content-free. `commandCount` is set only when opening slash commands
+ * triggered the recycle.
+ */
+interface ChatProcessRecycledEvent {
+    provider: AgentProvider;
+    reason: ProcessRecycleReason;
+    commandCount?: number;
+}
+
+/**
  * The host callbacks a turn-holding or prompt-steering provider reports through; `AgentChatSessionHost` extends it.
  */
 export interface ChatTurnHoldHost {
     onTurnHold?(event: ChatTurnHoldEvent): void;
     onPromptAnswered?(event: ChatPromptAnsweredEvent): void;
+    onProcessRecycled?(event: ChatProcessRecycledEvent): void;
 }

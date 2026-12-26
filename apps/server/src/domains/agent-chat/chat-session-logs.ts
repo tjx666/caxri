@@ -32,6 +32,7 @@ export function chatSessionLogCallbacks(
     AgentChatSessionHost,
     | 'onDeliveryChecked'
     | 'onForkReleaseFailed'
+    | 'onProcessRecycled'
     | 'onProtocolRejected'
     | 'onPromptAnswered'
     | 'onProviderNotice'
@@ -39,6 +40,10 @@ export function chatSessionLogCallbacks(
     | 'onTurnHold'
 > {
     return {
+        onProcessRecycled: (event) =>
+            logger.write('warn', logEventCatalog.agentChat.processRecycled, {
+                fields: { terminalId, ...event },
+            }),
         onPromptAnswered: (event) =>
             logger.write('info', logEventCatalog.agentChat.promptAnswered, {
                 fields: { terminalId, ...event },

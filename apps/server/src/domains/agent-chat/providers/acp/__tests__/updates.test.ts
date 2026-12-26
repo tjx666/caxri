@@ -1,5 +1,5 @@
-import type { AgentChatPatchOperation } from '@caxri/protocol';
-import { describe, expect, it } from 'vitest';
+import type { AgentChatCommand, AgentChatPatchOperation } from '@caxri/protocol';
+import { describe, expect, it, vi } from 'vitest';
 
 import { grokDisplayText, grokToolPresentation } from '../../grok/items';
 import { applyGrokExtensionUpdate } from '../../grok/updates';
@@ -183,5 +183,60 @@ describe('AcpUpdates replay for Grok Build', () => {
                 : [],
         );
         expect(userMessages).toEqual(['hello', 'next']);
+    });
+
+    it('retains the latest available_commands_update during replay and emits it before deferred replay operations', () => {
+        const applied: AgentChatPatchOperation[][] = [];
+        const onCommands = vi.fn<(commands: readonly AgentChatCommand[]) => void>();
+        const updates = new AcpUpdates({
+            apply: (operations) => applied.push(operations),
+            activeTurnId: () => {},
+            presentation: grokToolPresentation,
+            displayText: grokDisplayText,
+            onCommands,
+        });
+        updates.beginReplay();
+        updates.onSessionUpdate({
+            sessionUpdate: 'available_commands_update',
+            availableCommands: [{ name: 'goal', description: 'Goal' }],
+        });
+        updates.onSessionUpdate({
+            sessionUpdate: 'available_commands_update',
+            availableCommands: [
+                { name: 'goal', description: 'Goal' },
+                { name: 'compact', description: 'Compact conversation' },
+            ],
+        });
+        expect(applied).toEqual([]);
+        expect(onCommands).not.toHaveBeenCalled();
+
+        const operations = updates.endReplay(true, 'completed');
+        const stateOperation = operations.find((operation) => operation.op === 'state');
+        const expected = [
+            { name: 'goal', description: 'Goal' },
+            { name: 'compact', description: 'Compact conversation' },
+        ];
+        expect(applied).toEqual([[{ op: 'state', state: { commands: expected } }]]);
+        expect(stateOperation?.state.commands).toBeUndefined();
+        expect(onCommands).toHaveBeenCalledTimes(1);
+        expect(onCommands).toHaveBeenCalledWith(expected);
+    });
+
+    it('discards replayed available_commands_update when replay fails', () => {
+        const onCommands = vi.fn<(commands: readonly AgentChatCommand[]) => void>();
+        const updates = new AcpUpdates({
+            apply: () => {},
+            activeTurnId: () => {},
+            presentation: grokToolPresentation,
+            displayText: grokDisplayText,
+            onCommands,
+        });
+        updates.beginReplay();
+        updates.onSessionUpdate({
+            sessionUpdate: 'available_commands_update',
+            availableCommands: [{ name: 'compact', description: 'Compact conversation' }],
+        });
+        expect(updates.endReplay(false)).toEqual([]);
+        expect(onCommands).not.toHaveBeenCalled();
     });
 });

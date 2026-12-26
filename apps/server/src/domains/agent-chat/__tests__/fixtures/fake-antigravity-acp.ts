@@ -41,9 +41,9 @@ import readline from 'node:readline';
 
 import { startAntigravityBackgroundCommand } from './fake-antigravity-background.ts';
 import {
-    FAKE_ANTIGRAVITY_COMMANDS,
     fakeAntigravityCommandReply,
     maybeRejectStaleModelOnce,
+    openingAntigravityCommands,
     shouldReturnEmptyModelsOnce,
 } from './fake-antigravity-commands.ts';
 import type { FakeAntigravityPromptImage } from './fake-antigravity-conversation.ts';
@@ -360,7 +360,7 @@ async function handle(message: RpcMessage): Promise<unknown> {
                 update(
                     {
                         sessionUpdate: 'available_commands_update',
-                        availableCommands: FAKE_ANTIGRAVITY_COMMANDS,
+                        availableCommands: openingAntigravityCommands(),
                     },
                     false,
                 );
@@ -386,6 +386,15 @@ async function handle(message: RpcMessage): Promise<unknown> {
             state.sessionId = sessionId;
             state.updates = updates;
             for (const recorded of state.updates) update(recorded, false);
+            queueMicrotask(() => {
+                update(
+                    {
+                        sessionUpdate: 'available_commands_update',
+                        availableCommands: openingAntigravityCommands(),
+                    },
+                    false,
+                );
+            });
             return { configOptions: configOptions() };
         }
         case 'session/prompt': {

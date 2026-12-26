@@ -17,6 +17,12 @@ export const agentChatLogEvents = {
      */
     processExited: 'agent_chat.process_exited',
     /**
+     * An idle provider child process was recycled once before opening or retrying a model switch, with `provider`, a
+     * closed `reason` (`ProcessRecycleReason`), and optional `commandCount` when opening commands omitted `/compact`.
+     * Never carries command names, model IDs, or protocol bodies.
+     */
+    processRecycled: 'agent_chat.process_recycled',
+    /**
      * One record per finished turn with its closed status, duration, `turnId`, and `startRequestId`: the request that
      * started the turn, or `null` when the queue or another non-request path did.
      */

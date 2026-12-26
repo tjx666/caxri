@@ -1,4 +1,5 @@
 import type {
+    AgentChatCommand,
     AgentChatImageInput,
     AgentChatMessageInput,
     AgentChatModelChange,
@@ -9,7 +10,7 @@ import type {
 } from '@caxri/protocol';
 import { CaxriError } from '@caxri/protocol';
 
-import { isRecord, slashCommandPrompt, stringField } from '../../chat-items';
+import { isRecord, slashCommandPrompt } from '../../chat-items';
 import { chatPermissionState } from '../../chat-permissions';
 import type {
     AgentChatProviderSession,
@@ -30,7 +31,7 @@ import type { AcpToolCall } from './items';
 import { trackPrompt } from './prompt-answers';
 import { AcpRequestBroker } from './requests';
 import { AcpRunningTools } from './running-tools';
-import { createAcpConnection, openAcpConversation } from './session-open';
+import { createAcpConnection, openAcpConversation, readAcpNotification } from './session-open';
 import { routeAcpMessage } from './steer';
 import type { AcpPromptBlock, AcpTurnDetails } from './turn-operations';
 import {
@@ -41,7 +42,7 @@ import {
     isNativeGoalClearCommand,
     nativeGoalObjective,
     promptBlocks,
-    proposedPlanItem,
+    proposedPlanOperation,
     resolveAcpFinishedTurn,
     startedAcpTurnOperations,
     startedTurnEvent,
@@ -112,13 +113,23 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
             sessionId: () => this.sessionId,
             configState: (configOptions) => this.configState(configOptions),
             onToolCall: (call, isDeclined) => {
-                this.showProposedPlan(call);
+                const planOp = proposedPlanOperation(
+                    dialect,
+                    options.read(),
+                    this.activeTurn?.id,
+                    call,
+                );
+                if (planOp) {
+                    this.updates.closeStreaming();
+                    options.apply([planOp]);
+                }
                 this.runningTools.observe(call, !isDeclined && this.activeTurn !== undefined);
                 this.onToolCall?.(call, isDeclined);
             },
             onAssistantProgress: () => this.onAssistantProgress?.(),
             onContextUsage: (used, size) => this.onContextUsage?.(used, size),
             onModeChanged: (modeId) => this.onModeChanged?.(modeId),
+            onCommands: (commands) => this.onCommands?.(commands),
         });
         this.requests = new AcpRequestBroker({
             host: options,
@@ -129,29 +140,16 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         });
     }
 
-    private showProposedPlan(call: AcpToolCall): void {
-        const turnId = this.activeTurn?.id;
-        if (!turnId || call.status !== 'completed' || this.options.read().planMode !== true) return;
-        const plan = this.dialect.proposedPlan?.(call);
-        if (!plan) return;
-        this.updates.closeStreaming();
-        this.options.apply([{ op: 'upsertItem', item: proposedPlanItem(call.id, turnId, plan) }]);
-    }
-
     private onNotification(method: string, parameters: Json): void {
-        const target = stringField(parameters.sessionId);
-        if (target && this.sessionId && target !== this.sessionId) return;
-        const update = isRecord(parameters.update) ? parameters.update : undefined;
-        if (!update) return;
-        const meta = isRecord(parameters._meta) ? parameters._meta : undefined;
-        this.updates.setEventTime(meta?.agentTimestampMs);
-        if (method === 'session/update') this.updates.onSessionUpdate(update);
-        else this.onExtensionNotification?.(method, update);
+        const notification = readAcpNotification(parameters, this.sessionId);
+        if (!notification) return;
+        this.updates.setEventTime(notification.agentTimestampMs);
+        if (method === 'session/update') this.updates.onSessionUpdate(notification.update);
+        else this.onExtensionNotification?.(method, notification.update);
     }
 
-    private onServerRequest(request: JsonRpcServerRequest): void {
-        const connection = this.connection;
-        if (!connection || this.onExtensionRequest?.(connection, request)) return;
+    private onServerRequest(connection: JsonRpcConnection, request: JsonRpcServerRequest): void {
+        if (this.onExtensionRequest?.(connection, request)) return;
         const isRejected = this.requests.handleServerRequest(
             connection,
             request,
@@ -283,15 +281,16 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         const { args, permissionMode, planMode = false } = this.launchArguments();
         let spawnFailure: ChatProcessEnd | undefined;
         const connection = createAcpConnection(this.dialect, this.options, args, {
+            isCurrent: (source) => source === this.connection,
             onNotification: (method, parameters) => this.onNotification(method, parameters),
-            onServerRequest: (request) => this.onServerRequest(request),
-            onEnd: (ended, end) => {
-                if (end.reason === 'spawnFailed') spawnFailure = end;
-                if (ended !== this.connection) return;
-                this.onEnd(end);
+            onServerRequest: (source, request) => this.onServerRequest(source, request),
+            onSpawnFailure: (end) => {
+                spawnFailure = end;
             },
+            onEnd: (end) => this.onEnd(end),
         });
         this.connection = connection;
+        this.onOpening?.();
         const { outcome, sessionId, opened } = await openAcpConversation({
             connection,
             dialect: this.dialect,
@@ -344,6 +343,8 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
      * Runs once the conversation is open and its opening state applied, before the first message, such as putting the
      * agent into the session mode the Chat's permission names.
      */
+    protected onOpening?(): void;
+    protected onCommands?(commands: readonly AgentChatCommand[]): void;
     protected onOpened?(outcome: 'resumed' | 'started'): Promise<void>;
     protected onToolCall?(call: AcpToolCall, isDeclined: boolean): void;
     protected onAssistantProgress?(): void;

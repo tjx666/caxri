@@ -2,7 +2,7 @@ import type { AgentChatPatchOperation } from '@caxri/protocol';
 import { coerce, lt } from 'semver';
 
 import { readVersion } from '../../../agents';
-import { isRecord } from '../../chat-items';
+import { isRecord, stringField } from '../../chat-items';
 import type { AgentChatSessionHost, ChatProcessEnd } from '../../chat-provider';
 import { AgentChatStartError } from '../../chat-provider';
 import type { JsonRpcServerRequest } from '../../json-rpc-connection';
@@ -168,7 +168,23 @@ async function loadAcpSession(
 }
 
 /**
- * Spawns one ACP JSON-RPC child process with the session host's executable, environment, and handlers.
+ * Extracts the `update` payload and optional `_meta.agentTimestampMs` from a notification matching `activeSessionId`.
+ */
+export function readAcpNotification(
+    parameters: Json,
+    activeSessionId: string | undefined,
+): { update: Json; agentTimestampMs: unknown } | undefined {
+    const target = stringField(parameters.sessionId);
+    if (target && activeSessionId && target !== activeSessionId) return undefined;
+    const update = isRecord(parameters.update) ? parameters.update : undefined;
+    if (!update) return undefined;
+    const meta = isRecord(parameters._meta) ? parameters._meta : undefined;
+    return { update, agentTimestampMs: meta?.agentTimestampMs };
+}
+
+/**
+ * Spawns one ACP JSON-RPC child process with the session host's executable, environment, and handlers, dropping late
+ * traffic once `isCurrent(connection)` becomes false (for example after recycling an idle process).
  */
 export function createAcpConnection(
     dialect: Pick<AcpDialect, 'label'>,
@@ -178,9 +194,11 @@ export function createAcpConnection(
     >,
     arguments_: string[],
     handlers: {
+        isCurrent: (connection: JsonRpcConnection) => boolean;
         onNotification: (method: string, parameters: Json) => void;
-        onServerRequest: (request: JsonRpcServerRequest) => void;
-        onEnd: (connection: JsonRpcConnection, end: ChatProcessEnd) => void;
+        onServerRequest: (connection: JsonRpcConnection, request: JsonRpcServerRequest) => void;
+        onSpawnFailure: (end: ChatProcessEnd) => void;
+        onEnd: (end: ChatProcessEnd) => void;
     },
 ): JsonRpcConnection {
     const connection: JsonRpcConnection = new JsonRpcConnection({
@@ -193,9 +211,16 @@ export function createAcpConnection(
         spawnProcess: host.spawnProcess,
         processGroups: host.processGroups,
         handlers: {
-            onNotification: handlers.onNotification,
-            onServerRequest: handlers.onServerRequest,
-            onEnd: (end) => handlers.onEnd(connection, end),
+            onNotification: (method, parameters) => {
+                if (handlers.isCurrent(connection)) handlers.onNotification(method, parameters);
+            },
+            onServerRequest: (request) => {
+                if (handlers.isCurrent(connection)) handlers.onServerRequest(connection, request);
+            },
+            onEnd: (end) => {
+                if (end.reason === 'spawnFailed') handlers.onSpawnFailure(end);
+                if (handlers.isCurrent(connection)) handlers.onEnd(end);
+            },
         },
     });
     return connection;

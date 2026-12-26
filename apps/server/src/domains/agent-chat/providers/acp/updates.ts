@@ -66,6 +66,7 @@ interface StreamingText {
 interface Replay {
     items: Map<string, AgentChatItem>;
     turns: AgentChatTurn[];
+    commands?: AgentChatCommand[];
 }
 
 export interface AcpUpdatesHost {
@@ -126,6 +127,11 @@ export interface AcpUpdatesHost {
      * A `current_mode_update` outside a replay: the agent switched its session mode, on request or on its own.
      */
     onModeChanged?: (modeId: string) => void;
+    /**
+     * Slash commands delivered by a live `available_commands_update`, or retained through a completed `session/load`
+     * replay. Discarded if replay fails.
+     */
+    onCommands?: (commands: readonly AgentChatCommand[]) => void;
 }
 
 function isTokenCount(value: unknown): value is number {
@@ -194,6 +200,12 @@ export class AcpUpdates {
     /**
      * The turn new items belong to: the running turn live, or the turn being replayed.
      */
+    private mapCommands(available: unknown): AgentChatCommand[] {
+        return this.host.commands
+            ? this.host.commands(available)
+            : acpCommands(available, { ...(this.host.nativeGoal && { nativeGoal: true }) });
+    }
+
     private currentTurnId(): string | undefined {
         return this.replay ? this.replay.turns.at(-1)?.id : this.host.activeTurnId();
     }
@@ -454,19 +466,13 @@ export class AcpUpdates {
                 return;
             }
             case 'available_commands_update': {
-                if (!this.replay)
-                    this.emit([
-                        {
-                            op: 'state',
-                            state: {
-                                commands: this.host.commands
-                                    ? this.host.commands(update.availableCommands)
-                                    : acpCommands(update.availableCommands, {
-                                          ...(this.host.nativeGoal && { nativeGoal: true }),
-                                      }),
-                            },
-                        },
-                    ]);
+                const commands = this.mapCommands(update.availableCommands);
+                if (this.replay) {
+                    this.replay.commands = commands;
+                    return;
+                }
+                this.emit([{ op: 'state', state: { commands } }]);
+                this.host.onCommands?.(commands);
                 return;
             }
             case 'config_option_update': {
@@ -548,6 +554,13 @@ export class AcpUpdates {
         this.replay = undefined;
         this.streaming = undefined;
         if (!isComplete || !replay) return [];
+        // Emit replayed commands now rather than bundling them into `operations`: `loadAcpSession` awaits
+        // `annotateReplay` before applying `operations`, so a bundled list could overwrite a newer live
+        // `available_commands_update`. `reset` preserves `snapshot.commands`.
+        if (replay.commands !== undefined) {
+            this.emit([{ op: 'state', state: { commands: replay.commands } }]);
+            this.host.onCommands?.(replay.commands);
+        }
         for (const turn of replay.turns)
             if (turn.status === 'interrupted') turn.status = settledTurns;
         const operations: AgentChatPatchOperation[] = [{ op: 'reset' }];
