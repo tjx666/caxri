@@ -59,7 +59,7 @@ async function planLimitedUntil(
  */
 interface ChatIdleMaintenanceHost {
     database: Pick<CaxriDatabase, 'getTerminal'>;
-    states: Pick<ChatStates, 'apply' | 'get' | 'assertUsage'>;
+    states: Pick<ChatStates, 'apply' | 'get' | 'assertUsage' | 'snapshotCache'>;
     hasStart(terminalId: string): boolean;
     enqueue(terminalId: string, state: ChatState, deliver: ChatStateDelivery): Promise<void>;
 }
@@ -174,6 +174,7 @@ export class ChatIdleMaintenance {
             if (reason === 'observation' && state.readLeaseAt === undefined) return;
             // The requested exit records `suspended` through this flag whenever it lands; a provider (Claude) may report
             // it after `close` resolves, and writing here instead could overwrite a start that began since.
+            states.snapshotCache.flush(terminalId, state.projection.snapshot);
             state.suspending = true;
             const { session } = state;
             await session?.close();

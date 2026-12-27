@@ -1,5 +1,6 @@
 import type { ServerDesktopCredential, ServerManifest } from '@caxri/protocol';
 
+import type { ServerClientConnectOptions } from './client.js';
 import { ServerClient } from './client.js';
 import type { ServerClientCredential } from './client-support.js';
 import { DEFAULT_TIMEOUT_MS } from './client-support.js';
@@ -25,10 +26,18 @@ export async function connectDesktopToServer(
     desktopId: string,
     handleCommand: Extract<ServerClientCredential, { kind: 'desktop' }>['handleCommand'],
     timeoutMs = DEFAULT_TIMEOUT_MS,
+    options?: ServerClientConnectOptions,
 ): Promise<ServerClient> {
     const manifest = await discoverServerManifest(userDataPath);
     const credential = await discoverDesktopCredential(userDataPath, manifest);
-    return connectDesktopWithCredential(manifest, credential, desktopId, handleCommand, timeoutMs);
+    return connectDesktopWithCredential(
+        manifest,
+        credential,
+        desktopId,
+        handleCommand,
+        timeoutMs,
+        options,
+    );
 }
 
 /**
@@ -42,11 +51,17 @@ export async function connectDesktopWithCredential(
     desktopId: string,
     handleCommand: Extract<ServerClientCredential, { kind: 'desktop' }>['handleCommand'],
     timeoutMs = DEFAULT_TIMEOUT_MS,
+    options?: ServerClientConnectOptions,
 ): Promise<ServerClient> {
-    return ServerClient.connect(manifest, timeoutMs, {
-        kind: 'desktop',
-        desktopId,
-        credential,
-        handleCommand,
-    });
+    return ServerClient.connect(
+        manifest,
+        timeoutMs,
+        {
+            kind: 'desktop',
+            desktopId,
+            credential,
+            handleCommand,
+        },
+        options,
+    );
 }

@@ -22,6 +22,7 @@ const config = {
  * `session_state` leaks back in. Documented in `project-architecture/references/performance.md`.
  */
 const ARCHIVED_BYTES_PER_SESSION_BUDGET = 1024;
+const RETIRED_SCALE_BOOTSTRAP_BYTES_BUDGET = 350 * 1024;
 
 async function bootstrapWith(counts: { active: number; archived: number }) {
     const directory = await mkdtemp(join(tmpdir(), 'caxri-snapshot-scale-'));
@@ -89,5 +90,112 @@ describe('app.bootstrap scale with archived history', () => {
         // Equal call counts mean no per-archived-Session query (a `session_state` or binding read per row).
         expect(Object.fromEntries(large.calls)).toEqual(Object.fromEntries(small.calls));
         expect(large.state.sessionStates).toHaveLength(5);
+    }, 60_000);
+
+    it('slims retired children and excludes orphaned worktree Projects', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'caxri-snapshot-retired-scale-'));
+        const database = new CaxriDatabase(join(directory, 'state.db'));
+        onTestFinished(async () => {
+            database.close();
+            await rm(directory, { recursive: true, force: true });
+        });
+        const project = database.createProject(join(directory, 'project'));
+        const connection = (database as unknown as { db: CaxriDatabaseConnection }).db;
+        const addSession = (
+            title: string,
+            relation?: { createdBySessionId: string; createdByRelation: 'consult' | 'delegated' },
+        ) => {
+            const session = connection.sessions.insert({
+                projectId: project.id,
+                title,
+                ...relation,
+            });
+            const terminal = connection.terminals.insert({
+                sessionId: session.id,
+                kind: 'claude',
+                cwd: directory,
+                title: 'Claude',
+            });
+            connection.sessions.insertInitialState(session.id, terminal.id);
+            return { session, terminal };
+        };
+
+        for (let index = 0; index < 5; index += 1) addSession(`Active ${index}`);
+        const worktreeProjects = Array.from({ length: 300 }, (_, index) =>
+            database.createProject(join(directory, `wt-${index}`), project.id),
+        );
+        const hosts: string[] = [];
+        const retiredConsultIds = new Set<string>();
+        const retiredDelegatedIds = new Set<string>();
+        for (let index = 0; index < 200; index += 1) {
+            const { session: host } = addSession(`Host ${index}`);
+            hosts.push(host.id);
+            connection.sessions.setWorkbenchProject(host.id, worktreeProjects[index].id);
+            const firstConsult = addSession(`Consult A ${index}`, {
+                createdBySessionId: host.id,
+                createdByRelation: 'consult',
+            });
+            const secondConsult = addSession(`Consult B ${index}`, {
+                createdBySessionId: host.id,
+                createdByRelation: 'consult',
+            });
+            retiredConsultIds.add(firstConsult.session.id);
+            retiredConsultIds.add(secondConsult.session.id);
+            if (index < 100) {
+                const delegated = addSession(`Delegated ${index}`, {
+                    createdBySessionId: host.id,
+                    createdByRelation: 'delegated',
+                });
+                retiredDelegatedIds.add(delegated.session.id);
+            }
+            database.archiveSession(host.id);
+        }
+
+        const snapshots = createWorkbenchSnapshots({
+            automaticNamingNotices: () => [],
+            configuration: config,
+            database,
+            liveTerminalRecord: (terminal) => terminal,
+            subagentSummaries: () => new Map(),
+        });
+        const state = snapshots.bootstrap();
+        const sessionIds = new Set(state.sessions.map(({ id }) => id));
+        const sessionStateIds = new Set(state.sessionStates.map(({ sessionId }) => sessionId));
+        const slimmedTerminalSessionIds = new Set(
+            state.archivedTerminals.map(({ sessionId }) => sessionId),
+        );
+        const worktreeProjectIds = new Set(worktreeProjects.map(({ id }) => id));
+
+        expect(state.projects.filter((item) => worktreeProjectIds.has(item.id))).toHaveLength(0);
+        for (const id of retiredConsultIds) expect(sessionIds.has(id)).toBe(false);
+        for (const id of retiredDelegatedIds) {
+            expect(sessionIds.has(id)).toBe(true);
+            expect(slimmedTerminalSessionIds.has(id)).toBe(true);
+            expect(sessionStateIds.has(id)).toBe(false);
+        }
+        expect(state.sessionStates).toHaveLength(5);
+        expect(JSON.stringify(state).length).toBeLessThan(RETIRED_SCALE_BOOTSTRAP_BYTES_BUDGET);
+
+        const summary = database.listWorkSummaryRows();
+        const summarySessionIds = new Set(summary.sessions.map(({ id }) => id));
+        const summaryTerminalSessionIds = new Set(
+            summary.terminals.map(({ sessionId }) => sessionId),
+        );
+        for (const id of [...retiredConsultIds, ...retiredDelegatedIds]) {
+            expect(summarySessionIds.has(id)).toBe(false);
+            expect(summaryTerminalSessionIds.has(id)).toBe(false);
+        }
+
+        // Unarchiving a host restores its worktree Project and retired children on the next bootstrap.
+        database.unarchiveSessions([hosts[0]]);
+        const restored = snapshots.bootstrap();
+        expect(restored.projects.some((item) => item.id === worktreeProjects[0].id)).toBe(true);
+        const restoredSessionIds = new Set(restored.sessions.map(({ id }) => id));
+        expect(restoredSessionIds.has(hosts[0])).toBe(true);
+        for (const child of restored.sessions) {
+            if (child.createdBySessionId !== hosts[0]) continue;
+            expect(restoredSessionIds.has(child.id)).toBe(true);
+        }
+        expect(restored.sessionStates.some((item) => item.sessionId === hosts[0])).toBe(true);
     }, 60_000);
 });

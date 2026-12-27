@@ -23,6 +23,7 @@ import sessionTurnStartedAtMigrationSql from './0017_session_turn_started_at.sql
 import chatModelChoiceMigrationSql from './0018_chat_model_choice.sql?raw';
 import delegationHistoryCapacityExhaustedMigrationSql from './0019_delegation_history_capacity_exhausted.sql?raw';
 import htmlRendersMigrationSql from './0020_html_renders.sql?raw';
+import agentChatSnapshotsMigrationSql from './0021_agent_chat_snapshots.sql?raw';
 import migrationJournal from './meta/_journal.json';
 
 interface MigrationJournal {
@@ -92,6 +93,7 @@ export const migrationManifest = [
         sql: delegationHistoryCapacityExhaustedMigrationSql,
     },
     { tag: '0020_html_renders', sql: htmlRendersMigrationSql },
+    { tag: '0021_agent_chat_snapshots', sql: agentChatSnapshotsMigrationSql },
 ] as const;
 
 // Intentional: this check must run at module initialization (see the docstring above) so an

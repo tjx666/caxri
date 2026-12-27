@@ -47,22 +47,20 @@ import WebSocket from 'ws';
 
 import { BinaryStreamClient } from './binary-stream-client.js';
 import { openServerHandshake } from './client-handshake.js';
-import type { PendingRequest, ServerClientCredential } from './client-support.js';
-import { controlMessageText, DEFAULT_TIMEOUT_MS } from './client-support.js';
+import type {
+    PendingRequest,
+    ServerClientConnectOptions,
+    ServerClientCredential,
+} from './client-support.js';
+import {
+    controlMessageText,
+    DEFAULT_TIMEOUT_MS,
+    DESKTOP_LEASE_RENEW_MS,
+} from './client-support.js';
 
-// Re-exported so `@caxri/client/supervise` consumers keep importing this type from `client.js`, unchanged by the
+// Re-exported so `@caxri/client/supervise` consumers keep importing these types from `client.js`, unchanged by the
 // `client-support.js` split.
-export type { ServerClientCredential } from './client-support.js';
-
-/**
- * Interval between background Desktop lease renewals. Kept well under Server Core's `DESKTOP_LEASE_MS` (60s,
- * `apps/server/src/core/control-server-support.ts`) so a normally running Desktop renews several times per lease
- * window. `renewLeaseNow` exists because this interval alone is not enough across a macOS sleep/wake cycle: both
- * processes suspend together, so a timer that was due mid-sleep only fires once the process resumes, and Server Core's
- * independently-suspended 60s lease timer can win that race. See `DESKTOP_LEASE_GRACE_MS` on the Server side for the
- * other half of this fix.
- */
-const DESKTOP_LEASE_RENEW_MS = 20_000;
+export type { ServerClientConnectOptions, ServerClientCredential } from './client-support.js';
 
 /**
  * Authenticated local client shared by the CLI command surface and its future Agent adapter.
@@ -72,6 +70,7 @@ export class ServerClient {
         manifest: ServerManifest,
         timeoutMs = DEFAULT_TIMEOUT_MS,
         credential?: ServerClientCredential,
+        options?: ServerClientConnectOptions,
     ): Promise<ServerClient> {
         const {
             deferredMessages,
@@ -92,6 +91,7 @@ export class ServerClient {
                 : undefined,
             manifest.version,
             manifest.endpoint,
+            options?.prevalidatedMethods,
         );
         if (handshakeMessageListener) socket.removeListener('message', handshakeMessageListener);
         for (const message of deferredMessages) {
@@ -130,6 +130,7 @@ export class ServerClient {
         >['handleCommand'],
         readonly serverVersion?: string,
         endpoint?: ServerControlEndpoint,
+        private readonly prevalidatedMethods?: ReadonlySet<CaxriMethod>,
     ) {
         this.desktopLease = desktopLease;
         if (endpoint && welcome.features?.includes('binary-streams-v1')) {
@@ -168,9 +169,10 @@ export class ServerClient {
         if (!reply.id) throw new Error('Reply is missing its request ID');
         const pending = this.pending.get(reply.id);
         if (!pending) return;
+        const parsed = reply.ok ? pending.parse(reply.result) : undefined;
         clearTimeout(pending.timer);
         this.pending.delete(reply.id);
-        if (reply.ok) pending.resolve(pending.parse(reply.result));
+        if (reply.ok) pending.resolve(parsed);
         else pending.reject(fromWireError(reply.error));
     }
 
@@ -185,9 +187,12 @@ export class ServerClient {
                     const streamTicket = localServerStreamTicketReplySchema.parse(raw);
                     const pending = this.pending.get(streamTicket.id);
                     if (pending) {
+                        const parsed = streamTicket.ok
+                            ? pending.parse(streamTicket.grant)
+                            : undefined;
                         clearTimeout(pending.timer);
                         this.pending.delete(streamTicket.id);
-                        if (streamTicket.ok) pending.resolve(pending.parse(streamTicket.grant));
+                        if (streamTicket.ok) pending.resolve(parsed);
                         else pending.reject(fromWireError(streamTicket.error));
                     }
                     return;
@@ -436,7 +441,8 @@ export class ServerClient {
                       );
                   }, this.timeoutMs);
             this.pending.set(id, {
-                parse: (value) => parseCaxriResult(method, value),
+                parse: (value) =>
+                    this.prevalidatedMethods?.has(method) ? value : parseCaxriResult(method, value),
                 resolve: (value) => {
                     completeTerminalLifecycle?.();
                     resolve(value);

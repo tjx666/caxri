@@ -26,19 +26,30 @@ const SENDING_HINT_KEYS = {
 function AgentChatSendingClock({ wait }: { wait: AgentChatPendingWait }) {
     const { t } = useTranslation();
     const hint = t(SENDING_HINT_KEYS[wait]);
-    return (
-        <Tooltip content={hint} side="left">
-            <span
-                aria-label={hint}
-                className="-mt-0.5 -mr-1 inline-flex p-1 text-muted"
-                data-agent-chat-sending-wait={wait}
-                role="status"
-            >
-                <span className="sending-clock">
-                    <span className="sending-clock-hand" data-hand="hour" />
-                    <span className="sending-clock-hand" data-hand="minute" />
-                </span>
+    const isWaitingForStart = wait === 'start';
+    const status = (
+        <span
+            aria-label={hint}
+            className={
+                isWaitingForStart
+                    ? '-mt-0.5 -mr-1 inline-flex items-center gap-1.5 p-1 text-[12px] text-muted'
+                    : '-mt-0.5 -mr-1 inline-flex p-1 text-muted'
+            }
+            data-agent-chat-sending-wait={wait}
+            role="status"
+        >
+            <span className="sending-clock">
+                <span className="sending-clock-hand" data-hand="hour" />
+                <span className="sending-clock-hand" data-hand="minute" />
             </span>
+            {isWaitingForStart && <span aria-hidden="true">{hint}</span>}
+        </span>
+    );
+    return isWaitingForStart ? (
+        status
+    ) : (
+        <Tooltip content={hint} side="left">
+            {status}
         </Tooltip>
     );
 }

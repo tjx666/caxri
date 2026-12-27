@@ -1,3 +1,7 @@
+import type { ServerEvent } from '@caxri/protocol';
+import type { StructuredLogger } from '@caxri/system';
+import { errorLogFields, logEventCatalog } from '@caxri/system';
+
 import type { AgentCoordinator } from '../agents';
 import type { CaxriDatabase } from '../db';
 import type { DomainHandlers } from '../domain-services';
@@ -7,7 +11,8 @@ import { SessionSelectionQueue } from './selection';
 interface SessionSelectionHandlerOptions {
     agentChat: { resumeSession(sessionId: string): void };
     coordinator: Pick<AgentCoordinator, 'probeSessionPrimaryAgent'>;
-    database: Pick<CaxriDatabase, 'getSession' | 'selectSession'>;
+    database: Pick<CaxriDatabase, 'getSession' | 'selectSession' | 'windowOpenSessions'>;
+    logger?: StructuredLogger;
     mobileTerminalMutations: {
         runSessions<T>(sessionIds: readonly string[], task: () => Promise<T> | T): Promise<T>;
     };
@@ -18,7 +23,20 @@ interface SessionSelectionHandlerOptions {
         sessionId: string,
         options?: TerminalRestoreOptions,
     ) => void;
-    sendFullStateChange: (reason: 'session.resume' | 'session.select') => void;
+    send: (event: ServerEvent) => void;
+    sendFullStateChange: (reason: 'session.resume') => void;
+}
+
+/**
+ * Maps every window's current Open Sessions into the bounded wire map carried by `state.changed` (`kind: 'selection'`).
+ */
+function snapshotWindowOpenSessions(
+    database: Pick<CaxriDatabase, 'windowOpenSessions'>,
+): Record<string, string[]> {
+    const map: Record<string, string[]> = {};
+    for (const [key, entry] of Object.entries(database.windowOpenSessions.all()))
+        map[key] = entry.openSessionIds;
+    return map;
 }
 
 /**
@@ -32,9 +50,11 @@ export function createSessionSelectionHandlers(
         agentChat,
         coordinator,
         database,
+        logger,
         mobileTerminalMutations,
         noteWindowViewing,
         restoreInterruptedTerminalsInBackground,
+        send,
         sendFullStateChange,
         terminalSuspension,
         workbenchRoots,
@@ -42,16 +62,53 @@ export function createSessionSelectionHandlers(
     const sessionSelections = new SessionSelectionQueue();
     return {
         'session.select': ({ sessionId, windowKey }) =>
-            sessionSelections.run(async () => {
-                await workbenchRoots.validateSession(sessionId);
+            sessionSelections.run(() => {
+                const totalStartedAt = performance.now();
                 const { ownerWindowKey } = database.selectSession(sessionId, windowKey);
+                const selected = database.getSession(sessionId)!;
+                const databaseEndedAt = performance.now();
+                const windowOpenSessions = snapshotWindowOpenSessions(database);
                 const viewingKey = ownerWindowKey ?? windowKey;
                 if (viewingKey) noteWindowViewing(viewingKey, sessionId);
                 terminalSuspension.observeVisibility();
+                const windowEndedAt = performance.now();
                 restoreInterruptedTerminalsInBackground(sessionId);
                 coordinator.probeSessionPrimaryAgent(sessionId);
-                sendFullStateChange('session.select');
-                return { ...database.getSession(sessionId)!, ownerWindowKey };
+                // Validate worktree roots off the selection critical path: if the binding disappeared, validation
+                // publishes its own `fallback` event (matching `root-services.ts`).
+                void workbenchRoots.validateSession(sessionId).catch((error: unknown) =>
+                    logger?.write('error', logEventCatalog.workbenchRoots.validateSessionFailed, {
+                        fields: { sessionId, ...errorLogFields(error) },
+                    }),
+                );
+                const resumeEndedAt = performance.now();
+                send({
+                    event: 'state.changed',
+                    payload: {
+                        kind: 'selection',
+                        sessionId: selected.id,
+                        projectId: selected.projectId,
+                        ...(viewingKey && { windowKey: viewingKey }),
+                        windowOpenSessions,
+                        lastVisitedAt: selected.lastVisitedAt,
+                    },
+                });
+                const broadcastEndedAt = performance.now();
+                const totalMs = Math.round(broadcastEndedAt - totalStartedAt);
+                if (totalMs >= 25)
+                    logger?.write('info', logEventCatalog.session.selectionSlow, {
+                        durationMs: totalMs,
+                        fields: {
+                            sessionId: selected.id,
+                            projectId: selected.projectId,
+                            totalMs,
+                            dbMs: Math.round(databaseEndedAt - totalStartedAt),
+                            windowMs: Math.round(windowEndedAt - databaseEndedAt),
+                            resumeMs: Math.round(resumeEndedAt - windowEndedAt),
+                            broadcastMs: Math.round(broadcastEndedAt - resumeEndedAt),
+                        },
+                    });
+                return Promise.resolve({ ...selected, ownerWindowKey });
             }),
         // Under `session.detach`'s Session lock: a resume sent mid-detach relaunches everything it handed over.
         'session.resume': ({ sessionId, windowKey }) =>

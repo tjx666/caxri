@@ -73,6 +73,57 @@ describe('Renderer jank log', () => {
                 switches: [{ ...diagnostic.switches[0], totalMs: 1_000 }],
             }),
         ).toBe('warn');
+        expect(
+            rendererJankLogLevel({
+                ...diagnostic,
+                chatLoads: [
+                    {
+                        totalMs: 1_050,
+                        readMs: 100,
+                        skeletonMs: 900,
+                        provider: 'codex',
+                        hydrated: false,
+                        endedAgoMs: 10,
+                    },
+                ],
+                omittedChatLoadCount: 0,
+            }),
+        ).toBe('warn');
+    });
+
+    it('flattens Agent Chat load samples slowest first', () => {
+        const fields = rendererJankLogFields({
+            ...diagnostic,
+            switches: [],
+            frames: [],
+            omittedFrameCount: 0,
+            chatLoads: [
+                {
+                    totalMs: 300,
+                    readMs: 40,
+                    skeletonMs: 0,
+                    provider: 'claude',
+                    hydrated: true,
+                    endedAgoMs: 50,
+                },
+                {
+                    totalMs: 850,
+                    readMs: 120,
+                    skeletonMs: 700,
+                    provider: 'antigravity',
+                    hydrated: false,
+                    endedAgoMs: 20,
+                },
+            ],
+            omittedChatLoadCount: 1,
+        });
+
+        expect(fields).toMatchObject({
+            chatLoadCount: 2,
+            omittedChatLoadCount: 1,
+            chatLoads:
+                'total=850,read=120,skeleton=700,provider=antigravity,hydrated=false,endedAgo=20;total=300,read=40,skeleton=0,provider=claude,hydrated=true,endedAgo=50',
+        });
     });
 });
 
@@ -125,5 +176,40 @@ describe('RendererJankLogGate', () => {
         gate.admit(batch(300), 'workbench');
         now += 60_000;
         expect(gate.admit(batch(300), 'bot')).toEqual([]);
+    });
+
+    it('aggregates mild Chat loads and logs notable ones immediately', () => {
+        let now = 0;
+        const gate = new RendererJankLogGate(60_000, () => now);
+        const chatBatch = (totalMs: number): RendererJankDiagnostic => ({
+            ...diagnostic,
+            frames: [],
+            omittedFrameCount: 0,
+            switches: [],
+            chatLoads: [
+                {
+                    totalMs,
+                    readMs: 30,
+                    skeletonMs: totalMs - 30,
+                    provider: 'codex',
+                    hydrated: false,
+                    endedAgoMs: 5,
+                },
+            ],
+            omittedChatLoadCount: 0,
+        });
+        expect(gate.admit(chatBatch(350), 'workbench')).toEqual([]);
+        now += 60_000;
+        const records = gate.admit(chatBatch(700), 'workbench');
+        expect(records).toHaveLength(2);
+        expect(records[0]?.fields).toMatchObject({
+            code: 'RENDERER_JANK_WINDOW',
+            chatLoads: 1,
+            maxChatLoadMs: 350,
+        });
+        expect(records[1]?.fields).toMatchObject({
+            code: 'RENDERER_JANK',
+            chatLoadCount: 1,
+        });
     });
 });

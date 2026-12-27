@@ -33,6 +33,10 @@ function readActiveEnvironment(): string | undefined {
 
 const snapshots = {
     /**
+     * The latest local `app.bootstrap` before remote SSH Host snapshots are composed onto it.
+     */
+    local: undefined as BootstrapState | undefined,
+    /**
      * The latest `app.bootstrap` of each connected SSH Host.
      */
     remote: new Map<string, BootstrapState>(),
@@ -96,6 +100,115 @@ export function followSelection(
  */
 export function noteSessionSelection(sessionId: string): void {
     setActiveEnvironment(environmentOfSession(sessionId));
+}
+
+interface SelectionPayload {
+    lastVisitedAt: number;
+    projectId: string;
+    sessionId: string;
+    windowKey?: string;
+    windowOpenSessions?: Record<string, string[]>;
+}
+
+/**
+ * Applies an incremental `state.changed` (`kind: 'selection'`) payload to a single Server's snapshot.
+ */
+export function applySelectionToSnapshot(
+    snapshot: BootstrapState,
+    payload: SelectionPayload,
+): BootstrapState {
+    const isMyWindow = snapshot.windowKey !== undefined && payload.windowKey === snapshot.windowKey;
+    const otherWindowOpenSessionIds =
+        snapshot.windowKey && payload.windowOpenSessions
+            ? Object.entries(payload.windowOpenSessions)
+                  .filter(([key]) => key !== snapshot.windowKey)
+                  .flatMap(([, ids]) => ids)
+            : snapshot.otherWindowOpenSessionIds;
+    return {
+        ...snapshot,
+        sessions: snapshot.sessions.map((session) =>
+            session.id === payload.sessionId
+                ? { ...session, lastVisitedAt: payload.lastVisitedAt }
+                : session,
+        ),
+        projects: snapshot.projects.map((project) =>
+            project.id === payload.projectId
+                ? { ...project, lastVisitedAt: payload.lastVisitedAt }
+                : project,
+        ),
+        ...(otherWindowOpenSessionIds !== undefined && { otherWindowOpenSessionIds }),
+        ...(isMyWindow && {
+            selectedSessionId: payload.sessionId,
+            selectedProjectId: payload.projectId,
+            openSessionIds: payload.windowOpenSessions?.[snapshot.windowKey!] ?? [
+                payload.sessionId,
+            ],
+        }),
+    };
+}
+
+/**
+ * Keeps the local selection cache aligned after an in-place `state.changed` (`kind: 'selection'`) update so SSH Host
+ * `followSelection` never mistakes the switch for an unselected move.
+ */
+export function noteLocalSelectionApplied(payload: SelectionPayload): void {
+    const previous = snapshots.selections.get('');
+    if (!snapshots.local) return;
+    const isMyWindow =
+        snapshots.local.windowKey !== undefined && payload.windowKey === snapshots.local.windowKey;
+    if (isMyWindow && previous)
+        snapshots.selections.set('', {
+            selectedSessionId: payload.sessionId,
+            sessionIds: previous.sessionIds,
+        });
+    snapshots.local = applySelectionToSnapshot(snapshots.local, payload);
+}
+
+/**
+ * Applies a remote SSH Host's incremental `state.changed` (`kind: 'selection'`) event directly onto its cached snapshot
+ * and patches the live composed snapshot so newer in-place local updates (records refreshes, persisted session state)
+ * are never overwritten by a stale `snapshots.local`. Returns `false` when the cached snapshot lacks the Session or its
+ * state and the caller must re-read.
+ */
+export function didApplyRemoteSelection(
+    environmentId: string,
+    payload: SelectionPayload,
+    currentComposed: BootstrapState | undefined,
+    commitComposed: (next: BootstrapState) => void,
+): boolean {
+    const cached = snapshots.remote.get(environmentId);
+    const local = snapshots.local;
+    if (!cached || !local || !currentComposed) return false;
+    if (cached.sessions.every((session) => session.id !== payload.sessionId)) return false;
+    const isTargetWindow = cached.windowKey !== undefined && payload.windowKey === cached.windowKey;
+    if (
+        isTargetWindow &&
+        cached.sessionStates.every((state) => state.sessionId !== payload.sessionId)
+    )
+        return false;
+    snapshots.remote.set(environmentId, applySelectionToSnapshot(cached, payload));
+    const { listed } = listedHosts();
+    const merged = composeRead(local, listed);
+    // Keep all newer local in-place fields from `currentComposed`; only apply the remote selection fields and merged
+    // cross-window strips from `merged`.
+    commitComposed({
+        ...currentComposed,
+        sessions: currentComposed.sessions.map((session) =>
+            session.id === payload.sessionId
+                ? { ...session, lastVisitedAt: payload.lastVisitedAt }
+                : session,
+        ),
+        projects: currentComposed.projects.map((project) =>
+            project.id === payload.projectId
+                ? { ...project, lastVisitedAt: payload.lastVisitedAt }
+                : project,
+        ),
+        openSessionIds: merged.openSessionIds,
+        otherWindowOpenSessionIds: merged.otherWindowOpenSessionIds,
+        selectedSessionId: merged.selectedSessionId,
+        selectedProjectId: merged.selectedProjectId,
+    });
+    return true;
 }
 
 function setActiveEnvironment(environmentId: string | undefined): void {
@@ -217,6 +330,7 @@ export async function readComposedSnapshot(): Promise<BootstrapState> {
         remoteReadMs: Math.max(0, ...performed),
         totalMs: performance.now() - startedAt,
     });
+    snapshots.local = local;
     const composed = composeRead(local, listed);
     settleForgottenRecords(forgottenIds);
     return composed;

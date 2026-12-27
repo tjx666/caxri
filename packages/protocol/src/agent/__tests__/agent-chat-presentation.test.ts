@@ -334,6 +334,7 @@ describe('agentChatActivity', () => {
         expect(agentChatActivity(undefined, 'Claude')).toEqual({
             kind: 'starting',
             text: 'Starting Claude…',
+            slowText: 'Still starting Claude…',
         });
         expect(agentChatActivity(snapshot('ready'), 'Codex')).toBeUndefined();
         const running = {
@@ -384,6 +385,7 @@ describe('agentChatActivity', () => {
         expect(agentChatActivity(undefined, 'Claude', { hasConversation: true })).toEqual({
             kind: 'starting',
             text: 'Loading conversation…',
+            slowText: 'Still loading conversation…',
         });
     });
 

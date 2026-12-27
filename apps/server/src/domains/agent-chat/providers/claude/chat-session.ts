@@ -36,7 +36,6 @@ import type {
 import type { AutoContinueReason } from '../../continuation/transient-network-error';
 import { autoContinuePrompt } from '../../continuation/transient-network-error';
 import { isClaudeGoalClearDuringTurn } from '../../goals/claude-goals';
-import { claudeHistoryOperations } from '../../history/claude-history';
 import { didClaudeInterruptTimeout, stopClaudeTurn } from '../../interrupt/claude-interrupt';
 import type { ClaudeChatSettings } from '../../launch-settings';
 import { claudeChatSettings } from '../../launch-settings';
@@ -48,6 +47,7 @@ import {
     rewindClaudeSession,
 } from '../../rewind/claude-rewind';
 import { askClaudeSideQuestion } from '../../side-question/claude-side-question';
+import { StartTimings } from '../start-timings';
 import { claudeResponseUsage } from './context';
 import { ClaudeContextTracker } from './context-report';
 import {
@@ -74,7 +74,7 @@ import { reportClaudeSessionEnd } from './session-end';
 import {
     claudeQueryOptions,
     claudeStartError,
-    readClaudeResumeTranscript,
+    loadClaudeStartQuery,
     spawnClaudeProcess,
 } from './session-open';
 import { ClaudeStream } from './stream';
@@ -114,6 +114,7 @@ type Json = Record<string, unknown>;
  */
 class ClaudeChatSession implements AgentChatProviderSession {
     private readonly settings: ClaudeChatSettings;
+    private readonly timings = new StartTimings();
     private readonly permissions: ClaudePermissions;
     private readonly prompts = new PromptQueue();
     private readonly requests: ClaudeRequestBroker;
@@ -407,18 +408,19 @@ class ClaudeChatSession implements AgentChatProviderSession {
         return this.process !== undefined && !this.isEnded;
     }
 
+    get startTimings(): Readonly<Record<string, number>> {
+        return this.timings.values;
+    }
+
     /**
      * Spawns Claude Code and completes the SDK handshake. A bound Agent Session resumes with `--resume`, and its
      * history comes from the transcript, because Claude Code does not replay a resumed conversation over the protocol.
      */
     async start(): Promise<'resumed' | 'started'> {
+        this.timings.reset();
         const resumeId = this.isSessionBound ? this.sessionId : undefined;
         const { resumeAt } = this.options;
-        // The SDK bundle is over a megabyte; load it with the first Claude Chat, not with Server Core.
-        const [transcript, { query }] = await Promise.all([
-            readClaudeResumeTranscript(this.options, resumeId),
-            import('@anthropic-ai/claude-agent-sdk'),
-        ]);
+        const query = await loadClaudeStartQuery(this.options, resumeId, this.timings);
         const stream = query({
             prompt: this.prompts,
             options: claudeQueryOptions({
@@ -434,27 +436,15 @@ class ClaudeChatSession implements AgentChatProviderSession {
         this.query = stream;
         void this.consume(stream);
         try {
-            const initialized = await withTimeout(
-                stream.initializationResult(),
-                INITIALIZE_TIMEOUT_MS,
-                claudeTimeout,
+            const initialized = await this.timings.measure('initializeMs', () =>
+                withTimeout(stream.initializationResult(), INITIALIZE_TIMEOUT_MS, claudeTimeout),
             );
-            /**
-             * The history replay opens with a reset, which drops the Fast mode, effort, and ultracode the reports below
-             * name, so it goes first.
-             */
-            if (transcript)
-                this.options.apply(
-                    claudeHistoryOperations(transcript.content, transcript.truncated, resumeAt),
-                );
             this.commands.report(initialized.commands);
             const models = claudeChatModels(initialized.models);
             if (models.length > 0) this.options.apply([{ op: 'state', state: { models } }]);
             this.options.apply(this.fastMode.report(claudeFastMode(initialized)));
-            // Learns whether extra usage is on, which decides whether the Fast mode toggle is offered.
             void this.planLimits.read(stream);
-            // Awaited, so the Chat's stored choice is restored against the effort and ultracode Claude Code applies.
-            await this.reportAppliedSettings(stream);
+            await this.timings.measure('settingsMs', () => this.reportAppliedSettings(stream));
             this.permissions.report();
         } catch {
             const spawnErrorCode = this.spawnErrorCode;

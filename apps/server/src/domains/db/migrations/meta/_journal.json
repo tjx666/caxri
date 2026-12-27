@@ -148,6 +148,13 @@
             "when": 1798293414694,
             "tag": "0020_html_renders",
             "breakpoints": true
+        },
+        {
+            "idx": 21,
+            "version": "6",
+            "when": 1798378864728,
+            "tag": "0021_agent_chat_snapshots",
+            "breakpoints": true
         }
     ]
 }

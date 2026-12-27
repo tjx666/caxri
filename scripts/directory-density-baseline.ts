@@ -141,6 +141,7 @@ export const DIRECTORY_DENSITY_OWNERS: readonly DirectoryDensityOwner[] = [
     { cap: 28, directory: 'packages/protocol/src/configuration' },
     { cap: 28, directory: 'packages/protocol/src/desktop' },
     { cap: 38, directory: 'packages/protocol/src/mobile' },
+    { cap: 12, directory: 'packages/protocol/src/registry' },
     { cap: 19, directory: 'packages/protocol/src/transport' },
     { cap: 14, directory: 'packages/system/src/process' },
     { cap: 20, directory: 'packages/utils/src' },

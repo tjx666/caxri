@@ -9,11 +9,10 @@ import { useIsAgentChatStopping } from '../hooks/use-agent-chat-stop';
 import { AgentChatStatusRow } from './status-row/agent-chat-status-row';
 
 /**
- * How long a Chat loads its conversation or starts its Agent before the status row says so. Opening a Chat usually
- * finishes both within a few hundred milliseconds, and a row that unfolds and folds again in that time only pushes the
- * transcript up and back down.
+ * How long a Chat loads its conversation or starts its Agent before the status row says it is slow. Normal startup
+ * stays quiet, and messages sent while starting already show an inline waiting caption beneath the pending bubble.
  */
-const STARTING_ROW_DELAY_MS = 1000;
+const SLOW_STARTING_ROW_DELAY_MS = 6_000;
 
 /**
  * The composer strip's status rows: the status row (`AgentChatStatusRow`) while the Chat starts, works, or compacts,
@@ -56,13 +55,24 @@ export function AgentChatActivityBar({
     const isReducedMotion = useShouldReduceMotion();
     const hasStartingLasted = useHasLasted(
         activity?.kind === 'starting' ? terminalId : undefined,
-        STARTING_ROW_DELAY_MS,
+        SLOW_STARTING_ROW_DELAY_MS,
     );
+    const startingActivity =
+        hasStartingLasted && activity?.kind === 'starting'
+            ? { kind: 'starting' as const, text: activity.slowText ?? activity.text }
+            : undefined;
     const rowActivity =
-        activity?.kind === 'waiting' || (!hasStartingLasted && activity?.kind === 'starting')
+        activity?.kind === 'waiting'
             ? undefined
-            : activity;
-    const activityText = isStopping ? t('agentChat.activity.stopping') : activity?.text;
+            : activity?.kind === 'starting'
+              ? startingActivity
+              : activity;
+    const activityText =
+        activity?.kind === 'starting'
+            ? startingActivity?.text
+            : isStopping
+              ? t('agentChat.activity.stopping')
+              : activity?.text;
     return (
         <LazyMotion strict features={domMax}>
             <MotionConfig reducedMotion={isReducedMotion ? 'always' : 'never'}>

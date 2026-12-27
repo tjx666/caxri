@@ -38,12 +38,13 @@ import { codexTurnFailure, CodexUsageLimits } from '../../continuation/codex-usa
 import { applyCodexNotice } from '../../feedback/codex-feedback';
 import { CodexGoals } from '../../goals/codex-goals';
 import { didInterruptTimeout } from '../../interrupt/codex-interrupt';
-import { JsonRpcConnection } from '../../json-rpc-connection';
+import type { JsonRpcConnection } from '../../json-rpc-connection';
 import { startCodexReview } from '../../review/codex-review';
 import { forkCodexThread, revertCodexThread } from '../../rewind/codex-rewind';
 import { CodexSideQuestions } from '../../side-question/codex-side-question';
 import { CodexSkillsReader } from '../../skills/codex-skills';
 import { ChatShellToolSignals, observeCodexCommand } from '../../worktree/shell-tool-signals';
+import { StartTimings } from '../start-timings';
 import type { CodexThreadSettings } from './chat-types';
 import { CodexComputerUseBindings } from './computer-use';
 import { CodexDeliveryCheck, didSteerCodexTurn, TURN_REQUEST_TIMEOUT_MS } from './delivery-check';
@@ -55,7 +56,7 @@ import { CodexModelSettings, CodexUsage } from './models';
 import { codexOpeningSettings, CodexPermissions } from './permissions';
 import { CodexRequestBroker } from './requests';
 import { CodexTasks } from './tasks';
-import { initializeCodexConnection, openCodexThread } from './thread-open';
+import { connectAndOpenCodexThread } from './thread-open';
 import { finishedTurnOperations, historyOperations } from './turns';
 
 type Json = Record<string, unknown>;
@@ -90,6 +91,7 @@ class CodexChatSession implements AgentChatProviderSession {
     private readonly sideQuestions = new CodexSideQuestions();
     private readonly usageLimits = new CodexUsageLimits();
     private readonly skills = new CodexSkillsReader();
+    private readonly timings = new StartTimings();
     readonly readSkills = () => this.skills.readSkills(this.connection, this.options.cwd);
 
     constructor(private readonly options: AgentChatSessionHost) {
@@ -334,31 +336,17 @@ class CodexChatSession implements AgentChatProviderSession {
     }
 
     private async open(): Promise<'resumed' | 'started'> {
-        let spawnFailure: ChatProcessEnd | undefined;
-        const connection = new JsonRpcConnection({
-            label: 'Codex app-server',
-            executable: this.options.executable,
-            args: [...this.settings.rootArgs, 'app-server', '--listen', 'stdio://'],
-            cwd: this.options.cwd,
-            environment: this.options.environment,
-            spawnProcess: this.options.spawnProcess,
-            processGroups: this.options.processGroups,
-            handlers: {
-                onNotification: (method, parameters) => this.onNotification(method, parameters),
-                onServerRequest: (request) => this.requests.receive(connection, request),
-                onEnd: (end) => {
-                    if (end.reason === 'spawnFailed') spawnFailure = end;
-                    this.onEnd(end);
-                },
-            },
-        });
-        this.connection = connection;
-        await initializeCodexConnection(connection, this.options.clientVersion, () => spawnFailure);
-        const opened = await openCodexThread(connection, {
-            cwd: this.options.cwd,
+        const opened = await connectAndOpenCodexThread({
+            host: this.options,
             settings: this.settings,
-            instructions: this.options.instructions,
-            ...(this.threadId && { threadId: this.threadId }),
+            threadId: this.threadId,
+            timings: this.timings,
+            onConnection: (connection) => {
+                this.connection = connection;
+            },
+            onNotification: (method, parameters) => this.onNotification(method, parameters),
+            onServerRequest: (connection, request) => this.requests.receive(connection, request),
+            onEnd: (end) => this.onEnd(end),
         });
         if (opened.outcome === 'resumed') {
             this.loadHistory(opened.thread, opened.model);
@@ -378,6 +366,10 @@ class CodexChatSession implements AgentChatProviderSession {
         return this.connection?.isOpen ?? false;
     }
 
+    get startTimings(): Readonly<Record<string, number>> {
+        return this.timings.values;
+    }
+
     get pid(): number | undefined {
         return this.connection?.pid;
     }
@@ -386,12 +378,17 @@ class CodexChatSession implements AgentChatProviderSession {
      * Spawns the provider, completes the handshake, and opens the thread. Resolves once the Chat can accept input.
      */
     async start(): Promise<'resumed' | 'started'> {
+        this.timings.reset();
         const outcome = await this.open();
         // react-doctor-disable-next-line react-doctor/server-sequential-independent-await -- Listing needs the connection `open` creates, and the default effort reads the thread it reported.
-        const modelState = await this.models.load(this.requireConnection());
+        const modelState = await this.timings.measure('modelsLoadMs', () =>
+            this.models.load(this.requireConnection()),
+        );
         this.options.apply([{ op: 'state', state: { commands: CODEX_COMMANDS, ...modelState } }]);
-        await this.goals.load(this.requireConnection());
-        await this.usage.loadSignIn(this.requireConnection());
+        await this.timings.measure('goalsLoadMs', () => this.goals.load(this.requireConnection()));
+        await this.timings.measure('signInLoadMs', () =>
+            this.usage.loadSignIn(this.requireConnection()),
+        );
         void this.tasks.reconcileTerminals();
         return outcome;
     }

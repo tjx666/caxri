@@ -589,6 +589,7 @@ export class AgentChatService {
         this.isShuttingDown = true;
         for (const state of this.states.values()) state.retiring ??= 'closed';
         await Promise.all(this.states.terminalIds().map((id) => this.stop(id)));
+        this.states.snapshotCache.flushAll(this.states.entries());
         this.states.clear();
     }
 }

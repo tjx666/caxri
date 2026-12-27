@@ -1,8 +1,15 @@
-import type { BootstrapState } from '@caxri/protocol';
-import { describe, expect, it } from 'vitest';
+import type { BootstrapState, SshEnvironmentState } from '@caxri/protocol';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { caxri } from '../lib/caxri';
+import { useEnvironmentStore } from './environment';
 import type { MachineSelection } from './workbench-environments';
-import { composeSnapshots, followSelection } from './workbench-environments';
+import {
+    composeSnapshots,
+    didApplyRemoteSelection,
+    followSelection,
+    readComposedSnapshot,
+} from './workbench-environments';
 
 function state(prefix: string, selectedSessionId?: string): BootstrapState {
     return {
@@ -96,5 +103,85 @@ describe('followSelection', () => {
         expect(followSelection(before, after, 'a')).toBe('a');
         const connected = new Map([...before, ['c', selection('c1', 'c1')]]);
         expect(followSelection(before, connected, '')).toBe('');
+    });
+});
+
+describe('didApplyRemoteSelection', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        useEnvironmentStore.setState({ hosts: [] });
+    });
+
+    it('preserves newer local in-place fields instead of reverting to stale cached local snapshot', async () => {
+        const local = {
+            projects: [{ id: 'local-project', lastVisitedAt: 1 }],
+            sessions: [{ id: 'local-session', title: 'Old title', lastVisitedAt: 1 }],
+            terminals: [],
+            archivedTerminals: [],
+            sessionStates: [{ sessionId: 'local-session' }],
+            selectedSessionId: 'local-session',
+            selectedProjectId: 'local-project',
+            windowKey: 'win-1',
+            settings: {},
+        } as unknown as BootstrapState;
+        const remote = {
+            projects: [{ id: 'remote-project', lastVisitedAt: 1 }],
+            sessions: [
+                { id: 'remote-1', lastVisitedAt: 1 },
+                { id: 'remote-2', lastVisitedAt: 1 },
+            ],
+            terminals: [],
+            archivedTerminals: [],
+            sessionStates: [{ sessionId: 'remote-1' }, { sessionId: 'remote-2' }],
+            selectedSessionId: 'remote-1',
+            selectedProjectId: 'remote-project',
+            windowKey: 'remote-win-1',
+            settings: {},
+        } as unknown as BootstrapState;
+
+        useEnvironmentStore.setState({
+            hosts: [{ hostIdentity: 'ssh-a', phase: 'connected' } as SshEnvironmentState],
+        });
+        vi.spyOn(caxri, 'request').mockResolvedValueOnce(local);
+        vi.spyOn(caxri, 'in').mockReturnValue({
+            request: vi.fn().mockResolvedValueOnce(remote),
+        } as unknown as ReturnType<typeof caxri.in>);
+
+        const initial = await readComposedSnapshot();
+        const updatedLocally = {
+            ...initial,
+            sessions: initial.sessions.map((session) =>
+                session.id === 'local-session' ? { ...session, title: 'Renamed locally' } : session,
+            ),
+        };
+
+        let committed: BootstrapState | undefined;
+        const applied = didApplyRemoteSelection(
+            'ssh-a',
+            {
+                sessionId: 'remote-2',
+                projectId: 'remote-project',
+                lastVisitedAt: 99,
+                windowKey: 'remote-win-1',
+                windowOpenSessions: { 'remote-win-1': ['remote-2'] },
+            },
+            updatedLocally,
+            (next) => {
+                committed = next;
+            },
+        );
+
+        expect(applied).toBe(true);
+        expect(
+            (
+                committed?.sessions as Array<{ id: string; title?: string; lastVisitedAt?: number }>
+            ).find((session) => session.id === 'local-session')?.title,
+        ).toBe('Renamed locally');
+        expect(
+            (committed?.sessions as Array<{ id: string; lastVisitedAt?: number }>).find(
+                (session) => session.id === 'remote-2',
+            )?.lastVisitedAt,
+        ).toBe(99);
+        expect(committed?.selectedSessionId).toBe('remote-2');
     });
 });

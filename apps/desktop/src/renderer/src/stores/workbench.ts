@@ -1,10 +1,4 @@
-import type {
-    BootstrapState,
-    ServerEvent,
-    SessionRecord,
-    SessionState,
-    TerminalRecord,
-} from '@caxri/protocol';
+import type { BootstrapState, SessionRecord, SessionState, TerminalRecord } from '@caxri/protocol';
 import { assertNever } from '@caxri/protocol';
 import { isEqual } from 'es-toolkit';
 
@@ -22,12 +16,9 @@ import { createStore } from '../lib/store';
 import { reportAutomaticNamingNotices } from './automatic-naming-notice';
 import { showConfigChangeError, syncConfigErrorNotice } from './config-error-notice';
 import { syncNotificationSettings } from './notifications';
-import {
-    isSessionCommandConvergenceReason,
-    resolveNextSessionCommandConvergence,
-} from './session-command-convergence';
 import { mergeStructurally } from './structural-sharing';
 import { describeFailure, isCancelledRequest, pushToast } from './toasts';
+import { handleWorkbenchStateChange } from './workbench/selection-change';
 import {
     createEnvironmentEventHandler,
     isNoticeEvent,
@@ -432,12 +423,12 @@ function scheduleRecordRefresh(): Promise<void> {
     return recordRefresh.inFlight;
 }
 
-function applyStateChange(
-    payload: Extract<ServerEvent, { event: 'state.changed' }>['payload'],
+function enqueueRecordRefresh(
+    sessionIds: readonly string[],
+    terminalIds: readonly string[],
 ): Promise<void> {
-    if (payload.kind === 'full') return refreshWorkbench();
-    for (const sessionId of payload.sessionIds) pendingSessionRecordIds.add(sessionId);
-    for (const terminalId of payload.terminalIds) pendingTerminalRecordIds.add(terminalId);
+    for (const sessionId of sessionIds) pendingSessionRecordIds.add(sessionId);
+    for (const terminalId of terminalIds) pendingTerminalRecordIds.add(terminalId);
     return scheduleRecordRefresh();
 }
 
@@ -521,6 +512,7 @@ export function persistSessionState(
 }
 
 const applyEnvironmentEvent = createEnvironmentEventHandler({
+    applyComposed: (next) => useWorkbenchStore.setState({ bootstrap: next }),
     bootstrap: () => useWorkbenchStore.getState().bootstrap,
     refresh: () => refreshWorkbench(),
 });
@@ -551,14 +543,15 @@ export function subscribeWorkbenchEvents(handlers: WorkbenchEventHandlers): () =
         }
         switch (event.event) {
             case 'state.changed': {
-                const refresh = applyStateChange(event.payload);
-                if (
-                    event.payload.kind === 'full' &&
-                    isSessionCommandConvergenceReason(event.payload.reason)
-                )
-                    resolveNextSessionCommandConvergence(event.payload.reason, refresh);
-                // Fire-and-forget: applyStateChange() catches its own Server request failures.
-                void refresh;
+                handleWorkbenchStateChange(event.payload, {
+                    readBootstrap: () => useWorkbenchStore.getState().bootstrap,
+                    updateBootstrap: (updater) =>
+                        useWorkbenchStore.setState((current) =>
+                            current.bootstrap ? { bootstrap: updater(current.bootstrap) } : current,
+                        ),
+                    refreshWorkbench,
+                    enqueueRecords: enqueueRecordRefresh,
+                });
                 return;
             }
             case 'runtime.status': {

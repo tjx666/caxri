@@ -101,6 +101,10 @@ export const watchHubLogEvents = {
     watcherError: 'watch_hub.watcher_error',
 } as const;
 
+export const sessionLogEvents = {
+    selectionSlow: 'session.selection_slow',
+} as const;
+
 export const workbenchSnapshotLogEvents = {
     built: 'workbench_snapshot.built',
 } as const;

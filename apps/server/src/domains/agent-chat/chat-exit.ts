@@ -75,6 +75,12 @@ export function handleChatExit(
         database.updateAgentProcessExitState(terminalId, 'dead');
         options.onAgentStateChanged?.(terminalId, 'dead');
     }
+    if (
+        state.retiring === undefined &&
+        !state.projection.snapshot.activeTurnId &&
+        state.projection.snapshot.items.length > 0
+    )
+        states.snapshotCache.flush(terminalId, state.projection.snapshot);
     states.publish(terminalId);
 }
 

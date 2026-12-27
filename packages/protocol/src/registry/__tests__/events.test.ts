@@ -162,6 +162,26 @@ describe('state.changed normalization', () => {
         });
     });
 
+    it('passes through a well-formed selection payload', () => {
+        expect(
+            schema.parse({
+                kind: 'selection',
+                sessionId: 'session-1',
+                projectId: 'project-1',
+                windowKey: 'main',
+                windowOpenSessions: { main: ['session-1'] },
+                lastVisitedAt: 1234,
+            }),
+        ).toEqual({
+            kind: 'selection',
+            sessionId: 'session-1',
+            projectId: 'project-1',
+            windowKey: 'main',
+            windowOpenSessions: { main: ['session-1'] },
+            lastVisitedAt: 1234,
+        });
+    });
+
     it('converges an unrecognized future scope to a full unknown-reason payload', () => {
         expect(schema.parse({ kind: 'future-scope', anything: true })).toEqual({
             kind: 'full',

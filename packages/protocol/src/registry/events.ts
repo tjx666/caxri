@@ -45,6 +45,7 @@ import {
     extensionViewEventIdSchema,
     viewIdSchema,
 } from '../domain/views.js';
+import { stateChangedPayloadSchema } from './state-changed-event.js';
 
 const configChangedSchema = z.object({
     source: configSourceSchema,
@@ -58,71 +59,6 @@ const configChangedSchema = z.object({
 export const MAX_FILE_CHANGES_PER_EVENT = 512;
 
 const sharedFileSchema = z.object({ path: pathSchema, isDirectory: z.boolean() });
-
-const fullStateChangeReasonSchema = z.enum([
-    'project.create',
-    'project.delete',
-    'project.import',
-    'project.hide',
-    'project.reorder',
-    'project.repositoryKeys',
-    'project.runningOrder',
-    'project.setIcon',
-    'project.setChatDefault',
-    'session.create',
-    'session.select',
-    'session.archive',
-    'session.reorder',
-    'session.reorderPinned',
-    'session.setPinned',
-    'session.unarchive',
-    'session.detach',
-    'session.resume',
-    'session.delete',
-    'session.workbenchRoot',
-    'terminal.create',
-    'terminal.close',
-    'terminal.moveToNewSession',
-    'unknown',
-    'window.openSessions',
-]);
-
-/**
- * Why the whole workbench view has to be re-read. Exported because handlers that announce one are spread across several
- * modules, and the Renderer's command convergence matches on the exact string.
- */
-export type FullStateChangeReason = z.infer<typeof fullStateChangeReasonSchema>;
-
-const stateChangeRecordIdsSchema = z.array(identifierSchema).max(64).default([]);
-
-const stateChangedShapeSchema = z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('full'), reason: fullStateChangeReasonSchema }),
-    z.object({
-        kind: z.literal('records'),
-        sessionIds: stateChangeRecordIdsSchema,
-        terminalIds: stateChangeRecordIdsSchema,
-    }),
-]);
-
-function normalizeStateChangedPayload(value: unknown): unknown {
-    if (
-        typeof value === 'object' &&
-        value !== null &&
-        'kind' in value &&
-        (value.kind === 'full' || value.kind === 'records')
-    ) {
-        return value;
-    }
-    /**
-     * Future event scopes must converge safely until this client knows how to patch them.
-     */
-    return { kind: 'full', reason: 'unknown' };
-}
-
-const stateChangedPayloadSchema = z.preprocess(
-    normalizeStateChangedPayload,
-    stateChangedShapeSchema,
-);
 
 /**
  * Every payload the Runtime may push to Main and the Renderer, keyed by its wire event name.
@@ -596,3 +532,5 @@ const serverEventSchemaList = Object.values(serverEventSchemas) as [
 ];
 
 export const serverEventSchema = z.discriminatedUnion('event', serverEventSchemaList);
+
+export { type FullStateChangeReason } from './state-changed-event.js';

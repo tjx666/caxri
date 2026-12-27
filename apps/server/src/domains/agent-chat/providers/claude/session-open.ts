@@ -1,6 +1,7 @@
 import type {
     CanUseTool,
     Options,
+    query as claudeSdkQuery,
     SpawnedProcess,
     SpawnOptions,
 } from '@anthropic-ai/claude-agent-sdk';
@@ -8,8 +9,10 @@ import type {
 import { CAXRI_CLAUDE_ENTRYPOINT } from '../../../agents';
 import type { AgentChatSessionHost, AgentChatTranscript } from '../../chat-provider';
 import { AgentChatStartError } from '../../chat-provider';
+import { claudeHistoryOperations } from '../../history/claude-history';
 import type { ClaudeChatSettings } from '../../launch-settings';
 import { ProviderProcess } from '../../provider-process';
+import type { StartTimings } from '../start-timings';
 import { claudeEffortHooks } from './models';
 import { withClaudeShellHooks } from './shell-hooks';
 
@@ -167,7 +170,7 @@ export function claudeStartError(
  * The transcript a resumed Chat replays its history from, because Claude Code does not replay a resumed conversation
  * over the protocol. A bound Agent Session without one cannot resume, so the start fails before Claude Code spawns.
  */
-export async function readClaudeResumeTranscript(
+async function readClaudeResumeTranscript(
     host: Pick<AgentChatSessionHost, 'readTranscript'>,
     resumeId: string | undefined,
 ): Promise<AgentChatTranscript | undefined> {
@@ -176,4 +179,29 @@ export async function readClaudeResumeTranscript(
     if (!transcript)
         throw new AgentChatStartError('resume_failed', 'Claude could not find this conversation');
     return transcript;
+}
+
+/**
+ * Loads the resume transcript and Agent SDK in parallel, then applies disk history before `initializationResult()` so
+ * the replay reset never drops commands, models, or settings.
+ */
+export async function loadClaudeStartQuery(
+    host: Pick<AgentChatSessionHost, 'apply' | 'readTranscript' | 'resumeAt'>,
+    resumeId: string | undefined,
+    timings: StartTimings,
+): Promise<typeof claudeSdkQuery> {
+    // The SDK bundle is over a megabyte; load it with the first Claude Chat, not with Server Core.
+    const [transcript, { query }] = await timings.measure('importTranscriptMs', () =>
+        Promise.all([
+            readClaudeResumeTranscript(host, resumeId),
+            import('@anthropic-ai/claude-agent-sdk'),
+        ]),
+    );
+    if (transcript)
+        timings.measureImmediate('historyApplyMs', () =>
+            host.apply(
+                claudeHistoryOperations(transcript.content, transcript.truncated, host.resumeAt),
+            ),
+        );
+    return query;
 }

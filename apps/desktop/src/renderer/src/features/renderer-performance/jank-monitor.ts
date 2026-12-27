@@ -1,3 +1,4 @@
+import type { ChatLoadTiming } from './jank-reporter';
 import { RendererJankReporter } from './jank-reporter';
 
 const installation: { reporter?: RendererJankReporter } = {};
@@ -9,6 +10,15 @@ const snapshotRead = { settledAt: undefined as number | undefined };
 
 export function noteWorkbenchSnapshotSettled(): void {
     snapshotRead.settledAt = performance.now();
+}
+
+/**
+ * Records a finished Agent Chat cold load when the monitor is active and the window is visible.
+ */
+export function recordAgentChatLoad(timing: ChatLoadTiming): void {
+    const active = installation.reporter;
+    if (!active || document.visibilityState !== 'visible') return;
+    active.recordChatLoad(timing);
 }
 
 /**

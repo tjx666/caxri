@@ -201,3 +201,18 @@ export const agentChatVersionHtmlRenders = sqliteTable(
         index('agent_chat_version_html_renders_render').on(table.renderId),
     ],
 );
+
+/**
+ * Bounded settled tail snapshot of a bound Agent Chat, so reopening a Chat after a Server Core restart paints its
+ * recent messages immediately while the provider resumes in the background. Keyed by Terminal ID and bound to the
+ * `agent_session_id` it came from; a mismatched ID discards the row. Cascades away with the Terminal. Holds
+ * conversation content: private domain data, never logged or included in bootstrap/diagnostics.
+ */
+export const agentChatSnapshots = sqliteTable('agent_chat_snapshots', {
+    terminalId: text('terminal_id')
+        .primaryKey()
+        .references(() => terminals.id, { onDelete: 'cascade' }),
+    agentSessionId: text('agent_session_id').notNull(),
+    snapshotJson: text('snapshot_json').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+});

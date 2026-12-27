@@ -185,6 +185,7 @@ async function measureSwitch(
                 contentMs: null as number | null,
                 interactiveMs: null as number | null,
                 blankFrames: 0,
+                sawStartingRow: false,
                 maxFrameGapMs: 0,
                 distanceFromEndBefore,
                 distanceFromEndAfter: null as number | null,
@@ -208,6 +209,11 @@ async function measureSwitch(
                 const session = document.querySelector(sessionSelector);
                 if (!session || session.hasAttribute('hidden')) continue;
                 result.shownMs ??= elapsed;
+                for (const row of session.querySelectorAll(
+                    '[data-agent-chat-composer-strip-row]',
+                )) {
+                    if (/Starting Codex/iu.test(row.textContent)) result.sawStartingRow = true;
+                }
                 if (result.interactiveMs === null) {
                     const composer = session.querySelector('[aria-label="Message"]');
                     if (composer?.contains(document.activeElement)) result.interactiveMs = elapsed;
@@ -415,6 +421,8 @@ test('benchmark: switching to a long Agent Chat Session', async ({}, testInfo) =
             COLD_ITERATIONS,
             'cold switches within the Server restart budget',
         ).toBeLessThanOrEqual(SERVER_RESTART_BUDGET);
+        // Delay `thread/resume` beyond the cold ceiling so the gate proves turns come from the persisted tail snapshot.
+        await writeFile(join(directory, 'codex-threads', 'resume-delay-ms'), '1500');
         const coldSamples: ChatSwitchSample[] = [];
         for (let iteration = 0; iteration < COLD_ITERATIONS; iteration += 1) {
             // eslint-disable-next-line no-await-in-loop -- every switch starts from a replaced Server Core
@@ -517,8 +525,15 @@ test('benchmark: switching to a long Agent Chat Session', async ({}, testInfo) =
             expect(cached.readRequests).toBe(0);
         }
         for (const uncached of uncachedSamples) expect(uncached.readRequests).toBe(1);
-        // After a Server Core restart the read also starts the provider; patches that follow may read again.
-        for (const cold of coldSamples) expect(cold.readRequests).toBeGreaterThanOrEqual(1);
+        // After a Server Core restart the read paints persisted tail items before delayed `thread/resume` replies.
+        for (const cold of coldSamples) {
+            expect(cold.readRequests).toBeGreaterThanOrEqual(1);
+            expect(cold.placeholderMs, 'cold switch showed a skeleton placeholder').toBeNull();
+            expect(cold.blankFrames, 'cold switch showed a blank transcript').toBe(0);
+            expect(cold.sawStartingRow, 'cold switch showed a Starting Codex strip row').toBe(
+                false,
+            );
+        }
         // A hidden kept-alive Chat does no React work for its stream, and still comes back drawn at once.
         expect(
             hiddenStreaming.workbench.renders,

@@ -12,6 +12,7 @@ export function rendererJankLogLevel(diagnostic: RendererJankDiagnostic): 'info'
         0,
         ...diagnostic.switches.map((sample) => sample.totalMs),
         ...diagnostic.frames.map((frame) => frame.durationMs),
+        ...(diagnostic.chatLoads ?? []).map((load) => load.totalMs),
     );
     return slowest >= WARN_AT_MS ? 'warn' : 'info';
 }
@@ -41,6 +42,12 @@ export function rendererJankLogFields(diagnostic: RendererJankDiagnostic): LogFi
                 : '';
             return `duration=${frame.durationMs},blocking=${frame.blockingMs},styleLayout=${frame.styleLayoutMs},scripts=${frame.scriptCount},duringSwitch=${frame.isDuringSessionSwitch},endedAgo=${frame.endedAgoMs}${top}`;
         });
+    const chatLoads = (diagnostic.chatLoads ?? [])
+        .toSorted((left, right) => right.totalMs - left.totalMs)
+        .map(
+            (load) =>
+                `total=${load.totalMs},read=${load.readMs},skeleton=${load.skeletonMs},provider=${load.provider},hydrated=${load.hydrated},endedAgo=${load.endedAgoMs}`,
+        );
     return {
         code: 'RENDERER_JANK',
         diagnosticId: diagnostic.diagnosticId,
@@ -49,6 +56,11 @@ export function rendererJankLogFields(diagnostic: RendererJankDiagnostic): LogFi
         omittedSwitchCount: diagnostic.omittedSwitchCount,
         frameCount: diagnostic.frames.length,
         omittedFrameCount: diagnostic.omittedFrameCount,
+        ...(chatLoads.length > 0 && {
+            chatLoadCount: chatLoads.length,
+            omittedChatLoadCount: diagnostic.omittedChatLoadCount ?? 0,
+            chatLoads: chatLoads.join(';'),
+        }),
         ...(switches.length > 0 && { switches: switches.join(';') }),
         ...(frames.length > 0 && { frames: frames.join(';') }),
     };
@@ -68,7 +80,9 @@ const JANK_WINDOW_MS = 10 * 60_000;
 
 interface JankWindow {
     batches: number;
+    chatLoads: number;
     frames: number;
+    maxChatLoadMs: number;
     maxFrameMs: number;
     maxSwitchMs: number;
     startedAt: number;
@@ -107,6 +121,8 @@ export class RendererJankLogGate {
                 maxSwitchMs: window.maxSwitchMs,
                 frames: window.frames,
                 maxFrameMs: window.maxFrameMs,
+                chatLoads: window.chatLoads,
+                maxChatLoadMs: window.maxChatLoadMs,
                 window: windowName,
             },
         };
@@ -127,6 +143,7 @@ export class RendererJankLogGate {
             0,
             ...diagnostic.switches.map((sample) => sample.totalMs),
             ...diagnostic.frames.map((frame) => frame.durationMs),
+            ...(diagnostic.chatLoads ?? []).map((load) => load.totalMs),
         );
         if (slowest >= NOTABLE_BATCH_MS) {
             records.push({
@@ -137,7 +154,9 @@ export class RendererJankLogGate {
         }
         const current = this.windows.get(window) ?? {
             batches: 0,
+            chatLoads: 0,
             frames: 0,
+            maxChatLoadMs: 0,
             maxFrameMs: 0,
             maxSwitchMs: 0,
             startedAt: now,
@@ -148,12 +167,17 @@ export class RendererJankLogGate {
         current.batches += 1;
         current.frames += diagnostic.frames.length + diagnostic.omittedFrameCount;
         current.switches += diagnostic.switches.length + diagnostic.omittedSwitchCount;
+        current.chatLoads +=
+            (diagnostic.chatLoads?.length ?? 0) + (diagnostic.omittedChatLoadCount ?? 0);
         for (const sample of diagnostic.switches) {
             current.totalSwitchMs += sample.totalMs;
             current.maxSwitchMs = Math.max(current.maxSwitchMs, sample.totalMs);
         }
         for (const frame of diagnostic.frames)
             current.maxFrameMs = Math.max(current.maxFrameMs, frame.durationMs);
+        const chatLoads = diagnostic.chatLoads ?? [];
+        for (const load of chatLoads)
+            current.maxChatLoadMs = Math.max(current.maxChatLoadMs, load.totalMs);
         return records;
     }
 }

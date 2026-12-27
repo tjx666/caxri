@@ -3,12 +3,13 @@ import process from 'node:process';
 import type { RendererSurface } from './agent-chat-switch-samples.ts';
 
 /**
- * Hard ceilings on the p50 time from the click until the conversation is readable, from issue #2215: a kept-alive Chat
- * within 100 ms, a Chat whose provider must start and resume its thread after a Server Core restart within one second.
- * The runner-derived baseline (`scripts/performance-baseline.agent-chat-switch.json`) is the tighter, statistical gate;
- * these only catch a switch that became unusably slow.
+ * Hard ceilings on the p50 time from the click until the conversation is readable, from issue #2215 and tightened after
+ * SQLite tail snapshot hydration landed: a kept-alive Chat within 100 ms, and a cold Chat within 450 ms even while
+ * `thread/resume` is delayed by 1,500 ms. The runner-derived baseline
+ * (`scripts/performance-baseline.agent-chat-switch.json`) is the statistical gate; these only catch a switch that
+ * became unusably slow.
  */
-const LOCAL_READABLE_P50_CEILING_MS = { keptAlive: 100, cold: 1000 };
+const LOCAL_READABLE_P50_CEILING_MS = { keptAlive: 100, cold: 450 };
 /**
  * Whether this run is on a disposable GitHub-hosted runner (`CAXRI_E2E_RUNNER_KIND`, set by the `e2e-perf` job in
  * `ci.yml` and by `performance-samples.yml`). The fixed budgets in this file were calibrated on a fast local machine,
@@ -17,13 +18,10 @@ const LOCAL_READABLE_P50_CEILING_MS = { keptAlive: 100, cold: 1000 };
  */
 const IS_GITHUB_HOSTED = process.env.CAXRI_E2E_RUNNER_KIND === 'github-hosted';
 /**
- * Hosted-runner counterpart of {@link LOCAL_READABLE_P50_CEILING_MS}. Observed on 44 hosted receipts
- * (performance-samples runs 41245949323 and 41250478424, one `macos-15` runner per receipt): the kept-alive p50 peaked
- * at 76 ms, which the 100 ms ceiling already covers, and the cold p50 had a 278 ms median and a 1,083 ms maximum, so
- * the cold ceiling is about 1.5 times that maximum. These are catastrophic guards; the committed statistical baseline
- * (`scripts/performance-baseline.agent-chat-switch.json`) is what catches creep.
+ * Hosted-runner counterpart of {@link LOCAL_READABLE_P50_CEILING_MS}. Kept below the 1,500 ms delayed `thread/resume` so
+ * any regression that waits on provider replay before painting turns fails immediately on hosted runners too.
  */
-const HOSTED_READABLE_P50_CEILING_MS = { keptAlive: 100, cold: 1650 };
+const HOSTED_READABLE_P50_CEILING_MS = { keptAlive: 100, cold: 900 };
 export const READABLE_P50_CEILING_MS = IS_GITHUB_HOSTED
     ? HOSTED_READABLE_P50_CEILING_MS
     : LOCAL_READABLE_P50_CEILING_MS;

@@ -497,6 +497,20 @@ export class ChatProjection {
     }
 
     /**
+     * Seeds this fresh projection from the persisted tail snapshot before any replay arrives, preserving its
+     * `historyId` so `isSameChatHistory` keeps Client pagination identity when the provider replays the same tail.
+     */
+    hydrateFromCache(cached: AgentChatSnapshot): void {
+        this.snapshot = {
+            ...cached,
+            terminalId: this.options.terminalId,
+            revision: this.snapshot.revision,
+            status: 'stopped',
+            requests: [],
+        };
+    }
+
+    /**
      * Records that `by` asked to stop the running turn, so it is labeled with who stopped it once it ends interrupted.
      */
     noteStopRequest(by: NonNullable<AgentChatTurn['stoppedBy']>): void {

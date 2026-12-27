@@ -9,6 +9,7 @@ import { KeyedSerialQueue } from '@caxri/system';
 import { requireChatTerminal } from './chat-launch';
 import { chatPermissionState } from './chat-permissions';
 import type { AgentChatSessionHost } from './chat-provider';
+import { chatStateStore } from './chat-state-store';
 import type { ChatState, ChatStateDelivery } from './chat-states';
 import { rebindHtmlRenderConversation } from './html-renders/lifecycle';
 import type { AgentChatServiceOptions } from './service-options';
@@ -174,6 +175,8 @@ export function chatReportedStateHost(
             if (database.rebindAgentSession(terminalId, provider, agentSessionId)) {
                 if (previousAgentSessionId === null) {
                     rebindHtmlRenderConversation(database, terminalId, null, agentSessionId);
+                } else if (previousAgentSessionId !== agentSessionId) {
+                    chatStateStore(database).snapshots.remove(terminalId);
                 }
                 onRebound();
             }

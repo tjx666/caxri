@@ -2,6 +2,7 @@ import type {
     LongAnimationFrameInvokerType,
     RendererJankDiagnostic,
     SlowAnimationFrame,
+    SlowChatLoad,
     SlowSessionSwitch,
 } from '@caxri/protocol';
 import { longAnimationFrameInvokerTypes } from '@caxri/protocol';
@@ -20,6 +21,12 @@ const BATCH_WINDOW_MS = 2_000;
 const MIN_FLUSH_INTERVAL_MS = 10_000;
 const MAX_FRAMES_PER_BATCH = 5;
 const MAX_SWITCHES_PER_BATCH = 5;
+const MAX_CHAT_LOADS_PER_BATCH = 5;
+/**
+ * An Agent Chat cold load is reported when total mount-to-content time reaches this floor, or whenever the user saw the
+ * loading skeleton even briefly.
+ */
+export const CHAT_LOAD_THRESHOLD_MS = 250;
 /**
  * How many recent switch intervals are kept to tell whether a slow frame happened during a switch.
  */
@@ -59,6 +66,36 @@ export interface SessionSwitchTiming {
     snapshotAt?: number;
     /**
      * The select gesture reached the Renderer's command.
+     */
+    startedAt: number;
+}
+
+/**
+ * One finished Agent Chat cold load, in `performance.now()` milliseconds.
+ */
+export interface ChatLoadTiming {
+    /**
+     * Whether the initial snapshot already carried conversation items (for example hydrated from the tail cache).
+     */
+    hydrated: boolean;
+    /**
+     * Provider identifier (`claude`, `codex`, `antigravity`, etc.), normalized before reporting.
+     */
+    provider: string;
+    /**
+     * When the first `agentChat.read` snapshot arrived.
+     */
+    readAt: number;
+    /**
+     * When the settled content finished painting (after double `requestAnimationFrame`).
+     */
+    renderedAt: number;
+    /**
+     * Time spent showing the loading skeleton during this load, in milliseconds.
+     */
+    skeletonMs: number;
+    /**
+     * When the visible Chat mount began loading.
      */
     startedAt: number;
 }
@@ -106,10 +143,19 @@ interface PendingSwitch {
     sample: Omit<SlowSessionSwitch, 'endedAgoMs'>;
 }
 
+interface PendingChatLoad {
+    endedAt: number;
+    sample: Omit<SlowChatLoad, 'endedAgoMs'>;
+}
+
 const invokerTypes: ReadonlySet<string> = new Set(longAnimationFrameInvokerTypes);
 
 function toInvokerType(value: string | undefined): LongAnimationFrameInvokerType {
     return invokerTypes.has(value ?? '') ? (value as LongAnimationFrameInvokerType) : 'unknown';
+}
+
+function toProviderId(value: string | undefined): string {
+    return value && /^[a-z0-9-]{1,40}$/u.test(value) ? value : 'unknown';
 }
 
 function wholeMs(value: number | undefined): number {
@@ -196,8 +242,10 @@ export function toSlowFrame(
  * size of the record.
  */
 export class RendererJankReporter {
+    private chatLoads: PendingChatLoad[] = [];
     private frames: PendingFrame[] = [];
     private lastFlushAt: number | undefined;
+    private omittedChatLoads = 0;
     private omittedFrames = 0;
     private omittedSwitches = 0;
     private switches: PendingSwitch[] = [];
@@ -277,6 +325,31 @@ export class RendererJankReporter {
     }
 
     /**
+     * Records a finished Agent Chat cold load when it crossed {@link CHAT_LOAD_THRESHOLD_MS} or displayed a skeleton.
+     */
+    recordChatLoad(timing: ChatLoadTiming): void {
+        const totalMs = timing.renderedAt - timing.startedAt;
+        const skeletonMs = wholeMs(timing.skeletonMs);
+        if (totalMs < CHAT_LOAD_THRESHOLD_MS && skeletonMs <= 0) return;
+        this.enqueue(
+            this.chatLoads,
+            {
+                endedAt: timing.renderedAt,
+                sample: {
+                    totalMs: wholeMs(totalMs),
+                    readMs: wholeMs(timing.readAt - timing.startedAt),
+                    skeletonMs,
+                    provider: toProviderId(timing.provider),
+                    hydrated: timing.hydrated,
+                },
+            },
+            MAX_CHAT_LOADS_PER_BATCH,
+            (sample) => sample.sample.totalMs,
+            () => (this.omittedChatLoads += 1),
+        );
+    }
+
+    /**
      * Tells the reporter the document became hidden or visible, so a throttled frame that is delivered after the window
      * came back can still be recognized as having happened while hidden.
      */
@@ -336,7 +409,8 @@ export class RendererJankReporter {
     flush(): void {
         if (this.timer !== undefined) this.dependencies.clearTimer(this.timer);
         this.timer = undefined;
-        if (this.frames.length === 0 && this.switches.length === 0) return;
+        if (this.frames.length === 0 && this.switches.length === 0 && this.chatLoads.length === 0)
+            return;
         const now = this.dependencies.now();
         const endedAgo = (endedAt: number) => wholeMs(now - endedAt);
         const diagnostic: RendererJankDiagnostic = {
@@ -358,9 +432,18 @@ export class RendererJankReporter {
                 endedAgoMs: endedAgo(endedAt),
             })),
             omittedSwitchCount: this.omittedSwitches,
+            ...(this.chatLoads.length > 0 && {
+                chatLoads: this.chatLoads.map(({ endedAt, sample }) => ({
+                    ...sample,
+                    endedAgoMs: endedAgo(endedAt),
+                })),
+                omittedChatLoadCount: this.omittedChatLoads,
+            }),
         };
+        this.chatLoads = [];
         this.frames = [];
         this.switches = [];
+        this.omittedChatLoads = 0;
         this.omittedFrames = 0;
         this.omittedSwitches = 0;
         this.lastFlushAt = now;

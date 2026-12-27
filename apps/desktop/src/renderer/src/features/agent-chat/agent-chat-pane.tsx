@@ -48,6 +48,7 @@ import {
     onAgentChatTranscriptKeyDown,
 } from './keyboard/agent-chat-reply-navigation';
 import { useAgentChatPaneKeys } from './keyboard/use-agent-chat-pane-keys';
+import { useAgentChatLoadTiming } from './load-timing/use-agent-chat-load-timing';
 import { useLoadingStyle } from './loading';
 import { AgentChatSelectionToolbar } from './messages/agent-chat-selection-toolbar';
 import { AGENT_CHAT_PANE_ATTRIBUTE } from './permissions/agent-chat-approval-commands';
@@ -62,7 +63,6 @@ import {
     agentChatEmptyHint,
     agentChatEmptyMessage,
     agentChatRecoveryNotice,
-    isAgentChatConversationLoading,
     isAgentChatTurnLive,
 } from './transcript/agent-chat-presentation';
 import { AgentChatReturnHint } from './transcript/agent-chat-return-hint';
@@ -255,6 +255,13 @@ function AgentChatPaneContent({
             isShown: Boolean(terminal && returnHint),
         });
     const processState = terminal?.lastProcessState;
+    const { isLoading: isConversationLoading } = useAgentChatLoadTiming({
+        snapshot,
+        terminal,
+        isPending: query.isPending,
+        isError: query.isError,
+        isSessionVisible,
+    });
     const composerView = useAgentChatComposerSnapshot(terminalId, {
         hasConversation: Boolean(terminal?.agentSessionId),
         isSessionVisible,
@@ -341,10 +348,7 @@ function AgentChatPaneContent({
                                 onLoad={history.loadOlder}
                                 onOpenAsTerminal={openAsTerminal}
                             />
-                            {isAgentChatConversationLoading(snapshot, {
-                                hasConversation: Boolean(terminal?.agentSessionId),
-                                isPending: query.isPending,
-                            }) && <ConversationLoading />}
+                            {isConversationLoading && <ConversationLoading />}
                             <AgentChatExpansionContext value={expansion}>
                                 <AgentChatTaskLinksContext value={taskLinks}>
                                     <AgentChatTimelineBody
@@ -381,30 +385,19 @@ function AgentChatPaneContent({
                         {/* Keeps the return hint, shown only at the latest entry, off the last line. */}
                         <div aria-hidden className="h-0" ref={returnHintSlotReference} />
                     </div>
-                    <AgentChatReturnHint
-                        hint={terminal ? returnHint : undefined}
-                        onDismiss={() => {
-                            if (terminal) dismissReturn(terminal.sessionId);
-                        }}
-                        onJump={rail.jumpToTurn}
-                    />
-                    <AgentChatSelectionToolbar
+                    <AgentChatPaneOverlays
                         contentReference={contentReference}
-                        scrollReference={scrollReference}
-                        terminalId={terminalId}
-                        onQuoted={focusComposer}
-                    />
-                    <AgentChatMessageRail
-                        activeIndex={rail.activeIndex}
-                        marks={railMarks}
-                        onJump={rail.jumpTo}
-                    />
-                    <AgentChatJumpToLatestWithRecap
-                        focusTarget={inputReference}
+                        inputReference={inputReference}
                         isLatestInView={isLatestInView}
+                        rail={rail}
+                        railMarks={railMarks}
+                        returnHint={returnHint}
+                        scrollReference={scrollReference}
                         snapshot={snapshot}
+                        terminal={terminal}
                         terminalId={terminalId}
-                        onJump={jumpToLatest}
+                        onFocusComposer={focusComposer}
+                        onJumpToLatest={jumpToLatest}
                     />
                 </AgentChatFindScope>
             </div>
@@ -459,6 +452,64 @@ function AgentChatPaneContent({
                 terminalId={terminalId}
             />
         </section>
+    );
+}
+
+function AgentChatPaneOverlays({
+    contentReference,
+    inputReference,
+    isLatestInView,
+    rail,
+    railMarks,
+    returnHint,
+    scrollReference,
+    snapshot,
+    terminal,
+    terminalId,
+    onFocusComposer,
+    onJumpToLatest,
+}: {
+    contentReference: Parameters<typeof AgentChatSelectionToolbar>[0]['contentReference'];
+    inputReference: Parameters<typeof AgentChatJumpToLatestWithRecap>[0]['focusTarget'];
+    isLatestInView: boolean;
+    rail: ReturnType<typeof useAgentChatMessageRail>;
+    railMarks: Parameters<typeof AgentChatMessageRail>[0]['marks'];
+    returnHint: ReturnType<typeof useAgentChatReturnHint>;
+    scrollReference: Parameters<typeof AgentChatSelectionToolbar>[0]['scrollReference'];
+    snapshot: Parameters<typeof AgentChatJumpToLatestWithRecap>[0]['snapshot'];
+    terminal: ReturnType<typeof useTerminal>;
+    terminalId: string;
+    onFocusComposer: () => void;
+    onJumpToLatest: () => void;
+}) {
+    return (
+        <>
+            <AgentChatReturnHint
+                hint={terminal ? returnHint : undefined}
+                onDismiss={() => {
+                    if (terminal) dismissReturn(terminal.sessionId);
+                }}
+                onJump={rail.jumpToTurn}
+            />
+            <AgentChatSelectionToolbar
+                contentReference={contentReference}
+                scrollReference={scrollReference}
+                terminalId={terminalId}
+                onQuoted={onFocusComposer}
+            />
+            <AgentChatMessageRail
+                activeIndex={rail.activeIndex}
+                marks={railMarks}
+                onJump={rail.jumpTo}
+            />
+            <AgentChatJumpToLatestWithRecap
+                focusTarget={inputReference}
+                isLatestInView={isLatestInView}
+                snapshot={snapshot}
+                terminalId={terminalId}
+                onJump={onJumpToLatest}
+            />
+        </>
     );
 }
 

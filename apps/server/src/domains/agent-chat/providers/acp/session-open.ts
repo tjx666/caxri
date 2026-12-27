@@ -186,7 +186,7 @@ export function readAcpNotification(
  * Spawns one ACP JSON-RPC child process with the session host's executable, environment, and handlers, dropping late
  * traffic once `isCurrent(connection)` becomes false (for example after recycling an idle process).
  */
-export function createAcpConnection(
+function createAcpConnection(
     dialect: Pick<AcpDialect, 'label'>,
     host: Pick<
         AgentChatSessionHost,
@@ -229,7 +229,7 @@ export function createAcpConnection(
 /**
  * Runs the `initialize` handshake and opens or resumes the ACP conversation on `connection`.
  */
-export async function openAcpConversation(options: {
+async function openAcpConversation(options: {
     connection: JsonRpcConnection;
     dialect: Pick<
         AcpDialect,
@@ -251,14 +251,23 @@ export async function openAcpConversation(options: {
     onInitialized?: (initialized: Json) => void;
     spawnFailure: () => ChatProcessEnd | undefined;
     updates: AcpUpdates;
-}): Promise<{ outcome: 'resumed' | 'started'; sessionId: string | undefined; opened: unknown }> {
+}): Promise<{
+    outcome: 'resumed' | 'started';
+    sessionId: string | undefined;
+    opened: unknown;
+    initializeMs: number;
+    openSessionMs: number;
+}> {
+    const initStartedAt = performance.now();
     const initialized = await initializeAcpConnection(
         options.connection,
         options.dialect,
         options.host,
         options.spawnFailure,
     );
+    const initializeMs = Math.round(performance.now() - initStartedAt);
     options.onInitialized?.(initialized);
+    const openStartedAt = performance.now();
     if (options.isSessionBound) {
         const opened = await loadAcpSession(
             options.connection,
@@ -268,7 +277,13 @@ export async function openAcpConversation(options: {
             options.updates,
             (operations) => options.host.apply(operations),
         );
-        return { outcome: 'resumed', sessionId: options.sessionId, opened };
+        return {
+            outcome: 'resumed',
+            sessionId: options.sessionId,
+            opened,
+            initializeMs,
+            openSessionMs: Math.round(performance.now() - openStartedAt),
+        };
     }
     const created = await newAcpSession(
         options.connection,
@@ -276,5 +291,58 @@ export async function openAcpConversation(options: {
         options.newSessionParameters(),
         options.sessionId,
     );
-    return { outcome: 'started', sessionId: created.sessionId, opened: created };
+    return {
+        outcome: 'started',
+        sessionId: created.sessionId,
+        opened: created,
+        initializeMs,
+        openSessionMs: Math.round(performance.now() - openStartedAt),
+    };
+}
+
+/**
+ * Spawns one ACP child process, records its connection through `onConnection`, and runs `openAcpConversation` with
+ * spawn-failure tracking wired up.
+ */
+export async function connectAndOpenAcpSession(options: {
+    dialect: Parameters<typeof openAcpConversation>[0]['dialect'];
+    host: AgentChatSessionHost;
+    arguments_: string[];
+    isCurrent: (connection: JsonRpcConnection) => boolean;
+    onConnection: (connection: JsonRpcConnection) => void;
+    onNotification: (method: string, parameters: Json) => void;
+    onServerRequest: (connection: JsonRpcConnection, request: JsonRpcServerRequest) => void;
+    onEnd: (end: ChatProcessEnd) => void;
+    onOpening?: () => void;
+    isSessionBound: boolean;
+    sessionId: string | undefined;
+    sessionParameters: () => Json;
+    newSessionParameters: () => Json;
+    onInitialized?: (initialized: Json) => void;
+    updates: AcpUpdates;
+}): Promise<Awaited<ReturnType<typeof openAcpConversation>>> {
+    let spawnFailure: ChatProcessEnd | undefined;
+    const connection = createAcpConnection(options.dialect, options.host, options.arguments_, {
+        isCurrent: options.isCurrent,
+        onNotification: options.onNotification,
+        onServerRequest: options.onServerRequest,
+        onSpawnFailure: (end) => {
+            spawnFailure = end;
+        },
+        onEnd: options.onEnd,
+    });
+    options.onConnection(connection);
+    options.onOpening?.();
+    return openAcpConversation({
+        connection,
+        dialect: options.dialect,
+        host: options.host,
+        isSessionBound: options.isSessionBound,
+        sessionId: options.sessionId,
+        sessionParameters: options.sessionParameters,
+        newSessionParameters: options.newSessionParameters,
+        onInitialized: options.onInitialized,
+        spawnFailure: () => spawnFailure,
+        updates: options.updates,
+    });
 }

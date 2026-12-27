@@ -76,6 +76,7 @@ export function botEventEffect(
     switch (event.event) {
         case 'state.changed': {
             const { payload } = event;
+            if (payload.kind === 'selection') return NO_EFFECT;
             const isOwnRecord =
                 payload.kind === 'full' ||
                 identity === undefined ||

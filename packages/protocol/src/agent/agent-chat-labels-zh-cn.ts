@@ -7,7 +7,9 @@ import type { agentChatLabelsEn } from './agent-chat-labels-en.js';
 export const agentChatLabelsZhCN: TranslatedNamespace<typeof agentChatLabelsEn> = {
     // The composer status line (`agentChatActivity`)
     'agentChat.timeline.loadingConversation': '正在加载对话…',
+    'agentChat.timeline.loadingConversationSlow': '对话加载较慢，仍在读取…',
     'agentChat.timeline.starting': '正在启动 {{provider}}…',
+    'agentChat.timeline.startingSlow': '{{provider}} 启动较慢，仍在连接…',
     'agentChat.timeline.compacting': '正在压缩上下文…',
 
     // LobeHub's rotating status phrases (`opStatusTray.generatingPhrases`); `agentChatWorkingVerb` picks one per turn

@@ -19,73 +19,20 @@ import type {
 } from '@caxri/protocol';
 import { CaxriError, isCaxriError } from '@caxri/protocol';
 
-import type { AgentEnvironment, AgentLifecycleSignal, ReportedAgentSkill } from '../agents';
+import type { AgentEnvironment, ReportedAgentSkill } from '../agents';
 import type { McpServerReport } from './chat-mcp-servers';
 import type { ProviderGroupRegistration } from './provider-process-groups';
 import type { ChatTurnHoldHost } from './providers/chat-turn-hold';
-import type { StandingPlanLimitsReader } from './providers/standing-plan-limits';
-
 /**
  * The seam between `AgentChatService` and one provider's structured protocol. The service owns the Terminal row, the
  * projection, revisions, and lifecycle delivery; a provider session only translates its protocol into projection
  * operations and lifecycle events through {@link AgentChatSessionHost}. Adding a provider means adding a driver to
  * `agentChatDrivers`, not another branch in the service. See `docs/agent-chat.md`.
  */
+import type { ChatLifecycleEvent, ChatProcessEnd } from './providers/lifecycle-types';
+import type { StandingPlanLimitsReader } from './providers/standing-plan-limits';
 
-type ChatLifecyclePhase = Extract<
-    AgentLifecycleSignal['phase'],
-    | 'attentionRequested'
-    | 'attentionResolved'
-    | 'compactionFinished'
-    | 'compactionStarted'
-    | 'sessionIdentified'
-    | 'shellToolFailed'
-    | 'shellToolFinished'
-    | 'shellToolStarted'
-    | 'turnFailed'
-    | 'turnFinished'
-    | 'turnStarted'
->;
-
-export interface ChatLifecycleEvent {
-    phase: ChatLifecyclePhase;
-    agentSessionId?: string;
-    agentTurnId?: string;
-    agentToolUseId?: string;
-    agentFailure?: AgentLifecycleSignal['agentFailure'];
-    /**
-     * `turnStarted` of a turn this session started from a message: the digest of that message's exact text (see
-     * `chatTextDigest`), which Agent delegation matches against its task pointer.
-     */
-    agentPromptDigest?: string;
-    /**
-     * `turnFinished` of a completed turn that wrote an answer, when the provider has no native completion record
-     * (Claude Code): the digest of the turn's final assistant message.
-     */
-    agentResponseDigest?: string;
-    agentBackgroundWork?: true;
-    agentBackgroundDrainReported?: true;
-    /**
-     * The directory Claude Code moved itself to with `EnterWorktree` or `ExitWorktree`. An unproven claim: Server Core
-     * validates it against the owning Project's worktree topology. Never the hook `cwd`, which a Bash `cd` also moves.
-     */
-    agentCwd?: string;
-    worktreeCreateIntent?: true;
-    /**
-     * See `AgentLifecycleSignal.worktreeCreatePath`.
-     */
-    worktreeCreatePath?: string;
-}
-
-/**
- * Closed reasons a provider process ended. Each one maps to a Chat failure or an orderly stop.
- */
-export type ChatProcessEnd =
-    | { reason: 'closed' }
-    | { reason: 'spawnFailed'; code?: string }
-    | { reason: 'exited'; exitCode: number | null; signal: NodeJS.Signals | null }
-    | { reason: 'frameTooLarge' }
-    | { reason: 'writeFailed' };
+export type { ChatLifecycleEvent, ChatProcessEnd };
 
 /**
  * Closed outcome of one provider process lifetime, for the content-free exit log.
@@ -419,6 +366,11 @@ export interface ChatSideExchange {
  */
 export interface AgentChatProviderSession {
     readonly isOpen: boolean;
+    /**
+     * Optional flat integer millisecond breakdown of the most recent `start()`, merged into
+     * `agent_chat.process_started` for observability.
+     */
+    readonly startTimings?: Readonly<Record<string, number>>;
     /**
      * Spawns the provider and opens or resumes its conversation. Resolves once the Chat can accept input; rejects with
      * {@link AgentChatStartError}.
