@@ -69,15 +69,14 @@ function createProjectSession(
 
 /**
  * Skips the Terminal choice whenever the user configured a default Agent. Otherwise it opens the Project row's anchored
- * menu rather than a centered dialog: the trigger already sits under the pointer, so the choice should too.
+ * menu rather than a centered dialog: the trigger already sits under the pointer, so the choice should too. Used by
+ * entries with no hover menu or chevron list beside them (the empty-Project row and the Welcome view).
  *
- * `anchor` names the trigger the menu should hang from; it defaults to the Project heading so callers with no row of
- * their own (the command palette, the native menu, a shortcut) keep opening it there.
+ * `anchor` names the trigger the menu should hang from; it defaults to the Project heading.
  *
- * The menu lives inside the Primary Side Bar, so `session.create` from the native menu, a shortcut, or the command
- * palette would otherwise mark a Project whose row is not mounted and do nothing visible. Revealing the bar first keeps
- * the keyboard path leading to the same picker as the pointer path, the way `activateSecondarySidebarViewContainer`
- * already reveals its panel before selecting a view.
+ * The menu lives inside the Primary Side Bar, so opening it while the bar is hidden would mark a Project whose row is
+ * not mounted and do nothing visible. Revealing the bar first keeps the keyboard path leading to the same picker as the
+ * pointer path, the way `activateSecondarySidebarViewContainer` already reveals its panel before selecting a view.
  */
 export function beginSessionCreation(
     projectId: string,
@@ -93,10 +92,10 @@ export function beginSessionCreation(
 }
 
 /**
- * The Terminal a press on a split New Session control starts (the Project heading's pencil and the Activity view's
- * row): the configured default Agent, else the kind the user last picked from a New Session list. `undefined` means the
- * press opens the list instead. Only the split controls fall back to the last pick, because each still offers the full
- * list beside its press; the empty-Project row and the `session.create` command keep "Ask each time" literal.
+ * The Terminal a press on a split New Session control (the Project heading's pencil and the Activity view's row) or the
+ * `session.create` command starts: the configured default Agent, else the kind the user last picked from a New Session
+ * list. `undefined` means the action opens the list instead. Entries without a list beside them (the empty-Project row
+ * and the Welcome view) use `beginSessionCreation` and keep "Ask each time" literal.
  */
 function splitPressKind(): TerminalKind | undefined {
     return (
@@ -105,8 +104,8 @@ function splitPressKind(): TerminalKind | undefined {
 }
 
 /**
- * Handles a press on a split New Session control; see `splitPressKind`. With nothing to repeat it opens that control's
- * own list.
+ * Handles a press on a split New Session control or the `session.create` command; see `splitPressKind`. With nothing to
+ * repeat it opens that control's own list.
  */
 export function pressSplitNewSession(projectId: string, anchor: 'heading' | 'activity'): void {
     const kind = splitPressKind();
@@ -120,16 +119,16 @@ export function pressSplitNewSession(projectId: string, anchor: 'heading' | 'act
 
 /**
  * Opens the anchored Agent list even when a default Agent is configured: the Project heading's button creates the
- * default on press and opens this list on hover.
+ * default or last pick on press and opens this list on hover.
  */
 export function openSessionCreationMenu(projectId: string, anchor: CreateSessionAnchor): void {
     const layout = useChromeLayoutStore.getState();
     if (!isPrimarySidebarShown(layout)) layout.setPrimarySidebarVisible(true);
     /**
-     * While the side bar shows Activity no Project heading is mounted, so a heading claim (the default for the command
-     * palette, the native menu, and the shortcut) would open nothing; the Activity view's New Session row takes it, and
-     * opens on the Project that row names (its remembered pick) so the shortcut and the row agree. A remembered Project
-     * that is no longer listed falls back inside the row to its own default.
+     * While the side bar shows Activity no Project heading is mounted, so a heading claim would open nothing; the
+     * Activity view's New Session row takes it, and opens on the Project that row names (its remembered pick) so the
+     * shortcut and the row agree. A remembered Project that is no longer listed falls back inside the row to its own
+     * default.
      */
     if (anchor === 'heading' && layout.primarySidebarActivityMode) {
         const remembered = useActivitySessionProjectStore.getState().projectId;

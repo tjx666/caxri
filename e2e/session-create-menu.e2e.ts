@@ -171,3 +171,51 @@ test('Import Conversation opens Session search on conversations not in Caxri', a
         await rm(directory, { recursive: true, force: true });
     }
 });
+
+/**
+ * `Cmd+N` (`session.create`) matches the Project heading's New Session button: with no default Agent or remembered pick
+ * it opens the menu, and once an Agent or Shell has been chosen it repeats that pick directly even while a Terminal
+ * holds focus.
+ */
+test('Cmd+N opens the menu before a pick and repeats the last-picked kind afterward', async () => {
+    const { directory, project, running } = await emptyProject();
+    try {
+        const { page } = running;
+        const group = page.locator(`.project-group[data-project-id="${project.id}"]`);
+        const menu = page.getByRole('menu');
+        // Select the Project via an Empty Session: `project.create` alone leaves `selectedProjectId` unset (so `Cmd+N`
+        // would start Add Project), and an Empty Session does not write `lastAgentChoice`.
+        await pageRequest(page, 'session.create', { projectId: project.id, defaultAgent: null });
+        await expect(group.locator('.session-card')).toHaveCount(1);
+
+        // First press with `session.defaultAgent: null` and no remembered choice opens the anchored menu.
+        await page.keyboard.press('Meta+n');
+        await expect(menu).toBeVisible();
+        await chooseTerminalFromCreateMenu(page, 'Shell');
+        await expect(group.locator('.session-card')).toHaveCount(2);
+        await expect(menu).toHaveCount(0);
+
+        // Wait until the new Shell Terminal is actually mounted and focused so `allowInEditable` is exercised too.
+        await expect(page.locator('.terminal-pane .xterm')).toBeVisible();
+        await page.keyboard.press('Meta+n');
+        await expect(group.locator('.session-card')).toHaveCount(3);
+        await expect(menu).toHaveCount(0);
+
+        const bootstrap = await pageRequest<{
+            terminals: Array<{ kind: string; sessionId: string }>;
+            sessions: Array<{ id: string; projectId: string }>;
+        }>(page, 'app.bootstrap');
+        const projectSessionIds = new Set(
+            bootstrap.sessions
+                .filter((session) => session.projectId === project.id)
+                .map((session) => session.id),
+        );
+        const shellTerminals = bootstrap.terminals.filter(
+            (terminal) => projectSessionIds.has(terminal.sessionId) && terminal.kind === 'shell',
+        );
+        expect(shellTerminals).toHaveLength(2);
+    } finally {
+        await running.app.close();
+        await rm(directory, { recursive: true, force: true });
+    }
+});

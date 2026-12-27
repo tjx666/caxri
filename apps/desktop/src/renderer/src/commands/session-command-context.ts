@@ -4,7 +4,7 @@ import {
 } from '../features/agent-activity/agent-activity-commands';
 import { takeBackFromBot } from '../features/caxri-bot/bot-handover-commands';
 import { enterAirplaneMode } from '../features/session/airplane-mode/airplane-mode-commands';
-import { didStartFreshChatFromCommand } from '../features/session/fresh-chat-commands';
+import { didStartActivitySessionFromCommand } from '../features/session/fresh-chat-commands';
 import {
     detachSelectedSession,
     resumeSelectedSession,
@@ -25,7 +25,7 @@ import {
     compactWarmSessions,
     interruptAndCompactSessions,
 } from '../features/session/session-compaction-commands';
-import { addProject, beginSessionCreation } from '../features/session/session-creation-commands';
+import { addProject, pressSplitNewSession } from '../features/session/session-creation-commands';
 import { restoreQuitStoppedSessions } from '../features/session/session-quit-restore-commands';
 import {
     renameSelectedSession,
@@ -40,9 +40,9 @@ import type { CommandContext } from './registry';
  */
 export const sessionCommandContext: CommandContext['session'] = {
     create: () => {
-        if (didStartFreshChatFromCommand()) return;
+        if (didStartActivitySessionFromCommand()) return;
         const project = selectSelectedProject(getBootstrap());
-        if (project) beginSessionCreation(project.id);
+        if (project) pressSplitNewSession(project.id, 'heading');
         else void addProject();
     },
     archiveSelected: archiveSelectedSession,
