@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildAgentChatTimeline } from '../../agent-chat/agent-chat-timeline';
 import {
     cachedChatSchema,
+    cachedLastNewSessionAgentSchema,
     cachedTimelineSchema,
     liveReadSaveScope,
     READ_CACHE_MAX_CONVERSATIONS,
@@ -376,5 +377,26 @@ describe('read cache store', () => {
         cache.save(scope, { kind: 'dashboard' }, {});
         cache.flush();
         expect(files.size).toBe(0);
+    });
+
+    it('persists the last New Session Agent per pairing and rejects invalid values', async () => {
+        const { backend, files } = memoryFiles();
+        const cache = createReadCache(backend);
+        cache.setScope(scope);
+        const key = { kind: 'lastNewSessionAgent' } as const;
+        cache.save(scope, key, 'codex');
+        cache.flush();
+        expect(readCacheFileName(key)).toBe('last-new-session-agent.json');
+        expect(files.has('last-new-session-agent.json')).toBe(true);
+        await expect(
+            cache.load(scope, key, cachedLastNewSessionAgentSchema),
+        ).resolves.toMatchObject({ value: 'codex' });
+        const otherScope = JSON.stringify(['host-2', 'device-1', 1]);
+        await expect(
+            cache.load(otherScope, key, cachedLastNewSessionAgentSchema),
+        ).resolves.toBeNull();
+        cache.save(scope, key, 'unknown-agent');
+        cache.flush();
+        await expect(cache.load(scope, key, cachedLastNewSessionAgentSchema)).resolves.toBeNull();
     });
 });

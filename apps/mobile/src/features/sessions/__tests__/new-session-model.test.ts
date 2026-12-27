@@ -6,6 +6,7 @@ import {
     availableNewSessionAgent,
     canCreateNewSession,
     confirmNewSessionLaunch,
+    forgetNewSessionAgent,
     forgetNewSessionProject,
     isNewSessionAvailabilityLoading,
     isNewSessionAvailabilityOffline,
@@ -18,6 +19,7 @@ import {
     newSessionSurface,
     newSessionSurfaceDescription,
     projectFilterAfterCreate,
+    savedLastNewSessionAgentForScope,
     selectedNewSessionProject,
     sortNewSessionProjects,
 } from '../new-session-model';
@@ -79,14 +81,79 @@ describe('New Session choices', () => {
         expect(forgetNewSessionProject(unpicked)).toBe(unpicked);
     });
 
-    it('does not select an unavailable Agent, even when remembered', () => {
+    it('prefers explicit pick, then computer default, then last used, then catalog order', () => {
+        const agents = [
+            { kind: 'claude' as const, available: true },
+            { kind: 'codex' as const, available: true },
+            { kind: 'grok' as const, available: true },
+            { kind: 'shell' as const, available: true },
+        ];
+        expect(
+            availableNewSessionAgent(
+                { picked: 'grok', defaultAgent: 'shell', lastUsed: 'codex' },
+                agents,
+            ),
+        ).toBe('grok');
+        expect(
+            availableNewSessionAgent(
+                { picked: null, defaultAgent: 'shell', lastUsed: 'codex' },
+                agents,
+            ),
+        ).toBe('shell');
+        expect(
+            availableNewSessionAgent(
+                { picked: null, defaultAgent: null, lastUsed: 'codex' },
+                agents,
+            ),
+        ).toBe('codex');
+        expect(
+            availableNewSessionAgent({ picked: null, defaultAgent: null, lastUsed: null }, agents),
+        ).toBe('claude');
+    });
+
+    it('skips unavailable candidates and falls through to the next available Agent', () => {
         const agents = [
             { kind: 'claude' as const, available: false, reason: 'CLI unavailable.' },
             { kind: 'codex' as const, available: true },
+            { kind: 'shell' as const, available: true },
         ];
-        expect(availableNewSessionAgent('claude', agents)).toBe('codex');
-        expect(availableNewSessionAgent('codex', agents)).toBe('codex');
-        expect(availableNewSessionAgent(null, [agents[0]])).toBeNull();
+        expect(
+            availableNewSessionAgent(
+                { picked: 'claude', defaultAgent: 'grok', lastUsed: 'shell' },
+                agents,
+            ),
+        ).toBe('shell');
+        expect(
+            availableNewSessionAgent(
+                { picked: 'claude', defaultAgent: null, lastUsed: null },
+                agents,
+            ),
+        ).toBe('codex');
+        expect(
+            availableNewSessionAgent({ picked: null, defaultAgent: null, lastUsed: null }, [
+                agents[0],
+            ]),
+        ).toBeNull();
+    });
+
+    it('forgets the temporary Agent tap without changing objects that had none', () => {
+        const picked = { agent: 'codex' as const, projectId: 'project-1', surface: null };
+        expect(forgetNewSessionAgent(picked)).toEqual({ ...picked, agent: null });
+        const unpicked = { ...picked, agent: null };
+        expect(forgetNewSessionAgent(unpicked)).toBe(unpicked);
+    });
+
+    it('returns the saved last-used Agent only for the active pairing scope', () => {
+        expect(
+            savedLastNewSessionAgentForScope({ scope: 'scope-a', value: 'codex' }, 'scope-a'),
+        ).toBe('codex');
+        expect(
+            savedLastNewSessionAgentForScope({ scope: 'scope-a', value: 'codex' }, 'scope-b'),
+        ).toBeNull();
+        expect(
+            savedLastNewSessionAgentForScope({ scope: 'scope-a', value: 'codex' }, null),
+        ).toBeNull();
+        expect(savedLastNewSessionAgentForScope(null, 'scope-a')).toBeNull();
     });
 
     it('allows only a control device with fresh choices to create once', () => {

@@ -55,6 +55,12 @@ describe('mobile Android Acceptance cases', () => {
             recordingOwner: 'adapter',
             scenario: 'new-session-launch-failure',
         });
+        expect(mobileAndroidAcceptanceCase('MOB-NEW-DEFAULT-AGENT-01')).toEqual({
+            desktopProfile: 'managed-by-isolated-e2e',
+            media: ['screenshot'],
+            recordingOwner: 'scenario',
+            scenario: 'new-session-default-agent',
+        });
         expect(mobileAndroidAcceptanceCase('MOB-PROJECT-01')).toEqual({
             desktopProfile: 'managed-by-isolated-e2e',
             media: ['screenshot'],
