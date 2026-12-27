@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { SIZE_BUDGETS } from '../ci-bundle-budget';
 import { isProtectedRetryPath } from '../ci-path-policy';
 import { measureSizeReport, parseSizeReport, SIZE_REPORT_COMPONENTS } from '../ci-size-report';
 
@@ -98,8 +99,10 @@ describe('ci-size-report', () => {
     it('measures desktop rows that build on any platform and carry their budgets', () => {
         const desktop = SIZE_REPORT_COMPONENTS.desktop;
         expect(desktop.every(({ path }) => !path.startsWith('release.noindex/'))).toBe(true);
+        const rendererBudget = SIZE_BUDGETS.find(({ path }) => path === 'out/renderer')?.maxBytes;
+        expect(rendererBudget).toBeGreaterThan(0);
         expect(desktop.find(({ label }) => label === 'out/renderer')?.budgetBytes).toBe(
-            46 * 1_024 * 1_024,
+            rendererBudget,
         );
         expect(
             SIZE_REPORT_COMPONENTS.packaged.every(({ path }) =>
