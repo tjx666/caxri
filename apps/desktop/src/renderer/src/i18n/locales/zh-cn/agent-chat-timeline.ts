@@ -182,7 +182,6 @@ export const agentChatTimeline: TranslatedNamespace<typeof source> = {
     'agentChat.memory.hide': '{{action}}：{{title}}。收起记忆',
     'agentChat.memory.show': '{{action}}：{{title}}。查看记忆',
     'agentChat.htmlRender.openFullscreen': '全屏查看',
-    'agentChat.htmlRender.closeFullscreen': '关闭全屏',
     'agentChat.htmlRender.loading': '正在加载视觉卡片',
     'agentChat.htmlRender.loadFailed': '无法加载此卡片。',
     'agentChat.htmlRender.retry': '重试',

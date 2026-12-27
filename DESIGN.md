@@ -1481,9 +1481,12 @@ continue: a provider failure in a `--danger` bordered card with Retry (a convers
 could not resume adds a body naming the cause and Open as Terminal), or a hand-over to another
 client in a neutral `--border` card with the PTY recovery bar's unplugged glyph, its Detached label,
 and Resume. The card is inset 16px like the composer strip so the two share edges; while either shows, Send is disabled. Running subagents and background shells, and the Agent's plan, live in the composer strip (below)
-as collapsible sections rather than cards or popovers. The Background work section lists failed then running
-tasks with elapsed time and their own Stop, and an `Ended N` button in its header, before Stop all, expands the ended
-tasks under them, most recent first, with how each ended (from a folded section it unfolds the section too); a shell is named by the Agent's
+as collapsible sections rather than cards or popovers. The Background work section lists rows
+that need the user first (delegated questions, approvals, failures, interruptions, and failed tasks),
+then running work with elapsed time and Stop, while a trailing `N interrupted earlier` button in its
+header toggles interruptions left by an earlier run of Caxri (expanding the section too if folded);
+bulk actions (`Dismiss all`, `Dismiss failed`, `Stop all`) sit in a hover- and focus-revealed
+overlay beside the header edge so they take zero width at rest. A shell is named by the Agent's
 description of it (Claude Code's `Bash` or `Monitor` description) when there is one, with its command line atop
 its tab's output, and by the command line in monospace otherwise; clicking one, or the Open action on
 its timeline row, opens it as
@@ -1511,16 +1514,20 @@ else that waits above the input joins that strip as hairline-divided sections in
 card, so the stack reads as one tray (references: LobeHub's input trays, T3 Code's composer drawer):
 the goal row, then the Plan and Background work sections, then queued messages, then the status row
 nearest the input, since it changes most often. The Plan and Background work sections each have a 32px
-header that starts collapsed and folds and unfolds the list under it, remembered per Chat: a glyph, the label, its count (the Plan's
-`2/5` on the right; `Background work 3` right after the label, with `2 failed` in `--danger` on the right), and a
-chevron at the header's right edge, after any section actions such as Stop all, that turns as the list opens. Every
-header carries its visible label: a glyph-and-number header read as a riddle to anyone new to it (references:
-Superset's work drawer, Grok Build's `Tasks 3` dock, Claude Code's `3 background tasks`). Folded, the Plan header also
-names the current step and the Background work header the latest task to start, so folding never hides what runs.
-With a single running task and no failure, Background work drops its header and fold: that task's row is the whole
-section, with an `Ended N` button beside its Stop, since `1 running` would only repeat the row. The plan list scrolls past
-192px. The Plan section shows while the Chat is busy and after the turn only while the plan is
-unfinished; Background work shows while anything runs or a task failed after the latest turn
+header that starts collapsed and folds and unfolds the list under it, remembered per Chat: a glyph
+(`ListTodo` for Plan, `Layers` for Background work tinted `--warning` when rows only ask and
+`--danger` when any failed or was interrupted), the label, its status or count (the Plan's `2/5` on
+the right; Background work's `N need you · N running` after the label), and a chevron at the
+header's right edge, after any section actions such as `N interrupted earlier`, that turns as the
+list opens. Every header carries its visible label: a glyph-and-number header read as a riddle to
+anyone new to it (references: Superset's work drawer, Grok Build's `Tasks 3` dock, Claude Code's
+`3 background tasks`). Folded, the Plan header also names the current step and the Background work
+header names the first item needing the user (or otherwise the newest running item), separated by
+`·`, so folding never hides what matters. With a single current row and no earlier interruptions,
+Background work drops its header and fold: that row is the whole section, since a header would only
+repeat it. The plan list scrolls past 192px. The Plan section shows while the Chat is busy and after
+the turn while the plan is unfinished or has a failed step; Background work shows while anything
+runs, needs the user, or has earlier interruptions left. In-turn failures stay out of the strip
 ended. In-turn failures stay out of the strip because the Agent handles them in the conversation,
 starting a new turn clears earlier task failures, each row's X dismisses a failure, and two or more
 failed tasks offer `Dismiss failed` in the header. The status row is the one place the turn's live state
@@ -1595,17 +1602,18 @@ ends of a hand-off read as one move; an ordinary delegated task keeps the muted 
 `Delegated by <title> · <parent Project>`.
 
 **Delegated work in Agent Chat** (issue #3572) has four surfaces, none in Caxri Bot or Benchmark
-windows. The **Background work list** sits in the composer strip and holds
-delegated Sessions and background tasks (workflows, subagents, shells) in one headerless list: no
-title, counts, or cost total, only rows. The `section` is named `Background work`, and a polite live
-region announces what the delegated rows need (`needs input`, `failed`, waiting, asking). Rows that
-need the user (a question or approval, a failure, an interruption) sort first across every kind;
-the rest group as delegated, workflow, subagent, then shell, each part keeping its source order.
-Folded, the list shows 3 rows and a quiet last line, an `N more` toggle in `--muted`
-text with a `ChevronDown` (`ChevronUp` and `Show less` once open) and the list-hover fill; a row that needs the user is never folded away, so the list
-may show more than 3. Unfolding only inserts rows between the visible ones. When two or more running
-tasks can be stopped, `Stop all` sits at the right end of that line, hidden until the pointer or
-focus is in the list, and stops only background tasks, never a delegated Session. Settled work leaves
+windows. The **Background work list** sits in the composer strip as a collapsible section holding
+delegated Sessions and background tasks (workflows, subagents, shells) in one list (`section` named
+`Background work`), with a polite live region announcing what the delegated rows need (`needs
+input`, `failed`, waiting, asking). Rows that need the user (a question or approval, a failure, an
+interruption) sort first across every kind, except that interruptions settled before this window
+opened count under the header's `N interrupted earlier` toggle and expand between attention and
+running rows on request; the rest group as delegated, workflow, subagent, then shell, each part
+keeping its source order. When collapsed, the header keeps its status counts and names the first
+item needing the user (or the newest running item); when expanded, every row shows within the
+strip's scroll cap, and a lone current row with no earlier interruptions drops its header. When two
+or more running tasks can be stopped, `Stop all` appears on header hover or focus (staying visible
+while stopping) and stops only background tasks, never a delegated Session. Settled work leaves
 the list: a completed, stopped, or taken-over delegated Session and an ended task drop out, since the
 Agent reports results in the conversation and the sidebar lists the child Sessions; a failure or
 interruption stays until the user dismisses it, and a Session waiting on an answer cannot be
@@ -1631,15 +1639,14 @@ waiting for it to continue` without the button, until the delegating Agent uses 
 centered on it, `role="separator"`, placed before the first entry at or after the takeover; when
 that position cannot be known it is a standalone marker above the composer.
 
-**Agent Chat plan**: the latest plan docks above the composer as one 32px radius-8 `--surface`
-row with a 1px `--border`: a list glyph, `Plan`, the step the Agent is on truncated in `--muted`,
-then right-aligned a 4px segment per step (`--success` done, `--muted` in progress, `--border`
-pending; omitted past ten steps), the `done/total` count (`--success` once complete), and a
+**Agent Chat plan**: the latest plan renders as a collapsible `Plan` section inside the shared
+composer strip: a `ListTodo` glyph, `Plan`, the current step truncated in `--muted` while folded
+(separated by `·` only when a status precedes it), the right-aligned `done/total` count, and a
 chevron. It starts collapsed and expands in place to the explanation and the step list (scrolling
-past 240px), keeping that choice while the plan updates. In the list a done step is a `--success`
-check, the current step a spinner while the turn runs (a dotted ring once it stops), and a pending
-step a dashed ring. The card is inset 12px like the composer strip so the two share edges.
-Reference: T3 Code's composer task badge.
+past 192px), keeping that choice while the plan updates. In the list a completed step is a
+`--success` check, a failed step is a `--danger` `CircleX`, a skipped step is a `--muted`
+`CircleSlash` with line-through text, the current step is a spinner while the turn runs (a dotted
+ring once it stops), and a pending step is a dashed ring. Reference: T3 Code's composer task badge.
 A pending approval titles the tool in the timeline's words (`Allow editing app.ts?`, `Allow
 create_issue from github?`), never its raw identifier, and names its buttons by outcome: Run for a
 command (Allow when it reaches a network host), Apply Changes for a file edit, Allow for any other

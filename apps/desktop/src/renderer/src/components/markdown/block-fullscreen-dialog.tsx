@@ -5,6 +5,7 @@ import { Maximize2 } from 'lucide-react';
 
 import { useTranslation } from '../../i18n';
 import { cn } from '../../lib/utilities';
+import { FOCUS_RING_CLASS_NAME } from '../ui/button';
 import { Dialog, DialogContent } from '../ui/dialog';
 import { Tooltip } from '../ui/tooltip';
 
@@ -19,7 +20,10 @@ export function BlockFullscreenButton({ onOpen }: { onOpen: () => void }) {
         <Tooltip content={label}>
             <button
                 aria-label={label}
-                className="flex size-6 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted hover:bg-[var(--selection)] hover:text-foreground focus-visible:outline focus-visible:outline-accent"
+                className={cn(
+                    'flex size-6 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted hover:bg-[var(--selection)] hover:text-foreground',
+                    FOCUS_RING_CLASS_NAME,
+                )}
                 type="button"
                 onClick={onOpen}
             >

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
     agentChatBackgroundItems,
     agentChatBackgroundRows,
+    agentChatBackgroundSummaryItem,
     delegatedBackgroundItemId,
     delegatedBackgroundState,
     isAgentChatBackgroundHeaderless,
@@ -337,5 +338,37 @@ describe('isAgentChatBackgroundHeaderless', () => {
         expect(isAgentChatBackgroundHeaderless(withEarlier.current, withEarlier.earlier)).toBe(
             false,
         );
+    });
+});
+
+describe('agentChatBackgroundSummaryItem', () => {
+    it('prefers the first item needing the user, falls back to the newest running item, and skips settled rows', () => {
+        expect(agentChatBackgroundSummaryItem([])).toBeUndefined();
+
+        const settledOnly = agentChatBackgroundItems({
+            delegated: [entry('done', { createdAt: 200, status: 'completed' })],
+            dismissedIds: NONE,
+            runningTurnStartedAt: 100,
+            work: undefined,
+        });
+        expect(agentChatBackgroundSummaryItem(settledOnly)).toBeUndefined();
+
+        const runningOnly = agentChatBackgroundItems({
+            delegated: [],
+            dismissedIds: NONE,
+            work: { failed: [], running: [shell('first'), shell('latest')] },
+        });
+        expect(agentChatBackgroundSummaryItem(runningOnly)?.id).toBe('latest');
+
+        const withAttention = agentChatBackgroundItems({
+            delegated: [
+                entry('asking', { failure: 'permission_required', status: 'blocked' }),
+                entry('done', { createdAt: 200, status: 'completed' }),
+            ],
+            dismissedIds: NONE,
+            runningTurnStartedAt: 100,
+            work: { failed: [shell('broken', 'failed')], running: [shell('latest')] },
+        });
+        expect(agentChatBackgroundSummaryItem(withAttention)?.id).toBe('delegation:asking');
     });
 });

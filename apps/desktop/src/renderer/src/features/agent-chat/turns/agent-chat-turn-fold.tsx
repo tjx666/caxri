@@ -8,6 +8,7 @@ import { ChevronRight, CircleStop, CircleX } from 'lucide-react';
 import { useSurfaceVisibility } from '@/hooks/surface-visibility/use-surface-visibility';
 
 import { DisclosureMotion } from '../../../components/disclosure-motion';
+import { FOCUS_RING_CLASS_NAME } from '../../../components/ui/button';
 import { Tooltip } from '../../../components/ui/tooltip';
 import { useTranslation } from '../../../i18n';
 import { cn } from '../../../lib/utilities';
@@ -90,7 +91,8 @@ function TurnFoldHeader({
             aria-controls={detailId}
             aria-expanded={isExpanded}
             className={cn(
-                'flex flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent px-0 pt-0.5 pb-0.5 text-left whitespace-nowrap focus-visible:outline focus-visible:outline-accent',
+                'flex flex-1 cursor-pointer items-center gap-2 rounded-sm border-0 bg-transparent px-0 pt-0.5 pb-0.5 text-left whitespace-nowrap',
+                FOCUS_RING_CLASS_NAME,
                 tone === 'danger'
                     ? 'text-danger'
                     : tone === 'warning'

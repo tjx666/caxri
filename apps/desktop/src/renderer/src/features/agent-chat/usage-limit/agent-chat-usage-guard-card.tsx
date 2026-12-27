@@ -14,7 +14,7 @@ import { useClockTick } from '@/hooks/use-clock-tick';
 import { writeToClipboardWithFeedback } from '../../../components/copy-feedback';
 import { DisclosureMotion } from '../../../components/disclosure-motion';
 import { CopyIconButton } from '../../../components/markdown/copy-icon-button';
-import { Button } from '../../../components/ui/button';
+import { Button, FOCUS_RING_CLASS_NAME } from '../../../components/ui/button';
 import { Spinner } from '../../../components/ui/spinner';
 import { Tooltip } from '../../../components/ui/tooltip';
 import { useTranslation } from '../../../i18n';
@@ -175,7 +175,10 @@ export function AgentChatUsageGuardCard({
             <button
                 aria-controls={bodyId}
                 aria-expanded={!isCollapsed}
-                className="flex min-w-0 cursor-pointer items-start gap-2 rounded border-0 bg-transparent p-0 text-left focus-visible:outline focus-visible:outline-accent"
+                className={cn(
+                    'flex min-w-0 cursor-pointer items-start gap-2 rounded border-0 bg-transparent p-0 text-left',
+                    FOCUS_RING_CLASS_NAME,
+                )}
                 data-agent-chat-usage-guard-fold=""
                 type="button"
                 onClick={toggle}

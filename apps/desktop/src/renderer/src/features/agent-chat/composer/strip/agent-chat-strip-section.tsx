@@ -4,6 +4,7 @@ import { useId, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 
 import { DisclosureMotion } from '../../../../components/disclosure-motion';
+import { FOCUS_RING_CLASS_NAME } from '../../../../components/ui/button';
 import { cn } from '../../../../lib/utilities';
 import { agentChatChevronMotion } from '../../transcript/agent-chat-disclosure';
 import type { AgentChatStripSection as AgentChatStripSectionName } from './agent-chat-strip-folds';
@@ -79,7 +80,13 @@ export function AgentChatStripSection({
 }) {
     const isFoldCollapsed = useIsAgentChatStripSectionCollapsed(terminalId, section);
     const isCollapsed = isFoldCollapsed || !hasBody;
+    const [previousFoldCollapsed, setPreviousFoldCollapsed] = useState(isFoldCollapsed);
     const [hasToggled, setToggled] = useState(false);
+    // Adjusting state during render: animate folds driven externally (such as `N interrupted earlier`) as well as clicks.
+    if (previousFoldCollapsed !== isFoldCollapsed) {
+        setPreviousFoldCollapsed(isFoldCollapsed);
+        setToggled(true);
+    }
     const bodyId = useId();
     const toggleReference = useRef<HTMLButtonElement>(null);
     const toggle = (): void => {
@@ -112,7 +119,10 @@ export function AgentChatStripSection({
                             disabled={!hasBody}
                             aria-label={ariaLabel}
                             data-agent-chat-strip-fold=""
-                            className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded border-0 bg-transparent px-2 text-left text-muted focus-visible:outline focus-visible:outline-accent enabled:group-hover:text-foreground disabled:cursor-default"
+                            className={cn(
+                                'flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded border-0 bg-transparent px-2 text-left text-muted enabled:group-hover:text-foreground disabled:cursor-default',
+                                FOCUS_RING_CLASS_NAME,
+                            )}
                             ref={toggleReference}
                             type="button"
                             onClick={toggle}
@@ -124,7 +134,14 @@ export function AgentChatStripSection({
                             )}
                             {status}
                             {isCollapsed && summary && (
-                                <span className="min-w-0 truncate">{summary}</span>
+                                <>
+                                    {status && (
+                                        <span aria-hidden="true" className="shrink-0">
+                                            ·
+                                        </span>
+                                    )}
+                                    <span className="min-w-0 truncate">{summary}</span>
+                                </>
                             )}
                             {meta !== undefined && (
                                 <span className="ml-auto shrink-0 pl-1 tabular-nums">{meta}</span>

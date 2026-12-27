@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { memo, useId, useMemo, useRef } from 'react';
+import { memo, useContext, useId, useMemo, useRef } from 'react';
 
 import type { AgentChatTask, AgentChatWorkItem } from '@caxri/protocol';
 import {
@@ -29,6 +29,7 @@ import { useSurfaceVisibility } from '@/hooks/surface-visibility/use-surface-vis
 import { DiffStat } from '../../../components/diff-stat';
 import { DisclosureMotion } from '../../../components/disclosure-motion';
 import { FOCUS_RING_CLASS_NAME } from '../../../components/ui/button';
+import { Spinner } from '../../../components/ui/spinner';
 import { useHasLasted } from '../../../hooks/use-has-lasted';
 import { useScrollEdges } from '../../../hooks/use-scroll-edges';
 import { useTranslation } from '../../../i18n';
@@ -38,7 +39,11 @@ import { AgentChatDelegationRecordRows } from '../delegation/agent-chat-delegati
 import { isDelegationRecordItem } from '../delegation/agent-chat-delegation-records';
 import { useCanShowDelegatedSessions } from '../delegation/hooks/use-can-show-delegated-sessions';
 import { useAgentChatExpansion } from '../hooks/use-agent-chat-expansion';
-import { useAgentChatTaskLink, useIsAgentChatTaskShown } from '../hooks/use-agent-chat-task-link';
+import {
+    AgentChatTaskLinksContext,
+    useAgentChatTaskLink,
+    useIsAgentChatTaskShown,
+} from '../hooks/use-agent-chat-task-link';
 import { AgentChatTaskElapsed } from '../tasks/agent-chat-task-glyph';
 import { AgentChatTaskOpenButton } from '../tasks/agent-chat-task-open-button';
 import { AgentChatWorkflowProgress } from '../tasks/workflow/agent-chat-workflow-progress';
@@ -164,7 +169,7 @@ function DisclosureRow({
     const row = (
         <div
             className={cn(
-                'group/row relative flex w-full min-w-0 gap-2 rounded px-1 py-0.5 text-muted hover:bg-list-hover-background hover:text-list-hover-foreground has-[>button:focus-visible]:outline has-[>button:focus-visible]:outline-accent',
+                'group/row relative flex w-full min-w-0 gap-2 rounded px-1 py-0.5 text-muted hover:bg-list-hover-background hover:text-list-hover-foreground',
                 alignClassName,
             )}
         >
@@ -431,6 +436,7 @@ function AgentChatWorkSummary({
     onOpenFile?: (target: string) => void;
 }) {
     const { t } = useTranslation();
+    const links = useContext(AgentChatTaskLinksContext);
     const shouldShowRunning = useHasLasted(
         agentChatActiveWork(items)?.item.id,
         SUMMARY_RUNNING_DELAY_MS,
@@ -444,6 +450,11 @@ function AgentChatWorkSummary({
         : agentChatWorkGroupFailure(described);
     const glyph = agentChatWorkSummaryGlyph(described, { isOpen });
     const isRunning = described.some(isAgentChatWorkRunning);
+    const runningLinkedTaskCount = described.filter(
+        (item) =>
+            !isAgentChatWorkRunning(item) &&
+            isAgentChatWorkRowRunning(item, links?.tasksByItem.get(item.id)),
+    ).length;
     return (
         <DisclosureRow
             containedItems={items}
@@ -458,7 +469,7 @@ function AgentChatWorkSummary({
                     mcpToolName={glyph.mcpToolName}
                 />
             }
-            // Like a single running row, the live summary sweeps its title instead of trailing a spinner.
+            // Only active tool calls or an open run sweep the title; a settled call whose subagent still runs shows a quiet count.
             isRunning={isRunning || isOpen}
             title={<AgentChatWorkSummaryTitle phrases={phrases} />}
             trailing={
@@ -466,7 +477,17 @@ function AgentChatWorkSummary({
                     {items.length === 1 && items[0] ? (
                         <AgentChatWorkTrailing item={items[0]} />
                     ) : (
-                        failureStatus && <AgentChatStatusGlyph status={failureStatus} />
+                        <>
+                            {!isRunning && !isOpen && runningLinkedTaskCount > 0 && (
+                                <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted tabular-nums">
+                                    <Spinner className="size-3" role="presentation" />
+                                    {t('agentChat.tasks.runningCount', {
+                                        count: runningLinkedTaskCount,
+                                    })}
+                                </span>
+                            )}
+                            {failureStatus && <AgentChatStatusGlyph status={failureStatus} />}
+                        </>
                     )}
                 </>
             }

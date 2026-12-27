@@ -47,7 +47,7 @@ export function TableBlock({ block }: { block: TableBlockNode }) {
     return (
         <div className="group/table relative">
             <Table block={block} isTranscript />
-            <div className="absolute -top-1 right-0 flex items-center gap-0.5 rounded-md bg-background p-0.5 opacity-0 shadow-[0_0_0_1px_var(--border)] transition-opacity duration-(--motion-feedback) group-focus-within/table:opacity-100 group-hover/table:opacity-100">
+            <div className="pointer-events-none absolute top-0 right-0 flex items-center gap-0.5 rounded-md border border-border bg-elevated p-0.5 opacity-0 transition-opacity duration-(--motion-feedback) group-focus-within/table:pointer-events-auto group-focus-within/table:opacity-100 group-hover/table:pointer-events-auto group-hover/table:opacity-100">
                 {copy}
                 <BlockFullscreenButton onOpen={fullscreen.open} />
             </div>

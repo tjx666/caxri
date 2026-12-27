@@ -14,10 +14,11 @@ import {
     HTML_RENDER_MESSAGE_VERSION,
     parseHtmlRenderChildMessage,
 } from '@caxri/protocol';
-import { Maximize2 } from 'lucide-react';
+import { CircleAlert, LayoutTemplate, Maximize2 } from 'lucide-react';
 
 import { LoadingSkeleton } from '../../../components/loading-skeleton';
 import { Button } from '../../../components/ui/button';
+import { Spinner } from '../../../components/ui/spinner';
 import { Tooltip } from '../../../components/ui/tooltip';
 import { useTranslation } from '../../../i18n';
 import { environmentOfTerminal } from '../../../lib/environment-routing';
@@ -38,6 +39,8 @@ function postParentMessage(
     iframe?.contentWindow?.postMessage(message, '*');
 }
 
+const READY_TIMEOUT_MS = 400;
+
 function HtmlRenderFrame({
     height,
     heightKey,
@@ -45,6 +48,7 @@ function HtmlRenderFrame({
     theme,
     title,
     url,
+    onEvicted,
     onHeightChange,
 }: {
     height: number;
@@ -53,14 +57,25 @@ function HtmlRenderFrame({
     theme: HtmlRenderThemePayload;
     title: string;
     url: string;
+    onEvicted: () => void;
     onHeightChange: (key: string, nextHeight: number) => void;
 }) {
     const iframeReference = useRef<HTMLIFrameElement>(null);
+    const isReadyReference = useRef(false);
+    const readyTimerReference = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const followerReference = useRef<ReturnType<typeof createHtmlRenderHeightFollower> | null>(
         null,
     );
     // Capture the initial hash fragment once per URL so theme switches push via postMessage without reloading.
     const [initialSource] = useState(() => `${url}${encodeHtmlRenderThemeFragment(theme)}`);
+
+    useEffect(() => {
+        return () => {
+            if (readyTimerReference.current !== undefined) {
+                clearTimeout(readyTimerReference.current);
+            }
+        };
+    }, []);
 
     useEffect(() => {
         followerReference.current = createHtmlRenderHeightFollower();
@@ -86,6 +101,15 @@ function HtmlRenderFrame({
         if (event.source !== iframeReference.current?.contentWindow) return;
         const parsed = parseHtmlRenderChildMessage(event.data, instanceId);
         if (!parsed) return;
+        if (parsed.type === 'ready') {
+            isReadyReference.current = true;
+            if (readyTimerReference.current !== undefined) {
+                clearTimeout(readyTimerReference.current);
+                readyTimerReference.current = undefined;
+            }
+            return;
+        }
+        if (parsed.type !== 'height') return;
         const follower = followerReference.current ?? createHtmlRenderHeightFollower();
         followerReference.current = follower;
         const followed = follower(parsed.height, performance.now());
@@ -108,15 +132,22 @@ function HtmlRenderFrame({
             src={initialSource}
             style={{ height }}
             title={title}
-            onLoad={() =>
+            onLoad={() => {
                 postParentMessage(iframeReference.current, {
                     channel: HTML_RENDER_MESSAGE_CHANNEL,
                     version: HTML_RENDER_MESSAGE_VERSION,
                     instanceId,
                     type: 'theme',
                     theme,
-                })
-            }
+                });
+                if (!isReadyReference.current && readyTimerReference.current === undefined) {
+                    // An evicted local preview responds with an empty 404 body that never executes the bootstrap script.
+                    readyTimerReference.current = setTimeout(() => {
+                        readyTimerReference.current = undefined;
+                        if (!isReadyReference.current) onEvicted();
+                    }, READY_TIMEOUT_MS);
+                }
+            }}
         />
     );
 }
@@ -139,7 +170,18 @@ export function AgentChatHtmlRenderCard({
     const containerReference = useRef<HTMLDivElement>(null);
     const [quantizedWidth, setQuantizedWidth] = useState(640);
     const [isDialogOpen, setDialogOpen] = useState(false);
+    const renderKey = `${terminalId}:${render.renderId}:${versionId ?? ''}`;
+    const [previousRenderKey, setPreviousRenderKey] = useState(renderKey);
+    const [autoRetryCount, setAutoRetryCount] = useState(0);
+    const [isUnreadyError, setUnreadyError] = useState(false);
     const [measured, setMeasured] = useState<{ key: string; height: number }>();
+
+    // Adjusting state during render: switching versions or renders resets stale retry/error state.
+    if (previousRenderKey !== renderKey) {
+        setPreviousRenderKey(renderKey);
+        setAutoRetryCount(0);
+        setUnreadyError(false);
+    }
 
     useEffect(() => {
         const node = containerReference.current;
@@ -186,6 +228,23 @@ export function AgentChatHtmlRenderCard({
         );
     };
 
+    const handleEvicted = (): void => {
+        if (autoRetryCount < 1) {
+            setAutoRetryCount((count) => count + 1);
+            void query.refetch();
+            return;
+        }
+        setUnreadyError(true);
+    };
+
+    const handleRetry = (): void => {
+        setUnreadyError(false);
+        setAutoRetryCount(0);
+        void query.refetch();
+    };
+
+    const showError = isUnreadyError || query.isError;
+
     return (
         <div
             className="overflow-hidden rounded-lg border border-border bg-surface"
@@ -193,10 +252,13 @@ export function AgentChatHtmlRenderCard({
             ref={containerReference}
         >
             <div className="flex h-9 items-center justify-between gap-2 border-b border-border px-3">
-                <span className="min-w-0 truncate text-[12px] font-medium text-foreground">
-                    {render.title}
-                </span>
-                {query.data && (
+                <div className="flex min-w-0 items-center gap-2">
+                    <LayoutTemplate aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
+                    <span className="min-w-0 truncate text-[12px] font-medium text-foreground">
+                        {render.title}
+                    </span>
+                </div>
+                {!showError && query.data ? (
                     <Tooltip content={t('agentChat.htmlRender.openFullscreen')}>
                         <Button
                             aria-label={t('agentChat.htmlRender.openFullscreen')}
@@ -208,47 +270,61 @@ export function AgentChatHtmlRenderCard({
                             <Maximize2 aria-hidden="true" className="size-3.5" />
                         </Button>
                     </Tooltip>
+                ) : (
+                    <span aria-hidden="true" className="size-6 shrink-0" />
                 )}
             </div>
-            {query.isError ? (
+            {showError ? (
                 <div className="flex items-center justify-between gap-3 px-3 py-3 text-[12px] text-muted">
-                    <span>{t('agentChat.htmlRender.loadFailed')}</span>
+                    <span className="flex min-w-0 items-center gap-2">
+                        <CircleAlert aria-hidden="true" className="size-3.5 shrink-0 text-danger" />
+                        <span className="min-w-0 truncate">
+                            {t('agentChat.htmlRender.loadFailed')}
+                        </span>
+                    </span>
                     <Button
+                        aria-busy={query.isFetching || undefined}
+                        className="shrink-0 gap-1.5"
+                        disabled={query.isFetching}
                         size="sm"
                         variant="secondary"
-                        onClick={() => {
-                            void query.refetch();
-                        }}
+                        onClick={handleRetry}
                     >
+                        {query.isFetching && <Spinner className="size-3" role="presentation" />}
                         {t('agentChat.htmlRender.retry')}
                     </Button>
                 </div>
             ) : query.data ? (
-                <>
-                    <HtmlRenderFrame
-                        height={height}
-                        heightKey={heightKey}
-                        instanceId={query.data.instanceId}
-                        key={query.data.url}
-                        theme={theme.payload}
-                        title={render.title}
-                        url={query.data.url}
-                        onHeightChange={handleHeightChange}
-                    />
-                    <AgentChatHtmlRenderDialog
-                        instanceId={query.data.instanceId}
-                        open={isDialogOpen}
-                        theme={theme.payload}
-                        title={render.title}
-                        url={query.data.url}
-                        onOpenChange={setDialogOpen}
-                    />
-                </>
+                <HtmlRenderFrame
+                    height={height}
+                    heightKey={heightKey}
+                    instanceId={query.data.instanceId}
+                    key={query.data.url}
+                    theme={theme.payload}
+                    title={render.title}
+                    url={query.data.url}
+                    onEvicted={handleEvicted}
+                    onHeightChange={handleHeightChange}
+                />
             ) : (
-                <div className="px-3 py-3">
-                    <LoadingSkeleton label={t('agentChat.htmlRender.loading')} variant="document" />
+                <div className="overflow-hidden" style={{ height }}>
+                    <LoadingSkeleton
+                        className="h-full"
+                        isImmediate
+                        label={t('agentChat.htmlRender.loading')}
+                        variant="document"
+                    />
                 </div>
             )}
+            <AgentChatHtmlRenderDialog
+                open={isDialogOpen}
+                renderId={render.renderId}
+                terminalId={terminalId}
+                theme={theme.payload}
+                title={render.title}
+                versionId={versionId}
+                onOpenChange={setDialogOpen}
+            />
         </div>
     );
 }

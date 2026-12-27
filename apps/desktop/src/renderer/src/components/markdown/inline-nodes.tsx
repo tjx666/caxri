@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useMemo } from 'react';
 
 import type { MarkdownInline } from '@caxri/markdown';
@@ -5,16 +6,45 @@ import type { MarkdownInline } from '@caxri/markdown';
 import { useTranslation } from '../../i18n';
 import { linkSummary } from '../../lib/link-summary';
 import { cn } from '../../lib/utilities';
+import { FOCUS_RING_CLASS_NAME } from '../ui/button';
 import { Tooltip } from '../ui/tooltip';
 import { FileLink } from './file-link';
 import { InlineButton } from './inline-button';
+import { useLinkContextMenu } from './link-context-menu';
 import { MarkdownContext, useMarkdownContext } from './markdown-context';
 import { referenceMentionSegments } from './reference-mentions';
 import { RevealingText } from './revealing-text';
 import { WebLink } from './web-link';
 
-const LINK_CLASS_NAME =
-    'cursor-pointer text-accent underline-offset-2 hover:underline focus-visible:rounded-sm focus-visible:outline focus-visible:outline-accent';
+const LINK_CLASS_NAME = cn(
+    'cursor-pointer text-accent underline-offset-2 hover:underline',
+    FOCUS_RING_CLASS_NAME,
+);
+
+function CompactWebLink({
+    children,
+    className,
+    href,
+    onOpen,
+}: {
+    children: ReactNode;
+    className: string;
+    href: string;
+    onOpen: (url: string) => void;
+}) {
+    const onContextMenu = useLinkContextMenu(href, onOpen);
+    return (
+        <Tooltip content={href}>
+            <InlineButton
+                className={className}
+                onClick={() => onOpen(href)}
+                onContextMenu={onContextMenu}
+            >
+                {children}
+            </InlineButton>
+        </Tooltip>
+    );
+}
 
 export function InlineNodes({ nodes }: { nodes: readonly MarkdownInline[] }) {
     return nodes.map((node, position) => (
@@ -65,14 +95,13 @@ function InlineCode({ node }: { node: Extract<MarkdownInline, { type: 'code' }> 
                 </WebLink>
             );
         return (
-            <Tooltip content={href}>
-                <InlineButton
-                    className={cn(className, LINK_CLASS_NAME)}
-                    onClick={() => onOpenUrl(href)}
-                >
-                    {node.value}
-                </InlineButton>
-            </Tooltip>
+            <CompactWebLink
+                className={cn(className, LINK_CLASS_NAME)}
+                href={href}
+                onOpen={onOpenUrl}
+            >
+                {node.value}
+            </CompactWebLink>
         );
     }
     if (!file || !onOpenFile) return <code className={className}>{node.value}</code>;
@@ -84,7 +113,8 @@ function InlineCode({ node }: { node: Extract<MarkdownInline, { type: 'code' }> 
         <FileLink
             className={cn(
                 className,
-                'cursor-pointer underline-offset-2 hover:text-accent hover:underline focus-visible:outline focus-visible:outline-accent',
+                'cursor-pointer underline-offset-2 hover:text-accent hover:underline',
+                FOCUS_RING_CLASS_NAME,
             )}
             file={file}
             tooltip={t('core.markdown.openFile', { file })}
@@ -132,7 +162,13 @@ function InlineLink({ node }: { node: Extract<MarkdownInline, { type: 'link' }> 
         );
     }
     const summary = variant === 'transcript' ? linkSummary(href) : undefined;
-    if (summary)
+    if (summary) {
+        const firstChild = node.children.length === 1 ? node.children.at(0) : undefined;
+        // Pass a plain text child directly so WebLink can glue its favicon to the leading characters.
+        const webLinkLabel =
+            firstChild?.type === 'text' && context.revealSince === undefined
+                ? firstChild.value
+                : label;
         return (
             <WebLink
                 // No underline, as in the Codex app: the color and the site icon already mark the link.
@@ -142,15 +178,14 @@ function InlineLink({ node }: { node: Extract<MarkdownInline, { type: 'link' }> 
                 summary={summary}
                 onOpen={onOpenUrl}
             >
-                {label}
+                {webLinkLabel}
             </WebLink>
         );
+    }
     return (
-        <Tooltip content={href}>
-            <InlineButton className={LINK_CLASS_NAME} onClick={() => onOpenUrl(href)}>
-                {label}
-            </InlineButton>
-        </Tooltip>
+        <CompactWebLink className={LINK_CLASS_NAME} href={href} onOpen={onOpenUrl}>
+            {label}
+        </CompactWebLink>
     );
 }
 
