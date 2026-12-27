@@ -60,6 +60,12 @@ export class AntigravityShellTasks {
     private readonly pendingNonShellSteps = new Set<number>();
 
     /**
+     * Call IDs whose held turn waits until `pollLogs` reads the initial disk log output, so Clients receiving the
+     * immediately flushed turn completion patch already see the task's output.
+     */
+    private readonly pendingReleaseHolds = new Set<string>();
+
+    /**
      * Completed `manage_task(Action: "kill")` calls without a matched task id; paired with the next matching
      * signal/cancel `run_command` termination in the same turn (Orca `PendingAgentTaskKills`).
      */
@@ -101,6 +107,19 @@ export class AntigravityShellTasks {
         this.options.host.apply([
             { op: 'upsertItem', item: { ...item, status: shellItemStatus(shell.status) } },
         ]);
+    }
+
+    private scheduleReleaseTurnHold(shell: TrackedShell): void {
+        if (!shell.itemId) return;
+        if (shell.hasDiskLog) this.pendingReleaseHolds.add(shell.itemId);
+        else this.options.onReleaseTurnHold?.(shell.itemId);
+    }
+
+    private flushPendingReleaseHolds(): void {
+        if (this.pendingReleaseHolds.size === 0) return;
+        const callIds = [...this.pendingReleaseHolds];
+        this.pendingReleaseHolds.clear();
+        for (const callId of callIds) this.options.onReleaseTurnHold?.(callId);
     }
 
     private seedProjection(shell: TrackedShell): void {
@@ -222,7 +241,7 @@ export class AntigravityShellTasks {
                 if (!existing.summary && pending?.summary) existing.summary = pending.summary;
                 if (command && !existing.command) existing.command = command;
                 this.publish(existing);
-                if (existing.itemId) this.options.onReleaseTurnHold?.(existing.itemId);
+                this.scheduleReleaseTurnHold(existing);
             }
             return;
         }
@@ -247,7 +266,7 @@ export class AntigravityShellTasks {
                     hasDiskLog: directive.hasLog,
                 },
             );
-            if (shell.itemId) this.options.onReleaseTurnHold?.(shell.itemId);
+            this.scheduleReleaseTurnHold(shell);
             return;
         }
 
@@ -263,7 +282,7 @@ export class AntigravityShellTasks {
             if (!matchedShell.summary && pending?.summary) matchedShell.summary = pending.summary;
             this.diskKeyToId.set(directive.taskKey, matchedShell.id);
             this.publish(matchedShell);
-            if (matchedShell.itemId) this.options.onReleaseTurnHold?.(matchedShell.itemId);
+            this.scheduleReleaseTurnHold(matchedShell);
             return;
         }
 
@@ -447,7 +466,10 @@ export class AntigravityShellTasks {
                     (shell.status === 'running' || shell.needsFinalDrain),
             )
             .toArray();
-        if (targets.length === 0) return;
+        if (targets.length === 0) {
+            this.flushPendingReleaseHolds();
+            return;
+        }
 
         const reads = await Promise.all(
             targets.map(async (shell) => ({
@@ -462,7 +484,10 @@ export class AntigravityShellTasks {
                 ),
             })),
         );
-        if (isClosed()) return;
+        if (isClosed()) {
+            this.pendingReleaseHolds.clear();
+            return;
+        }
 
         for (const { shell, result } of reads) {
             if (result.status === 'ok' && (result.delta.length > 0 || result.reset)) {
@@ -485,6 +510,7 @@ export class AntigravityShellTasks {
             if (shell.needsFinalDrain && (isDrained || result.status === 'missing'))
                 shell.needsFinalDrain = false;
         }
+        this.flushPendingReleaseHolds();
     }
 
     onTurnFinished(turnId: string, status: AgentChatTurn['status']): ReadonlySet<string> {
@@ -538,6 +564,7 @@ export class AntigravityShellTasks {
 
     stopAll(): void {
         this.liveCalls.clear();
+        this.pendingReleaseHolds.clear();
         this.pendingAgentKills = 0;
         for (const shell of this.shells.values()) {
             if (shell.status === 'running') shell.status = 'stopped';
