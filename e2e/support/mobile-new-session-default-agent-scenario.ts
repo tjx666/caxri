@@ -78,6 +78,7 @@ export async function executeMobileNewSessionDefaultAgentScenario(
                 isAgentSelected(nodes, 'claude') &&
                 !isAgentSelected(nodes, 'codex'),
         );
+        await capture(environment, 'initial-fallback-claude', artifacts);
 
         // Step 2: Create a Codex Session, let read cache persist, cold-start, and confirm Codex is preselected.
         await tapMobileCheck(serial, 'new-session-agent-codex');
@@ -153,6 +154,7 @@ export async function executeMobileNewSessionDefaultAgentScenario(
                 !isAgentSelected(nodes, 'codex') &&
                 !hasCheck(nodes, 'new-session-surface-chat'),
         );
+        await capture(environment, 'after-cancel-reset-default', artifacts);
 
         await finish(environment, artifacts, {
             afterColdStart: 'codex',
