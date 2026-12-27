@@ -141,7 +141,7 @@ describe('agent chat labels in Simplified Chinese', () => {
             'Session Hook "PreToolUse:Read" failed (exit code 2)',
         );
         expect(agentChatNoticeHeading(hookFailed, zh)).toBe(
-            '会话 Hook "PreToolUse:Read" 执行失败（退出码 2）',
+            '会话 Hook "PreToolUse:Read" 执行失败（退出码\u{A0}2）',
         );
         expect(
             agentChatNoticeHeading({ kind: 'provider', provider: 'claude', topic: 'warning' }, zh),

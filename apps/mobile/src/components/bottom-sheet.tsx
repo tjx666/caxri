@@ -179,6 +179,7 @@ export const SheetAction = ({
     disabled = false,
     icon: Icon,
     label,
+    leading,
     onPress,
     selected,
     testID,
@@ -193,8 +194,12 @@ export const SheetAction = ({
     detail?: string;
     detailTestID?: string;
     disabled?: boolean;
-    icon: ComponentType<LucideProps>;
+    icon?: ComponentType<LucideProps>;
     label: string;
+    /**
+     * Optional custom leading element (such as `AgentGlyph`), rendered instead of `icon` when not busy.
+     */
+    leading?: ReactNode;
     onPress: () => void;
     /**
      * Set on every row of a single-choice menu: the chosen row gets a trailing check and each row reads as a radio.
@@ -220,13 +225,15 @@ export const SheetAction = ({
     >
         {busy ? (
             <Spinner color={theme.muted} />
-        ) : (
+        ) : leading ? (
+            <View style={{ opacity: disabled ? 0.4 : 1 }}>{leading}</View>
+        ) : Icon ? (
             <Icon
                 color={tone === 'danger' ? theme.danger : theme.muted}
                 opacity={disabled ? 0.4 : 1}
                 size={20}
             />
-        )}
+        ) : null}
         <View style={styles.actionBody}>
             <Text
                 style={[

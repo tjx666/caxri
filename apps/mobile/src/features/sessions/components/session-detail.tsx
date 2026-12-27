@@ -322,6 +322,7 @@ export const SessionDetail = ({
                 isChat,
                 isCovered: isDrawerOpen,
             })}
+            isConnected={isConnected}
             isDocked={isDocked}
             isOpen={isOpen}
             onClose={closeSidePanel}

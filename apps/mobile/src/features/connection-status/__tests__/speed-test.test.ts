@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { runConnectionSpeedTest } from '../speed-test';
+import {
+    MobileConnectionClosedError,
+    MobileGatewayTimeoutError,
+} from '../../connection/mobile-gateway-errors';
+import { classifySpeedTestError, runConnectionSpeedTest } from '../speed-test';
 
 describe('runConnectionSpeedTest', () => {
     it('runs ping, download, and upload phases and emits bounded progress samples', async () => {
@@ -65,5 +69,14 @@ describe('runConnectionSpeedTest', () => {
             }),
         ).rejects.toThrow('cancelled');
         expect(invoke).toHaveBeenCalledOnce();
+    });
+
+    it('classifies speed test failures into closed error codes', () => {
+        const aborted = new AbortController();
+        aborted.abort();
+        expect(classifySpeedTestError(new Error('anything'), aborted.signal)).toBe('cancelled');
+        expect(classifySpeedTestError(new MobileConnectionClosedError())).toBe('disconnected');
+        expect(classifySpeedTestError(new MobileGatewayTimeoutError())).toBe('timeout');
+        expect(classifySpeedTestError(new Error('boom'))).toBe('failed');
     });
 });

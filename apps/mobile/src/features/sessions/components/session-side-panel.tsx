@@ -59,6 +59,7 @@ const changesBadge = (changesCount: number | null): number | null =>
  */
 const SideSegmentTab = ({
     changesCount,
+    isConnected = true,
     onPress,
     option,
     panels,
@@ -66,6 +67,7 @@ const SideSegmentTab = ({
     theme,
 }: {
     changesCount: number | null;
+    isConnected?: boolean;
     onPress: () => void;
     option: SideSessionSegment;
     panels: readonly Panel[] | undefined;
@@ -94,7 +96,14 @@ const SideSegmentTab = ({
             ) : null}
             {count === null ? null : (
                 <Text
-                    style={[styles.tabBadge, { backgroundColor: theme.elevated, color }]}
+                    style={[
+                        styles.tabBadge,
+                        {
+                            backgroundColor: theme.elevated,
+                            color,
+                            opacity: isConnected ? 1 : 0.5,
+                        },
+                    ]}
                     testID="changes-count"
                 >
                     {count}
@@ -187,6 +196,7 @@ export const SessionSidePanel = ({
     changesCount,
     children,
     isAwaitingAnswer,
+    isConnected = true,
     isDocked,
     isOpen,
     onClose,
@@ -206,6 +216,7 @@ export const SessionSidePanel = ({
      * See `isChatAwaitingBehindSidePanel`.
      */
     isAwaitingAnswer: boolean;
+    isConnected?: boolean;
     isDocked: boolean;
     /**
      * False while a phone's drawer slides out after its owner closed it; a docked panel is always open.
@@ -248,6 +259,7 @@ export const SessionSidePanel = ({
                         <SideSegmentTab
                             key={option}
                             changesCount={changesCount}
+                            isConnected={isConnected}
                             onPress={() => onSegmentChange(option)}
                             option={option}
                             panels={panels}

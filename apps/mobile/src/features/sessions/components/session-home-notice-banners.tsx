@@ -72,6 +72,7 @@ export const UpdateBanner = ({
                 update.action === 'retry-check' ? 'mobile-update-retry' : 'mobile-update-install'
             }
             bannerRef={bannerRef}
+            isBusy={update.isBusy}
             message={update.message}
             onAction={update.run}
             onLayout={onBannerLayout}

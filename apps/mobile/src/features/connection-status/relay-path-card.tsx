@@ -1,12 +1,26 @@
 /* eslint-disable no-use-before-define, @typescript-eslint/no-use-before-define -- React Native styles stay after the component they describe. */
-import { StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { MobileConnectionDiagnostics } from '@caxri/protocol';
-import { ArrowRight, Laptop, Server, Smartphone } from 'lucide-react-native';
+import {
+    ArrowLeftRight,
+    ChevronDown,
+    ChevronUp,
+    Laptop,
+    Server,
+    Smartphone,
+} from 'lucide-react-native';
 
 import { Card, CARD_BORDER_WIDTH } from '../../components/card';
 import { useTranslation } from '../../i18n';
-import { mobileRadius, mobileSpace, mobileType } from '../../theme/scale';
+import {
+    mobileControl,
+    mobileRadius,
+    mobileSpace,
+    mobileType,
+    PRESSED_OPACITY,
+} from '../../theme/scale';
 import type { MobileTheme } from '../../theme/tokens';
 import type { MobileClientHandshakeTiming } from '../connection/mobile-gateway-session';
 import { formatBytes, formatDurationShort, formatLatency } from './chart-geometry';
@@ -122,13 +136,20 @@ const HandshakeBreakdown = ({
     theme: MobileTheme;
 }) => {
     const { t } = useTranslation();
-    // Prefer the phone-side total handshake duration so it aligns with grace, socket open, and Relay splice timings.
+    // Keep every field from one side so grace, open, and Relay splice timings add up coherently.
     const totalMs = clientHandshake?.handshakeMs ?? serverHandshake?.handshakeMs;
     if (totalMs === undefined) return null;
-    const graceMs = serverHandshake?.clientGraceMs ?? clientHandshake?.graceMs;
-    const openMs = serverHandshake?.clientOpenMs ?? clientHandshake?.openMs;
+    const rawGraceMs = clientHandshake ? clientHandshake.graceMs : serverHandshake?.clientGraceMs;
+    const graceMs =
+        rawGraceMs !== undefined && rawGraceMs > 0 && rawGraceMs <= totalMs
+            ? rawGraceMs
+            : undefined;
+    const openMs = clientHandshake ? clientHandshake.openMs : serverHandshake?.clientOpenMs;
     const relayReadyMs = clientHandshake?.relayReadyMs;
-    const dialMs = serverHandshake?.dialMs;
+    const dialMs =
+        serverHandshake?.dialMs !== undefined && serverHandshake.dialMs > 0
+            ? serverHandshake.dialMs
+            : undefined;
     return (
         <>
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
@@ -181,20 +202,47 @@ const HandshakeBreakdown = ({
 export const RelayPathCard = ({
     clientHandshake,
     diagnostics,
+    isDiagnosticsError = false,
+    isHealthError = false,
     relayConfigured,
     relayHealth,
     theme,
 }: {
     clientHandshake?: MobileClientHandshakeTiming | null;
     diagnostics: MobileConnectionDiagnostics | null;
+    isDiagnosticsError?: boolean;
+    isHealthError?: boolean;
     relayConfigured: boolean;
     relayHealth: RelayHealthProbeResult | null;
     theme: MobileTheme;
 }) => {
     const { t } = useTranslation();
+    const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
     const phoneRelayRttMs = relayHealth?.kind === 'ok' ? relayHealth.rttMs : null;
     const macRelayRttMs =
         diagnostics?.relay?.state === 'online' ? (diagnostics.relay.pingRttMs ?? null) : null;
+    const hasHandshake =
+        clientHandshake?.handshakeMs !== undefined ||
+        diagnostics?.handshake?.handshakeMs !== undefined;
+    const hasTechnicalDetails = relayConfigured || hasHandshake;
+    const phoneLegA11y =
+        phoneRelayRttMs !== null
+            ? t('connectionStatus.relay.topologyLegLabel', {
+                  leg: t('connectionStatus.relay.legPhone'),
+                  rtt: formatLatency(phoneRelayRttMs),
+              })
+            : t('connectionStatus.relay.topologyLegUnavailable', {
+                  leg: t('connectionStatus.relay.legPhone'),
+              });
+    const macLegA11y =
+        macRelayRttMs !== null
+            ? t('connectionStatus.relay.topologyLegLabel', {
+                  leg: t('connectionStatus.relay.legMac'),
+                  rtt: formatLatency(macRelayRttMs),
+              })
+            : t('connectionStatus.relay.topologyLegUnavailable', {
+                  leg: t('connectionStatus.relay.legMac'),
+              });
 
     return (
         <Card testID="connection-relay-card" theme={theme}>
@@ -215,11 +263,15 @@ export const RelayPathCard = ({
                             label={t('connectionStatus.relay.phoneNode')}
                             theme={theme}
                         />
-                        <View style={styles.topologyLeg}>
+                        <View
+                            accessibilityLabel={phoneLegA11y}
+                            accessible
+                            style={styles.topologyLeg}
+                        >
                             <Text style={[styles.legValue, { color: theme.primary }]}>
                                 {formatLatency(phoneRelayRttMs)}
                             </Text>
-                            <ArrowRight color={theme.muted} size={14} />
+                            <ArrowLeftRight color={theme.muted} size={14} />
                         </View>
                         <TopologyNode
                             accent={relayHealth?.kind === 'ok' ? theme.success : theme.danger}
@@ -227,11 +279,11 @@ export const RelayPathCard = ({
                             label={t('connectionStatus.relay.relayNode')}
                             theme={theme}
                         />
-                        <View style={styles.topologyLeg}>
+                        <View accessibilityLabel={macLegA11y} accessible style={styles.topologyLeg}>
                             <Text style={[styles.legValue, { color: theme.success }]}>
                                 {formatLatency(macRelayRttMs)}
                             </Text>
-                            <ArrowRight color={theme.muted} size={14} />
+                            <ArrowLeftRight color={theme.muted} size={14} />
                         </View>
                         <TopologyNode
                             icon={Laptop}
@@ -244,11 +296,6 @@ export const RelayPathCard = ({
                         phoneRelayRttMs={phoneRelayRttMs}
                         theme={theme}
                     />
-                    <RelayMetricsGrid
-                        diagnostics={diagnostics}
-                        relayHealth={relayHealth}
-                        theme={theme}
-                    />
                 </>
             ) : (
                 <Text style={[styles.tipText, { color: theme.muted }]}>
@@ -256,11 +303,59 @@ export const RelayPathCard = ({
                 </Text>
             )}
 
-            <HandshakeBreakdown
-                clientHandshake={clientHandshake}
-                serverHandshake={diagnostics?.handshake}
-                theme={theme}
-            />
+            {isHealthError ? (
+                <Text style={[styles.tipText, { color: theme.danger }]}>
+                    {t('connectionStatus.relay.healthError')}
+                </Text>
+            ) : null}
+            {isDiagnosticsError ? (
+                <Text style={[styles.tipText, { color: theme.danger }]}>
+                    {t('connectionStatus.relay.diagnosticsError')}
+                </Text>
+            ) : null}
+
+            {hasTechnicalDetails ? (
+                <>
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: showTechnicalDetails }}
+                        onPress={() => setShowTechnicalDetails((current) => !current)}
+                        style={({ pressed }) => [
+                            styles.disclosureRow,
+                            {
+                                borderTopColor: theme.border,
+                                opacity: pressed ? PRESSED_OPACITY : 1,
+                            },
+                        ]}
+                        testID="connection-technical-details-toggle"
+                    >
+                        <Text style={[styles.disclosureLabel, { color: theme.text }]}>
+                            {t('connectionStatus.relay.technicalDetails')}
+                        </Text>
+                        {showTechnicalDetails ? (
+                            <ChevronUp color={theme.muted} size={16} />
+                        ) : (
+                            <ChevronDown color={theme.muted} size={16} />
+                        )}
+                    </Pressable>
+                    {showTechnicalDetails ? (
+                        <View style={styles.detailsBody}>
+                            {relayConfigured ? (
+                                <RelayMetricsGrid
+                                    diagnostics={diagnostics}
+                                    relayHealth={relayHealth}
+                                    theme={theme}
+                                />
+                            ) : null}
+                            <HandshakeBreakdown
+                                clientHandshake={clientHandshake}
+                                serverHandshake={diagnostics?.handshake}
+                                theme={theme}
+                            />
+                        </View>
+                    ) : null}
+                </>
+            ) : null}
         </Card>
     );
 };
@@ -307,6 +402,15 @@ const KvCell = ({
 
 const styles = StyleSheet.create({
     cardTitle: { ...mobileType.bodyStrong },
+    detailsBody: { gap: mobileSpace.md },
+    disclosureLabel: { ...mobileType.meta, flex: 1, fontWeight: '600' },
+    disclosureRow: {
+        alignItems: 'center',
+        borderTopWidth: CARD_BORDER_WIDTH,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        minHeight: mobileControl.row,
+    },
     divider: { height: CARD_BORDER_WIDTH, width: '100%' },
     kvCell: { flexBasis: '47%', flexGrow: 1, gap: 2 },
     kvGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: mobileSpace.md },

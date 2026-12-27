@@ -5,19 +5,23 @@ import { Spinner } from '../../components/spinner';
 import { useTranslation } from '../../i18n';
 import { mobileSpace } from '../../theme/scale';
 import type { MobileTheme } from '../../theme/tokens';
+import { mobileAgentDisplayName } from '../sessions/agent-display-name';
 import type { AgentChatMentionRow } from './agent-chat-mentions';
 import { agentChatMentionHeading } from './agent-chat-mentions';
 import { agentChatMenuStyles as styles } from './agent-chat-menu-styles';
-
-const mentionStyles = StyleSheet.create({
-    line: { alignItems: 'center', flexDirection: 'row', gap: mobileSpace.sm },
-    name: { flexShrink: 1 },
-});
 
 /**
  * The Agent glyph before a Session's title, so the row reads which Agent's conversation it would cite.
  */
 const SESSION_AGENT_GLYPH_SIZE = 16;
+
+const mentionStyles = StyleSheet.create({
+    detailIndented: { paddingLeft: SESSION_AGENT_GLYPH_SIZE + mobileSpace.sm },
+    line: { alignItems: 'center', flexDirection: 'row', gap: mobileSpace.sm },
+    listGap: { marginBottom: 2 },
+    name: { flexShrink: 1 },
+    rowDimmed: { opacity: 0.45 },
+});
 
 const rowLabel = (row: AgentChatMentionRow) =>
     row.kind === 'file'
@@ -31,16 +35,18 @@ const rowLabel = (row: AgentChatMentionRow) =>
  */
 export const AgentChatMentionList = ({
     isEnabled,
-    isError,
+    isFilesError,
     isSearching,
+    isSessionsError,
     onChoose,
     preparingSessionId,
     rows,
     theme,
 }: {
     isEnabled: boolean;
-    isError: boolean;
+    isFilesError: boolean;
     isSearching: boolean;
+    isSessionsError: boolean;
     onChoose: (row: AgentChatMentionRow) => void;
     preparingSessionId: string | undefined;
     rows: readonly AgentChatMentionRow[] | undefined;
@@ -48,15 +54,23 @@ export const AgentChatMentionList = ({
 }) => {
     const { t } = useTranslation();
     if (rows === undefined) return null;
-    const note = isError
-        ? t('chat.mentions.searchFailed')
-        : !isSearching && rows.length === 0
-          ? t('chat.mentions.noMatch')
-          : undefined;
+    const errorNotes: string[] = [];
+    if (isFilesError) errorNotes.push(t('chat.mentions.searchFailed'));
+    if (isSessionsError) errorNotes.push(t('chat.mentions.sessionsFailed'));
+    const note =
+        errorNotes.length > 0
+            ? errorNotes.join(' ')
+            : !isSearching && rows.length === 0
+              ? t('chat.mentions.noMatch')
+              : undefined;
     return (
         <View
             accessibilityLabel={t('chat.mentions.label')}
-            style={[styles.list, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            style={[
+                styles.list,
+                mentionStyles.listGap,
+                { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
             testID="agent-chat-mention-list"
         >
             <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled>
@@ -99,7 +113,15 @@ export const AgentChatMentionList = ({
                                         ? 'chat.mentions.fileHint'
                                         : 'chat.mentions.sessionHint',
                                 )}
-                                accessibilityLabel={detail ? `${name}, ${detail}` : name}
+                                accessibilityLabel={[
+                                    name,
+                                    row.kind === 'session' && row.agentKind
+                                        ? mobileAgentDisplayName(row.agentKind)
+                                        : undefined,
+                                    detail,
+                                ]
+                                    .filter(Boolean)
+                                    .join(', ')}
                                 accessibilityRole="button"
                                 accessibilityState={{
                                     busy: isPreparing,
@@ -113,6 +135,9 @@ export const AgentChatMentionList = ({
                                         borderColor: theme.border,
                                         borderTopWidth: StyleSheet.hairlineWidth,
                                     },
+                                    preparingSessionId !== undefined &&
+                                        !isPreparing &&
+                                        mentionStyles.rowDimmed,
                                     pressed && { backgroundColor: theme.elevated },
                                 ]}
                                 testID={`agent-chat-mention-${index}`}
@@ -140,7 +165,11 @@ export const AgentChatMentionList = ({
                                 {detail ? (
                                     <Text
                                         numberOfLines={1}
-                                        style={[styles.detail, { color: theme.muted }]}
+                                        style={[
+                                            styles.detail,
+                                            row.kind === 'session' && mentionStyles.detailIndented,
+                                            { color: theme.muted },
+                                        ]}
                                     >
                                         {detail}
                                     </Text>

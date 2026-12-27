@@ -89,6 +89,65 @@ describe('mobile gateway client', () => {
         }
     });
 
+    it.each([
+        ['mobile.agentChat.readMessage', { terminalId: 'term-1', itemId: 'msg-1' }] as const,
+        [
+            'mobile.agentChat.readHtmlRender',
+            { terminalId: 'term-1', renderId: 'render-1' },
+        ] as const,
+    ])(
+        'keeps %s as a 15s read without counting as a mutation or closing on timeout',
+        async (method, parameters) => {
+            let socket: FakeGatewaySocket | undefined;
+            const runtime: MobileGatewayRuntime = {
+                frameCipher: nobleMobileFrameCipher,
+                openWebSocket: () => {
+                    socket = new FakeGatewaySocket(false, 0, true);
+                    return socket as unknown as WebSocket;
+                },
+                platform: 'android',
+                randomBytes: (bytes) => new Uint8Array(bytes).fill(128),
+            };
+            const { store } = memoryStore();
+            const paired = await pairMobileGateway({
+                displayName: 'Pixel fixture',
+                pairingLink,
+                runtime,
+                store,
+            });
+            const onTermination = vi.fn();
+            paired.connection.onTermination(onTermination);
+            vi.useFakeTimers();
+            try {
+                const request =
+                    method === 'mobile.agentChat.readMessage'
+                        ? paired.connection.request(method, parameters)
+                        : paired.connection.request(method, parameters);
+                expect(paired.connection.hasOutstandingMutation()).toBe(false);
+                let isSettled = false;
+                const rejected = expect(request).rejects.toThrow('Caxri did not respond in time.');
+                void request
+                    .then(() => {
+                        isSettled = true;
+                    })
+                    .catch(() => {
+                        isSettled = true;
+                    });
+                // Exceeds the fast-read deadline (3s) without failing prematurely.
+                await vi.advanceTimersByTimeAsync(14_999);
+                expect(isSettled).toBe(false);
+                await vi.advanceTimersByTimeAsync(1);
+                await rejected;
+                expect(paired.connection.hasOutstandingMutation()).toBe(false);
+                expect(onTermination).not.toHaveBeenCalled();
+                expect(socket?.isClosed).toBe(false);
+            } finally {
+                paired.connection.close('unmounted');
+                vi.useRealTimers();
+            }
+        },
+    );
+
     it('pairs, persists only the durable credential, and sends a typed encrypted request', async () => {
         let randomByte = 128;
         const runtime: MobileGatewayRuntime = {

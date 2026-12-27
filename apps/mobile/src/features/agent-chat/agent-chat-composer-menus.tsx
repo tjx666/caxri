@@ -26,7 +26,12 @@ export const AgentChatComposerMenus = ({
     menu: { matches: readonly AgentAction[] | undefined; notice: AgentChatSkillNotice | undefined };
     mentions: Pick<
         ReturnType<typeof useAgentChatMentions>,
-        'choose' | 'isError' | 'isSearching' | 'preparingSessionId' | 'rows'
+        | 'choose'
+        | 'isFilesError'
+        | 'isSearching'
+        | 'isSessionsError'
+        | 'preparingSessionId'
+        | 'rows'
     >;
     onChooseCommand: (action: AgentAction) => void;
     theme: MobileTheme;
@@ -42,8 +47,9 @@ export const AgentChatComposerMenus = ({
         />
         <AgentChatMentionList
             isEnabled={isEnabled}
-            isError={mentions.isError}
+            isFilesError={mentions.isFilesError}
             isSearching={mentions.isSearching}
+            isSessionsError={mentions.isSessionsError}
             onChoose={(row) => {
                 void mentions.choose(row);
             }}

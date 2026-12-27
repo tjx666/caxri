@@ -83,6 +83,7 @@ export function diagnoseConnection(input: DiagnoseConnectionInput): ConnectionDi
 
     if (
         relayOk &&
+        input.route === 'relay' &&
         ((relayOk.bufferedBytes ?? 0) >=
             Math.min(4_194_304, Math.floor((relayOk.maxBufferedBytes ?? 67_108_864) * 0.5)) ||
             (relayOk.pending ?? 0) >= 10)
@@ -203,6 +204,54 @@ export function buildStabilitySegments(
         else segments.push(runningState);
     }
     return segments;
+}
+
+const eventReasonKeys = {
+    'busy': 'connectionStatus.events.reason.busy',
+    'foreground-reconnect': 'connectionStatus.events.reason.foregroundReconnect',
+    'forgotten': 'connectionStatus.events.reason.forgotten',
+    'heartbeat-timeout': 'connectionStatus.events.reason.heartbeatTimeout',
+    'host-offline': 'connectionStatus.events.reason.hostOffline',
+    'inbox-overflow': 'connectionStatus.events.reason.inboxOverflow',
+    'network-reconnect': 'connectionStatus.events.reason.networkReconnect',
+    'probe-failed': 'connectionStatus.events.reason.probeFailed',
+    'protocol-error': 'connectionStatus.events.reason.protocolError',
+    'ready-timeout': 'connectionStatus.events.reason.readyTimeout',
+    'request-failed': 'connectionStatus.events.reason.requestFailed',
+    'request-timeout': 'connectionStatus.events.reason.requestTimeout',
+    'route-preference': 'connectionStatus.events.reason.routePreference',
+    'route-upgrade': 'connectionStatus.events.reason.routeUpgrade',
+    'send-failed': 'connectionStatus.events.reason.sendFailed',
+    'superseded': 'connectionStatus.events.reason.superseded',
+    'unauthorized': 'connectionStatus.events.reason.unauthorized',
+    'unmounted': 'connectionStatus.events.reason.unmounted',
+    'unreachable': 'connectionStatus.events.reason.unreachable',
+    'unverified': 'connectionStatus.events.reason.unverified',
+    'version-mismatch': 'connectionStatus.events.reason.versionMismatch',
+} as const;
+
+type EventReasonKey = (typeof eventReasonKeys)[keyof typeof eventReasonKeys];
+
+export type EventTagDescriptor =
+    | { key: 'connectionStatus.route.direct' | 'connectionStatus.route.relay' | EventReasonKey }
+    | { raw: string }
+    | null;
+
+/**
+ * Maps known disconnect/reconnect reasons and route names to localized labels, keeping unknown reasons intact.
+ */
+export function connectionEventTag(
+    event: Pick<MobileConnectionEvent, 'reason' | 'route'>,
+): EventTagDescriptor {
+    if (event.reason) {
+        const reasonKey = (eventReasonKeys as Partial<Record<string, EventReasonKey>>)[
+            event.reason
+        ];
+        return reasonKey ? { key: reasonKey } : { raw: event.reason };
+    }
+    if (event.route === 'direct') return { key: 'connectionStatus.route.direct' };
+    if (event.route === 'relay') return { key: 'connectionStatus.route.relay' };
+    return null;
 }
 
 export function formatEventClock(timestamp: number): string {

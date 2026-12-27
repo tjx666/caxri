@@ -1,7 +1,8 @@
 /* eslint-disable no-use-before-define, @typescript-eslint/no-use-before-define -- React Native styles stay after the component they describe. */
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import type { AgentChatModelSwitchState } from '@caxri/protocol';
 import {
     agentChatDockedPlan,
     agentChatFailureMessage,
@@ -12,6 +13,7 @@ import {
 import { Button } from '../../components/button';
 import { NoticeBanner } from '../../components/notice-banner';
 import { Spinner } from '../../components/spinner';
+import { showToast } from '../../components/toast-store';
 import { useTranslation } from '../../i18n';
 import { mobileSpace, mobileType } from '../../theme/scale';
 import type { MobileTheme } from '../../theme/tokens';
@@ -391,6 +393,29 @@ export const AgentChatView = ({
     const [isRestarting, setRestarting] = useState(false);
     const [restartError, setRestartError] = useState<string | null>(null);
     const { snapshot } = chat;
+    const lastModelSwitch = useRef<{
+        state: AgentChatModelSwitchState | undefined;
+        terminalId: string | undefined;
+    }>({ state: undefined, terminalId: undefined });
+    useEffect(() => {
+        const previous = lastModelSwitch.current;
+        const currentTerminalId = snapshot?.terminalId;
+        const currentSwitch = snapshot?.modelSwitch;
+        if (
+            currentSwitch === undefined &&
+            previous.state !== undefined &&
+            previous.terminalId === currentTerminalId &&
+            snapshot?.model === previous.state.targetModel
+        ) {
+            showToast(
+                'success',
+                t('chat.usageLimit.switchedTo', {
+                    model: previous.state.targetModelLabel ?? previous.state.targetModel,
+                }),
+            );
+        }
+        lastModelSwitch.current = { state: currentSwitch, terminalId: currentTerminalId };
+    }, [snapshot?.model, snapshot?.modelSwitch, snapshot?.terminalId, t]);
     const dockedPlan = agentChatDockedPlan(snapshot);
     /**
      * Reply access is the bar for both retrying a failed provider and sending a message, matching

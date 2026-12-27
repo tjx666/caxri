@@ -21,7 +21,7 @@ export interface MobileUpdateNotice extends MobileUpdateNoticeView {
  * mismatch.
  */
 export const useMobileUpdateNotice = (): MobileUpdateNotice | null => {
-    const { status } = useMobileClient();
+    const { route, status } = useMobileClient();
     const { t } = useTranslation();
     const {
         canRetryCheck,
@@ -44,7 +44,7 @@ export const useMobileUpdateNotice = (): MobileUpdateNotice | null => {
         update,
     });
     if (!kind) return null;
-    const view = mobileUpdateNoticeView(kind, phase, update, t);
+    const view = mobileUpdateNoticeView(kind, phase, update, t, route);
     return {
         ...view,
         dismiss,

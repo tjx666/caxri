@@ -82,6 +82,7 @@ export const SettingsScreen = () => {
                         value={sessions.hostDisplayName}
                     />
                     <SettingsRow
+                        accessibilityHint={t('settings.status.hint')}
                         detail={connection.detail}
                         isLast={!desktopUpdateRows}
                         label={t('settings.status')}

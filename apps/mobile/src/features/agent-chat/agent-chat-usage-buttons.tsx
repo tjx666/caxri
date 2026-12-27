@@ -77,7 +77,11 @@ export const AgentChatUsageButtons = ({
                             }
                             key={button.action}
                             label={label}
+                            maxLines={isSwitchAction ? 2 : 1}
                             onPress={() => onPress(button)}
+                            style={
+                                isSwitchAction && buttons.length > 1 ? styles.fullWidth : undefined
+                            }
                             testID={`${testID}-${AGENT_CHAT_USAGE_ACTION_IDS[button.action]}`}
                             theme={theme}
                             variant={button.isPrimary ? 'primary' : 'outline'}
@@ -97,6 +101,7 @@ export const AgentChatUsageButtons = ({
 const styles = StyleSheet.create({
     root: { gap: mobileSpace.xs },
     row: { flexDirection: 'row', flexWrap: 'wrap', gap: mobileSpace.sm },
+    fullWidth: { width: '100%' },
     reason: mobileType.caption,
 });
 /* eslint-enable no-use-before-define, @typescript-eslint/no-use-before-define */

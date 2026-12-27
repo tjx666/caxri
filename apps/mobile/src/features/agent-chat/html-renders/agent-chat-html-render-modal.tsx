@@ -1,7 +1,7 @@
 /* eslint-disable no-use-before-define, @typescript-eslint/no-use-before-define -- React Native styles stay after the component they describe. */
 import { useEffect, useMemo, useState } from 'react';
 import { Modal, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 
 import type { AgentChatHtmlRenderReference } from '@caxri/protocol';
@@ -27,6 +27,8 @@ type LoadState =
     | { status: 'error' }
     | { status: 'ready'; html: string; instanceId: string };
 
+const MAX_RENDER_PROCESS_RELOADS = 1;
+
 const sha256Hex = async (bytes: Uint8Array): Promise<string> => {
     const buffer = await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, new Uint8Array(bytes));
     return bytesToHex(new Uint8Array(buffer));
@@ -37,20 +39,20 @@ const isAllowedFrameUrl = (url: string): boolean =>
 
 const HtmlRenderModalBody = ({
     generation,
+    onReconnect,
     onRenderProcessGone,
     onRetry,
     outerDocument,
     state,
     theme,
-    title,
 }: {
     generation: number;
+    onReconnect: () => void;
     onRenderProcessGone: () => void;
     onRetry: () => void;
     outerDocument: string | null;
     state: LoadState;
     theme: MobileTheme;
-    title: string;
 }) => {
     const { t } = useTranslation();
     if (outerDocument && state.status === 'ready') {
@@ -82,6 +84,12 @@ const HtmlRenderModalBody = ({
             </View>
         );
     }
+    const titleKey =
+        state.status === 'offline'
+            ? 'chat.htmlRender.offlineTitle'
+            : state.status === 'missing'
+              ? 'chat.htmlRender.unavailableTitle'
+              : 'chat.htmlRender.loadFailedTitle';
     const detailKey =
         state.status === 'offline'
             ? 'chat.htmlRender.offline'
@@ -91,51 +99,68 @@ const HtmlRenderModalBody = ({
     return (
         <View style={styles.center}>
             <ScreenState
-                actionLabel={state.status === 'missing' ? undefined : t('chat.htmlRender.retry')}
+                actionLabel={
+                    state.status === 'missing'
+                        ? undefined
+                        : t(
+                              state.status === 'offline'
+                                  ? 'sessions.banner.reconnectNow'
+                                  : 'chat.htmlRender.retry',
+                          )
+                }
                 detail={t(detailKey)}
-                kind={state.status === 'missing' ? 'empty' : 'error'}
-                onAction={state.status === 'missing' ? undefined : onRetry}
+                kind={
+                    state.status === 'missing'
+                        ? 'empty'
+                        : state.status === 'offline'
+                          ? 'offline'
+                          : 'error'
+                }
+                onAction={
+                    state.status === 'missing'
+                        ? undefined
+                        : state.status === 'offline'
+                          ? onReconnect
+                          : onRetry
+                }
                 testID="agent-chat-html-render-state"
                 theme={theme}
-                title={title}
+                title={t(titleKey)}
             />
         </View>
     );
 };
 
 /**
- * Fullscreen modal that fetches one immutable HTML card in integrity-checked chunks and displays it inside an offline
- * double-sandboxed WebView with no native bridge.
+ * Inner viewer keyed by `renderId`, so closing or switching cards resets fetch state, crash count, and reload
+ * generation cleanly.
  */
-export const AgentChatHtmlRenderModal = ({
+const HtmlRenderModalContent = ({
     onClose,
     render,
     terminalId,
     theme,
 }: {
     onClose: () => void;
-    render: AgentChatHtmlRenderReference | null;
+    render: AgentChatHtmlRenderReference;
     terminalId: string | undefined;
     theme: MobileTheme;
 }) => {
     const { t } = useTranslation();
-    const insets = useSafeAreaInsets();
-    const { connectionScopeKey, request, status } = useMobileClient();
+    const { connectionScopeKey, request, retryConnection, status } = useMobileClient();
     const [attempt, setAttempt] = useState(0);
     const [generation, setGeneration] = useState(0);
+    const [crashCount, setCrashCount] = useState(0);
     const [asyncState, setAsyncState] = useState<{ key: string; state: LoadState }>();
 
-    const renderId = render?.renderId;
-    const isOpen = render !== null;
-    const canFetch =
-        isOpen &&
-        Boolean(renderId && terminalId && connectionScopeKey !== null && status === 'connected');
+    const { renderId } = render;
+    const canFetch = Boolean(terminalId && connectionScopeKey !== null && status === 'connected');
     const requestKey = canFetch
         ? `${connectionScopeKey}:${terminalId}:${renderId}:${attempt}`
         : null;
 
     useEffect(() => {
-        if (!requestKey || !terminalId || !renderId) return;
+        if (!requestKey || !terminalId) return;
         const controller = new AbortController();
         void loadMobileChatHtmlRender({
             readChunk: (chunkIndex) =>
@@ -171,72 +196,107 @@ export const AgentChatHtmlRenderModal = ({
 
     const state = useMemo<LoadState>(
         () =>
-            !isOpen || !renderId
-                ? { status: 'idle' }
-                : !canFetch || requestKey === null
-                  ? { status: 'offline' }
-                  : asyncState?.key === requestKey
-                    ? asyncState.state
-                    : { status: 'loading' },
-        [asyncState, canFetch, isOpen, renderId, requestKey],
+            !canFetch || requestKey === null
+                ? { status: 'offline' }
+                : asyncState?.key === requestKey
+                  ? asyncState.state
+                  : { status: 'loading' },
+        [asyncState, canFetch, requestKey],
     );
 
     const outerDocument = useMemo(() => {
-        if (!render || state.status !== 'ready') return null;
+        if (state.status !== 'ready') return null;
         return buildMobileHtmlRenderOuterDocument({
             title: render.title,
             html: state.html,
             instanceId: state.instanceId,
             theme: buildMobileHtmlRenderThemePayload(theme),
         });
-    }, [render, state, theme]);
+    }, [render.title, state, theme]);
+
+    const handleRenderProcessGone = (): void => {
+        if (crashCount < MAX_RENDER_PROCESS_RELOADS) {
+            setCrashCount((current) => current + 1);
+            setGeneration((current) => current + 1);
+            return;
+        }
+        if (requestKey) setAsyncState({ key: requestKey, state: { status: 'error' } });
+    };
+
+    const handleRetry = (): void => {
+        setCrashCount(0);
+        setGeneration(0);
+        setAttempt((current) => current + 1);
+    };
 
     return (
-        <Modal
-            animationType="slide"
-            onRequestClose={onClose}
-            presentationStyle="fullScreen"
-            visible={isOpen}
+        <SafeAreaView
+            edges={['top', 'right', 'bottom', 'left']}
+            style={[styles.root, { backgroundColor: theme.background }]}
+            testID="agent-chat-html-render-modal"
         >
-            {render ? (
-                <View
-                    style={[
-                        styles.root,
-                        { backgroundColor: theme.background, paddingTop: insets.top },
-                    ]}
-                    testID="agent-chat-html-render-modal"
-                >
-                    <View
-                        style={[
-                            styles.header,
-                            { backgroundColor: theme.surface, borderBottomColor: theme.border },
-                        ]}
-                    >
-                        <Text numberOfLines={1} style={[styles.title, { color: theme.text }]}>
-                            {render.title}
-                        </Text>
-                        <IconButton
-                            accessibilityLabel={t('chat.htmlRender.close')}
-                            icon={X}
-                            onPress={onClose}
-                            testID="agent-chat-html-render-close"
-                            theme={theme}
-                        />
-                    </View>
-                    <HtmlRenderModalBody
-                        generation={generation}
-                        onRenderProcessGone={() => setGeneration((current) => current + 1)}
-                        onRetry={() => setAttempt((current) => current + 1)}
-                        outerDocument={outerDocument}
-                        state={state}
-                        theme={theme}
-                        title={render.title}
-                    />
-                </View>
-            ) : null}
-        </Modal>
+            <View
+                style={[
+                    styles.header,
+                    { backgroundColor: theme.surface, borderBottomColor: theme.border },
+                ]}
+            >
+                <Text numberOfLines={1} style={[styles.title, { color: theme.text }]}>
+                    {render.title}
+                </Text>
+                <IconButton
+                    accessibilityLabel={t('chat.htmlRender.close')}
+                    icon={X}
+                    onPress={onClose}
+                    testID="agent-chat-html-render-close"
+                    theme={theme}
+                />
+            </View>
+            <HtmlRenderModalBody
+                generation={generation}
+                onReconnect={retryConnection}
+                onRenderProcessGone={handleRenderProcessGone}
+                onRetry={handleRetry}
+                outerDocument={outerDocument}
+                state={state}
+                theme={theme}
+            />
+        </SafeAreaView>
     );
 };
+
+/**
+ * Fullscreen modal that fetches one immutable HTML card in integrity-checked chunks and displays it inside an offline
+ * double-sandboxed WebView with no native bridge.
+ */
+export const AgentChatHtmlRenderModal = ({
+    onClose,
+    render,
+    terminalId,
+    theme,
+}: {
+    onClose: () => void;
+    render: AgentChatHtmlRenderReference | null;
+    terminalId: string | undefined;
+    theme: MobileTheme;
+}) => (
+    <Modal
+        animationType="slide"
+        onRequestClose={onClose}
+        presentationStyle="fullScreen"
+        visible={render !== null}
+    >
+        {render ? (
+            <HtmlRenderModalContent
+                key={render.renderId}
+                onClose={onClose}
+                render={render}
+                terminalId={terminalId}
+                theme={theme}
+            />
+        ) : null}
+    </Modal>
+);
 
 const styles = StyleSheet.create({
     root: { flex: 1 },

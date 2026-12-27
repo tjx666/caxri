@@ -5,6 +5,7 @@ import type { Translate } from '../../i18n';
 import { translate } from '../../i18n';
 import { notifyListeners } from '../../lib/notify-listeners';
 import type { MobileConnectionStatus } from '../connection/connection-state';
+import type { MobileGatewayRouteKind } from '../connection/gateway-routes';
 
 export type MobileUpdatePhase =
     | { kind: 'idle' }
@@ -134,12 +135,13 @@ const mobileUpdateBannerDetail = (
     phase: MobileUpdatePhase,
     update: MobileUpdateBundle | undefined,
     t: Translate,
+    route?: MobileGatewayRouteKind | null,
 ): string => {
     const status = mobileUpdateStatusLabel(phase, t);
     if (status) return status;
     if (kind === 'unreachable') return t('update.unreachable');
     if (kind !== 'available' || !update) return t('update.requiredDetail');
-    return t('update.availableDetail', {
+    return t(route === 'relay' ? 'update.availableDetailRelay' : 'update.availableDetail', {
         size: mobileUpdateSizeLabel(update.sizeBytes),
         version: update.version,
     });
@@ -169,6 +171,7 @@ export const mobileUpdateBannerView = (
     phase: MobileUpdatePhase,
     update: MobileUpdateBundle | undefined,
     t: Translate = translate,
+    route?: MobileGatewayRouteKind | null,
 ): MobileUpdateBannerView => {
     const isRequired = kind !== 'available';
     const isFailure = phase.kind === 'failed' || kind === 'unreachable';
@@ -177,7 +180,7 @@ export const mobileUpdateBannerView = (
         action: isBusy ? null : kind === 'unreachable' ? 'retry-check' : 'install',
         actionLabel: t(isFailure ? 'common.retry' : 'update.action'),
         canDismiss: !isRequired && !isBusy,
-        detail: mobileUpdateBannerDetail(kind, phase, update, t),
+        detail: mobileUpdateBannerDetail(kind, phase, update, t, route),
         isFailure,
         isRequired,
         title: t(isRequired ? 'update.required' : 'update.available'),
@@ -191,6 +194,10 @@ export interface MobileUpdateNoticeView {
     action: 'install' | 'retry-check' | null;
     actionLabel: string;
     canDismiss: boolean;
+    /**
+     * True while checking for a recovery build, downloading, or opening the installer.
+     */
+    isBusy: boolean;
     /**
      * Title and detail as one sentence pair, since a notice is a single line of text.
      */
@@ -208,22 +215,31 @@ export const mobileUpdateNoticeView = (
     phase: MobileUpdatePhase,
     update: MobileUpdateBundle | undefined,
     t: Translate = translate,
+    route?: MobileGatewayRouteKind | null,
 ): MobileUpdateNoticeView => {
     if (kind === 'mismatch')
         return {
             action: null,
             actionLabel: '',
             canDismiss: false,
-            message: `${t('update.required')}: ${t('update.mismatchBody')}`,
+            isBusy: false,
+            message: t('update.bannerMessage', {
+                detail: t('update.mismatchBody'),
+                title: t('update.required'),
+            }),
             testID: 'mobile-version-mismatch',
             tone: 'warning',
         };
-    const view = mobileUpdateBannerView(kind, phase, update, t);
+    const view = mobileUpdateBannerView(kind, phase, update, t, route);
     return {
         action: view.action,
         actionLabel: view.actionLabel,
         canDismiss: view.canDismiss,
-        message: `${view.title}: ${view.detail}`,
+        isBusy: kind === 'checking' || isMobileUpdateBusy(phase),
+        message: t('update.bannerMessage', {
+            detail: view.detail,
+            title: view.title,
+        }),
         testID: view.isRequired ? 'mobile-update-required' : 'mobile-update-banner',
         tone: view.isFailure ? 'danger' : view.isRequired ? 'warning' : 'muted',
     };
@@ -263,9 +279,13 @@ export const installMobileUpdate = async (
     report: (phase: MobileUpdatePhase) => void,
     t: Translate = translate,
 ): Promise<void> => {
+    let stage: 'download' | 'install' | 'prepare' = 'prepare';
+    let isRemoteDownload = false;
     try {
         report({ kind: 'downloading', fraction: 0 });
         const prepared = await ports.prepare();
+        isRemoteDownload = prepared.url.startsWith('https://');
+        stage = 'download';
         /**
          * Native progress fires per network chunk; whole percents are all the UI shows, so only those re-render it.
          */
@@ -281,14 +301,24 @@ export const installMobileUpdate = async (
             file.discard();
             throw new MobileUpdateInstallError(t('update.downloadIncomplete'));
         }
+        stage = 'install';
         report({ kind: 'installing' });
         await ports.launchInstaller(file.contentUri);
         report({ kind: 'idle' });
     } catch (error) {
-        report({
-            kind: 'failed',
-            message: error instanceof MobileUpdateInstallError ? error.message : t('update.failed'),
-        });
+        if (error instanceof MobileUpdateInstallError) {
+            report({ kind: 'failed', message: error.message });
+            return;
+        }
+        const key =
+            stage === 'prepare'
+                ? 'update.prepareFailed'
+                : stage === 'install'
+                  ? 'update.installFailed'
+                  : isRemoteDownload
+                    ? 'update.downloadFailedRemote'
+                    : 'update.failed';
+        report({ kind: 'failed', message: t(key) });
     }
 };
 

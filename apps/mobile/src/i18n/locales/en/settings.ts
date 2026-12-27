@@ -36,6 +36,7 @@ export const settings = {
     'settings.sourceCode': 'Source code',
     'settings.sourceCodeHint': 'Opens the Caxri repository on GitHub.',
     'settings.status': 'Status',
+    'settings.status.hint': 'Opens live connection diagnostics.',
     'settings.status.connected': 'Connected',
     'settings.status.direct': 'Direct',
     'settings.status.connecting': 'Connecting…',

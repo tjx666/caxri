@@ -18,18 +18,23 @@ export function markdownTableRules(
 ): Pick<RenderRules, 'table' | 'td' | 'th' | 'tr'> {
     return {
         table: (node, children) => (
-            <MarkdownTable key={node.key} widths={markdownTableColumnWidths(node, fontSize)}>
+            <MarkdownTable
+                key={node.key}
+                theme={theme}
+                widths={markdownTableColumnWidths(node, fontSize)}
+            >
                 {children}
             </MarkdownTable>
         ),
         tr: (node, children, parents) => {
             const section = parents[0];
             const isLast = section.type === 'tbody' && node.index === section.children.length - 1;
+            const isHeader = section.type === 'thead';
             return (
                 <View
                     key={node.key}
                     style={{
-                        borderBottomWidth: isLast ? 0 : StyleSheet.hairlineWidth,
+                        borderBottomWidth: isLast ? 0 : isHeader ? 1.5 : StyleSheet.hairlineWidth,
                         borderColor: theme.border,
                         flexDirection: 'row',
                     }}

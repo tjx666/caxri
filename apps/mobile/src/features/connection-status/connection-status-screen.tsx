@@ -52,7 +52,11 @@ export const ConnectionStatusScreen = () => {
                 subtitle={
                     state.isConnected
                         ? t('connectionStatus.subtitle.connected', { route: routeLabel })
-                        : t('connectionStatus.subtitle.offline')
+                        : t(
+                              state.relayConfigured
+                                  ? 'connectionStatus.subtitle.offlineRelay'
+                                  : 'connectionStatus.subtitle.offlineDirect',
+                          )
                 }
                 theme={theme}
                 title={t('connectionStatus.title')}
@@ -73,8 +77,9 @@ export const ConnectionStatusScreen = () => {
                     currentDownBps={state.currentDownBps}
                     currentUpBps={state.currentUpBps}
                     endpoint={state.endpoint}
+                    isReconnecting={state.isReconnecting}
                     networkLabel={t(state.networkKey)}
-                    onReconnect={state.retryConnection}
+                    onReconnect={state.handleReconnect}
                     reconnectCount={state.reconnectCount}
                     route={state.route}
                     rttStats={state.rttStats}
@@ -110,6 +115,8 @@ export const ConnectionStatusScreen = () => {
                 <RelayPathCard
                     clientHandshake={state.clientHandshake}
                     diagnostics={state.diagnostics}
+                    isDiagnosticsError={state.isDiagnosticsError}
+                    isHealthError={state.isHealthError}
                     relayConfigured={state.relayConfigured}
                     relayHealth={state.relayHealth}
                     theme={theme}

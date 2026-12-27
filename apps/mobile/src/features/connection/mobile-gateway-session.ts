@@ -222,7 +222,7 @@ export const establish = async (input: {
         socket.send(JSON.stringify(confirmation));
         input.signal?.removeEventListener('abort', onAbort);
         const handshakeTiming: MobileClientHandshakeTiming = {
-            graceMs,
+            graceMs: opened.directWaitMs ?? 0,
             openMs: opened.socketOpenMs ?? Math.max(0, Date.now() - startedAt),
             ...(opened.relayReadyMs !== undefined && { relayReadyMs: opened.relayReadyMs }),
             handshakeMs: Math.max(0, Date.now() - startedAt),

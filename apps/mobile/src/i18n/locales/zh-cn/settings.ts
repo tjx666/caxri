@@ -39,6 +39,7 @@ export const settings: TranslatedNamespace<typeof source> = {
     'settings.sourceCode': '源代码',
     'settings.sourceCodeHint': '在 GitHub 打开 Caxri 仓库。',
     'settings.status': '状态',
+    'settings.status.hint': '打开实时连接诊断。',
     'settings.status.connected': '已连接',
     'settings.status.direct': '直连',
     'settings.status.connecting': '正在连接…',

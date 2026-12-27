@@ -69,9 +69,10 @@ export const agentChatLabelsZhCN: TranslatedNamespace<typeof agentChatLabelsEn> 
     // Provider feedback headings (`agentChatNoticeHeading`)
     'agentChat.notice.commandOutput': '命令输出',
     'agentChat.notice.hookFailed': 'Hook "{{hook}}" 执行失败',
-    'agentChat.notice.hookFailedCode': 'Hook "{{hook}}" 执行失败（退出码 {{code}}）',
+    'agentChat.notice.hookFailedCode': 'Hook "{{hook}}" 执行失败（退出码\u{A0}{{code}}）',
     'agentChat.notice.sessionHookFailed': '会话 Hook "{{hook}}" 执行失败',
-    'agentChat.notice.sessionHookFailedCode': '会话 Hook "{{hook}}" 执行失败（退出码 {{code}}）',
+    'agentChat.notice.sessionHookFailedCode':
+        '会话 Hook "{{hook}}" 执行失败（退出码\u{A0}{{code}}）',
     'agentChat.notice.hookBlocked': 'Hook "{{hook}}" 拦截了此操作',
     'agentChat.notice.hookStopped': 'Hook "{{hook}}" 停止了本轮',
     'agentChat.notice.providerWarning': '{{provider}} 警告',

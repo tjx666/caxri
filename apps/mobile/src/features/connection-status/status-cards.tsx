@@ -14,7 +14,7 @@ import { RoutePreferenceRow } from '../settings/route-preference-row';
 import type { RttStats } from './chart-geometry';
 import { formatDurationShort, formatLatency, formatRate } from './chart-geometry';
 import type { ConnectionDiagnosis, StabilitySegmentKind } from './diagnosis';
-import { formatEventClock } from './diagnosis';
+import { connectionEventTag, formatEventClock } from './diagnosis';
 import { StabilityStrip } from './svg-charts';
 
 const statusLabelKey = (status: MobileConnectionStatus) => {
@@ -60,12 +60,7 @@ export const DiagnosisCard = ({
             : diagnosis.severity === 'warn'
               ? theme.warning
               : theme.success;
-    const tone =
-        diagnosis.severity === 'error'
-            ? 'danger'
-            : diagnosis.severity === 'warn'
-              ? 'attention'
-              : 'default';
+    const tone = diagnosis.severity === 'error' ? 'danger' : 'default';
     return (
         <Card testID="connection-diagnosis-card" theme={theme} tone={tone}>
             <View style={styles.diagHeader}>
@@ -86,6 +81,7 @@ export const OverviewCard = ({
     currentDownBps,
     currentUpBps,
     endpoint,
+    isReconnecting = false,
     networkLabel,
     onReconnect,
     reconnectCount,
@@ -98,6 +94,7 @@ export const OverviewCard = ({
     currentDownBps: number;
     currentUpBps: number;
     endpoint: string | null;
+    isReconnecting?: boolean;
     networkLabel: string;
     onReconnect: () => void;
     reconnectCount: number;
@@ -192,12 +189,16 @@ export const OverviewCard = ({
                     <KpiTile
                         label={t('connectionStatus.kpi.uptime')}
                         theme={theme}
-                        value={`${formatDurationShort(uptimeMs)} · ${reconnectCount}`}
+                        value={t('connectionStatus.kpi.uptimeValue', {
+                            duration: formatDurationShort(uptimeMs),
+                            count: reconnectCount,
+                        })}
                     />
                 </View>
 
                 <Button
                     icon={RefreshCw}
+                    isBusy={isReconnecting}
                     label={t('connectionStatus.reconnect')}
                     onPress={onReconnect}
                     testID="connection-reconnect-button"
@@ -247,42 +248,48 @@ export const EventsCard = ({
                 </Text>
             ) : (
                 <View style={styles.eventList}>
-                    {recent.map(({ event, key }, position) => (
-                        <View
-                            key={key}
-                            style={[
-                                styles.eventRow,
-                                position > 0 && {
-                                    borderTopColor: theme.border,
-                                    borderTopWidth: CARD_BORDER_WIDTH,
-                                },
-                            ]}
-                        >
-                            <Text style={[styles.eventClock, { color: theme.muted }]}>
-                                {formatEventClock(event.at)}
-                            </Text>
+                    {recent.map(({ event, key }, position) => {
+                        const tag = connectionEventTag(event);
+                        return (
                             <View
-                                style={[styles.eventDot, { backgroundColor: dotColor(event.kind) }]}
-                            />
-                            <Text
-                                numberOfLines={1}
-                                style={[styles.eventText, { color: theme.text }]}
+                                key={key}
+                                style={[
+                                    styles.eventRow,
+                                    position > 0 && {
+                                        borderTopColor: theme.border,
+                                        borderTopWidth: CARD_BORDER_WIDTH,
+                                    },
+                                ]}
                             >
-                                {t(`connectionStatus.events.kind.${event.kind}`)}
-                            </Text>
-                            {event.route || event.reason ? (
+                                <Text style={[styles.eventClock, { color: theme.muted }]}>
+                                    {formatEventClock(event.at)}
+                                </Text>
+                                <View
+                                    style={[
+                                        styles.eventDot,
+                                        { backgroundColor: dotColor(event.kind) },
+                                    ]}
+                                />
                                 <Text
                                     numberOfLines={1}
-                                    style={[
-                                        styles.eventTag,
-                                        { backgroundColor: theme.elevated, color: theme.muted },
-                                    ]}
+                                    style={[styles.eventText, { color: theme.text }]}
                                 >
-                                    {event.reason ?? event.route}
+                                    {t(`connectionStatus.events.kind.${event.kind}`)}
                                 </Text>
-                            ) : null}
-                        </View>
-                    ))}
+                                {tag ? (
+                                    <Text
+                                        numberOfLines={1}
+                                        style={[
+                                            styles.eventTag,
+                                            { backgroundColor: theme.elevated, color: theme.muted },
+                                        ]}
+                                    >
+                                        {'key' in tag ? t(tag.key) : tag.raw}
+                                    </Text>
+                                ) : null}
+                            </View>
+                        );
+                    })}
                 </View>
             )}
         </Card>

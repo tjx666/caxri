@@ -51,8 +51,8 @@ export function resetText(at: number, now: number, t: Translate): string {
     const minutes = Math.max(0, Math.round((at - now) / 60_000));
     if (minutes < 1) return t('chat.model.limitResetsSoon');
     const hours = Math.floor(minutes / 60);
-    // A weekly window reads better in days than as `95h 59m`, as on Desktop.
-    if (hours >= 48)
+    // A reset 24 hours or more out reads better in days than as `36h 0m`, as on Desktop.
+    if (hours >= 24)
         return t('chat.model.limitResetsInDays', {
             days: Math.floor(hours / 24),
             hours: hours % 24,

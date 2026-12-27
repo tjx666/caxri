@@ -1,6 +1,6 @@
 /* eslint-disable no-use-before-define, @typescript-eslint/no-use-before-define -- React Native styles stay after the component they describe. */
 import { use } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { AgentChatItem, AgentChatModelSwitchState } from '@caxri/protocol';
 import {
@@ -213,17 +213,26 @@ export function AgentChatFeedback({
                             <View testID={`chat-command-report-${item.id}`}>
                                 <ConversationMarkdown isCompact text={report} theme={theme} />
                             </View>
-                        ) : (
-                            <Text
-                                selectable
-                                style={[
-                                    item.kind === 'output' ? styles.output : styles.body,
-                                    { color },
-                                ]}
+                        ) : item.kind === 'output' ? (
+                            <ScrollView
+                                nestedScrollEnabled
+                                persistentScrollbar
+                                showsVerticalScrollIndicator
+                                style={styles.outputScroll}
                             >
-                                {item.message}
-                            </Text>
-                        )}
+                                <ScrollView
+                                    horizontal
+                                    nestedScrollEnabled
+                                    showsHorizontalScrollIndicator
+                                >
+                                    <Text selectable style={[styles.output, { color }]}>
+                                        {item.message}
+                                    </Text>
+                                </ScrollView>
+                            </ScrollView>
+                        ) : item.message ? (
+                            <ConversationMarkdown isCompact text={item.message} theme={theme} />
+                        ) : null}
                     </View>
                 </>
             )}
@@ -237,6 +246,7 @@ const styles = StyleSheet.create({
     title: { ...mobileType.meta, fontWeight: '600' },
     body: mobileType.meta,
     output: { ...mobileType.caption, fontFamily: MONOSPACE_FONT, lineHeight: 17 },
+    outputScroll: { maxHeight: 280 },
     auto: { alignItems: 'center', flexDirection: 'row', gap: mobileSpace.sm },
     autoText: { flex: 1 },
 });

@@ -1,6 +1,8 @@
 /* eslint-disable no-use-before-define, @typescript-eslint/no-use-before-define -- React Native styles stay after the component they describe. */
 import { StyleSheet, Text, View } from 'react-native';
 
+import { WifiOff } from 'lucide-react-native';
+
 import { mobileSpace, mobileType } from '../theme/scale';
 import type { MobileTheme } from '../theme/tokens';
 import { Button } from './button';
@@ -33,6 +35,7 @@ export const ScreenState = ({
 }) => (
     <View style={styles.state} testID={testID}>
         {kind === 'loading' ? <Spinner color={theme.muted} isDelayed /> : null}
+        {kind === 'offline' ? <WifiOff color={theme.muted} size={28} /> : null}
         <Text
             accessibilityRole={kind === 'error' || kind === 'offline' ? 'alert' : 'text'}
             style={[

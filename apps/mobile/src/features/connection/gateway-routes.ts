@@ -325,6 +325,11 @@ const openRouteSocket = async (
 
 export interface OpenedGatewaySocket {
     /**
+     * Elapsed milliseconds this race waited for direct routes before releasing the Relay (0 for direct wins and
+     * Relay-only dials).
+     */
+    directWaitMs?: number;
+    /**
      * Direct `host:port` or Relay host identifier used for display in diagnostics.
      */
     endpoint?: string;
@@ -366,13 +371,19 @@ export const openGatewaySocket = (
     });
     const relayLeg: RelayLegOptions = { released, hello: options.relayHello };
     return new Promise<OpenedGatewaySocket>((resolve, reject) => {
+        const startedAt = Date.now();
+        let isRelayReleased = false;
+        let relayWaitMs = 0;
         let isSettled = false;
         let pending = 0;
         let directPending = directCount;
         let lastRelayError: MobileRelayUnavailableError | undefined;
         const graceTimer: { handle?: ReturnType<typeof setTimeout> } = {};
         const releaseRelay = (): void => {
+            if (isRelayReleased) return;
+            isRelayReleased = true;
             clearTimeout(graceTimer.handle);
+            relayWaitMs = directCount === 0 ? 0 : Math.max(0, Date.now() - startedAt);
             openRelayLatch();
         };
         function cleanupSignal(): void {
@@ -427,7 +438,10 @@ export const openGatewaySocket = (
             clearTimeout(graceTimer.handle);
             cleanupSignal();
             for (const other of sockets) if (other !== opened.socket) discardSocket(other);
-            resolve(opened);
+            resolve({
+                ...opened,
+                directWaitMs: opened.route === 'relay' ? relayWaitMs : 0,
+            });
         };
         for (const route of routes) void start(route);
         if (hasRelay) {

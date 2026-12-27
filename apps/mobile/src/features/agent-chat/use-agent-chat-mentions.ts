@@ -119,8 +119,9 @@ export const useAgentChatMentions = ({
     return {
         choose,
         error,
-        isError: files.isError || sessions.isError,
+        isFilesError: files.isError,
         isSearching: (Boolean(mention?.query) && files.isFetching) || sessions.isFetching,
+        isSessionsError: sessions.isError,
         preparingSessionId,
         rows,
     };

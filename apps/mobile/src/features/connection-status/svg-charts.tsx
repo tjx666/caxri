@@ -141,12 +141,12 @@ const LatencySvg = ({
                 </>
             ) : null}
             {/* oxlint-disable-next-line typescript/no-deprecated -- react-native-svg TextProps inherits TransformProps.@deprecated without own JSDoc */}
-            <SvgText fill={theme.muted} fontSize={10} x={6} y={geometry.plotTop + 10}>
+            <SvgText fill={theme.muted} fontSize={11} x={6} y={geometry.plotTop + 10}>
                 {formatLatency(geometry.maxY)}
             </SvgText>
             <SvgText
                 fill={theme.muted}
-                fontSize={10}
+                fontSize={11}
                 // oxlint-disable-next-line typescript/no-deprecated -- react-native-svg TextProps inherits TransformProps.@deprecated without own JSDoc
                 x={6}
                 // oxlint-disable-next-line typescript/no-deprecated -- react-native-svg TextProps inherits TransformProps.@deprecated without own JSDoc
@@ -191,9 +191,23 @@ export const LatencyChart = ({
                       10,
               ) / 10;
 
+    const validSamples = samples.filter((value): value is number => value !== null);
+    const timeoutCount = samples.length - validSamples.length;
+    const latestSample = validSamples.at(-1);
+    const chartA11y =
+        latestSample === undefined
+            ? t('connectionStatus.chart.emptyLatency')
+            : t('connectionStatus.chart.a11y.latency', {
+                  count: samples.length,
+                  latest: formatLatency(latestSample),
+                  timeouts: timeoutCount,
+              });
+
     return (
         <View style={styles.chartWrap}>
             <View
+                accessibilityLabel={chartA11y}
+                accessible
                 onLayout={onLayout}
                 style={[
                     styles.chartFrame,
@@ -259,9 +273,18 @@ export const ThroughputChart = ({
         paddingX: 4,
     });
 
+    const chartA11y = hasTraffic
+        ? t('connectionStatus.chart.a11y.throughput', {
+              down: formatRate(downSeries.at(-1) ?? 0),
+              up: formatRate(upSeries.at(-1) ?? 0),
+          })
+        : t('connectionStatus.chart.emptyThroughput');
+
     return (
         <View style={styles.chartWrap}>
             <View
+                accessibilityLabel={chartA11y}
+                accessible
                 onLayout={onLayout}
                 style={[
                     styles.chartFrame,
@@ -338,12 +361,12 @@ export const ThroughputChart = ({
                             />
                         ) : null}
                         {/* oxlint-disable-next-line typescript/no-deprecated -- react-native-svg TextProps inherits TransformProps.@deprecated without own JSDoc */}
-                        <SvgText fill={theme.muted} fontSize={10} x={6} y={geometry.plotTop + 10}>
+                        <SvgText fill={theme.muted} fontSize={11} x={6} y={geometry.plotTop + 10}>
                             {formatRate(geometry.maxY)}
                         </SvgText>
                         <SvgText
                             fill={theme.muted}
-                            fontSize={10}
+                            fontSize={11}
                             // oxlint-disable-next-line typescript/no-deprecated -- react-native-svg TextProps inherits TransformProps.@deprecated without own JSDoc
                             x={6}
                             // oxlint-disable-next-line typescript/no-deprecated -- react-native-svg TextProps inherits TransformProps.@deprecated without own JSDoc
@@ -388,8 +411,22 @@ export const StabilityStrip = ({
         id: `window-${segments.length - slot}`,
         kind,
     }));
+    const connectedCount = segments.filter((kind) => kind === 'connected').length;
+    const degradedCount = segments.filter((kind) => kind === 'degraded').length;
+    const offlineCount = segments.filter((kind) => kind === 'offline').length;
+    const stripA11y = t('connectionStatus.chart.a11y.stability', {
+        connected: connectedCount,
+        degraded: degradedCount,
+        offline: offlineCount,
+        total: segments.length,
+    });
     return (
-        <View style={styles.stripWrap} testID="connection-stability-strip">
+        <View
+            accessibilityLabel={stripA11y}
+            accessible
+            style={styles.stripWrap}
+            testID="connection-stability-strip"
+        >
             <View style={styles.stripRow}>
                 {bars.map((bar) => (
                     <View
@@ -423,29 +460,57 @@ export const TwoLegBar = ({
     const phone = Math.max(0, phoneRelayRttMs ?? 0);
     const mac = Math.max(0, macRelayRttMs ?? 0);
     const total = phone + mac;
+    const hasSamples = phoneRelayRttMs !== null || macRelayRttMs !== null;
     const phoneShare = total > 0 ? Math.max(12, Math.round((phone / total) * 100)) : 50;
     const macShare = total > 0 ? Math.max(12, 100 - phoneShare) : 50;
-    const phoneColor =
-        phoneRelayRttMs !== null && phoneRelayRttMs >= 200 ? theme.warning : theme.primary;
-    const macColor = macRelayRttMs !== null && macRelayRttMs >= 200 ? theme.warning : theme.success;
+    const isPhoneSlow = phoneRelayRttMs !== null && phoneRelayRttMs >= 200;
+    const isMacSlow = macRelayRttMs !== null && macRelayRttMs >= 200;
+    const phoneColor = isPhoneSlow ? theme.warning : theme.primary;
+    const macColor = isMacSlow ? theme.warning : theme.success;
+    const slowSuffix = ` · ${t('connectionStatus.relay.slow')}`;
+    const phoneLabel =
+        phoneRelayRttMs !== null
+            ? `${t('connectionStatus.relay.legPhone')} · ${formatLatency(phoneRelayRttMs)}${isPhoneSlow ? slowSuffix : ''}`
+            : t('connectionStatus.relay.legPhone');
+    const macLabel =
+        macRelayRttMs !== null
+            ? `${t('connectionStatus.relay.legMac')} · ${formatLatency(macRelayRttMs)}${isMacSlow ? slowSuffix : ''}`
+            : t('connectionStatus.relay.legMac');
+    const a11yLabel = hasSamples
+        ? `${phoneRelayRttMs !== null ? phoneLabel : t('connectionStatus.relay.topologyLegUnavailable', { leg: t('connectionStatus.relay.legPhone') })}; ${macRelayRttMs !== null ? macLabel : t('connectionStatus.relay.topologyLegUnavailable', { leg: t('connectionStatus.relay.legMac') })}`
+        : t('connectionStatus.chart.a11y.twoLegEmpty');
 
     return (
-        <View style={styles.twoLegWrap}>
+        <View accessibilityLabel={a11yLabel} accessible style={styles.twoLegWrap}>
             <View style={[styles.twoLegTrack, { backgroundColor: theme.elevated }]}>
-                <View
-                    style={[styles.twoLegFill, { backgroundColor: phoneColor, flex: phoneShare }]}
-                />
-                <View style={[styles.twoLegFill, { backgroundColor: macColor, flex: macShare }]} />
+                {hasSamples ? (
+                    <>
+                        <View
+                            style={[
+                                styles.twoLegFill,
+                                { backgroundColor: phoneColor, flex: phoneShare },
+                            ]}
+                        />
+                        <View
+                            style={[
+                                styles.twoLegFill,
+                                { backgroundColor: macColor, flex: macShare },
+                            ]}
+                        />
+                    </>
+                ) : (
+                    <View style={[styles.twoLegFill, { backgroundColor: theme.border, flex: 1 }]} />
+                )}
             </View>
             <View style={styles.stripLabels}>
                 <LegendItem
-                    color={phoneColor}
-                    label={`${t('connectionStatus.relay.legPhone')} · ${formatLatency(phoneRelayRttMs)}`}
+                    color={hasSamples ? phoneColor : theme.muted}
+                    label={phoneLabel}
                     theme={theme}
                 />
                 <LegendItem
-                    color={macColor}
-                    label={`${t('connectionStatus.relay.legMac')} · ${formatLatency(macRelayRttMs)}`}
+                    color={hasSamples ? macColor : theme.muted}
+                    label={macLabel}
                     theme={theme}
                 />
             </View>

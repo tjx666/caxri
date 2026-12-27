@@ -46,12 +46,20 @@ function textWidth(text: string, fontSize: number): number {
  * measured.
  */
 export function markdownTableColumnWidths(table: MarkdownTableNode, fontSize: number): number[] {
+    let columnCount = 0;
+    for (const section of table.children) {
+        for (const row of section.children) {
+            if (row.children.length > columnCount) columnCount = row.children.length;
+        }
+    }
+    const lastColumn = columnCount - 1;
     const widths: number[] = [];
     for (const section of table.children) {
         for (const row of section.children) {
             for (const [column, cell] of row.children.entries()) {
+                const gap = column === lastColumn ? 0 : MARKDOWN_TABLE_CELL_GAP;
                 const width = Math.min(
-                    textWidth(nodeText(cell), fontSize) + MARKDOWN_TABLE_CELL_GAP,
+                    textWidth(nodeText(cell), fontSize) + gap,
                     MARKDOWN_TABLE_COLUMN_MAX,
                 );
                 widths[column] = Math.max(widths[column] ?? 0, width);

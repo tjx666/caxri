@@ -4,7 +4,23 @@ import type {
 } from '@caxri/protocol';
 import { MOBILE_SPEED_TEST_MAX_BYTES } from '@caxri/protocol';
 
+import {
+    MobileConnectionClosedError,
+    MobileGatewayTimeoutError,
+} from '../connection/mobile-gateway-errors';
+
 type SpeedTestPhase = 'cancelled' | 'done' | 'download' | 'error' | 'idle' | 'ping' | 'upload';
+export type SpeedTestErrorCode = 'cancelled' | 'disconnected' | 'failed' | 'timeout';
+
+/**
+ * Classifies a speed test failure into a closed UI error code without relying on error message strings.
+ */
+export function classifySpeedTestError(error: unknown, signal?: AbortSignal): SpeedTestErrorCode {
+    if (signal?.aborted) return 'cancelled';
+    if (error instanceof MobileConnectionClosedError) return 'disconnected';
+    if (error instanceof MobileGatewayTimeoutError) return 'timeout';
+    return 'failed';
+}
 
 interface SpeedTestSample {
     elapsedMs: number;
@@ -39,7 +55,7 @@ export interface SpeedTestProgress {
     jitterMs: number | null;
     samples: SpeedTestSample[];
     result: SpeedTestResult | null;
-    error?: string;
+    errorCode?: SpeedTestErrorCode;
 }
 
 export interface RunSpeedTestOptions {

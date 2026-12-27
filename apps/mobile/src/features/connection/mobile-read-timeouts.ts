@@ -1,5 +1,7 @@
 import type { CaxriMethod } from '@caxri/protocol';
 
+export type MobileRequestKind = 'fast-read' | 'mutation' | 'slow-read';
+
 const fastMobileReadMethods: ReadonlySet<CaxriMethod> = new Set([
     'mobile.dashboard',
     'mobile.session.show',
@@ -17,4 +19,18 @@ const fastMobileReadMethods: ReadonlySet<CaxriMethod> = new Set([
     'terminal.preview',
 ]);
 
-export const isFastMobileRead = (method: CaxriMethod): boolean => fastMobileReadMethods.has(method);
+/**
+ * Side-effect-free reads whose payload can be large or slow to build on the computer (full clipped messages, HTML
+ * cards). They keep the full 15s deadline without holding up Relay route upgrades or disconnecting the socket when they
+ * time out.
+ */
+const slowMobileReadMethods: ReadonlySet<CaxriMethod> = new Set([
+    'mobile.agentChat.readMessage',
+    'mobile.agentChat.readHtmlRender',
+]);
+
+export const classifyMobileRequest = (method: CaxriMethod): MobileRequestKind => {
+    if (fastMobileReadMethods.has(method)) return 'fast-read';
+    if (slowMobileReadMethods.has(method)) return 'slow-read';
+    return 'mutation';
+};

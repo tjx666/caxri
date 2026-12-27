@@ -308,6 +308,7 @@ export const ConversationMarkdown = memo(
         text: string;
         theme: MobileTheme;
     }) => {
+        const { t } = useTranslation();
         const monospace = MONOSPACE_FONT;
         const onOpenFile = use(ConversationFileOpener);
         const markdownStyle = useMemo(
@@ -340,6 +341,8 @@ export const ConversationMarkdown = memo(
                     color: theme.text,
                     fontFamily: monospace,
                     fontSize: 13,
+                    lineHeight: isCompact ? 19 : 21,
+                    paddingHorizontal: 3,
                 },
                 link: { color: theme.primary },
                 // Inherited by the header cells' text, as Desktop sets its table header in semibold.
@@ -395,6 +398,11 @@ export const ConversationMarkdown = memo(
                     const file = onOpenFile ? fileLinkTarget(href) : undefined;
                     return (
                         <Text
+                            accessibilityHint={t(
+                                file
+                                    ? 'conversation.link.openFileHint'
+                                    : 'conversation.link.openWebHint',
+                            )}
                             accessibilityRole="link"
                             key={node.key}
                             onPress={() => {
@@ -418,6 +426,15 @@ export const ConversationMarkdown = memo(
                     const isLink = Boolean(href ?? file);
                     return (
                         <Text
+                            accessibilityHint={
+                                isLink
+                                    ? t(
+                                          file
+                                              ? 'conversation.link.openFileHint'
+                                              : 'conversation.link.openWebHint',
+                                      )
+                                    : undefined
+                            }
                             accessibilityRole={isLink ? 'link' : undefined}
                             key={node.key}
                             onPress={
@@ -449,6 +466,9 @@ export const ConversationMarkdown = memo(
                                       run.file ? (
                                           // react-doctor-disable-next-line react-doctor/no-array-index-as-key -- Runs split one text node in order and may repeat; the position is the run.
                                           <Text
+                                              accessibilityHint={t(
+                                                  'conversation.link.openFileHint',
+                                              )}
                                               accessibilityRole="link"
                                               key={index}
                                               onPress={() => onOpenFile?.(run.file!)}
@@ -511,7 +531,7 @@ export const ConversationMarkdown = memo(
                     />
                 ),
             }),
-            [fileStyle, isCompact, monospace, onLinkPress, onOpenFile, theme],
+            [fileStyle, isCompact, monospace, onLinkPress, onOpenFile, t, theme],
         );
         const source = useRevealingMarkdown(text, reveal);
         return (

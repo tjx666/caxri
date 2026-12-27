@@ -3,10 +3,12 @@ import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import type { AgentProvider, MobileContinuationOrigin } from '@caxri/protocol';
-import { Forward, Sparkles } from 'lucide-react-native';
+import { Sparkles } from 'lucide-react-native';
 
+import { AgentGlyph } from '../../../components/agent-icon';
 import { SheetAction } from '../../../components/bottom-sheet';
 import { Button } from '../../../components/button';
+import { Spinner } from '../../../components/spinner';
 import { useTranslation } from '../../../i18n';
 import { mobileControl, mobileRadius, mobileSpace, mobileType } from '../../../theme/scale';
 import type { MobileTheme } from '../../../theme/tokens';
@@ -159,6 +161,7 @@ export const SessionContinuePane = ({
         setPicked(null);
         if (created) onContinued(created);
     };
+    const isLoadingChoices = isConnected && !targets.isError && choices === null;
     const status = !isConnected
         ? t('sessions.detail.reconnectForActions')
         : targets.isError
@@ -171,21 +174,19 @@ export const SessionContinuePane = ({
     return (
         <View style={styles.list}>
             {status ? (
-                <Text
-                    style={[styles.status, { color: theme.muted }]}
-                    testID="session-continue-status"
-                >
-                    {status}
-                </Text>
+                <View style={styles.statusRow} testID="session-continue-status">
+                    {isLoadingChoices ? <Spinner color={theme.muted} /> : null}
+                    <Text style={[styles.status, { color: theme.muted }]}>{status}</Text>
+                </View>
             ) : null}
             {choices?.map((choice) => (
                 <SheetAction
                     busy={isBusy && picked === choice.provider}
                     detail={choice.reason}
                     disabled={!isConnected || isBusy || choice.reason !== undefined}
-                    icon={Forward}
                     key={choice.provider}
                     label={mobileAgentDisplayName(choice.provider)}
+                    leading={<AgentGlyph kind={choice.provider} size={20} theme={theme} />}
                     onPress={() => {
                         void pick(choice.provider);
                     }}
@@ -195,6 +196,7 @@ export const SessionContinuePane = ({
             ))}
             <View style={styles.buttons}>
                 <Button
+                    isDisabled={isBusy}
                     label={t('common.cancel')}
                     onPress={onCancel}
                     style={styles.button}
@@ -272,8 +274,11 @@ const styles = StyleSheet.create({
     buttons: { flexDirection: 'row', gap: mobileSpace.md, paddingHorizontal: mobileSpace.sm },
     button: { flex: 1 },
     detail: { ...mobileType.body },
-    status: {
-        ...mobileType.body,
+    status: { ...mobileType.body, flexShrink: 1 },
+    statusRow: {
+        alignItems: 'center',
+        flexDirection: 'row',
+        gap: mobileSpace.sm,
         paddingHorizontal: mobileSpace.sm,
         paddingVertical: mobileSpace.sm,
     },

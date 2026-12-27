@@ -68,7 +68,7 @@ describe('agentChatUsageGuardDetailKey', () => {
 describe('agentChatUsageLimitReset', () => {
     it('reads the time to the reset, and nothing without one', () => {
         expect(agentChatUsageLimitReset({ resetsAt: NOW + 3 * HOUR }, NOW, translate)).toBe(
-            'Resets in 3h 0m',
+            'Resets\u{A0}in\u{A0}3h\u{A0}0m',
         );
         expect(agentChatUsageLimitReset({}, NOW, translate)).toBeUndefined();
         expect(agentChatUsageLimitReset({ resetsAt: NOW }, NOW, translate)).toBeUndefined();
