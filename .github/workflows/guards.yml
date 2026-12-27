@@ -123,6 +123,10 @@ jobs:
       - name: Run test placement contract
         run: bunx vitest run scripts/__tests__/test-placement-contract.test.ts
 
+      # Keeps retired SSH Host spellings out of paths and text across code, docs, scripts, and skills.
+      - name: Run SSH Host vocabulary contract
+        run: bunx vitest run scripts/__tests__/ssh-host-vocabulary.test.ts
+
       # React Compiler skips a component silently when it meets unsupported syntax (`try`/`finally`, `??=`), so a
       # skipped component loses memoization with no build or lint error. Root dependencies only; about ten seconds.
       - name: Run React Compiler coverage

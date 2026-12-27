@@ -357,17 +357,17 @@ export function createWorkbenchRecordRefresh(dependencies: {
             const bootstrap = dependencies.getBootstrap();
             if (!bootstrap || !dependencies.supportsRecordReads())
                 return dependencies.refreshWorkbench();
-            const remoteEnvironments = new Set<string>();
+            const sshHostEnvironmentIds = new Set<string>();
             for (const sessionId of sessionIds) {
                 const environmentId = environmentOfSession(sessionId);
-                if (environmentId) remoteEnvironments.add(environmentId);
+                if (environmentId) sshHostEnvironmentIds.add(environmentId);
             }
             for (const terminalId of terminalIds) {
                 const environmentId = environmentOfTerminal(terminalId);
-                if (environmentId) remoteEnvironments.add(environmentId);
+                if (environmentId) sshHostEnvironmentIds.add(environmentId);
             }
-            if (remoteEnvironments.size > 0) {
-                for (const environmentId of remoteEnvironments)
+            if (sshHostEnvironmentIds.size > 0) {
+                for (const environmentId of sshHostEnvironmentIds)
                     markEnvironmentChanged(environmentId);
                 return dependencies.refreshWorkbench();
             }

@@ -137,3 +137,26 @@ describe('test placement contract selection', () => {
         ).not.toContain(PLACEMENT);
     });
 });
+
+describe('SSH Host vocabulary contract selection', () => {
+    const VOCABULARY = 'scripts/__tests__/ssh-host-vocabulary.test.ts';
+
+    it('selects the vocabulary contract for scanned roots and GLOSSARY.md', () => {
+        expect(
+            contractTestCandidates(
+                ['apps/desktop/src/renderer/src/stores/workbench-terminal-reads.ts'],
+                [],
+            ),
+        ).toContain(VOCABULARY);
+        expect(contractTestCandidates(['docs/testing.md'], [])).toContain(VOCABULARY);
+        expect(contractTestCandidates(['GLOSSARY.md'], [])).toContain(VOCABULARY);
+    });
+
+    it('skips allowed files, non-scanned roots, and pure deletions', () => {
+        expect(contractTestCandidates(['docs/adr/0001-example.md'], [])).not.toContain(VOCABULARY);
+        expect(contractTestCandidates(['docs/architecture-debt.md'], [])).not.toContain(VOCABULARY);
+        expect(contractTestCandidates([VOCABULARY], [])).not.toContain(VOCABULARY);
+        expect(contractTestCandidates(['apps/cli/src/main.ts'], [])).not.toContain(VOCABULARY);
+        expect(contractTestCandidates([], ['docs/testing.md'])).not.toContain(VOCABULARY);
+    });
+});
