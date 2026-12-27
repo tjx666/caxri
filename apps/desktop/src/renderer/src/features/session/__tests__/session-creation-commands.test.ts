@@ -506,7 +506,7 @@ describe('Session creation commands', () => {
             });
         });
 
-        it('leaves the session.create command asking each time', () => {
+        it('leaves beginSessionCreation asking each time', () => {
             useLastAgentChoiceStore.setState({ kind: 'codex' });
             mocks.getBootstrap.mockReturnValue({ settings: { 'session.defaultAgent': null } });
 

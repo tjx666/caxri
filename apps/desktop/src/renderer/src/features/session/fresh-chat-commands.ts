@@ -68,11 +68,11 @@ export function startActivitySession(projectId: string): void {
 }
 
 /**
- * `⌘N` (and the other `session.create` entries) while the Primary Side Bar shows Activity: the same fresh Chat as the
- * row's press, in the Project the row names. Answers `false` outside Activity, with no Project, or with no Agent that
- * opens in Chat, so the caller keeps its existing behavior (the command keeps "Ask each time" literal).
+ * `⌘N` (and the other `session.create` entries) while the Primary Side Bar shows Activity: the same action as pressing
+ * the Activity New Session row, in the Project the row names (`startActivitySession`). Answers `false` outside Activity
+ * or when no Project exists, so the caller falls back to the Project heading press or `addProject`.
  */
-export function didStartFreshChatFromCommand(): boolean {
+export function didStartActivitySessionFromCommand(): boolean {
     if (!useChromeLayoutStore.getState().primarySidebarActivityMode) return false;
     const bootstrap = getBootstrap();
     const project = resolveActivitySessionProject(
@@ -80,10 +80,8 @@ export function didStartFreshChatFromCommand(): boolean {
         useActivitySessionProjectStore.getState().projectId,
         selectSelectedProject(bootstrap)?.id,
     );
-    const kind = currentFreshChatKind();
-    if (!project || !kind) return false;
-    // Fire-and-forget: `createFreshChat` funnels its own failures into a toast via `tryCommand`.
-    void createFreshChat(project.id, kind);
+    if (!project) return false;
+    startActivitySession(project.id);
     return true;
 }
 

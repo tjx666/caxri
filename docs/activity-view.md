@@ -159,10 +159,11 @@ The row's chevron opens the New Session list, which is also where another Projec
 more than one Project it leads with a **Project** choice that re-targets the Agent options below it
 and keeps the menu open, after T3 Code's sidebar New thread, which asks for the Project the same
 way. The Agent options, Empty Session, and Import Conversation are the Project heading's own list.
-Without an Agent that opens in Chat, the row's press repeats the default Agent or last pick, or
-opens this list when there is none, and `Cmd+N` reaches the same menu: `openSessionCreationMenu`
-hands a Project-heading claim to this row's `activity` anchor, since no Project heading is mounted
-to open it.
+Without an Agent that opens in Chat, both the row's press and `Cmd+N` (`session.create`) repeat the
+default Agent or last pick in that Project (`startActivitySession` to `pressSplitNewSession(...,
+'activity')`), or open this list when there is none. `openSessionCreationMenu` also hands any
+Project-heading claim to this row's `activity` anchor, since no Project heading is mounted to open
+it.
 
 The group rules, their order, and the in-group order live in
 `packages/protocol/src/domain/session/session-activity-group.ts`, which the phone's home list and

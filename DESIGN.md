@@ -586,8 +586,8 @@ size, matching Codex; one character read as a hard cut rather than a fade.
 A Project heading's Customize Icon and New Session buttons follow the same hover-cluster rule: at
 rest they reserve no width, so the name runs to the row's edge; on hover, keyboard focus, or while
 the New Session menu is open the name makes room and fades before them. Hovering New Session lists
-the Agents. With a configured default Agent it splits: a press creates the
-default Agent (the tooltip names it, `New Codex Chat Session`); without one a press opens the list.
+the Agents. With a configured default Agent or a last-picked Agent it splits: a press or `Cmd+N`
+creates that Agent (the tooltip names it, `New Codex Chat Session`); with neither, it opens the list.
 Clipped Session names reveal their tail after a 600ms title hover or keyboard-focus pause, moving
 at a steady reading speed and holding at the end. While a title scrolls, its left edge fades in as
 text slides under it and the right fade clears once the tail shows, so text dissolves at both edges.
