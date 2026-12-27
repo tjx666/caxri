@@ -10,11 +10,7 @@ import type {
 import { CaxriError } from '@caxri/protocol';
 
 import type { AntigravityConversationCut } from '../../../agents';
-import {
-    copyAntigravityConversation,
-    readAntigravityLatestGenerationUsage,
-    readAntigravityUsage,
-} from '../../../agents';
+import { copyAntigravityConversation, readAntigravityUsage } from '../../../agents';
 import { clip, isRecord, stringField } from '../../chat-items';
 import { chatPermissionState, supportedChatPermission } from '../../chat-permissions';
 import type {
@@ -36,6 +32,7 @@ import type { AcpActiveTurn } from '../acp/dialect';
 import type { AcpToolCall } from '../acp/items';
 import { AcpChatSession, TURN_REQUEST_TIMEOUT_MS } from '../acp/session';
 import { refinedUsageLimitOperations } from '../acp/turn-operations';
+import { AntigravityContextUsage } from './context-usage';
 import { createAntigravityDialect } from './dialect';
 import {
     antigravityConfigState,
@@ -43,7 +40,6 @@ import {
     antigravityModels,
     antigravityPermission,
     antigravitySystemPromptMeta,
-    antigravityUsage,
     extractAntigravityModelEfforts,
     isAntigravityUnknownModelIdError,
 } from './items';
@@ -80,10 +76,7 @@ class AntigravityChatSession extends AcpChatSession {
 
     private launchedPlanMode = false;
 
-    /**
-     * The latest `usage_update`, which the turn's usage reports in place of the prompt result's token total.
-     */
-    private context: { used: number; size: number } | undefined;
+    private readonly contextUsage: AntigravityContextUsage;
 
     /**
      * The `_meta` that appends Caxri's instructions to `agy`'s system prompt, set once `initialize` advertised it.
@@ -122,6 +115,11 @@ class AntigravityChatSession extends AcpChatSession {
 
     constructor(options: AgentChatSessionHost) {
         super(options, createAntigravityDialect(options.agentEnvironment), options.agentSessionId);
+        this.contextUsage = new AntigravityContextUsage({
+            agentEnvironment: options.agentEnvironment,
+            autoCompactOverride: options.environment.AGY_CLI_AUTO_COMPACT_OVERRIDE,
+            sessionId: () => this.sessionId,
+        });
         this.planLimits = new AntigravityPlanLimits(
             () =>
                 readAntigravityUsage({
@@ -245,23 +243,6 @@ class AntigravityChatSession extends AcpChatSession {
         return copyAntigravityConversation(agentEnvironment, agentSessionId, cut);
     }
 
-    private readUsage(result: unknown, respondedAt: number | null = Date.now()) {
-        const generation =
-            this.options.agentEnvironment && this.sessionId
-                ? readAntigravityLatestGenerationUsage(
-                      this.options.agentEnvironment,
-                      this.sessionId,
-                  )
-                : undefined;
-        return antigravityUsage(
-            result,
-            this.context,
-            respondedAt,
-            this.options.environment.AGY_CLI_AUTO_COMPACT_OVERRIDE,
-            generation,
-        );
-    }
-
     protected launchArguments(): {
         args: string[];
         permissionMode: AgentChatPermissionMode | undefined;
@@ -352,6 +333,7 @@ class AntigravityChatSession extends AcpChatSession {
 
     protected override onOpening(): void {
         this.openingCommands.reset();
+        this.contextUsage.reset();
     }
 
     protected override onCommands(commands: readonly AgentChatCommand[]): void {
@@ -391,9 +373,7 @@ class AntigravityChatSession extends AcpChatSession {
         const config = antigravityConfigState(configOptions, this.modelEfforts);
         const models = antigravityModels(configOptions, this.modelEfforts);
         this.openedHasModels = Boolean(config.model) || models.length > 0;
-        // `session/load` replays `usage_update` without a timestamp; leave `lastResponseAt` unset so resuming an old
-        // conversation does not look like a warm cache and trigger idle compaction or an away recap.
-        const usage = this.context && this.readUsage(undefined, null);
+        const usage = this.contextUsage.resolveOpeningUsage(this.updates.endedWithCompaction);
         return {
             ...config,
             models,
@@ -402,25 +382,21 @@ class AntigravityChatSession extends AcpChatSession {
     }
 
     protected usage(result: unknown): AgentChatSnapshot['usage'] {
-        return this.readUsage(result);
+        return this.contextUsage.readTurnUsage(result);
     }
 
     protected onContextUsage(used: number, size: number): void {
-        // `agy` emits a pre-compaction summarization `usage_update` while `/compact` runs; keep it from sticking.
-        if (this.activeTurn?.isCompaction) return;
-        this.context = { used, size };
-        if (this.updates.isReplaying) return;
-        // Only a live turn establishes a new response time; an out-of-band update while idle keeps whatever timestamp
-        // the Chat already had (or leaves it unset after a replay).
-        const respondedAt = this.activeTurn
-            ? Date.now()
-            : (this.options.read().usage?.lastResponseAt ?? null);
-        const usage = this.readUsage(undefined, respondedAt);
+        const usage = this.contextUsage.observeContextUsage(used, size, {
+            isCompactionTurn: Boolean(this.activeTurn?.isCompaction),
+            isActiveTurn: Boolean(this.activeTurn),
+            isReplaying: this.updates.isReplaying,
+            lastResponseAt: this.options.read().usage?.lastResponseAt ?? null,
+        });
         if (usage) this.updates.applyState({ usage });
     }
 
     protected onCompactionFinished(): void {
-        this.context = undefined;
+        this.contextUsage.markCompacted();
     }
 
     /**

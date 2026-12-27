@@ -68,6 +68,7 @@ export {
 export {
     type AntigravityConversation,
     antigravityConversationStamp,
+    isAntigravityLatestStepCheckpoint,
     readAntigravityConversation,
     readAntigravityConversationSummary,
     readAntigravityConversationUsage,
