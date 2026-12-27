@@ -8,17 +8,18 @@ import type {
 } from '@caxri/protocol';
 import { MAX_AGENT_CHAT_TEXT_LENGTH } from '@caxri/protocol';
 
-import {
-    clip,
-    closeDanglingItem,
-    isCompactCommand,
-    isRecord,
-    MAX_TRACKED_TURNS,
-} from '../../chat-items';
+import { clip, isCompactCommand, isRecord } from '../../chat-items';
 import { isHiddenContinuePrompt } from '../../continuation/transient-network-error';
 import type { AcpDialect } from './dialect';
 import type { AcpToolCall, AcpToolPresentation } from './items';
 import { acpCommands, acpToolCallId, mapAcpPlan, mapAcpToolCall, mergeAcpToolCall } from './items';
+import type { AcpReplay } from './replay';
+import {
+    createAcpReplay,
+    finalizeAcpReplay,
+    finishReplayedCompactionTurn,
+    foldAcpReplay,
+} from './replay';
 
 /**
  * Picks the dialect-owned update hooks that `AcpChatSession` forwards verbatim to `AcpUpdates`.
@@ -29,6 +30,8 @@ export function acpDialectUpdates(
     AcpUpdatesHost,
     | 'commands'
     | 'displayText'
+    | 'inBandTurnError'
+    | 'isNoOpCompaction'
     | 'nativeGoal'
     | 'presentation'
     | 'shouldIgnoreToolCallId'
@@ -43,6 +46,8 @@ export function acpDialectUpdates(
         }),
         ...(dialect.toolCallPlan && { toolCallPlan: dialect.toolCallPlan }),
         ...(dialect.displayText && { displayText: dialect.displayText }),
+        ...(dialect.isNoOpCompaction && { isNoOpCompaction: dialect.isNoOpCompaction }),
+        ...(dialect.inBandTurnError && { inBandTurnError: dialect.inBandTurnError }),
     };
 }
 
@@ -57,16 +62,6 @@ interface StreamingText {
     type: 'agentMessage' | 'reasoning';
     turnId?: string;
     text: string;
-}
-
-/**
- * History a `session/load` replays, folded locally and applied as one reset so a long conversation is not streamed into
- * the projection delta by delta.
- */
-interface Replay {
-    items: Map<string, AgentChatItem>;
-    turns: AgentChatTurn[];
-    commands?: AgentChatCommand[];
 }
 
 export interface AcpUpdatesHost {
@@ -104,6 +99,15 @@ export interface AcpUpdatesHost {
      * What the user typed, when the provider replays a user message wrapped for the model.
      */
     displayText?: (content: Json | undefined) => string | undefined;
+    /**
+     * Whether a completed `/compact` turn was a no-op, so replay omits the `compacted` notice.
+     */
+    isNoOpCompaction?: AcpDialect['isNoOpCompaction'];
+    /**
+     * Extracts an in-band fatal turn error from a turn's items so replay does not treat a failed `/compact` turn as
+     * completed.
+     */
+    inBandTurnError?: AcpDialect['inBandTurnError'];
     /**
      * The Chat state a `config_option_update` changes, such as the reasoning effort.
      */
@@ -145,31 +149,6 @@ export function stopReasonStatus(stopReason: unknown): AgentChatTurn['status'] {
 }
 
 /**
- * Folds `operations` into replayed history: upserts replace by id (keeping first-seen order), and deltas append to the
- * item they name.
- */
-function foldReplay(
-    replay: Replay,
-    operations: readonly AgentChatPatchOperation[],
-    eventTime: number | undefined,
-): void {
-    for (const operation of operations) {
-        if (operation.op === 'upsertItem') {
-            const { item } = operation;
-            const createdAt = replay.items.get(item.id)?.createdAt ?? item.createdAt ?? eventTime;
-            replay.items.set(item.id, createdAt === undefined ? item : { ...item, createdAt });
-        } else if (operation.op === 'appendText') {
-            const item = replay.items.get(operation.itemId);
-            if (item?.type === 'agentMessage' || item?.type === 'reasoning')
-                replay.items.set(item.id, {
-                    ...item,
-                    text: clip(item.text + operation.delta, MAX_AGENT_CHAT_TEXT_LENGTH),
-                });
-        }
-    }
-}
-
-/**
  * Translates one ACP session's updates into projection operations: streamed text, merged tool calls, the plan, and
  * slash commands. During a `session/load` it folds the replayed history instead of applying it.
  */
@@ -180,9 +159,11 @@ export class AcpUpdates {
 
     private streaming: StreamingText | undefined;
 
-    private replay: Replay | undefined;
+    private replay: AcpReplay | undefined;
 
     private itemCount = 0;
+
+    private lastReplayEndedWithCompaction = false;
 
     /**
      * When the frame being handled was originally emitted, from its `_meta.agentTimestampMs`.
@@ -193,7 +174,7 @@ export class AcpUpdates {
 
     private emit(operations: AgentChatPatchOperation[]): void {
         if (operations.length === 0) return;
-        if (this.replay) foldReplay(this.replay, operations, this.eventTime);
+        if (this.replay) foldAcpReplay(this.replay, operations, this.eventTime);
         else this.host.apply(operations);
     }
 
@@ -251,7 +232,11 @@ export class AcpUpdates {
     /**
      * A replayed user message opens a history turn; agents replay it as one or more chunks.
      */
-    private replayUserMessage(replay: Replay, text: string, displayText: string | undefined): void {
+    private replayUserMessage(
+        replay: AcpReplay,
+        text: string,
+        displayText: string | undefined,
+    ): void {
         const last = replay.turns.at(-1);
         if (displayText !== undefined) {
             // A message steered into a running turn replays as its own user message inside that turn, wrapped for the
@@ -272,7 +257,8 @@ export class AcpUpdates {
         // A prompt a Chat sent on its own (usage limit reset, network error retry, or `/compact`) opens its turn
         // hidden, as it was live. Checked before joining chunks: after a failed turn, the last item is still that
         // turn's user message.
-        const isHidden = isHiddenContinuePrompt(text) || isCompactCommand(text);
+        const isCompact = isCompactCommand(text);
+        const isHidden = isHiddenContinuePrompt(text) || isCompact;
         const lastItem = replay.items.values().toArray().at(-1);
         if (
             !isHidden &&
@@ -287,9 +273,11 @@ export class AcpUpdates {
             return;
         }
         this.closeStreaming();
+        finishReplayedCompactionTurn(replay);
         const turnId = `history:${replay.turns.length + 1}`;
         // Closed as interrupted unless the provider marks it finished, so a turn cut off by a crash does not read as done.
         replay.turns.push({ id: turnId, status: 'interrupted' });
+        if (isCompact) replay.compactionTurns.set(turnId, this.eventTime);
         if (isHidden) return;
         replay.items.set(`${turnId}:user`, {
             id: `${turnId}:user`,
@@ -304,7 +292,7 @@ export class AcpUpdates {
      * A replayed image block in `user_message_chunk` records an image placeholder on the current turn's user message,
      * or opens a new history turn when the image arrives ahead of (or without) text.
      */
-    private replayUserImage(replay: Replay): void {
+    private replayUserImage(replay: AcpReplay): void {
         const last = replay.turns.at(-1);
         const lastItem = replay.items.values().toArray().at(-1);
         if (last && lastItem?.type === 'userMessage' && lastItem.id === `${last.id}:user`) {
@@ -315,6 +303,7 @@ export class AcpUpdates {
             return;
         }
         this.closeStreaming();
+        finishReplayedCompactionTurn(replay);
         const turnId = `history:${replay.turns.length + 1}`;
         replay.turns.push({ id: turnId, status: 'interrupted' });
         replay.items.set(`${turnId}:user`, {
@@ -506,6 +495,13 @@ export class AcpUpdates {
     }
 
     /**
+     * Whether the most recently completed `session/load` replay ended with a completed compaction turn.
+     */
+    get endedWithCompaction(): boolean {
+        return this.lastReplayEndedWithCompaction;
+    }
+
+    /**
      * The replayed turn the latest frames belong to, for a provider extension that reports how it ended.
      */
     replayedTurn(): AgentChatTurn | undefined {
@@ -537,7 +533,8 @@ export class AcpUpdates {
      * Starts folding updates as replayed history instead of applying them.
      */
     beginReplay(): void {
-        this.replay = { items: new Map(), turns: [] };
+        this.lastReplayEndedWithCompaction = false;
+        this.replay = createAcpReplay();
     }
 
     /**
@@ -550,10 +547,16 @@ export class AcpUpdates {
         settledTurns: AgentChatTurn['status'] = 'interrupted',
     ): AgentChatPatchOperation[] {
         const replay = this.replay;
-        if (isComplete) this.closeStreaming();
+        if (isComplete) {
+            this.closeStreaming();
+            if (replay) finishReplayedCompactionTurn(replay);
+        }
         this.replay = undefined;
         this.streaming = undefined;
-        if (!isComplete || !replay) return [];
+        if (!isComplete || !replay) {
+            this.lastReplayEndedWithCompaction = false;
+            return [];
+        }
         // Emit replayed commands now rather than bundling them into `operations`: `loadAcpSession` awaits
         // `annotateReplay` before applying `operations`, so a bundled list could overwrite a newer live
         // `available_commands_update`. `reset` preserves `snapshot.commands`.
@@ -561,15 +564,8 @@ export class AcpUpdates {
             this.emit([{ op: 'state', state: { commands: replay.commands } }]);
             this.host.onCommands?.(replay.commands);
         }
-        for (const turn of replay.turns)
-            if (turn.status === 'interrupted') turn.status = settledTurns;
-        const operations: AgentChatPatchOperation[] = [{ op: 'reset' }];
-        for (const item of replay.items.values())
-            operations.push({ op: 'upsertItem', item: closeDanglingItem(item) ?? item });
-        operations.push({
-            op: 'state',
-            state: { turns: replay.turns.slice(-MAX_TRACKED_TURNS), activeTurnId: null },
-        });
-        return operations;
+        const finalized = finalizeAcpReplay(replay, settledTurns, this.host);
+        this.lastReplayEndedWithCompaction = finalized.endedWithCompaction;
+        return finalized.operations;
     }
 }

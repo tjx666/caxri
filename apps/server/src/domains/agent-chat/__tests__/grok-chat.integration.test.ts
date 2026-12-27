@@ -447,6 +447,13 @@ describe('AgentChatService with a fake Grok Build ACP agent', () => {
         expect(signals.map((signal) => signal.phase)).toEqual(
             expect.arrayContaining(['compactionStarted', 'compactionFinished']),
         );
+
+        await service.restart(terminal.id);
+        const resumed = await until((snapshot) => snapshot.status === 'ready');
+        expect(resumed.items.some((item) => item.type === 'userMessage')).toBe(false);
+        expect(resumed.items.at(-1)).toMatchObject({ type: 'notice', kind: 'compacted' });
+        const times = resumed.items.map((item) => item.createdAt ?? 0);
+        expect(times).toEqual(times.toSorted((left, right) => left - right));
     });
 
     it('resumes the bound session with the history session/load replays', async () => {

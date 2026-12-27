@@ -376,4 +376,92 @@ describe('Antigravity ACP commands, in-band errors, and stale model recovery', (
         );
         expect(recycleCalls).toHaveLength(1);
     });
+
+    it('restores the compacted notice and drops stale pre-compaction usage on session/load replay', async () => {
+        const { service, terminal, until } = await fixture({ provider: 'antigravity' });
+        await until(
+            (snapshot) =>
+                snapshot.status === 'ready' &&
+                Boolean(snapshot.commands?.some((command) => command.name === 'compact')),
+        );
+        await service.send(terminal.id, { text: 'hello' });
+        await until(
+            (snapshot) => snapshot.turns.length === 1 && snapshot.turns[0].status === 'completed',
+        );
+        await service.runCommand(terminal.id, 'compact');
+        await until(
+            (snapshot) => snapshot.turns.length === 2 && snapshot.turns[1].status === 'completed',
+        );
+
+        await service.restart(terminal.id);
+        const restarted = await until((snapshot) => snapshot.status === 'ready');
+        expect(restarted.usage).toBeUndefined();
+        expect(
+            restarted.items.filter((item) => item.type === 'userMessage').map((item) => item.text),
+        ).toEqual(['hello']);
+        expect(
+            restarted.items.some((item) => item.type === 'notice' && item.kind === 'compacted'),
+        ).toBe(true);
+
+        await service.send(terminal.id, { text: 'after compact' });
+        await until(
+            (snapshot) => snapshot.turns.length === 3 && snapshot.turns[2].status === 'completed',
+        );
+        await service.restart(terminal.id);
+        const reopened = await until((snapshot) => snapshot.status === 'ready');
+        expect(reopened.usage?.totalTokens).toBe(850);
+        const compactedIndex = reopened.items.findIndex(
+            (item) => item.type === 'notice' && item.kind === 'compacted',
+        );
+        const followUpIndex = reopened.items.findIndex(
+            (item) => item.type === 'userMessage' && item.text === 'after compact',
+        );
+        expect(compactedIndex).toBeGreaterThan(-1);
+        expect(followUpIndex).toBeGreaterThan(compactedIndex);
+    });
+
+    it('keeps usage and omits compacted notice when replaying a no-op or in-band error /compact', async () => {
+        const noOp = await fixture({ provider: 'antigravity' });
+        await noOp.until(
+            (snapshot) =>
+                snapshot.status === 'ready' &&
+                Boolean(snapshot.commands?.some((command) => command.name === 'compact')),
+        );
+        await noOp.service.send(noOp.terminal.id, { text: 'hello' });
+        await noOp.until(
+            (snapshot) => snapshot.turns.length === 1 && snapshot.turns[0].status === 'completed',
+        );
+        await noOp.service.runCommand(noOp.terminal.id, 'compact', 'noop');
+        await noOp.until(
+            (snapshot) => snapshot.turns.length === 2 && snapshot.turns[1].status === 'completed',
+        );
+        await noOp.service.restart(noOp.terminal.id);
+        const replayedNoOp = await noOp.until((snapshot) => snapshot.status === 'ready');
+        expect(replayedNoOp.usage?.totalTokens).toBe(850);
+        expect(
+            replayedNoOp.items.some((item) => item.type === 'notice' && item.kind === 'compacted'),
+        ).toBe(false);
+
+        const failed = await fixture({ provider: 'antigravity' });
+        await failed.until(
+            (snapshot) =>
+                snapshot.status === 'ready' &&
+                Boolean(snapshot.commands?.some((command) => command.name === 'compact')),
+        );
+        await failed.service.send(failed.terminal.id, { text: 'hello' });
+        await failed.until(
+            (snapshot) => snapshot.turns.length === 1 && snapshot.turns[0].status === 'completed',
+        );
+        await failed.service.runCommand(failed.terminal.id, 'compact', 'in-band error');
+        await failed.until(
+            (snapshot) => snapshot.turns.length === 2 && snapshot.turns[1].status === 'failed',
+        );
+        await failed.service.restart(failed.terminal.id);
+        const replayedFailed = await failed.until((snapshot) => snapshot.status === 'ready');
+        expect(
+            replayedFailed.items.some(
+                (item) => item.type === 'notice' && item.kind === 'compacted',
+            ),
+        ).toBe(false);
+    });
 });

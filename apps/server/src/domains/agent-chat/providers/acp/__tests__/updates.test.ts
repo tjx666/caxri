@@ -165,24 +165,161 @@ describe('AcpUpdates replay for Grok Build', () => {
         ]);
     });
 
-    it('hides replayed /compact commands from user messages', () => {
+    it('hides replayed /compact commands and emits compacted notices in timeline position', () => {
+        const updates = grokUpdates();
+        updates.beginReplay();
+        updates.setEventTime(1_000);
+        updates.onSessionUpdate({ sessionUpdate: 'user_message_chunk', ...text('hello') });
+        updates.setEventTime(2_000);
+        updates.onSessionUpdate({ sessionUpdate: 'agent_message_chunk', ...text('Hi.') });
+        updates.setEventTime(3_000);
+        updates.onSessionUpdate({ sessionUpdate: 'user_message_chunk', ...text('/compact') });
+        updates.setEventTime(3_500);
+        updates.onSessionUpdate({ sessionUpdate: 'agent_message_chunk', ...text('Compacted.') });
+        updates.setEventTime(4_000);
+        updates.onSessionUpdate({
+            sessionUpdate: 'user_message_chunk',
+            ...text('/compact focus on tests'),
+        });
+        updates.setEventTime(5_000);
+        updates.onSessionUpdate({
+            sessionUpdate: 'user_message_chunk',
+            content: { type: 'image', mimeType: 'image/png', data: 'AA==' },
+        });
+        const operations = updates.endReplay(true, 'completed');
+        const items = operations.flatMap((operation) =>
+            operation.op === 'upsertItem' ? [operation.item] : [],
+        );
+        expect(
+            items
+                .filter((item) => item.type === 'userMessage')
+                .map((item) => (item.images?.length ? '[image]' : item.text)),
+        ).toEqual(['hello', '[image]']);
+        expect(
+            items.map((item) =>
+                item.type === 'notice'
+                    ? [item.id, item.turnId, item.kind, item.createdAt]
+                    : [item.id, item.turnId, item.type, item.createdAt],
+            ),
+        ).toEqual([
+            ['history:1:user', 'history:1', 'userMessage', 1_000],
+            [expect.stringContaining('history:1:message'), 'history:1', 'agentMessage', 2_000],
+            [expect.stringContaining('history:2:message'), 'history:2', 'agentMessage', 3_500],
+            ['history:2:compacted', 'history:2', 'compacted', 3_500],
+            ['history:3:compacted', 'history:3', 'compacted', 4_000],
+            ['history:4:user', 'history:4', 'userMessage', 5_000],
+        ]);
+        expect(updates.endedWithCompaction).toBe(false);
+    });
+
+    it('sets endedWithCompaction only when the final replayed turn is a completed compaction', () => {
         const updates = grokUpdates();
         updates.beginReplay();
         updates.onSessionUpdate({ sessionUpdate: 'user_message_chunk', ...text('hello') });
         updates.onSessionUpdate({ sessionUpdate: 'agent_message_chunk', ...text('Hi.') });
         updates.onSessionUpdate({ sessionUpdate: 'user_message_chunk', ...text('/compact') });
-        updates.onSessionUpdate({
-            sessionUpdate: 'user_message_chunk',
-            ...text('/compact focus on tests'),
-        });
-        updates.onSessionUpdate({ sessionUpdate: 'user_message_chunk', ...text('next') });
-        const operations = updates.endReplay(true, 'completed');
-        const userMessages = operations.flatMap((operation) =>
-            operation.op === 'upsertItem' && operation.item.type === 'userMessage'
-                ? [operation.item.text]
-                : [],
+        const completedOps = updates.endReplay(true, 'completed');
+        expect(updates.endedWithCompaction).toBe(true);
+        const completedItems = completedOps.flatMap((operation) =>
+            operation.op === 'upsertItem' ? [operation.item] : [],
         );
-        expect(userMessages).toEqual(['hello', 'next']);
+        expect(completedItems.at(-1)).toEqual({
+            id: 'history:2:compacted',
+            turnId: 'history:2',
+            type: 'notice',
+            kind: 'compacted',
+        });
+
+        updates.beginReplay();
+        updates.onSessionUpdate({ sessionUpdate: 'user_message_chunk', ...text('/compact') });
+        expect(updates.endReplay(false, 'completed')).toEqual([]);
+        expect(updates.endedWithCompaction).toBe(false);
+    });
+
+    it('omits compacted notice for interrupted, no-op, or in-band error replayed /compact turns', () => {
+        const interrupted = grokUpdates();
+        interrupted.beginReplay();
+        interrupted.onSessionUpdate({ sessionUpdate: 'user_message_chunk', ...text('/compact') });
+        applyGrokExtensionUpdate(
+            interrupted,
+            {
+                sessionUpdate: 'turn_completed',
+                prompt_id: '6b1d3a52-1c5e-4f7e-9d0a-2f6c0a1b2c3e',
+                stop_reason: 'cancelled',
+            },
+            () => {},
+        );
+        const interruptedOps = interrupted.endReplay(true, 'interrupted');
+        expect(
+            interruptedOps.some(
+                (operation) =>
+                    operation.op === 'upsertItem' &&
+                    operation.item.type === 'notice' &&
+                    operation.item.kind === 'compacted',
+            ),
+        ).toBe(false);
+        expect(interrupted.endedWithCompaction).toBe(false);
+
+        const unsettled = grokUpdates();
+        unsettled.beginReplay();
+        unsettled.onSessionUpdate({ sessionUpdate: 'user_message_chunk', ...text('/compact') });
+        const unsettledOps = unsettled.endReplay(true, 'interrupted');
+        expect(
+            unsettledOps.some(
+                (operation) =>
+                    operation.op === 'upsertItem' &&
+                    operation.item.type === 'notice' &&
+                    operation.item.kind === 'compacted',
+            ),
+        ).toBe(false);
+        expect(unsettled.endedWithCompaction).toBe(false);
+
+        const dialectAware = new AcpUpdates({
+            apply: () => {},
+            activeTurnId: () => {},
+            presentation: grokToolPresentation,
+            isNoOpCompaction: (items) =>
+                items.some((item) => item.type === 'agentMessage' && item.text.includes('Nothing')),
+            inBandTurnError: (items) => {
+                const last = items.findLast((item) => item.type !== 'reasoning');
+                return last?.type === 'agentMessage' && last.text.startsWith('⚠')
+                    ? last.text
+                    : undefined;
+            },
+        });
+        dialectAware.beginReplay();
+        dialectAware.onSessionUpdate({ sessionUpdate: 'user_message_chunk', ...text('/compact') });
+        dialectAware.onSessionUpdate({
+            sessionUpdate: 'agent_message_chunk',
+            ...text('Nothing to compact.'),
+        });
+        const noOpOps = dialectAware.endReplay(true, 'completed');
+        expect(
+            noOpOps.some(
+                (operation) =>
+                    operation.op === 'upsertItem' &&
+                    operation.item.type === 'notice' &&
+                    operation.item.kind === 'compacted',
+            ),
+        ).toBe(false);
+        expect(dialectAware.endedWithCompaction).toBe(false);
+
+        dialectAware.beginReplay();
+        dialectAware.onSessionUpdate({ sessionUpdate: 'user_message_chunk', ...text('/compact') });
+        dialectAware.onSessionUpdate({
+            sessionUpdate: 'agent_message_chunk',
+            ...text('⚠ You have exhausted your quota on this model.'),
+        });
+        const errorOps = dialectAware.endReplay(true, 'completed');
+        expect(
+            errorOps.some(
+                (operation) =>
+                    operation.op === 'upsertItem' &&
+                    operation.item.type === 'notice' &&
+                    operation.item.kind === 'compacted',
+            ),
+        ).toBe(false);
+        expect(dialectAware.endedWithCompaction).toBe(false);
     });
 
     it('retains the latest available_commands_update during replay and emits it before deferred replay operations', () => {

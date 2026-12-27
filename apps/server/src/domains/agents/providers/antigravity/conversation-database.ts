@@ -35,6 +35,11 @@ import { decodeWireFields, wireMessage, wireString } from './protobuf-wire';
 const STEP_TYPE_USER_INPUT = 14;
 const STEP_TYPE_PLANNER_RESPONSE = 15;
 /**
+ * `CortexStepType.CHECKPOINT` and `CortexStepStatus.DONE`, verified against `agy` 1.6.4 conversation databases.
+ */
+const STEP_TYPE_CHECKPOINT = 23;
+const STEP_STATUS_DONE = 3;
+/**
  * `CortexTrajectorySource.CORTEX_TRAJECTORY_SOURCE_SUBAGENT`: a conversation a parent conversation spawned.
  */
 export const ANTIGRAVITY_SUBAGENT_SOURCE = 16;
@@ -341,6 +346,32 @@ export function readAntigravityLatestGenerationUsage(
         'usage',
         antigravityConversationPath(environment, conversationId),
         readLatestGenerationUsage,
+    );
+}
+
+/**
+ * Whether the conversation's latest recorded step is a completed `CHECKPOINT` compaction step (`step_type = 23`,
+ * `status = 3`). Used on `session/load` replay so a conversation that ended on an automatic checkpoint (with no
+ * `/compact` user turn) does not display the pre-compaction summarization `usage_update`.
+ */
+export function isAntigravityLatestStepCheckpoint(
+    environment: AgentEnvironment,
+    conversationId: string,
+): boolean {
+    if (!isOpaqueAgentSessionId(conversationId)) return false;
+    return (
+        withDatabase(
+            'usage',
+            antigravityConversationPath(environment, conversationId),
+            (database) => {
+                const latest = database
+                    .prepare('SELECT step_type, status FROM steps ORDER BY idx DESC LIMIT 1')
+                    .get() as { step_type?: unknown; status?: unknown } | undefined;
+                return (
+                    latest?.step_type === STEP_TYPE_CHECKPOINT && latest.status === STEP_STATUS_DONE
+                );
+            },
+        ) ?? false
     );
 }
 

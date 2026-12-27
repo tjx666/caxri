@@ -220,7 +220,11 @@ names an older release, which has no ACP server to answer it.
 - During `/compact`, `agy acp` emits a `usage_update` carrying the pre-compaction summarization
   token total; Caxri suppresses `usage_update` frames during compaction and clears the stale context
   reading when compaction finishes, unless `agy` replies "Nothing to compact" (in which case the
-  current context reading stays intact).
+  current context reading stays intact). On `session/load` replay, ACP restores completed `/compact`
+  turns as `compacted` notices (excluding no-op and in-band error turns), and Antigravity drops the
+  stale pre-compaction `usage_update` when the conversation ended with a compaction (a completed
+  `/compact` turn or a trailing completed `CHECKPOINT` step in `conversations/<id>.db`) until a
+  later non-compaction turn runs.
 - `agy acp` (1.5.20+) can frame fatal turn errors (404, 4xx/5xx RPC or numeric HTTP status
   failures, network issues, stream idle timeouts, inline media budget or invalid media errors,
   unavailable-model errors, executor errors, unknown model key, quota) as a plain

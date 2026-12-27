@@ -310,7 +310,9 @@ async function prompt(
         reply = `You said: ${text} (${state.model}, ${state.level})`;
     }
     update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } });
-    update({ sessionUpdate: 'usage_update', used: 850, size: 1_000_000 });
+    // Mirror `agy acp`, which leaves the pre-compaction summarization `usage_update` as the final recorded frame.
+    if (text.trim() !== '/compact')
+        update({ sessionUpdate: 'usage_update', used: 850, size: 1_000_000 });
     persist();
     const isLate = text.includes('background') && text.includes('late');
     if (isLate) await delay(300);
