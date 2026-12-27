@@ -13,6 +13,7 @@ import {
     useEditorStatusStore,
 } from '../editor/editor-status';
 import type { ActiveFileStatusTier } from './active-file-status-target';
+import { ActiveFileTokens } from './file-tokens/active-file-tokens';
 import { StatusInfo } from './status-info';
 
 export function ActiveFileStatus({
@@ -47,6 +48,11 @@ export function ActiveFileStatus({
                     sessionId={sessionId}
                 />
             )}
+            <ActiveFileTokens
+                path={path}
+                sessionId={sessionId}
+                workbenchRootProjectId={workbenchRootProjectId}
+            />
             <StatusInfo
                 ariaLabel={
                     selection > 0

@@ -48,19 +48,21 @@ interface TimeBudget {
  * fails.
  *
  * The Renderer is minified without mangling (electron.vite.config.ts), which took it from ≈ 56.2 to ≈ 39.0 MiB; its
- * dominant costs are now Monaco and its language workers, Mermaid with ELK and Cytoscape, the PDF preview, and the full
- * vscode-icons SVG set, all of which are product decisions recorded in docs/bundle-size.md. Each ceiling keeps roughly
- * 10 to 20 percent headroom over the baseline.
+ * dominant costs are now Monaco and its language workers, Mermaid with ELK and Cytoscape, the PDF preview, the lazy
+ * language-detection and file token-count workers (≈ 2.18 MiB shipped for offline `o200k_base` and Claude `v4.8`), and
+ * the full vscode-icons SVG set, all of which are product decisions recorded in docs/bundle-size.md. In 2026-12
+ * `out/renderer` measured ≈ 45.30 MiB and `app.asar` ≈ 48.20 MiB shipped; each ceiling keeps roughly 10 to 20 percent
+ * headroom over the baseline.
  */
 // eslint-disable-next-line unicorn/no-exports-in-scripts -- imported by scripts/__tests__/ci-bundle-budget.test.ts
 export const SIZE_BUDGETS: SizeBudget[] = [
     { path: 'apps/server/dist/server', maxBytes: 140 * MiB },
     { path: 'out/main', maxBytes: 2.5 * MiB },
     { path: 'out/preload', maxBytes: 64 * 1_024 },
-    { path: 'out/renderer', maxBytes: 46 * MiB },
+    { path: 'out/renderer', maxBytes: 50 * MiB },
     {
         path: 'release.noindex/mac-arm64/Caxri.app/Contents/Resources/app.asar',
-        maxBytes: 48 * MiB,
+        maxBytes: 53 * MiB,
     },
     {
         path: 'release.noindex/mac-arm64/Caxri.app/Contents/Resources/server',

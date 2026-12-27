@@ -101,3 +101,15 @@ regexTarget = "secret"
 condition = "AND"
 regexes = ['''^__caxriE2EQuitDialogProbe$''']
 paths = ['''e2e/desktop-quit\.e2e\.ts''']
+
+# Vendored coder/ai-tokenizer parity fixture includes a synthetic Windows path under the generic
+# `coder` account name; keep the fixture text verbatim so counts match upstream.
+[[allowlists]]
+description = "Synthetic Windows path placeholder in Claude tokenizer parity fixture"
+targetRules = ["identifying-home-path"]
+regexTarget = "match"
+condition = "AND"
+regexes = ['''(?i)^C:\\{1,2}Users\\{1,2}coder$''']
+paths = [
+    '''apps/desktop/src/renderer/src/features/editor/token-count/__tests__/claude-count-tokens\.fixture\.json$''',
+]

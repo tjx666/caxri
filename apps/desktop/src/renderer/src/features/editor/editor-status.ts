@@ -13,6 +13,11 @@ export interface EditorStatus {
     selectionStartLine: number;
     selectionEndLine: number;
     selectedCharacters: number;
+    /**
+     * UTF-16 start and end offsets of the current selection inside the model text; equal when collapsed.
+     */
+    selectionStartOffset: number;
+    selectionEndOffset: number;
     languageId: string;
 }
 

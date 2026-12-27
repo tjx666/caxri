@@ -11,6 +11,8 @@ function status(overrides: Partial<EditorStatus> = {}): EditorStatus {
         selectionStartLine: overrides.line ?? 1,
         selectionEndLine: overrides.line ?? 1,
         selectedCharacters: 0,
+        selectionStartOffset: 0,
+        selectionEndOffset: 0,
         languageId: 'typescript',
         ...overrides,
     };

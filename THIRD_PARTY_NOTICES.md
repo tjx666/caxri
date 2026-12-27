@@ -171,3 +171,16 @@ Caxri bundles PDF.js from the `pdfjs-dist` package to render PDF files in the Pr
 - The Foxit standard fonts `FoxitSymbol.pfb` and `FoxitDingbats.pfb` are Copyright 2014 PDFium Authors and licensed under the BSD 3-Clause License. The vendored license text is in `licenses/FOXIT_FONTS_LICENSE.txt`; the upstream source is <https://pdfium.googlesource.com/pdfium/>.
 - The JBIG2 decoder (`wasm/jbig2.wasm`) is built from the PDFium JBIG2 decoder, Copyright 2014 The PDFium Authors, under the BSD 3-Clause and Apache 2.0 terms in `licenses/JBIG2_LICENSE.txt`. Its PDF.js WebAssembly wrapper is Copyright 2026 Mozilla Foundation and licensed under the Apache License 2.0; the vendored license text is in `licenses/PDFJS_JBIG2_LICENSE.txt`.
 - The JPEG 2000 decoder (`wasm/openjpeg.wasm`) is built from OpenJPEG, Copyright (c) 2002-2014 Universite catholique de Louvain (UCL), Belgium, and other contributors, licensed under the BSD 2-Clause License. The vendored license text is in `licenses/OPENJPEG_LICENSE.txt`; the upstream source is <https://github.com/uclouvain/openjpeg>. Its PDF.js WebAssembly wrapper is Copyright (c) 2024 Mozilla Foundation and licensed under the BSD 2-Clause License; the vendored license text is in `licenses/PDFJS_OPENJPEG_LICENSE.txt`.
+
+## ctok / coder/ai-tokenizer
+
+Caxri vendors a TypeScript port of the `ctok` 1.3.0 `v4.8` (`vocab_v4_7`) offline Claude token count model and Unicode tables under `apps/desktop/src/renderer/src/features/editor/token-count/`, adapted from `coder/ai-tokenizer` commit [`6dec619`](https://github.com/coder/ai-tokenizer/commit/6dec619) and `sanderland/ctok` commit [`8c43ffd3`](https://github.com/sanderland/ctok/commit/8c43ffd3c7be467622a540f025516e49ef78d8b1). The lookup tables are stored as JSON and the unused decoder path is omitted.
+
+- `ctok` is Copyright (c) 2026 Sander Land and licensed under the MIT License. The vendored license text is in `licenses/CTOK_LICENSE.txt`; the upstream source is <https://github.com/sanderland/ctok>.
+- `coder/ai-tokenizer` is Copyright (c) 2025 Coder Technologies Inc. and licensed under the MIT License. The vendored license text is in `licenses/AI_TOKENIZER_LICENSE.txt`; the upstream source is <https://github.com/coder/ai-tokenizer>.
+
+## gpt-tokenizer
+
+Caxri bundles the `o200k_base` BPE vocabulary and token counter from `gpt-tokenizer` inside the lazy file token-count Web Worker to report exact offline OpenAI token counts.
+
+Copyright (c) 2023-2024 Bazyli Brzoska. Licensed under the MIT License; the upstream source is <https://github.com/niieani/gpt-tokenizer>.

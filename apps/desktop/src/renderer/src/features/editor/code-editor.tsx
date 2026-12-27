@@ -72,6 +72,8 @@ function publishEditorStatus(editor: MonacoCodeEditor, statusKey: string | undef
         selectionStartLine: start.lineNumber,
         selectionEndLine: editorSelectionEndLine(start, end),
         selectedCharacters: Math.max(0, endOffset - startOffset),
+        selectionStartOffset: Math.min(startOffset, endOffset),
+        selectionEndOffset: Math.max(startOffset, endOffset),
         languageId: model.getLanguageId(),
     });
 }
