@@ -91,7 +91,7 @@ export function TypeRow({ type, value, onChange }: TypeRowProperties) {
                 </div>
             </div>
             {!base && (
-                <span className="truncate text-[11px] text-muted">
+                <span className="text-[11px] wrap-break-word text-muted">
                     {t(`settings.delegationTypes.default.${type}`)}
                 </span>
             )}
@@ -111,7 +111,7 @@ export function TypeRow({ type, value, onChange }: TypeRowProperties) {
             </button>
             {!isExpanded &&
                 overrides.map(({ caller, binding }) => (
-                    <span key={caller} className="truncate pl-4 text-[11px] text-muted">
+                    <span key={caller} className="pl-4 text-[11px] wrap-break-word text-muted">
                         {t('settings.delegationTypes.caller', {
                             caller: callerName(caller),
                             binding: describe(binding),

@@ -44,6 +44,14 @@ export function usageSessionFilterOverrideForRequest(
 }
 
 /**
+ * Clears the active Session filter along with any untouched temporary overrides so remembered filters apply again,
+ * while manual filter edits already persisted in `useUsageFilterStore` stay in place.
+ */
+export function clearUsageSessionOverride(): UsageSessionFilterOverride {
+    return { sessionId: undefined };
+}
+
+/**
  * Combines the user's remembered filters with any active Session-open temporary overrides.
  */
 export function resolveUsageSessionFilters(

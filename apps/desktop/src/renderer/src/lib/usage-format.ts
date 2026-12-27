@@ -85,8 +85,8 @@ export function localizedLimitReset(at: number, now: number, t: Translate): stri
     const ms = at - now;
     if (ms <= 0) return t('core.usageFormat.resetsNow');
     const hours = Math.floor(ms / 3_600_000);
-    // A weekly window reads better in days than as `95h 59m`.
-    if (hours >= 48)
+    // A weekly or multi-day window reads better in days than as `26h 12m`.
+    if (hours >= 24)
         return t('core.usageFormat.resetsInDays', {
             days: Math.floor(hours / 24),
             hours: hours % 24,
@@ -101,7 +101,7 @@ export function localizedResetCreditExpiry(at: number, now: number, t: Translate
     const ms = at - now;
     if (ms <= 0) return t('core.usageFormat.expiresNow');
     const hours = Math.floor(ms / 3_600_000);
-    if (hours >= 48)
+    if (hours >= 24)
         return t('core.usageFormat.expiresInDays', {
             days: Math.floor(hours / 24),
             hours: hours % 24,

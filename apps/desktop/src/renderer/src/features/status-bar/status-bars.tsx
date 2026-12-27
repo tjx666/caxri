@@ -118,7 +118,7 @@ export function StatusBars({
                             y2={lineY}
                         />
                         <line
-                            className="stroke-warning"
+                            className="stroke-muted"
                             data-reference-line=""
                             strokeDasharray="3 2"
                             strokeWidth={1}

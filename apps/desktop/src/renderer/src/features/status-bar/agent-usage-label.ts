@@ -4,6 +4,7 @@ import type {
     AppSettings,
     UsageDay,
     UsageLimit,
+    UsageScope,
     WeeklyLimitActivity,
 } from '@caxri/protocol';
 import {
@@ -12,6 +13,7 @@ import {
     currentResetCredits,
     formatPlanName,
     formatTokens,
+    formatWeeklyLimitPercent,
     isResetCreditExpiringSoon,
     isWeeklyLimitWindow,
     LIMIT_WARNING_PERCENT,
@@ -418,19 +420,36 @@ export function activeWeeklyLimitWindow(
 }
 
 /**
- * Row label for the hover card's trailing 7-day bar chart.
+ * Row label for the hover card's trailing 7-day bar chart. When falling back to spend, names the active Usage scope so
+ * figures do not appear to shift silently when the user toggles between Caxri Sessions and This Mac.
  */
 export function dailyWeeklyLimitRowLabel(
     window: UsageLimit['windows'][number] | undefined,
+    scope: UsageScope,
     t: Translate,
 ): string {
-    if (!window) return t('statusBar.usage.dailyCost', { count: DAILY_COST_DAYS });
+    if (!window) {
+        return t(
+            scope === 'all' ? 'statusBar.usage.dailyCostAll' : 'statusBar.usage.dailyCostCaxri',
+            { count: DAILY_COST_DAYS },
+        );
+    }
     if (window.group)
         return t('statusBar.usage.dailyWeeklyLimitGroup', {
             group: window.group,
             count: DAILY_COST_DAYS,
         });
     return t('statusBar.usage.dailyWeeklyLimit', { count: DAILY_COST_DAYS });
+}
+
+/**
+ * Formats today's consumed percentage for the weekly-limit caption, keeping one decimal when close to the daily average
+ * target so e.g. `14.34%` never displays as `14%` in warning color beside `14.3%/day`.
+ */
+export function formatWeeklyTodayPercent(percent: number, dailyTarget: number): string {
+    if (Number.isFinite(percent) && percent >= 10 && Math.abs(percent - dailyTarget) < 1)
+        return `${Number(percent.toFixed(1))}%`;
+    return formatWeeklyLimitPercent(percent);
 }
 
 /**
@@ -441,10 +460,16 @@ export interface DailyWeeklyLimit {
     usedPercent: number;
 }
 
+export interface DailyWeeklyLimitSeriesResult {
+    days: DailyWeeklyLimit[];
+    isEstimated: boolean;
+}
+
 /**
  * The trailing {@link DAILY_COST_DAYS} local days of weekly quota consumption ending `today`, oldest first. Merges any
  * live `terminal.agentUsage` delta since the report's stored cursor onto today, and falls back to spreading the live
- * reading evenly across elapsed days when the Server has not recorded history for this window yet.
+ * reading evenly across elapsed window days when the Server has not recorded history for this window yet. When
+ * `resetsAt` is missing, spreads across the full window span so one unattributed total never spikes onto today alone.
  */
 export function dailyWeeklyLimitSeries({
     weeklyLimitActivity,
@@ -458,7 +483,7 @@ export function dailyWeeklyLimitSeries({
     window: UsageLimit['windows'][number];
     today: string;
     now: number;
-}): DailyWeeklyLimit[] {
+}): DailyWeeklyLimitSeriesResult {
     const series = weeklyLimitActivity?.find(
         (item) => item.provider === provider && item.group === window.group,
     );
@@ -470,7 +495,10 @@ export function dailyWeeklyLimitSeries({
         if (window.usedPercent > 0) {
             const elapsedDays =
                 window.resetsAt === undefined
-                    ? 1
+                    ? Math.max(
+                          1,
+                          Math.min(DAILY_COST_DAYS, Math.round(window.windowMinutes / 1_440)),
+                      )
                     : Math.max(
                           1,
                           Math.min(
@@ -485,7 +513,10 @@ export function dailyWeeklyLimitSeries({
             const elapsedDates = dates.slice(-elapsedDays);
             for (const date of elapsedDates) byDate.set(date, share);
         }
-        return dates.map((date) => ({ date, usedPercent: byDate.get(date) ?? 0 }));
+        return {
+            days: dates.map((date) => ({ date, usedPercent: byDate.get(date) ?? 0 })),
+            isEstimated: true,
+        };
     }
 
     const byDate = new Map(series.days.map((day) => [day.date, day.usedPercent]));
@@ -500,5 +531,8 @@ export function dailyWeeklyLimitSeries({
         liveDelta = Math.max(0, window.usedPercent - series.usedPercent);
     }
     if (liveDelta > 0) byDate.set(today, (byDate.get(today) ?? 0) + liveDelta);
-    return dates.map((date) => ({ date, usedPercent: byDate.get(date) ?? 0 }));
+    return {
+        days: dates.map((date) => ({ date, usedPercent: byDate.get(date) ?? 0 })),
+        isEstimated: Boolean(series.isEstimated),
+    };
 }

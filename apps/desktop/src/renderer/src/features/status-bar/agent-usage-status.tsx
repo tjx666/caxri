@@ -20,6 +20,7 @@ import { useTranslation } from '../../i18n';
 import { cn } from '../../lib/utilities';
 import { useSettings } from '../../stores/selectors';
 import { ResetCreditAction } from '../usage/reset-credit/reset-credit-action';
+import { useUsageFilterStore } from '../usage/usage-filter-store';
 import { openUsagePageForTerminal } from '../usage/usage-page-request';
 import { AgentDailyCostBars } from './agent-daily-cost-bars';
 import {
@@ -73,6 +74,7 @@ export function AgentUsageStatus({ terminalId }: { terminalId: string }) {
     const limitObservedAgo = useRelativeTime(readout?.limit?.observedAt);
     const now = useAgentUsageClock(readout?.limit);
     const settings = useSettings();
+    const usageScope = useUsageFilterStore((state) => state.scope);
     if (!readout) return null;
     const chipOptions = {
         limitWindows:
@@ -149,7 +151,7 @@ export function AgentUsageStatus({ terminalId }: { terminalId: string }) {
                               ]
                             : []),
                         {
-                            label: dailyWeeklyLimitRowLabel(weeklyWindow, t),
+                            label: dailyWeeklyLimitRowLabel(weeklyWindow, usageScope, t),
                             value: (
                                 <AgentDailyCostBars
                                     now={now}
@@ -158,7 +160,11 @@ export function AgentUsageStatus({ terminalId }: { terminalId: string }) {
                                 />
                             ),
                         },
-                        { label: t('statusBar.usage.models'), value: readout.models.join(', ') },
+                        {
+                            label: t('statusBar.usage.models'),
+                            value: readout.models.join(', '),
+                            isCode: true,
+                        },
                         ...usageRows,
                     ]}
                     notes={[

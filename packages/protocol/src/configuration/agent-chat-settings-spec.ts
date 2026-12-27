@@ -71,7 +71,7 @@ export const agentChatSettingsSpec = [
         key: 'agentChat.idleCompaction.enabled',
         title: 'Summarize idle Chats to keep replies fast',
         description:
-            'When a long Claude, Grok Build, or Antigravity Chat sits idle for a while, Caxri summarizes it in the background, so your next message is sent with the short summary instead of the whole conversation, which makes the reply faster and cheaper.',
+            'When a long Claude, Grok Build, or Antigravity Chat sits idle until shortly before its prompt cache expires (for example, around 54 minutes on a 1-hour cache), Caxri sends one short background request to summarize it, so your next message carries the summary instead of the whole conversation.',
         category: 'agents',
         keywords: [
             'agent',

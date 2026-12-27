@@ -17,7 +17,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Switch } from '../../components/ui/switch';
-import { Tooltip } from '../../components/ui/tooltip';
+import { FOCUSABLE_TOOLTIP_TRIGGER_CLASS, Tooltip } from '../../components/ui/tooltip';
 import type { TranslationKey } from '../../i18n';
 import { isTranslationKey, useTranslation } from '../../i18n';
 import { isImeComposing } from '../../lib/ime';
@@ -39,7 +39,7 @@ const AGENT_ACTION_INVOCATION_PLACEHOLDERS: Record<
     claude: { text: '/deploy' },
     codex: { text: '/goal or $commit' },
     grok: { key: 'settings.agentActionsEditor.unavailable' },
-    antigravity: { text: '/goal' },
+    antigravity: { text: '/deploy' },
 };
 
 export function AgentActionSettingsEditor({
@@ -111,30 +111,57 @@ export function AgentActionSettingsEditor({
                 aria-label={t('settings.agentActionsEditor.listLabel', { provider })}
                 className="m-0 flex list-none flex-col p-0"
             >
-                {defaultEntries.map(({ action, override }) => (
-                    <li
-                        key={action.invocation}
-                        className="flex min-h-9 items-center gap-2 rounded px-1"
-                    >
-                        <code className="w-24 shrink-0 font-mono text-[12px] text-foreground">
-                            {action.invocation}
-                        </code>
-                        <span className="min-w-0 flex-1 truncate text-[11px] text-muted">
-                            {override?.description ?? builtInDescription(action)}
-                        </span>
-                        <small className="text-[11px] text-muted">
-                            {t('settings.agentActionsEditor.builtIn')}
-                        </small>
+                {defaultEntries.map(({ action, override }) => {
+                    const description = override?.description ?? builtInDescription(action);
+                    const isSwitchDisabled = !override && isAtCapacity;
+                    const switchControl = (
                         <Switch
                             aria-label={t('settings.agentActionsEditor.show', {
                                 invocation: action.invocation,
                             })}
                             checked={override?.enabled ?? true}
-                            disabled={!override && isAtCapacity}
+                            disabled={isSwitchDisabled}
                             onCheckedChange={(checked) => changeEnabled(action.invocation, checked)}
                         />
-                    </li>
-                ))}
+                    );
+                    return (
+                        <li
+                            key={action.invocation}
+                            className="flex min-h-9 items-center gap-2 rounded px-1"
+                        >
+                            <code className="w-24 shrink-0 font-mono text-[12px] text-foreground">
+                                {action.invocation}
+                            </code>
+                            {description ? (
+                                <Tooltip content={description}>
+                                    <span
+                                        className={`min-w-0 flex-1 truncate text-[11px] text-muted ${FOCUSABLE_TOOLTIP_TRIGGER_CLASS}`}
+                                        tabIndex={0}
+                                    >
+                                        {description}
+                                    </span>
+                                </Tooltip>
+                            ) : (
+                                <span className="min-w-0 flex-1" />
+                            )}
+                            <small className="text-[11px] text-muted">
+                                {t('settings.agentActionsEditor.builtIn')}
+                            </small>
+                            {isSwitchDisabled ? (
+                                <Tooltip content={t('settings.agentActionsEditor.atCapacity')}>
+                                    <span
+                                        className={`inline-flex ${FOCUSABLE_TOOLTIP_TRIGGER_CLASS}`}
+                                        tabIndex={0}
+                                    >
+                                        {switchControl}
+                                    </span>
+                                </Tooltip>
+                            ) : (
+                                switchControl
+                            )}
+                        </li>
+                    );
+                })}
                 {customInvocations.map((invocation) => (
                     <li
                         key={invocation}

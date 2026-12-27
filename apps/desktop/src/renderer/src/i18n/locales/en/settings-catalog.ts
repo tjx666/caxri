@@ -217,7 +217,7 @@ export const settingsCatalog = {
 
     'settings.agentChat.idleCompaction.enabled.title': 'Summarize idle Chats to keep replies fast',
     'settings.agentChat.idleCompaction.enabled.description':
-        'When a long Claude, Grok Build, or Antigravity Chat sits idle for a while, Caxri summarizes it in the background, so your next message is sent with the short summary instead of the whole conversation, which makes the reply faster and cheaper.',
+        'When a long Claude, Grok Build, or Antigravity Chat sits idle until shortly before its prompt cache expires (for example, around 54 minutes on a 1-hour cache), Caxri sends one short background request to summarize it, so your next message carries the summary instead of the whole conversation.',
     'settings.agentChat.awayRecap.enabled.title': 'Recap Chats that finished while you were away',
     'settings.agentChat.awayRecap.enabled.description':
         'When a Claude or Codex Chat replies while you are looking at something else, Caxri asks it on the side for a one-line recap of where the work stands and what comes next, and shows it in Activity and at the end of the Chat. The recap never enters the conversation.',

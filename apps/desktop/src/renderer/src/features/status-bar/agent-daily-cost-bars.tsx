@@ -12,7 +12,11 @@ import { usePolledQuery } from '@/hooks/use-polled-query';
 import { useTranslation } from '../../i18n';
 import { LOCAL_TIME_ZONE } from '../usage/usage-custom-range';
 import { useUsageFilterStore } from '../usage/usage-filter-store';
-import { dailyCostSeries, dailyWeeklyLimitSeries } from './agent-usage-label';
+import {
+    dailyCostSeries,
+    dailyWeeklyLimitSeries,
+    formatWeeklyTodayPercent,
+} from './agent-usage-label';
 import { StatusBars } from './status-bars';
 
 /**
@@ -69,11 +73,26 @@ export function AgentDailyCostBars({
                 </Button>
             </span>
         ) : (
-            <span className="block h-6" />
+            // Reserve both height and approximate width with quiet static stubs so first hover does not pop sideways.
+            <span
+                aria-hidden="true"
+                className="inline-flex h-6 min-w-44 items-end gap-1.5"
+                data-chart-loading=""
+            >
+                <span className="flex flex-none items-end gap-0.5">
+                    {Array.from({ length: 7 }, (_, index) => (
+                        <span
+                            key={index}
+                            className="w-2 rounded-sm bg-elevated"
+                            style={{ height: 4 + (index % 3) * 4 }}
+                        />
+                    ))}
+                </span>
+            </span>
         );
     }
     if (weeklyWindow) {
-        const days = dailyWeeklyLimitSeries({
+        const { days, isEstimated } = dailyWeeklyLimitSeries({
             weeklyLimitActivity: report.weeklyLimitActivity,
             provider,
             window: weeklyWindow,
@@ -83,24 +102,45 @@ export function AgentDailyCostBars({
         const dailyTarget = weeklyLimitDailyTargetPercent(weeklyWindow.windowMinutes);
         const dailyTargetLabel = formatWeeklyDailyTargetPercent(dailyTarget);
         const todayUsed = days.at(-1)?.usedPercent ?? 0;
+        const todayLabel = formatWeeklyTodayPercent(todayUsed, dailyTarget);
+        const qualifiers = [
+            ...(todayUsed > 100 ? [t('statusBar.usage.dailyWeeklyLimitIncludesReset')] : []),
+            ...(isEstimated ? [t('statusBar.usage.dailyWeeklyLimitEstimated')] : []),
+        ];
         return (
             <StatusBars
                 barWidth={DAY_BAR_WIDTH}
-                bars={days.map((day, index) => ({
-                    key: day.date,
-                    label: `${day.date}: ${formatWeeklyLimitPercent(day.usedPercent)}`,
-                    tone:
-                        index === days.length - 1 && day.usedPercent > dailyTarget
-                            ? 'warning'
-                            : undefined,
-                    value: day.usedPercent,
-                }))}
-                caption={() =>
-                    t('statusBar.usage.dailyWeeklyLimitCaption', {
-                        today: formatWeeklyLimitPercent(todayUsed),
+                bars={days.map((day, index) => {
+                    const isToday = index === days.length - 1;
+                    const usedLabel = isToday
+                        ? todayLabel
+                        : formatWeeklyLimitPercent(day.usedPercent);
+                    return {
+                        key: day.date,
+                        label: isToday
+                            ? t('statusBar.usage.dailyWeeklyLimitTodayBarLabel', {
+                                  used: usedLabel,
+                              })
+                            : t('statusBar.usage.dailyWeeklyLimitBarLabel', {
+                                  date: day.date,
+                                  used: usedLabel,
+                              }),
+                        tone: isToday && day.usedPercent > dailyTarget ? 'warning' : undefined,
+                        value: day.usedPercent,
+                    };
+                })}
+                caption={() => {
+                    const base = t('statusBar.usage.dailyWeeklyLimitCaption', {
+                        today: todayLabel,
                         daily: dailyTargetLabel,
-                    })
-                }
+                    });
+                    return qualifiers.length > 0
+                        ? t('statusBar.usage.dailyWeeklyLimitCaptionWithNotes', {
+                              caption: base,
+                              notes: qualifiers.join(t('statusBar.usage.listSeparator')),
+                          })
+                        : base;
+                }}
                 referenceLine={{
                     label: t('statusBar.usage.dailyWeeklyLimitReference', {
                         daily: dailyTargetLabel,
@@ -115,9 +155,17 @@ export function AgentDailyCostBars({
     return (
         <StatusBars
             barWidth={DAY_BAR_WIDTH}
-            bars={days.map((day) => ({
+            bars={days.map((day, index) => ({
                 key: day.date,
-                label: `${day.date}: ${formatUsd(day.costUsd)}`,
+                label:
+                    index === days.length - 1
+                        ? t('statusBar.usage.dailyCostTodayBarLabel', {
+                              cost: formatUsd(day.costUsd),
+                          })
+                        : t('statusBar.usage.dailyCostBarLabel', {
+                              date: day.date,
+                              cost: formatUsd(day.costUsd),
+                          }),
                 value: day.costUsd,
             }))}
             caption={(max) =>

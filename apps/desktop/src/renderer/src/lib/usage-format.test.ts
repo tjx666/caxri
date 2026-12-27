@@ -30,10 +30,17 @@ describe('localized usage format', () => {
             ),
         ).toEqual(['wk', '2d', '5h', '45m']);
         expect(
-            [-1, 0, 30 * MINUTE, 5 * HOUR, 98 * HOUR].map((ms) =>
+            [-1, 0, 30 * MINUTE, 5 * HOUR, 26 * HOUR, 98 * HOUR].map((ms) =>
                 localizedLimitReset(ms, 0, translate),
             ),
-        ).toEqual(['resets now', 'resets now', 'resets in 30m', 'resets in 5h', 'resets in 4d 2h']);
+        ).toEqual([
+            'resets now',
+            'resets now',
+            'resets in 30m',
+            'resets in 5h',
+            'resets in 1d 2h',
+            'resets in 4d 2h',
+        ]);
     });
 
     it('words units in Simplified Chinese', () => {
@@ -42,6 +49,7 @@ describe('localized usage format', () => {
         expect(localizedLimitWindowName(300, translate)).toBe('5 小时');
         expect(localizedShortLimitWindowName(10_080, translate)).toBe('本周');
         expect(localizedShortLimitWindowName(300, translate)).toBe('5 小时');
+        expect(localizedLimitReset(26 * HOUR, 0, translate)).toBe('1 天 2 小时后重置');
         expect(localizedLimitReset(98 * HOUR, 0, translate)).toBe('4 天 2 小时后重置');
     });
 });

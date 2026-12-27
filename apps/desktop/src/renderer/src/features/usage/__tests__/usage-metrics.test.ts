@@ -344,6 +344,12 @@ describe('heatmap month labels', () => {
         expect(labels.filter((label) => label === 'Oct')).toHaveLength(1);
         expect(labels.at(-1)).toBe('Oct');
     });
+
+    it('ignores future month starts in the current week', () => {
+        // 2026-03-31 is Tuesday; Wednesday 2026-04-01 is still in the future.
+        const weeks = buildHeatmap(translate, [], '2026-03-31', 'tokens');
+        expect(weeks.at(-1)?.monthLabel).toBeUndefined();
+    });
 });
 
 describe('Usage page wording helpers', () => {

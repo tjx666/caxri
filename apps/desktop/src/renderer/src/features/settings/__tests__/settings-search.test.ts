@@ -214,6 +214,12 @@ describe('settings search in Simplified Chinese', () => {
         expect(filterSettingsRows(rows, 'hardware acceleration').map((r) => r.id)).toContain(
             'terminal.hardwareAcceleration',
         );
+        expect(filterSettingsRows(rows, '压缩').map((r) => r.id)).toContain(
+            'agentChat.idleCompaction.enabled',
+        );
+        expect(filterSettingsRows(rows, '自动压缩').map((r) => r.id)).toContain(
+            'agentChat.idleCompaction.enabled',
+        );
     });
 
     it('keeps accessible names unique in the translated registry', () => {

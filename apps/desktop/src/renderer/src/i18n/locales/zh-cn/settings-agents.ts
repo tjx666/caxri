@@ -75,7 +75,7 @@ export const settingsAgents: TranslatedNamespace<typeof source> = {
     'settings.agentActionsEditor.builtInDescription.codex./compact': '总结对话以释放上下文',
     'settings.agentActionsEditor.builtInDescription.codex./diff': '显示当前 Git diff',
     'settings.agentActionsEditor.builtInDescription.codex./review': '审查当前工作区',
-    'settings.agentActionsEditor.builtInDescription.codex./status': '显示会话配置和 token 用量',
+    'settings.agentActionsEditor.builtInDescription.codex./status': '显示会话配置和 Token 用量',
     'settings.agentActionsEditor.builtInDescription.antigravity./model': '选择当前模型和思考等级',
     'settings.agentActionsEditor.builtInDescription.antigravity./compact': '总结对话以释放上下文',
     'settings.agentActionsEditor.builtInDescription.antigravity./usage': '显示上下文用量和账号配额',

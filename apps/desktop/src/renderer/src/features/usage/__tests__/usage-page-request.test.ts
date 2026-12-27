@@ -13,6 +13,7 @@ vi.mock('../../../stores/selectors', () => ({
 
 import { ALL_AGENTS } from '../usage-filter-store';
 import {
+    clearUsageSessionOverride,
     openUsagePage,
     openUsagePageForTerminal,
     resolveUsageSessionFilters,
@@ -113,6 +114,33 @@ describe('usageSessionFilterOverrideForRequest', () => {
             agent: ALL_AGENTS,
             range: '30d',
             sessionId: 'session-1',
+        });
+    });
+
+    it('clears leftover temporary overrides on session clear while keeping manually edited filters', () => {
+        // Right after opening a Session, clearing Session restores remembered filters.
+        expect(
+            resolveUsageSessionFilters(
+                { agent: 'claude', range: '7d' },
+                clearUsageSessionOverride(),
+            ),
+        ).toEqual({
+            agent: 'claude',
+            range: '7d',
+            sessionId: undefined,
+        });
+
+        // Manual Agent edits are written to the remembered filter store, so clearing Session keeps the manual Agent
+        // while restoring the untouched remembered range.
+        expect(
+            resolveUsageSessionFilters(
+                { agent: 'antigravity', range: '7d' },
+                clearUsageSessionOverride(),
+            ),
+        ).toEqual({
+            agent: 'antigravity',
+            range: '7d',
+            sessionId: undefined,
         });
     });
 });

@@ -110,6 +110,7 @@ function rowControl(
 ): {
     control: ReactNode;
     status?: ReactNode;
+    isStatusFirst?: boolean;
     toggle?: ReactNode;
     labelFor?: string;
 } {
@@ -268,6 +269,7 @@ function rowControl(
             return {
                 labelFor: controlId,
                 status,
+                isStatusFirst: binding.field === 'messaging' && !supported,
                 control: (
                     <Switch
                         id={controlId}
@@ -568,11 +570,12 @@ function rowControl(
 export function SettingRow(properties: SettingRowProperties) {
     const { row, context, handlers } = properties;
     const { t } = useTranslation();
-    const { control, status, toggle, labelFor } = rowControl(t, properties);
+    const { control, status, isStatusFirst, toggle, labelFor } = rowControl(t, properties);
     return (
         <SettingRowChrome
             control={control}
             fullWidth={isFullWidthRow(row)}
+            isStatusFirst={isStatusFirst}
             labelFor={labelFor}
             modified={isRowModified(row.binding, context)}
             resettable={isRowResettable(row.binding)}
