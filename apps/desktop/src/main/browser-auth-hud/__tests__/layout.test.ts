@@ -8,6 +8,7 @@ import {
     HUD_CURSOR_PROXIMITY_PX,
     HUD_EXITED_HOLD_MS,
     isCursorNearHudCards,
+    maxVisibleHudCardsForWorkArea,
     selectVisibleHudCards,
 } from '../layout';
 
@@ -48,9 +49,11 @@ describe('computeBrowserAuthHudBounds', () => {
         expect(two.x).toBe(one.x);
     });
 
-    it('caps stack count at maxVisibleCards and clamps to tiny displays', () => {
+    it('caps stack count at maxVisibleCards and clamps width and height to tiny displays', () => {
         const small = { x: 20, y: 10, width: 400, height: 300 };
+        expect(maxVisibleHudCardsForWorkArea(small)).toBe(2);
         const bounds = computeBrowserAuthHudBounds(small, 10);
+        expect(bounds.width).toBeLessThanOrEqual(small.width);
         expect(bounds.height).toBeLessThanOrEqual(small.height);
         expect(bounds.x).toBeGreaterThanOrEqual(small.x);
         expect(bounds.y).toBeGreaterThanOrEqual(small.y);
@@ -133,6 +136,31 @@ describe('selectVisibleHudCards', () => {
         });
         expect(afterAliveCap.cards).toEqual([]);
         expect(afterAliveCap.nextExpiryMs).toBeUndefined();
+    });
+
+    it('prioritizes actionable cards over open notifications when truncating and orders visible oldest-first', () => {
+        const signals: SessionSignals = {
+            sessions: {
+                open1: { browserAuth: auth({ id: 'open-1', kind: 'open', since: 1_000 }) },
+                open2: { browserAuth: auth({ id: 'open-2', kind: 'open', since: 2_000 }) },
+                login: { browserAuth: auth({ id: 'login', kind: 'login', since: 3_000 }) },
+                approval: { browserAuth: auth({ id: 'approval', kind: 'approval', since: 4_000 }) },
+                codeOpen: {
+                    browserAuth: auth({
+                        id: 'code-open',
+                        kind: 'open',
+                        userCode: 'ABCD-1234',
+                        since: 5_000,
+                    }),
+                },
+            },
+        };
+        const result = selectVisibleHudCards(signals, {
+            now: 6_000,
+            isSessionShown: () => false,
+            maxVisibleCards: 3,
+        });
+        expect(result.cards.map((card) => card.id)).toEqual(['login', 'approval', 'code-open']);
     });
 
     it('returns no cards when any Caxri window is focused', () => {

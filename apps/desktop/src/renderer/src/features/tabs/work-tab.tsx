@@ -112,6 +112,11 @@ interface WorkTabProperties {
      * different (not fuller) representation of the same file, so `keepLabelAsAccessibleName` stops it from overriding
      * the filename a screen reader announces.
      */
+    /**
+     * Accessible name override when `labelTooltip` carries extra hover-only lines (such as a pinned Session's full
+     * path).
+     */
+    accessibleLabel?: string;
     labelTooltip?: string;
     keepLabelAsAccessibleName?: boolean;
     motionIdentity?: string;
@@ -222,6 +227,7 @@ export function WorkTabIcon({
  * that label. Split out of {@link WorkTabSelect}, which is left owning the button's tooltip and aria wiring.
  */
 function WorkTabLabel({
+    accessibleLabel,
     detail,
     fileIconName,
     gitDecoration,
@@ -229,11 +235,10 @@ function WorkTabLabel({
     isLabelAbbreviated,
     label,
     labelReference,
-    labelTooltip,
     preview,
 }: Pick<
     WorkTabProperties,
-    'detail' | 'fileIconName' | 'gitDecoration' | 'icon' | 'label' | 'labelTooltip' | 'preview'
+    'accessibleLabel' | 'detail' | 'fileIconName' | 'gitDecoration' | 'icon' | 'label' | 'preview'
 > & {
     /**
      * Whether `labelTooltip` holds information the displayed `label` dropped, and so must be spoken in its place.
@@ -270,7 +275,7 @@ function WorkTabLabel({
             >
                 {label}
             </span>
-            {isLabelAbbreviated && <span className="sr-only">{labelTooltip}</span>}
+            {isLabelAbbreviated && <span className="sr-only">{accessibleLabel}</span>}
             {detail && (
                 // Spoken through the tab's description instead, so the accessible name stays the bare filename.
                 <span
@@ -353,6 +358,7 @@ function WorkTabTail({
 }
 
 function WorkTabSelect({
+    accessibleLabel,
     accessory,
     active,
     description,
@@ -371,6 +377,7 @@ function WorkTabSelect({
     tabId,
 }: Pick<
     WorkTabProperties,
+    | 'accessibleLabel'
     | 'accessory'
     | 'active'
     | 'detail'
@@ -397,8 +404,11 @@ function WorkTabSelect({
      * Path abbreviation is visual only; keep the full title accessible without replacing a Document's filename with its
      * path. Content sizing preserves the displayed label but does not undo title abbreviation.
      */
+    const effectiveAccessibleLabel = accessibleLabel ?? labelTooltip;
     const isLabelAbbreviated =
-        Boolean(labelTooltip) && labelTooltip !== label && !keepLabelAsAccessibleName;
+        Boolean(effectiveAccessibleLabel) &&
+        effectiveAccessibleLabel !== label &&
+        !keepLabelAsAccessibleName;
     const labelReference = useRef<HTMLSpanElement>(null);
     const isLabelClipped = useIsOverflowing(labelReference, label);
     const isTooltipRedundant = labelTooltip === label && !isLabelClipped;
@@ -427,6 +437,7 @@ function WorkTabSelect({
                 onKeyDown={onKeyDown}
             >
                 <WorkTabLabel
+                    accessibleLabel={effectiveAccessibleLabel}
                     detail={detail}
                     fileIconName={fileIconName}
                     gitDecoration={gitDecoration}
@@ -434,7 +445,6 @@ function WorkTabSelect({
                     isLabelAbbreviated={isLabelAbbreviated}
                     label={label}
                     labelReference={labelReference}
-                    labelTooltip={labelTooltip}
                     preview={preview}
                 />
                 {accessory}
@@ -444,6 +454,7 @@ function WorkTabSelect({
 }
 
 export function WorkTab({
+    accessibleLabel,
     active,
     accessory,
     closable = true,
@@ -545,6 +556,7 @@ export function WorkTab({
             }}
         >
             <WorkTabSelect
+                accessibleLabel={accessibleLabel}
                 accessory={accessory}
                 active={isVisuallyActive}
                 description={description}

@@ -91,6 +91,7 @@ export const primarySidebar = {
     'primarySidebar.pinned.revealAriaLabelOne': 'Show {{count}} more pinned Session',
     'primarySidebar.pinned.revealAriaLabelOther': 'Show {{count}} more pinned Sessions',
     'primarySidebar.pinned.pinnedAnnouncement': 'Pinned {{title}}',
+    'primarySidebar.pinned.holdsSelection': 'contains the open Session',
     'primarySidebar.session.openElsewhere': 'Open in another window',
 
     // Session row
@@ -152,7 +153,7 @@ export const primarySidebar = {
         'Spent at least {{value}} in total; some models have no known price',
     'primarySidebar.card.lastActiveSentence': 'Last active {{time}}.',
     'primarySidebar.card.sentence': '{{text}}.',
-    'primarySidebar.sessionMenu.reopenConversation': 'Reopen previous conversation',
+    'primarySidebar.sessionMenu.reopenConversation': 'Reopen Previous Conversation',
     'primarySidebar.card.history.untitled': '{{agent}} conversation',
     'primarySidebar.card.history.reopenFailed': 'Could not reopen the conversation',
 

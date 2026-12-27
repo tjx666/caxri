@@ -1,11 +1,13 @@
 import type { ServerEvent, SessionBrowserAuth } from '@caxri/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const workArea = { x: 0, y: 25, width: 1440, height: 875 };
+const defaultWorkArea = { x: 0, y: 25, width: 1440, height: 875 };
 
 const harness = vi.hoisted(() => {
     let currentAppTarget = new EventTarget();
     let currentNativeThemeTarget = new EventTarget();
+    let currentScreenTarget = new EventTarget();
+    let currentWorkArea = { x: 0, y: 25, width: 1440, height: 875 };
     const listenerMap = new WeakMap<(...arguments_: unknown[]) => void, EventListener>();
     let cursor = { x: 100, y: 100 };
     let isWindowFocused = false;
@@ -67,8 +69,10 @@ const harness = vi.hoisted(() => {
         emitApp: (event: string) => currentAppTarget.dispatchEvent(new Event(event)),
         emitNativeTheme: (event: string) =>
             currentNativeThemeTarget.dispatchEvent(new Event(event)),
+        emitScreen: (event: string) => currentScreenTarget.dispatchEvent(new Event(event)),
         getCursor: () => cursor,
         getFocusedWindow: () => (isWindowFocused ? {} : null),
+        getWorkArea: () => currentWorkArea,
         ipcMain: {
             handle: vi.fn(),
             on: vi.fn(),
@@ -83,9 +87,15 @@ const harness = vi.hoisted(() => {
             currentNativeThemeTarget.removeEventListener(event, toEventListener(listener)),
         onNativeTheme: (event: string, listener: (...arguments_: unknown[]) => void) =>
             currentNativeThemeTarget.addEventListener(event, toEventListener(listener)),
+        offScreen: (event: string, listener: (...arguments_: unknown[]) => void) =>
+            currentScreenTarget.removeEventListener(event, toEventListener(listener)),
+        onScreen: (event: string, listener: (...arguments_: unknown[]) => void) =>
+            currentScreenTarget.addEventListener(event, toEventListener(listener)),
         reset: () => {
             currentAppTarget = new EventTarget();
             currentNativeThemeTarget = new EventTarget();
+            currentScreenTarget = new EventTarget();
+            currentWorkArea = { x: 0, y: 25, width: 1440, height: 875 };
             cursor = { x: 100, y: 100 };
             isWindowFocused = false;
             windows.length = 0;
@@ -99,6 +109,9 @@ const harness = vi.hoisted(() => {
         },
         setFocusedWindow: (isFocused: boolean) => {
             isWindowFocused = isFocused;
+        },
+        setWorkArea: (next: { x: number; y: number; width: number; height: number }) => {
+            currentWorkArea = next;
         },
         windows,
     };
@@ -124,8 +137,12 @@ vi.mock('electron', () => ({
     },
     screen: {
         getCursorScreenPoint: () => harness.getCursor(),
-        getDisplayMatching: () => ({ workArea }),
-        getDisplayNearestPoint: () => ({ workArea }),
+        getDisplayMatching: () => ({ workArea: harness.getWorkArea() }),
+        getDisplayNearestPoint: () => ({ workArea: harness.getWorkArea() }),
+        on: (event: string, listener: (...arguments_: unknown[]) => void) =>
+            harness.onScreen(event, listener),
+        removeListener: (event: string, listener: (...arguments_: unknown[]) => void) =>
+            harness.offScreen(event, listener),
     },
 }));
 
@@ -254,7 +271,7 @@ describe('createBrowserAuthHudController', () => {
         win.emit('ready-to-show');
         win.webContents.send.mockClear();
 
-        const bounds = computeBrowserAuthHudBounds(workArea, 1);
+        const bounds = computeBrowserAuthHudBounds(defaultWorkArea, 1);
         harness.setCursor({ x: bounds.x + 100, y: bounds.y + 50 });
         vi.advanceTimersByTime(80);
         expect(win.webContents.send).toHaveBeenCalledTimes(1);
@@ -353,5 +370,45 @@ describe('createBrowserAuthHudController', () => {
         harness.emitNativeTheme('updated');
         expect(loadTheme).not.toHaveBeenCalled();
         expect(harness.ipcMain.removeHandler).toHaveBeenCalledWith(BROWSER_AUTH_HUD_CHANNELS.theme);
+    });
+
+    it('re-syncs visible cards and bounds on display changes and unsubscribes on dispose', () => {
+        const controller = createBrowserAuthHudController({
+            currentDirectory: '/caxri/out/main',
+            enabled: true,
+            isPackaged: false,
+            isSessionShown: () => false,
+            loadLanguage: () => Promise.resolve(null),
+            loadTheme: () => Promise.resolve({} as never),
+            logger: () => {},
+            rendererUrl: 'http://localhost:5173',
+        });
+
+        controller.observe(
+            signalEvent({
+                s1: auth('c1', 9_000),
+                s2: auth('c2', 9_100),
+                s3: auth('c3', 9_200),
+            }),
+        );
+        const win = harness.windows[0];
+        win.emit('ready-to-show');
+        win.setBounds.mockClear();
+        win.webContents.send.mockClear();
+
+        // Shrinking work area forces a smaller visible card cap and updated bounds.
+        harness.setWorkArea({ x: 0, y: 25, width: 400, height: 220 });
+        harness.emitScreen('display-metrics-changed');
+        expect(win.setBounds).toHaveBeenCalledTimes(1);
+        const lastCall = win.webContents.send.mock.calls.at(-1);
+        expect(lastCall?.[0]).toBe(BROWSER_AUTH_HUD_CHANNELS.stateChanged);
+        const sentState = lastCall?.[1] as { cards: unknown[] };
+        expect(sentState.cards.length).toBeGreaterThan(0);
+        expect(sentState.cards.length).toBeLessThan(3);
+
+        controller.dispose();
+        win.setBounds.mockClear();
+        harness.emitScreen('display-metrics-changed');
+        expect(win.setBounds).not.toHaveBeenCalled();
     });
 });

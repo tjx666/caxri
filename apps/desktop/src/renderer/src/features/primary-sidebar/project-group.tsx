@@ -42,6 +42,10 @@ interface ProjectGroupProperties {
     sessionOrder: SessionOrderController;
     active: boolean;
     animateProject: boolean;
+    /**
+     * Nested Sessions whose permission request or escalated question waits on the user.
+     */
+    approvalSessionIds?: ReadonlySet<string>;
     dragged: boolean;
     expanded: boolean;
     /**
@@ -197,6 +201,7 @@ export function ProjectGroup({
     sessionOrder,
     active,
     animateProject,
+    approvalSessionIds,
     dragged,
     expanded,
     holdsSelection,
@@ -257,7 +262,13 @@ export function ProjectGroup({
      */
     const agentSummary = expanded
         ? undefined
-        : summarizeGroupHeadingStatuses(statusSessions, projectSessions, terminals, t);
+        : summarizeGroupHeadingStatuses(
+              statusSessions,
+              projectSessions,
+              terminals,
+              t,
+              approvalSessionIds,
+          );
     return (
         <section
             data-project-id={project.id}

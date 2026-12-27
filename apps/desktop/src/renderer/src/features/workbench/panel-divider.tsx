@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 import { usePointerDragResize } from '../../hooks/use-pointer-drag-resize';
 import { cn } from '../../lib/utilities';
 import { PANEL_RESIZE_STEP } from '../../stores/chrome-layout';
@@ -8,6 +10,15 @@ import { PANEL_RESIZE_STEP } from '../../stores/chrome-layout';
  * on this component could reach.
  */
 const DRAG_CLASS = 'panel-resize-active';
+
+const dragState: { owner: symbol | null } = { owner: null };
+
+function clearActiveDrag(owner: symbol): void {
+    if (dragState.owner !== owner) return;
+    dragState.owner = null;
+    document.body.classList.remove(DRAG_CLASS);
+    delete document.body.dataset.resizeAxis;
+}
 
 /**
  * The seam is invisible at rest (like VS Code's unset `sideBar.border`), the adjacent `bg-surface`/`bg-background` step
@@ -91,6 +102,8 @@ interface PanelDividerProperties {
  */
 export function PanelDivider(properties: PanelDividerProperties) {
     const isHorizontal = properties.orientation === 'horizontal';
+    const [owner] = useState(() => Symbol('panel-divider'));
+    useEffect(() => () => clearActiveDrag(owner), [owner]);
     const dragResize = usePointerDragResize({
         value: properties.size,
         min: properties.min,
@@ -105,7 +118,7 @@ export function PanelDivider(properties: PanelDividerProperties) {
         },
         onCommit: (next, event) => {
             if (event) {
-                document.body.classList.remove(DRAG_CLASS);
+                clearActiveDrag(owner);
                 delete event.currentTarget.dataset.dragging;
             }
             properties.onCommit(next);
@@ -134,8 +147,10 @@ export function PanelDivider(properties: PanelDividerProperties) {
             aria-valuemax={properties.max}
             aria-valuenow={Math.round(properties.size)}
             onPointerDown={(event) => {
-                dragResize.onPointerDown(event);
+                if (!dragResize.onPointerDown(event)) return;
+                dragState.owner = owner;
                 document.body.classList.add(DRAG_CLASS);
+                document.body.dataset.resizeAxis = isHorizontal ? 'row' : 'col';
                 event.currentTarget.dataset.dragging = 'true';
             }}
             onPointerMove={dragResize.onPointerMove}

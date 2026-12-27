@@ -611,6 +611,9 @@
     cursor: col-resize;
     user-select: none;
 }
+body.panel-resize-active[data-resize-axis='row'] {
+    cursor: row-resize;
+}
 .panel-resize-active .xterm,
 .panel-resize-active .monaco-editor,
 .panel-resize-active iframe {

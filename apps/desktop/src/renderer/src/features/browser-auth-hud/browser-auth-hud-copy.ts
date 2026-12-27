@@ -1,5 +1,6 @@
 import type { AgentProvider } from '@caxri/protocol';
-import { agentProviderCatalog } from '@caxri/protocol';
+import { agentProviderCatalog, DEFAULT_SESSION_TITLE } from '@caxri/protocol';
+import { pathBasename } from '@caxri/utils';
 import type { BrowserAuthHudCard } from '@desktop-shared/browser-auth-hud';
 
 import type { Translate } from '../../i18n';
@@ -10,6 +11,7 @@ export interface BrowserAuthCardCopy {
     badgeLabel: string;
     badgeTone: BrowserAuthBadgeTone;
     meta: string;
+    sessionTitle?: string;
     targetHost: string;
     codeLabel?: string;
     codeValue?: string;
@@ -39,8 +41,9 @@ function agentDisplayName(provider: string | undefined, t: Translate): string {
 }
 
 /**
- * Formats one floating Browser Auth HUD card into the four-element layout matching the reference helper card: agent +
- * project metadata, action badge, host + optional human verification code, and shortened command footer.
+ * Formats one floating browser sign-in card into its four-element layout: agent + project metadata, action badge, host
+ *
+ * - Optional verification code, and shortened command footer.
  */
 export function formatBrowserAuthCardCopy(
     card: BrowserAuthHudCard,
@@ -48,15 +51,17 @@ export function formatBrowserAuthCardCopy(
 ): BrowserAuthCardCopy {
     const badge = BADGE_BY_KIND[card.kind];
     const agent = agentDisplayName(card.provider, t);
-    const meta = card.projectTitle
-        ? `${agent} · ${card.projectTitle}`
-        : card.cwd
-          ? `${agent} · ${card.cwd}`
-          : agent;
+    const projectLabel = card.projectTitle || (card.cwd ? pathBasename(card.cwd) : '');
+    const meta = projectLabel ? `${agent} · ${projectLabel}` : agent;
+    const sessionTitle =
+        card.sessionTitle && card.sessionTitle !== DEFAULT_SESSION_TITLE
+            ? card.sessionTitle
+            : undefined;
     return {
         badgeLabel: t(badge.labelKey),
         badgeTone: badge.tone,
         meta,
+        ...(sessionTitle && { sessionTitle }),
         targetHost: card.host,
         ...(card.userCode && {
             codeLabel: t('browserAuthHud.codeLabel'),

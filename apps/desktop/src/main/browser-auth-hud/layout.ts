@@ -18,15 +18,36 @@ export const HUD_EXITED_HOLD_MS = 20_000;
 export const HUD_CURSOR_PROXIMITY_PX = 12;
 
 /**
+ * Returns how many fixed-height cards fit inside `workArea` without clipping, clamped to `[1, maxVisibleCards]`.
+ */
+export function maxVisibleHudCardsForWorkArea(workArea: Rectangle): number {
+    const availableHeight =
+        workArea.height -
+        BROWSER_AUTH_HUD_LAYOUT.shadowPaddingTop -
+        BROWSER_AUTH_HUD_LAYOUT.shadowPaddingBottom;
+    const fittingCount = Math.floor(
+        (availableHeight + BROWSER_AUTH_HUD_LAYOUT.cardGap) /
+            (BROWSER_AUTH_HUD_LAYOUT.cardHeight + BROWSER_AUTH_HUD_LAYOUT.cardGap),
+    );
+    return Math.max(1, Math.min(fittingCount, BROWSER_AUTH_HUD_LAYOUT.maxVisibleCards));
+}
+
+function isActionableHudCard(card: BrowserAuthHudCard): boolean {
+    return card.kind === 'login' || card.kind === 'approval' || Boolean(card.userCode);
+}
+
+/**
  * Computes the transparent panel bounds anchored at the bottom-right of `workArea`, with outer padding reserved for CSS
  * drop shadows so shadows stay unclipped and additional cards grow upward without shifting the bottom card.
  */
 export function computeBrowserAuthHudBounds(workArea: Rectangle, cardCount: number): Rectangle {
     const visibleCount = Math.max(
         1,
-        Math.min(Math.trunc(cardCount) || 1, BROWSER_AUTH_HUD_LAYOUT.maxVisibleCards),
+        Math.min(Math.trunc(cardCount) || 1, maxVisibleHudCardsForWorkArea(workArea)),
     );
-    const width = BROWSER_AUTH_HUD_LAYOUT.cardWidth + BROWSER_AUTH_HUD_LAYOUT.shadowPaddingX * 2;
+    const fullWidth =
+        BROWSER_AUTH_HUD_LAYOUT.cardWidth + BROWSER_AUTH_HUD_LAYOUT.shadowPaddingX * 2;
+    const width = Math.min(fullWidth, Math.max(0, workArea.width));
     const rawHeight =
         visibleCount * BROWSER_AUTH_HUD_LAYOUT.cardHeight +
         (visibleCount - 1) * BROWSER_AUTH_HUD_LAYOUT.cardGap +
@@ -37,12 +58,15 @@ export function computeBrowserAuthHudBounds(workArea: Rectangle, cardCount: numb
     return {
         x: Math.max(
             workArea.x,
-            Math.round(
-                workArea.x +
-                    workArea.width -
-                    BROWSER_AUTH_HUD_LAYOUT.rightOffset -
-                    BROWSER_AUTH_HUD_LAYOUT.cardWidth -
-                    BROWSER_AUTH_HUD_LAYOUT.shadowPaddingX,
+            Math.min(
+                workArea.x + workArea.width - width,
+                Math.round(
+                    workArea.x +
+                        workArea.width -
+                        BROWSER_AUTH_HUD_LAYOUT.rightOffset -
+                        BROWSER_AUTH_HUD_LAYOUT.cardWidth -
+                        BROWSER_AUTH_HUD_LAYOUT.shadowPaddingX,
+                ),
             ),
         ),
         y: Math.max(
@@ -93,11 +117,19 @@ export function selectVisibleHudCards(
         isSessionShown: (sessionId: string) => boolean;
         aliveMaxMs?: number;
         exitedHoldMs?: number;
+        maxVisibleCards?: number;
     },
 ): { cards: BrowserAuthHudCard[]; nextExpiryMs?: number } {
     if (!signals || options.isAppFocused?.()) return { cards: [] };
     const aliveMaxMs = options.aliveMaxMs ?? HUD_ALIVE_MAX_MS;
     const exitedHoldMs = options.exitedHoldMs ?? HUD_EXITED_HOLD_MS;
+    const limit = Math.max(
+        1,
+        Math.min(
+            Math.trunc(options.maxVisibleCards ?? BROWSER_AUTH_HUD_LAYOUT.maxVisibleCards) || 1,
+            BROWSER_AUTH_HUD_LAYOUT.maxVisibleCards,
+        ),
+    );
     const candidates: Array<{ card: BrowserAuthHudCard; expiresAt: number }> = [];
     for (const [sessionId, signal] of Object.entries(signals.sessions)) {
         const auth = signal.browserAuth;
@@ -121,11 +153,22 @@ export function selectVisibleHudCards(
             },
         });
     }
-    candidates.sort(
+    const visible =
+        candidates.length > limit
+            ? candidates
+                  .toSorted(
+                      (left, right) =>
+                          Number(isActionableHudCard(right.card)) -
+                              Number(isActionableHudCard(left.card)) ||
+                          right.card.since - left.card.since ||
+                          right.card.id.localeCompare(left.card.id),
+                  )
+                  .slice(0, limit)
+            : candidates;
+    visible.sort(
         (left, right) =>
             left.card.since - right.card.since || left.card.id.localeCompare(right.card.id),
     );
-    const visible = candidates.slice(0, BROWSER_AUTH_HUD_LAYOUT.maxVisibleCards);
     if (visible.length === 0) return { cards: [] };
     const nextExpiryAt = Math.min(...visible.map((item) => item.expiresAt));
     return {

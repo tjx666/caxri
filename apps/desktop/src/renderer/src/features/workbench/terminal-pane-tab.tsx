@@ -67,9 +67,15 @@ export function TerminalPaneTab({
     const ProgressIcon =
         progress?.kind === 'error' ? CircleAlert : progress?.kind === 'paused' ? Pause : undefined;
     const title = terminalDisplayTitle(terminal);
-    const { detail, labelTooltip } = terminalTabPresentation(title, terminal, t, session);
+    const { accessibleLabel, detail, labelTooltip } = terminalTabPresentation(
+        title,
+        terminal,
+        t,
+        session,
+    );
     return (
         <WorkTab
+            accessibleLabel={accessibleLabel}
             active={active}
             fill
             accessory={
