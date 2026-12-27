@@ -44,6 +44,7 @@ export function contractTestCandidates(
         ...networkEgressContractTestCandidates(files, removedFiles),
         ...agentProviderCapabilityContractTestCandidates(files, removedFiles),
         ...testPlacementContractTestCandidates(files),
+        ...sshHostVocabularyContractTestCandidates(files),
     ];
 }
 
@@ -375,4 +376,43 @@ function loggingContractTestCandidates(files: readonly string[]): string[] {
 function isLoggingContractScanPath(file: string): boolean {
     if (!/^(?:apps|packages|extensions)\/[^/]+\/src\/.+\.tsx?$/u.test(file)) return false;
     return !file.includes('/__tests__/') && !/\.(?:e2e|test)\.tsx?$/u.test(file);
+}
+
+const SSH_HOST_VOCABULARY_TEST = 'scripts/__tests__/ssh-host-vocabulary.test.ts';
+const SSH_HOST_VOCABULARY_PREFIXES = [
+    'apps/desktop/src/',
+    'apps/server/src/',
+    'packages/protocol/src/',
+    'docs/',
+    'scripts/',
+    '.agents/skills/',
+];
+const SSH_HOST_VOCABULARY_EXACT_PATHS = new Set(['GLOSSARY.md']);
+const SSH_HOST_VOCABULARY_ALLOWED_FILES = new Set([
+    SSH_HOST_VOCABULARY_TEST,
+    'docs/architecture-debt.md',
+]);
+const SSH_HOST_VOCABULARY_ALLOWED_PREFIXES = ['docs/adr/'];
+
+/**
+ * The SSH Host vocabulary contract scans repository paths and text at runtime instead of importing them, so import
+ * discovery never links it to edited code, docs, scripts, or skills.
+ */
+function sshHostVocabularyContractTestCandidates(files: readonly string[]): string[] {
+    return files.some((file) => isSshHostVocabularyScanPath(file.replaceAll('\\', '/')))
+        ? [SSH_HOST_VOCABULARY_TEST]
+        : [];
+}
+
+function isSshHostVocabularyScanPath(file: string): boolean {
+    if (
+        SSH_HOST_VOCABULARY_ALLOWED_FILES.has(file) ||
+        SSH_HOST_VOCABULARY_ALLOWED_PREFIXES.some((prefix) => file.startsWith(prefix))
+    ) {
+        return false;
+    }
+    return (
+        SSH_HOST_VOCABULARY_EXACT_PATHS.has(file) ||
+        SSH_HOST_VOCABULARY_PREFIXES.some((prefix) => file.startsWith(prefix))
+    );
 }
