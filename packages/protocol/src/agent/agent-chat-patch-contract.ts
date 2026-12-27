@@ -57,6 +57,7 @@ const agentChatPatchOperationSchema = z.discriminatedUnion('op', [
                 operationStartedAt: agentChatSnapshotSchema.shape.operationStartedAt
                     .unwrap()
                     .nullable(),
+                modelSwitch: agentChatSnapshotSchema.shape.modelSwitch.unwrap().nullable(),
                 tasks: agentChatSnapshotSchema.shape.tasks.unwrap(),
                 queue: agentChatSnapshotSchema.shape.queue.unwrap(),
                 queueLength: agentChatSnapshotSchema.shape.queueLength.unwrap(),

@@ -198,6 +198,8 @@ export const chat: TranslatedNamespace<typeof source> = {
     'chat.usageGuard.compactAndSwitchHint':
         '趁缓存仍有效，先用当前模型压缩这段对话，再改用 {{model}} 继续。',
     'chat.usageGuard.compacting': '正在压缩…',
+    'chat.usageGuard.waitingToSwitch': '压缩完成后将切换到 {{model}}…',
+    'chat.usageGuard.switchingTo': '正在切换到 {{model}}…',
     'chat.usageGuard.compactAndSwitchFailed': '无法压缩并切换模型',
     'chat.usageGuard.sessionContinueAnywayHint':
         '在 5 小时额度重置前恢复 {{group}} 模型的请求，会用掉为压缩预留的额度。',
@@ -206,7 +208,8 @@ export const chat: TranslatedNamespace<typeof source> = {
         '{{provider}} 的 5 小时额度即将用完，Caxri 已停止这一回合',
     'chat.usageLimit.continueWithModel': '用 {{model}} 继续',
     'chat.usageLimit.continueWithModelHint':
-        '把此对话切换到额度仍有剩余的 {{model}}，并继续这一回合。',
+        '把此对话切换到另一配额组的 {{model}}，并继续这一回合。',
+    'chat.usageLimit.switchedTo': '已切换到 {{model}}',
     'chat.usageLimit.continueWithModelFailed': '无法切换模型',
     'chat.usageLimit.auto.sessionGuard': '5 小时额度已达保护线，不会自动继续',
     'chat.usageLimit.auto.cancel': '取消',
@@ -224,6 +227,7 @@ export const chat: TranslatedNamespace<typeof source> = {
     'chat.usageLimit.auto.usageGuard': '每周额度已达保护线，不会自动继续',
     'chat.usageLimit.auto.waiting': '将在 {{time}} 自动继续（{{duration}}后）',
     'chat.usageLimit.session': '{{provider}} 的 5 小时额度已用完',
+    'chat.usageLimit.sessionGroup': '{{group}} 模型的 5 小时额度已用完',
     'chat.usageLimit.unknown': '{{provider}} 的额度已用完',
     'chat.usageLimit.weekly': '{{provider}} 的每周额度已用完',
     'chat.edit.cancel': '取消编辑',
@@ -348,8 +352,10 @@ export const chat: TranslatedNamespace<typeof source> = {
     'chat.permission.triggerLabel': '权限：{{label}}',
     'chat.permission.triggerLabelPlan': '权限：{{label}}，计划模式已开启',
     'chat.plan.completed': '已完成',
+    'chat.plan.failed': '失败',
     'chat.plan.inProgress': '进行中',
     'chat.plan.pending': '待处理',
+    'chat.plan.skipped': '已跳过',
     'chat.plan.progress': '计划：已完成 {{completed}}/{{total}} 步',
     'chat.plan.progressCurrent': '计划：已完成 {{completed}}/{{total}} 步。当前步骤：{{current}}',
     'chat.plan.title': '计划',

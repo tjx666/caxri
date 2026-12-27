@@ -5,7 +5,15 @@ import Animated from 'react-native-reanimated';
 
 import type { AgentChatPlan } from '@caxri/protocol';
 import { agentChatPlanProgress } from '@caxri/protocol';
-import { Check, ChevronDown, Circle, CircleDot, ListTodo } from 'lucide-react-native';
+import {
+    Check,
+    ChevronDown,
+    Circle,
+    CircleDot,
+    CircleSlash,
+    CircleX,
+    ListTodo,
+} from 'lucide-react-native';
 
 import { Card } from '../../components/card';
 import { Spinner } from '../../components/spinner';
@@ -54,6 +62,24 @@ const StepGlyph = ({
                 />
             );
         }
+        case 'failed': {
+            return (
+                <CircleX
+                    accessibilityLabel={t('chat.plan.failed')}
+                    color={theme.danger}
+                    size={14}
+                />
+            );
+        }
+        case 'skipped': {
+            return (
+                <CircleSlash
+                    accessibilityLabel={t('chat.plan.skipped')}
+                    color={theme.muted}
+                    size={14}
+                />
+            );
+        }
         case 'pending': {
             return (
                 <Circle accessibilityLabel={t('chat.plan.pending')} color={theme.muted} size={14} />
@@ -78,8 +104,8 @@ export const AgentChatPlanCard = ({
 }) => {
     const { t } = useTranslation();
     const [isExpanded, setExpanded] = useState(false);
-    const { completed, current, total } = agentChatPlanProgress(plan);
-    const isDone = total > 0 && completed === total;
+    const { completed, current, failed, skipped, total } = agentChatPlanProgress(plan);
+    const isDone = total > 0 && failed === 0 && completed + skipped === total;
     const layout = useDockLayoutTransition();
     return (
         <Animated.View layout={layout} style={styles.dock} testID="agent-chat-plan">
@@ -115,16 +141,30 @@ export const AgentChatPlanCard = ({
                                             backgroundColor:
                                                 step.status === 'completed'
                                                     ? theme.success
-                                                    : step.status === 'inProgress'
-                                                      ? theme.muted
-                                                      : theme.border,
+                                                    : step.status === 'failed'
+                                                      ? theme.danger
+                                                      : step.status === 'inProgress'
+                                                        ? theme.muted
+                                                        : theme.border,
                                         },
                                     ]}
                                 />
                             ))}
                         </View>
                     ) : null}
-                    <Text style={[styles.count, { color: isDone ? theme.success : theme.muted }]}>
+                    <Text
+                        style={[
+                            styles.count,
+                            {
+                                color:
+                                    failed > 0
+                                        ? theme.danger
+                                        : isDone
+                                          ? theme.success
+                                          : theme.muted,
+                            },
+                        ]}
+                    >
                         {completed}/{total}
                     </Text>
                     <ChevronDown
@@ -156,9 +196,14 @@ export const AgentChatPlanCard = ({
                                         styles.stepText,
                                         {
                                             color:
-                                                step.status === 'completed'
+                                                step.status === 'completed' ||
+                                                step.status === 'skipped'
                                                     ? theme.muted
-                                                    : theme.text,
+                                                    : step.status === 'failed'
+                                                      ? theme.danger
+                                                      : theme.text,
+                                            textDecorationLine:
+                                                step.status === 'skipped' ? 'line-through' : 'none',
                                         },
                                     ]}
                                 >

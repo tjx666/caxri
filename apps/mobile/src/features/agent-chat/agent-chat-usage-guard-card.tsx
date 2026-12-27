@@ -1,7 +1,11 @@
 /* eslint-disable no-use-before-define, @typescript-eslint/no-use-before-define -- React Native styles stay after the component they describe. */
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import type { AgentChatHandoff, AgentChatUsageGuard } from '@caxri/protocol';
+import type {
+    AgentChatHandoff,
+    AgentChatModelSwitchState,
+    AgentChatUsageGuard,
+} from '@caxri/protocol';
 import { agentChatUsageGuardOffer, agentProviderCatalog } from '@caxri/protocol';
 import * as Clipboard from 'expo-clipboard';
 import { Clock, Copy, FileText, Gauge } from 'lucide-react-native';
@@ -102,12 +106,14 @@ const HandoffDocument = ({
 export const AgentChatUsageGuardCard = ({
     blockedReason,
     guard,
+    modelSwitch,
     provider,
     terminalId,
     theme,
 }: {
     blockedReason: string | undefined;
     guard: AgentChatUsageGuard;
+    modelSwitch?: AgentChatModelSwitchState;
     /**
      * The Agent's name, for the headline.
      */
@@ -168,8 +174,14 @@ export const AgentChatUsageGuardCard = ({
             <AgentChatUsageButtons
                 blockedReason={blockedReason}
                 buttons={agentChatUsageGuardButtons(guard, offer)}
+                modelSwitch={modelSwitch}
                 onPress={(button) => {
-                    void run(button.action, guard.autoContinueTurnId, button.model);
+                    void run(
+                        button.action,
+                        guard.autoContinueTurnId,
+                        button.model,
+                        button.params?.model,
+                    );
                 }}
                 pending={pending}
                 provider={provider}

@@ -227,12 +227,13 @@ export function antigravityUsageBreakdown(
     const total = prompt + output;
     if (total <= 0) return undefined;
     const tolerance = Math.max(200, Math.round(totalTokens * 0.15));
-    if (Math.abs(totalTokens - prompt) > tolerance && Math.abs(totalTokens - total) > tolerance)
-        return undefined;
+    const isMatchesPromptOnly = Math.abs(totalTokens - prompt) <= tolerance;
+    const isMatchesPromptAndOutput = Math.abs(totalTokens - total) <= tolerance;
+    if (!isMatchesPromptOnly && !isMatchesPromptAndOutput) return undefined;
     const rows = [
         { label: 'Cached input', tokens: cached },
         { label: 'New input', tokens: fresh },
-        { label: 'Output', tokens: output },
+        ...(isMatchesPromptAndOutput ? [{ label: 'Output', tokens: output }] : []),
     ].filter((row) => row.tokens > 0);
     return rows.length > 0 ? rows : undefined;
 }

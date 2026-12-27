@@ -4,6 +4,7 @@
  */
 export const agentChatUsageLimit = {
     'agentChat.usageLimit.session': '{{provider}} used up its 5-hour limit',
+    'agentChat.usageLimit.sessionGroup': '{{group}} models used up their 5-hour limit',
     'agentChat.usageLimit.weekly': '{{provider}} used up its weekly limit',
     'agentChat.usageLimit.unknown': '{{provider}} used up its usage limit',
     'agentChat.usageLimit.guardStopped':
@@ -12,7 +13,7 @@ export const agentChatUsageLimit = {
         '{{provider}} is close to its 5-hour limit, so Caxri stopped this turn',
     'agentChat.usageLimit.continueWithModel': 'Continue with {{model}}',
     'agentChat.usageLimit.continueWithModelTooltip':
-        'Switches this Chat to {{model}}, whose limit still has room, and continues the turn',
+        'Switches this Chat to {{model}} (another quota group) and continues the turn',
     'agentChat.usageLimit.continueWithModelFailed': "Couldn't switch models",
     'agentChat.usageLimit.continueIn': 'Continue in {{provider}}',
     'agentChat.usageLimit.continueElsewhere': 'Continue in another Agent',
@@ -49,10 +50,12 @@ export const agentChatUsageLimit = {
     'agentChat.usageLimit.unavailable.notInstalled': 'Not installed',
     'agentChat.usageLimit.unavailable.unsupported': 'No Chat support',
     'agentChat.usageLimit.unavailable.usageLimited': 'Close to its weekly limit',
-    'agentChat.usageLimit.unavailable.usageLimitedUntil': 'Close to its weekly limit, {{reset}}',
-    'agentChat.message.sendBlockedUsageGuard': 'Weekly limit nearly reached. Hand off below',
+    'agentChat.usageLimit.unavailable.usageLimitedUntil': 'Close to its weekly limit ({{reset}})',
+    'agentChat.message.sendBlockedUsageGuard':
+        'Weekly limit nearly reached. Use the usage notice to hand off',
     'agentChat.queue.pausedUsageGuard': 'Queue paused · weekly limit nearly reached',
-    'agentChat.message.sendBlockedSessionGuard': '5-hour limit nearly reached. Continue below',
+    'agentChat.message.sendBlockedSessionGuard':
+        '5-hour limit nearly reached. Use the usage notice to continue',
     'agentChat.queue.pausedSessionGuard': 'Queue paused · 5-hour limit nearly reached',
     'agentChat.creditsNotice.credits':
         '{{provider}} weekly usage at {{percent}}%: requests continue on credits',
@@ -67,7 +70,7 @@ export const agentChatUsageLimit = {
     'agentChat.creditsNotice.dismiss': 'Hide for a day',
     'agentChat.usageGuard.headline': '{{provider}} is at {{percent}}% of its weekly limit',
     'agentChat.usageGuard.detail':
-        'Caxri paused new requests, {{reset}}, so you can hand this work off before it runs out.',
+        'Caxri paused new requests ({{reset}}) so you can hand this work off before it runs out.',
     'agentChat.usageGuard.generate': 'Generate hand-off',
     'agentChat.usageGuard.generateTooltip':
         '{{provider}} writes a hand-off document with the last of its weekly allowance. Once per account until the weekly limit resets',
@@ -93,13 +96,15 @@ export const agentChatUsageLimit = {
     'agentChat.usageGuard.sessionHeadline':
         '{{group}} models are at {{percent}}% of their 5-hour limit',
     'agentChat.usageGuard.sessionDetail':
-        'Caxri paused new requests, {{reset}}, keeping the rest to compact this conversation before switching models.',
+        'Caxri paused new requests ({{reset}}), keeping the rest to compact this conversation before switching models.',
     'agentChat.usageGuard.sessionDetailUsedUp':
-        'Caxri paused new requests to these models, {{reset}}.',
+        'Caxri paused new requests to these models ({{reset}}).',
     'agentChat.usageGuard.compactAndSwitch': 'Compact and continue with {{model}}',
     'agentChat.usageGuard.compactAndSwitchTooltip':
         'Compacts this conversation on the current model while its cache is warm, then continues on {{model}}',
     'agentChat.usageGuard.compacting': 'Compacting…',
+    'agentChat.usageGuard.waitingToSwitch': 'Waiting to switch to {{model}}…',
+    'agentChat.usageGuard.switchingTo': 'Switching to {{model}}…',
     'agentChat.usageGuard.compactAndSwitchFailed': "Couldn't compact and switch models",
     'agentChat.usageGuard.sessionContinueAnywayTooltip':
         'Resume requests on {{group}} models until the 5-hour limit resets. This spends the allowance reserved for compacting',

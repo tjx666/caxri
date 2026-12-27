@@ -3,6 +3,7 @@ import type { AgentAction } from '@caxri/protocol';
 import type { Translate } from '../../../i18n';
 import type { SuggestionKeyHint, SuggestionOption } from '../../../lib/suggestion-options';
 import type { SessionReferenceCandidate } from '../../session/session-reference';
+import { sessionTitleForDisplay } from '../../session/session-title';
 import { isAgentChatGoalAction } from './agent-chat-slash-commands';
 
 /**
@@ -24,10 +25,13 @@ export function agentChatActionSuggestion(
     };
 }
 
-export function agentChatSessionSuggestion(candidate: SessionReferenceCandidate): SuggestionOption {
+export function agentChatSessionSuggestion(
+    candidate: SessionReferenceCandidate,
+    t?: Translate,
+): SuggestionOption {
     return {
         key: `session-${candidate.sessionId}`,
-        label: candidate.title,
+        label: t ? sessionTitleForDisplay(candidate.title, t) : candidate.title,
         isLabelLiteral: false,
         ...(candidate.projectTitle && { description: candidate.projectTitle }),
     };
@@ -40,6 +44,7 @@ export function agentChatSessionSuggestion(candidate: SessionReferenceCandidate)
 export function agentChatSessionSuggestions(
     candidates: readonly SessionReferenceCandidate[],
     openedAt: ReadonlyMap<string, number>,
+    t?: Translate,
 ): SuggestionOption[] {
     const counts = new Map<string, number>();
     for (const { title } of candidates) {
@@ -47,7 +52,7 @@ export function agentChatSessionSuggestions(
         counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     return candidates.map((candidate) => {
-        const suggestion = agentChatSessionSuggestion(candidate);
+        const suggestion = agentChatSessionSuggestion(candidate, t);
         const opened = openedAt.get(candidate.sessionId);
         return opened !== undefined && (counts.get(candidate.title.toLowerCase()) ?? 0) > 1
             ? { ...suggestion, openedAt: opened }

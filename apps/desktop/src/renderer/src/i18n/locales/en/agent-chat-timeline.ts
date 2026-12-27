@@ -181,8 +181,10 @@ export const agentChatTimeline = {
     'agentChat.plan.progressWithCurrent':
         'Plan: {{completed}} of {{total}} steps done. Current step: {{current}}',
     'agentChat.plan.completed': 'Completed',
+    'agentChat.plan.failed': 'Failed',
     'agentChat.plan.inProgress': 'In progress',
     'agentChat.plan.pending': 'Pending',
+    'agentChat.plan.skipped': 'Skipped',
     'agentChat.memory.hide': '{{action}}: {{title}}. Hide memory',
     'agentChat.memory.show': '{{action}}: {{title}}. Show memory',
     'agentChat.htmlRender.openFullscreen': 'Open fullscreen',

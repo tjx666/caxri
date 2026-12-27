@@ -11,7 +11,14 @@ import {
 const NOW = 1_800_000_000_000;
 const HOUR_MS = 3_600_000;
 
-function waits(options: { isGuarded?: boolean; isEnabled?: boolean; now?: () => number } = {}) {
+function waits(
+    options: {
+        isGuarded?: boolean;
+        guardWindow?: 'session' | 'weekly';
+        isEnabled?: boolean;
+        now?: () => number;
+    } = {},
+) {
     let stored: unknown;
     const write = vi.fn();
     const onChange = vi.fn();
@@ -27,6 +34,7 @@ function waits(options: { isGuarded?: boolean; isEnabled?: boolean; now?: () => 
         logger: { write } as never,
         settings: () => ({ 'agentChat.autoContinueAtUsageLimit': options.isEnabled ?? true }),
         isUsageGuarded: () => options.isGuarded ?? false,
+        usageGuardWindow: () => options.guardWindow,
         onChange,
         now: options.now ?? (() => NOW),
         random: () => 1,
@@ -372,12 +380,13 @@ describe('ChatUsageLimitWaits for a turn the weekly guard stopped', () => {
         expect(subject.guardWait('terminal-1')).toBeUndefined();
     });
 
-    it('leaves a 5-hour failure on an armed guard skipped', () => {
-        const { subject } = waits({ isGuarded: true });
+    it('leaves a 5-hour failure on an armed guard skipped and preserves the guard window', () => {
+        const { subject } = waits({ isGuarded: true, guardWindow: 'session' });
         subject.observeFailure('terminal-1', 'claude', notice('turn-1', NOW + HOUR_MS));
         expect(subject.stateOf('terminal-1', 'turn-1')).toEqual({
             status: 'skipped',
             reason: 'usageGuard',
+            guardWindow: 'session',
         });
         expect(subject.guardWait('terminal-1')).toBeUndefined();
     });

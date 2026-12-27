@@ -175,8 +175,10 @@ export const agentChatTimeline: TranslatedNamespace<typeof source> = {
     'agentChat.plan.progressWithCurrent':
         '计划：已完成 {{completed}}/{{total}} 步。当前步骤：{{current}}',
     'agentChat.plan.completed': '已完成',
+    'agentChat.plan.failed': '失败',
     'agentChat.plan.inProgress': '进行中',
     'agentChat.plan.pending': '未开始',
+    'agentChat.plan.skipped': '已跳过',
     'agentChat.memory.hide': '{{action}}：{{title}}。收起记忆',
     'agentChat.memory.show': '{{action}}：{{title}}。查看记忆',
     'agentChat.htmlRender.openFullscreen': '全屏查看',

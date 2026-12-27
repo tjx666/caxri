@@ -27,6 +27,9 @@ describe('agentChatComposerKeyAction', () => {
     it('interrupts a running turn with Escape, but not on a repeat or while composing', () => {
         const running = { ...idle, isBusy: true, isTurnRunning: true };
         expect(agentChatComposerKeyAction(press('Escape'), running)).toEqual({ kind: 'stop' });
+        expect(
+            agentChatComposerKeyAction(press('Escape'), { ...idle, isBusy: true, canStop: true }),
+        ).toEqual({ kind: 'stop' });
         expect(agentChatComposerKeyAction(press('Escape'), idle)).toBeUndefined();
         expect(
             agentChatComposerKeyAction(press('Escape', { repeat: true }), running),

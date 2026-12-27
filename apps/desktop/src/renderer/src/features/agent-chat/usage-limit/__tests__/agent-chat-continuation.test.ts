@@ -32,7 +32,7 @@ describe('agentChatContinuationChoice', () => {
             choice.targets.map((target) =>
                 agentChatContinuationUnavailableLabel(target, NOW, translate),
             ),
-        ).toEqual(['Close to its weekly limit, resets in 2h', undefined]);
+        ).toEqual(['Close to its weekly limit (resets in 2h)', undefined]);
         expect(
             agentChatContinuationUnavailableLabel(
                 { provider: 'grok', unavailable: 'notInstalled' },
@@ -61,7 +61,7 @@ describe('agentChatUsageGuardDetailKey', () => {
             translate(agentChatUsageGuardDetailKey({ window: 'session', usedPercent: 100 }), {
                 reset: 'resets in 2h',
             }),
-        ).toBe('Caxri paused new requests to these models, resets in 2h.');
+        ).toBe('Caxri paused new requests to these models (resets in 2h).');
         expect(agentChatUsageGuardDetailKey({ window: 'weekly', usedPercent: 100 })).toBe(
             'agentChat.usageGuard.detail',
         );
@@ -155,8 +155,23 @@ describe('agentChatAutoContinueLabel', () => {
         expect(agentChatAutoContinueLabel(skipped, NOW, translate)).toBe(
             "Won't continue automatically while the weekly limit is nearly reached",
         );
+        expect(
+            agentChatUsageLimitHeadline(
+                { window: 'session', group: 'Gemini' },
+                'Antigravity',
+                translate,
+            ),
+        ).toBe('Gemini models used up their 5-hour limit');
         expect(agentChatAutoContinueLabel(skipped, NOW, translate, 'session')).toBe(
             "Won't continue automatically while the 5-hour limit is nearly reached",
         );
+        expect(
+            agentChatAutoContinueLabel(
+                { status: 'skipped', reason: 'usageGuard', guardWindow: 'session' },
+                NOW,
+                translate,
+                'weekly',
+            ),
+        ).toBe("Won't continue automatically while the 5-hour limit is nearly reached");
     });
 });

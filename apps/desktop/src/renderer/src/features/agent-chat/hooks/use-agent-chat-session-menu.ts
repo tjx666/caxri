@@ -117,7 +117,7 @@ export function useAgentChatSessionMenu({
     const activeIndex = agentChatMentionActiveIndex(active, mention?.query, rows.length);
     const activeRow = isOpen ? rows[activeIndex] : undefined;
     const activeOptionId = activeRow
-        ? suggestionOptionId(listId, agentChatMentionRowSuggestion(activeRow).key)
+        ? suggestionOptionId(listId, agentChatMentionRowSuggestion(activeRow, t).key)
         : undefined;
     useEffect(() => {
         if (!activeOptionId) return;
@@ -214,7 +214,7 @@ export function useAgentChatSessionMenu({
          */
         agentKindAt: (index: number) => candidates.at(index)?.agentKind,
         suggestions: [
-            ...agentChatSessionSuggestions(candidates, openedAt),
+            ...agentChatSessionSuggestions(candidates, openedAt, t),
             ...files.map((path) => agentChatFileSuggestion(path)),
         ],
         inputAria: isOpen

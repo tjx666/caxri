@@ -223,7 +223,7 @@ export function AgentChatAddMenu({
                                         {sessionTitleForDisplay(candidate.title, t)}
                                     </span>
                                     {candidate.projectTitle && (
-                                        <span className="shrink-0 text-muted">
+                                        <span className="max-w-[40%] shrink-0 truncate text-[11px] text-muted">
                                             {candidate.projectTitle}
                                         </span>
                                     )}

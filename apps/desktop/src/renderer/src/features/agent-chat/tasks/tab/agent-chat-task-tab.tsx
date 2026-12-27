@@ -71,6 +71,9 @@ function TaskHeader({
     );
     const details = [
         kind === 'agent' ? agentChatTaskIdentity(task) : undefined,
+        task?.exitCode !== undefined && task.exitCode !== 0
+            ? t('agentChat.workGroup.exitCode', { code: task.exitCode })
+            : undefined,
         task && agentChatTaskUsageSummary(task, t, agentChatTaskBilledUsage(billed)),
         task && agentChatTaskActivity(task, t),
     ].filter(Boolean);

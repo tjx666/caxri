@@ -85,25 +85,22 @@ export function isAntigravityChildToolCallId(
 const UPDATE_STEPS_TITLE = /^(?:run|running)\s+update_steps$/iu;
 
 function mapAntigravityStep(title: string, rawStatus: string): AgentChatPlan['steps'][number] {
-    let label = title;
     switch (rawStatus) {
         case 'done':
         case 'completed': {
-            return { step: clip(label, 1_000), status: 'completed' };
+            return { step: clip(title, 1_000), status: 'completed' };
         }
         case 'in_progress': {
-            return { step: clip(label, 1_000), status: 'inProgress' };
+            return { step: clip(title, 1_000), status: 'inProgress' };
         }
         case 'skipped': {
-            if (!/\(skipped\)$/iu.test(label)) label += ' (skipped)';
-            return { step: clip(label, 1_000), status: 'completed' };
+            return { step: clip(title, 1_000), status: 'skipped' };
         }
         case 'failed': {
-            if (!/\(failed\)$/iu.test(label)) label += ' (failed)';
-            return { step: clip(label, 1_000), status: 'completed' };
+            return { step: clip(title, 1_000), status: 'failed' };
         }
         default: {
-            return { step: clip(label, 1_000), status: 'pending' };
+            return { step: clip(title, 1_000), status: 'pending' };
         }
     }
 }
@@ -319,6 +316,16 @@ export const antigravityToolPresentation: AcpToolPresentation = {
         }
         const swarm = swarmPresentation(call);
         if (swarm) return swarm;
+        if (call.toolName === 'send_message') {
+            const recipient = stringField(call.rawInput.Recipient)?.trim();
+            const rawMessage = stringField(call.rawInput.Message);
+            const firstLine = rawMessage?.split(/\r?\n/u, 1)[0]?.replaceAll(/\s+/gu, ' ').trim();
+            const joined = [recipient ? `to ${recipient}` : undefined, firstLine]
+                .filter(Boolean)
+                .join(': ');
+            const summary = joined ? clip(joined, 80) : undefined;
+            return { name: 'SendMessage', ...(summary && { subject: summary }) };
+        }
         const subject = acpToolSubject(call.rawInput, ANTIGRAVITY_SUBJECT_FIELDS);
         const name =
             (call.toolName ? antigravityToolName(call.toolName) : undefined) ??

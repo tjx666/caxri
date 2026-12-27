@@ -31,6 +31,7 @@ import { useAgentChatComposerNotice } from './use-agent-chat-composer-notice';
  * (`agentChatIndentation`) instead of moving focus, so an empty input still lets the keyboard leave it.
  */
 export function useAgentChatComposerEnter({
+    canStop,
     cancelEdit,
     clearAttachments,
     hasPendingQueue,
@@ -47,6 +48,10 @@ export function useAgentChatComposerEnter({
     submit,
     terminalId,
 }: {
+    /**
+     * Whether Escape stops the active work, including compaction turns that cannot be steered.
+     */
+    canStop?: boolean;
     cancelEdit: () => void;
     /**
      * Removes every attachment, for Ctrl+C.
@@ -149,6 +154,7 @@ export function useAgentChatComposerEnter({
             return;
         }
         const action = agentChatComposerKeyAction(key, {
+            canStop,
             isBusy,
             isEditing,
             isTurnRunning,

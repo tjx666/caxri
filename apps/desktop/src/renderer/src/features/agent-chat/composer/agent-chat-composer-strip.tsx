@@ -148,7 +148,11 @@ export function AgentChatComposerStrip({
                     <AgentChatStripSection name="delegation-origin" terminalId={terminalId}>
                         <AgentChatDelegationOriginRow
                             isBusy={
-                                isTurnRunning || pendingQueue.length > 0 || (queue?.length ?? 0) > 0
+                                activeTurnId !== undefined ||
+                                activity?.kind === 'compacting' ||
+                                isTurnRunning ||
+                                pendingQueue.length > 0 ||
+                                (queue?.length ?? 0) > 0
                             }
                             terminalId={terminalId}
                         />
@@ -166,7 +170,7 @@ export function AgentChatComposerStrip({
                     {plan && (
                         <AgentChatStripSection name="plan" terminalId={terminalId}>
                             <AgentChatPlanSection
-                                isTurnRunning={isTurnRunning}
+                                isTurnRunning={activeTurnId !== undefined || isTurnRunning}
                                 section={plan}
                                 terminalId={terminalId}
                             />
@@ -185,6 +189,10 @@ export function AgentChatComposerStrip({
                     </AgentChatStripSection>
                     <AgentChatStripSection name="queue" terminalId={terminalId}>
                         <AgentChatQueueList
+                            isSendBlocked={
+                                activity?.kind === 'compacting' ||
+                                snapshot?.queuePauseReason === 'usageGuard'
+                            }
                             isTurnRunning={isTurnRunning}
                             pending={pendingQueue}
                             queue={queue}

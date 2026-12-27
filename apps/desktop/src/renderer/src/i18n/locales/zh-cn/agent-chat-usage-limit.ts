@@ -4,6 +4,7 @@ import type { agentChatUsageLimit as source } from '../en/agent-chat-usage-limit
 
 export const agentChatUsageLimit: TranslatedNamespace<typeof source> = {
     'agentChat.usageLimit.session': '{{provider}} 的 5 小时额度已用完',
+    'agentChat.usageLimit.sessionGroup': '{{group}} 模型的 5 小时额度已用完',
     'agentChat.usageLimit.weekly': '{{provider}} 的每周额度已用完',
     'agentChat.usageLimit.unknown': '{{provider}} 的额度已用完',
     'agentChat.usageLimit.guardStopped': '{{provider}} 的每周额度即将用完，Caxri 已停止这一回合',
@@ -11,7 +12,7 @@ export const agentChatUsageLimit: TranslatedNamespace<typeof source> = {
         '{{provider}} 的 5 小时额度即将用完，Caxri 已停止这一回合',
     'agentChat.usageLimit.continueWithModel': '用 {{model}} 继续',
     'agentChat.usageLimit.continueWithModelTooltip':
-        '把此对话切换到额度仍有剩余的 {{model}}，并继续这一回合',
+        '把此对话切换到另一配额组的 {{model}}，并继续这一回合',
     'agentChat.usageLimit.continueWithModelFailed': '无法切换模型',
     'agentChat.usageLimit.continueIn': '在 {{provider}} 中继续',
     'agentChat.usageLimit.continueElsewhere': '在其他 Agent 中继续',
@@ -44,9 +45,9 @@ export const agentChatUsageLimit: TranslatedNamespace<typeof source> = {
     'agentChat.usageLimit.unavailable.unsupported': '不支持对话',
     'agentChat.usageLimit.unavailable.usageLimited': '每周额度即将用完',
     'agentChat.usageLimit.unavailable.usageLimitedUntil': '每周额度即将用完，{{reset}}',
-    'agentChat.message.sendBlockedUsageGuard': '每周额度即将用完，请在下方交接',
+    'agentChat.message.sendBlockedUsageGuard': '每周额度即将用完，请在用量提示中交接',
     'agentChat.queue.pausedUsageGuard': '队列已暂停 · 每周额度即将用完',
-    'agentChat.message.sendBlockedSessionGuard': '5 小时额度即将用完，请在下方继续',
+    'agentChat.message.sendBlockedSessionGuard': '5 小时额度即将用完，请在用量提示中继续',
     'agentChat.queue.pausedSessionGuard': '队列已暂停 · 5 小时额度即将用完',
     'agentChat.creditsNotice.credits': '{{provider}} 每周额度已用 {{percent}}%：新请求改用积分继续',
     'agentChat.creditsNotice.creditsLeft':
@@ -86,6 +87,8 @@ export const agentChatUsageLimit: TranslatedNamespace<typeof source> = {
     'agentChat.usageGuard.compactAndSwitchTooltip':
         '趁缓存仍有效，先用当前模型压缩这段对话，再改用 {{model}} 继续',
     'agentChat.usageGuard.compacting': '正在压缩…',
+    'agentChat.usageGuard.waitingToSwitch': '压缩完成后将切换到 {{model}}…',
+    'agentChat.usageGuard.switchingTo': '正在切换到 {{model}}…',
     'agentChat.usageGuard.compactAndSwitchFailed': '无法压缩并切换模型',
     'agentChat.usageGuard.sessionContinueAnywayTooltip':
         '在 5 小时额度重置前恢复 {{group}} 模型的请求，会用掉为压缩预留的额度',

@@ -264,7 +264,10 @@ export function AgentChatComposer({
     // Compaction runs as a turn on Claude and ACP, but cannot take steered input: keep Stop available while routing
     // composer input through the busy/queue path instead of "Steer into this turn".
     const hasActiveTurn = activeTurnId !== undefined;
-    const isTurnRunning = hasActiveTurn && activity?.kind !== 'compacting';
+    const isCompacting = activity?.kind === 'compacting';
+    const canStop = hasActiveTurn || isCompacting;
+    const canSteerTurn = hasActiveTurn && !isCompacting;
+    const isTurnRunning = canSteerTurn;
     const stash = useAgentChatDraftStash({
         attachments: images.attachments,
         clearAttachments: images.clearSent,
@@ -344,7 +347,8 @@ export function AgentChatComposer({
         setDraft,
     });
     const { sendAction } = edit;
-    const nextQueuedId = agentChatNextQueuedId(queue, isTurnRunning);
+    const isQueueBlocked = isCompacting || snapshot?.queuePauseReason === 'usageGuard';
+    const nextQueuedId = agentChatNextQueuedId(queue, isTurnRunning, isQueueBlocked);
     const { offeredSuggestion, placeholder } = agentChatComposerPrompt(
         { edit, goalMode, isTurnRunning, nextQueuedId, promptSuggestion, stash },
         t,
@@ -359,6 +363,7 @@ export function AgentChatComposer({
     };
     const { sendKeys, sendShortcut, sendTooltip } = agentChatSendLabels(sendAction, sendState, t);
     const composerKeys = useAgentChatComposerEnter({
+        canStop,
         cancelEdit: edit.cancel,
         clearAttachments: () => images.clearSent(images.attachments),
         hasPendingQueue: pendingQueue.length > 0,
@@ -486,7 +491,7 @@ export function AgentChatComposer({
                         sendShortcut={sendShortcut}
                         sendTooltip={sendTooltip}
                         recentSessions={sessionMenu.recentCandidates(RECENT_SESSION_LIMIT)}
-                        showsStop={hasActiveTurn && !hasContent}
+                        showsStop={canStop && !hasContent}
                         snapshot={snapshot}
                         terminalId={terminalId}
                     />

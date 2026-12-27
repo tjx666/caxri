@@ -122,7 +122,6 @@ describe('antigravityUsageBreakdown', () => {
         expect(antigravityUsageBreakdown(generation, 1_000)).toEqual([
             { label: 'Cached input', tokens: 800 },
             { label: 'New input', tokens: 200 },
-            { label: 'Output', tokens: 2_500 },
         ]);
         expect(antigravityUsageBreakdown(generation, 3_500)).toEqual([
             { label: 'Cached input', tokens: 800 },

@@ -160,8 +160,13 @@ export const AgentChatTaskDetailBody = ({
     const command = isCommandShown
         ? undefined
         : (task.command ?? (isAgentChatTaskTitleCommand(task) ? task.title : undefined));
+    const exitLabel =
+        task.exitCode !== undefined && task.exitCode !== 0
+            ? t('chat.work.exitCode', { code: task.exitCode })
+            : undefined;
     const facts = [
         task.kind === 'agent' ? agentChatTaskIdentity(task) : undefined,
+        exitLabel,
         agentChatTaskUsageSummary(task, t),
     ].filter(Boolean);
     return (
@@ -204,7 +209,7 @@ export const AgentChatTaskDetailBody = ({
                 />
             ) : (
                 <>
-                    {row.summary ? (
+                    {row.summary && row.summary !== exitLabel ? (
                         <Text selectable style={[styles.summary, { color: theme.text }]}>
                             {row.summary}
                         </Text>

@@ -51,6 +51,10 @@ interface Options {
      */
     isUsageGuarded(terminalId: string): boolean;
     /**
+     * Which guard window (`session` or `weekly`) holds the Chat when a wait is skipped, recorded on the skipped state.
+     */
+    usageGuardWindow?(terminalId: string): 'session' | 'weekly' | undefined;
+    /**
      * A Chat's wait began, changed, or ended, so Clients re-read its Terminal (the Session row shows the wait).
      */
     onChange?(terminalId: string): void;
@@ -159,6 +163,8 @@ export class ChatUsageLimitWaits {
     ): AgentChatAutoContinue {
         return planUsageLimitWait({
             attempt,
+            guardWindow:
+                source === 'usageLimit' ? this.options.usageGuardWindow?.(terminalId) : undefined,
             isUsageGuarded: source === 'usageLimit' && this.options.isUsageGuarded(terminalId),
             now: this.now(),
             random: this.options.random,
@@ -290,7 +296,12 @@ export class ChatUsageLimitWaits {
                 continue;
             }
             if (this.options.isUsageGuarded(terminalId)) {
-                this.update(record, { status: 'skipped', reason: 'usageGuard' });
+                const guardWindow = this.options.usageGuardWindow?.(terminalId);
+                this.update(record, {
+                    status: 'skipped',
+                    reason: 'usageGuard',
+                    ...(guardWindow && { guardWindow }),
+                });
                 this.log(record, 'skipped', { reason: 'usageGuard' });
                 continue;
             }

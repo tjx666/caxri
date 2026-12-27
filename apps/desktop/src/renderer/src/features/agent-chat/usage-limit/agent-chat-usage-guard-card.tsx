@@ -1,6 +1,11 @@
 import { useId, useState } from 'react';
 
-import type { AgentChatHandoff, AgentChatUsageGuard } from '@caxri/protocol';
+import type {
+    AgentChatActivity,
+    AgentChatHandoff,
+    AgentChatModelSwitchState,
+    AgentChatUsageGuard,
+} from '@caxri/protocol';
 import { agentChatUsageGuardOffer, agentProviderCatalog } from '@caxri/protocol';
 import { ChevronRight, FileText, Gauge } from 'lucide-react';
 
@@ -121,10 +126,14 @@ function switchModelVia(
  * hand-off.
  */
 export function AgentChatUsageGuardCard({
+    activityKind,
     guard,
+    modelSwitch,
     terminalId,
 }: {
+    activityKind?: AgentChatActivity['kind'];
     guard: AgentChatUsageGuard;
+    modelSwitch?: AgentChatModelSwitchState;
     terminalId: string;
 }) {
     const { t } = useTranslation();
@@ -146,8 +155,9 @@ export function AgentChatUsageGuardCard({
         setClaiming(true);
         void generateAgentChatHandoff(terminalId).finally(() => setClaiming(false));
     };
+    const isModelSwitching = modelSwitch !== undefined;
     const continueAnyway = (): void => {
-        if (isBypassing) return;
+        if (isBypassing || isModelSwitching) return;
         setBypassing(true);
         void bypassAgentChatUsageGuard(terminalId).finally(() => setBypassing(false));
     };
@@ -209,6 +219,8 @@ export function AgentChatUsageGuardCard({
             <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1.5 pl-5.5">
                 {via && guard.switchModel && (
                     <AgentChatContinueWithModel
+                        hideCompactingLabel={activityKind === 'compacting'}
+                        modelSwitch={modelSwitch}
                         switchModel={guard.switchModel}
                         terminalId={terminalId}
                         via={via}
@@ -247,7 +259,7 @@ export function AgentChatUsageGuardCard({
                 />
                 <Tooltip content={copy.continueAnywayTooltip}>
                     <Button
-                        aria-disabled={isBypassing || undefined}
+                        aria-disabled={isBypassing || isModelSwitching || undefined}
                         className="min-h-6 gap-1.5 px-2 text-[12px]"
                         data-agent-chat-usage-guard-bypass=""
                         size="sm"

@@ -310,6 +310,7 @@ export function applyAgentChatOperation(
             if (state.operation === null) next.operationStartedAt = undefined;
             if (state.operationStartedAt !== undefined)
                 next.operationStartedAt = state.operationStartedAt ?? undefined;
+            if (state.modelSwitch !== undefined) next.modelSwitch = state.modelSwitch ?? undefined;
             if (state.tasks !== undefined) next.tasks = state.tasks;
             if (state.queue !== undefined) next.queue = state.queue;
             if (state.queueLength !== undefined) next.queueLength = state.queueLength;
@@ -339,6 +340,7 @@ export function applyAgentChatOperation(
                 'turnUsage',
                 'operation',
                 'operationStartedAt',
+                'modelSwitch',
                 'queuePauseReason',
                 'usageGuard',
                 'idleCompactionHold',

@@ -237,12 +237,13 @@ const AgentChatBody = ({
     );
     const usageBlockedReason = agentChatUsageActionBlockedReason({ canSend, isConnected }, t);
     const guardWindow = snapshot?.usageGuard?.window;
+    const modelSwitch = snapshot?.modelSwitch;
     const usageScope = useMemo(
         () =>
             terminalId === undefined
                 ? undefined
-                : { blockedReason: usageBlockedReason, guardWindow, terminalId },
-        [guardWindow, terminalId, usageBlockedReason],
+                : { blockedReason: usageBlockedReason, guardWindow, modelSwitch, terminalId },
+        [guardWindow, modelSwitch, terminalId, usageBlockedReason],
     );
     if (entries.length > 0)
         return (
@@ -472,6 +473,7 @@ export const AgentChatView = ({
                     <AgentChatUsageGuardCard
                         blockedReason={usageBlockedReason}
                         guard={snapshot.usageGuard}
+                        modelSwitch={snapshot.modelSwitch}
                         provider={provider}
                         terminalId={snapshot.terminalId}
                         theme={theme}

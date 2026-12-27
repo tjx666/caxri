@@ -211,6 +211,8 @@ export const chat = {
     'chat.usageGuard.compactAndSwitchHint':
         'Compacts this conversation on the current model while its cache is warm, then continues on {{model}}.',
     'chat.usageGuard.compacting': 'Compacting…',
+    'chat.usageGuard.waitingToSwitch': 'Waiting to switch to {{model}}…',
+    'chat.usageGuard.switchingTo': 'Switching to {{model}}…',
     'chat.usageGuard.compactAndSwitchFailed': "Couldn't compact and switch models",
     'chat.usageGuard.sessionContinueAnywayHint':
         'Resumes requests on {{group}} models until the 5-hour limit resets. This spends the allowance reserved for compacting.',
@@ -220,7 +222,8 @@ export const chat = {
         '{{provider}} is close to its 5-hour limit, so Caxri stopped this turn',
     'chat.usageLimit.continueWithModel': 'Continue with {{model}}',
     'chat.usageLimit.continueWithModelHint':
-        'Switches this Chat to {{model}}, whose limit still has room, and continues the turn.',
+        'Switches this Chat to {{model}} (another quota group) and continues the turn.',
+    'chat.usageLimit.switchedTo': 'Switched to {{model}}',
     'chat.usageLimit.continueWithModelFailed': "Couldn't switch models",
     'chat.usageLimit.auto.sessionGuard':
         "Won't continue automatically while 5-hour usage is at the guard",
@@ -242,6 +245,7 @@ export const chat = {
         "Won't continue automatically while weekly usage is at the guard",
     'chat.usageLimit.auto.waiting': 'Continues automatically at {{time}} (in {{duration}})',
     'chat.usageLimit.session': '{{provider}} used up its 5-hour limit',
+    'chat.usageLimit.sessionGroup': '{{group}} models used up their 5-hour limit',
     'chat.usageLimit.unknown': '{{provider}} used up its usage limit',
     'chat.usageLimit.weekly': '{{provider}} used up its weekly limit',
     'chat.edit.cancel': 'Cancel edit',
@@ -370,8 +374,10 @@ export const chat = {
     'chat.permission.triggerLabel': 'Permissions: {{label}}',
     'chat.permission.triggerLabelPlan': 'Permissions: {{label}}, plan mode on',
     'chat.plan.completed': 'Completed',
+    'chat.plan.failed': 'Failed',
     'chat.plan.inProgress': 'In progress',
     'chat.plan.pending': 'Pending',
+    'chat.plan.skipped': 'Skipped',
     'chat.plan.progress': 'Plan: {{completed}} of {{total}} steps done',
     'chat.plan.progressCurrent':
         'Plan: {{completed}} of {{total}} steps done. Current step: {{current}}',

@@ -2,7 +2,7 @@
 import { use } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import type { AgentChatItem } from '@caxri/protocol';
+import type { AgentChatItem, AgentChatModelSwitchState } from '@caxri/protocol';
 import {
     agentChatCommandReportMarkdown,
     agentChatNoticeHeading,
@@ -41,7 +41,11 @@ const UsageLimitActions = ({
     usageLimit,
 }: {
     provider: string;
-    scope: { blockedReason: string | undefined; terminalId: string };
+    scope: {
+        blockedReason: string | undefined;
+        modelSwitch?: AgentChatModelSwitchState;
+        terminalId: string;
+    };
     theme: MobileTheme;
     turnId: string | undefined;
     usageLimit: NonNullable<Notice['usageLimit']>;
@@ -51,8 +55,9 @@ const UsageLimitActions = ({
         <AgentChatUsageButtons
             blockedReason={scope.blockedReason}
             buttons={agentChatUsageLimitButtons(usageLimit, turnId)}
+            modelSwitch={scope.modelSwitch}
             onPress={(button) => {
-                void run(button.action, turnId, button.model);
+                void run(button.action, turnId, button.model, button.params?.model);
             }}
             pending={pending}
             provider={provider}

@@ -411,7 +411,7 @@ describe('agentChatPlanProgress', () => {
                     { step: 'Test', status: 'inProgress' },
                 ],
             }),
-        ).toEqual({ completed: 1, total: 3, current: 'Test' });
+        ).toEqual({ completed: 1, failed: 0, skipped: 0, total: 3, current: 'Test' });
     });
 
     it('falls back to the first pending step, then to none once done', () => {
@@ -425,7 +425,27 @@ describe('agentChatPlanProgress', () => {
         ).toBe('Edit');
         expect(agentChatPlanProgress({ steps: [{ step: 'Read', status: 'completed' }] })).toEqual({
             completed: 1,
+            failed: 0,
+            skipped: 0,
             total: 1,
+            current: undefined,
+        });
+    });
+
+    it('counts failed and skipped steps without folding them into completed', () => {
+        expect(
+            agentChatPlanProgress({
+                steps: [
+                    { step: 'Audit', status: 'completed' },
+                    { step: 'Optional', status: 'skipped' },
+                    { step: 'Verify', status: 'failed' },
+                ],
+            }),
+        ).toEqual({
+            completed: 1,
+            failed: 1,
+            skipped: 1,
+            total: 3,
             current: undefined,
         });
     });

@@ -45,7 +45,10 @@ export function AgentChatComposerNotices({
     onCompact: (() => void) | undefined;
     onContinueInNewChat: () => void;
     snapshot:
-        | Pick<AgentChatSnapshot, 'idleCompactionHold' | 'items' | 'usage' | 'usageGuard'>
+        | Pick<
+              AgentChatSnapshot,
+              'idleCompactionHold' | 'items' | 'modelSwitch' | 'usage' | 'usageGuard'
+          >
         | undefined;
     terminalId: string;
 }) {
@@ -61,7 +64,14 @@ export function AgentChatComposerNotices({
                 turnId={activeTurnId}
             />
             <AgentChatEditBar edit={edit} />
-            {guard && <AgentChatUsageGuardCard guard={guard} terminalId={terminalId} />}
+            {guard && (
+                <AgentChatUsageGuardCard
+                    activityKind={activity?.kind}
+                    guard={guard}
+                    modelSwitch={snapshot.modelSwitch}
+                    terminalId={terminalId}
+                />
+            )}
             <AgentChatContextAlerts
                 idleCompactionHold={snapshot?.idleCompactionHold}
                 isContinuing={isContinuing}

@@ -98,6 +98,11 @@ export function AgentChatTaskEntry({
                 {title}
             </span>
             <span className="ml-auto flex shrink-0 items-center gap-2">
+                {task.exitCode !== undefined && task.exitCode !== 0 && (
+                    <span className="text-[11px] text-danger tabular-nums">
+                        {t('agentChat.workGroup.exitShort', { code: task.exitCode })}
+                    </span>
+                )}
                 {task.workflow && (
                     <AgentChatWorkflowProgress
                         isRunning={task.status === 'running'}

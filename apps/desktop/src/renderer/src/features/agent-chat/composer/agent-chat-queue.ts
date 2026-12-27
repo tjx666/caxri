@@ -60,7 +60,9 @@ export function agentChatQueueEntries(
 export function agentChatNextQueuedId(
     queue: readonly AgentChatQueuedMessage[] | undefined,
     isTurnRunning: boolean,
+    isBlocked = false,
 ): string | undefined {
+    if (isBlocked) return undefined;
     const head = queue?.at(0);
     return head && agentChatQueueEntry(head, isTurnRunning).canSendNow ? head.id : undefined;
 }
@@ -162,7 +164,7 @@ export function agentChatQueueCardLabels(
 export interface AgentChatQueueHeader {
     tone: 'failed' | 'paused';
     text: string;
-    resumeLabel: string;
+    resumeLabel?: string;
 }
 
 export function agentChatQueueHeader(
@@ -200,7 +202,6 @@ export function agentChatQueueHeader(
                         ? 'agentChat.queue.pausedSessionGuard'
                         : 'agentChat.queue.pausedUsageGuard',
                 ),
-                resumeLabel: t('agentChat.queue.resume'),
             };
         }
         case 'stopped':
