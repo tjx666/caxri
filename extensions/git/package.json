@@ -1,6 +1,6 @@
 {
     "name": "caxri.git",
-    "version": "0.0.223",
+    "version": "0.0.224",
     "private": true,
     "type": "module",
     "main": "./dist/extension.js",
@@ -14,7 +14,7 @@
         "caxri": "workspace:*"
     },
     "engines": {
-        "caxri": "^0.0.223"
+        "caxri": "^0.0.224"
     },
     "caxri": {
         "capabilities": [
