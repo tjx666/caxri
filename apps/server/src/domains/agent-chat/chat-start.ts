@@ -116,6 +116,7 @@ async function startChat(
             delegation.launchSettings(terminalId) ?? options.launchSettings(provider, terminal),
             shouldKeepAgentAutonomy,
         );
+        const prepareStartedAt = performance.now();
         const prepared = await prepareChatLaunch(
             options,
             provider,
@@ -138,6 +139,7 @@ async function startChat(
             });
             return;
         }
+        const prepareMs = Math.round(performance.now() - prepareStartedAt);
         const environment = options.browserOpenEnvironment
             ? options.browserOpenEnvironment(terminal, endpointEnvironment)
             : endpointEnvironment;
@@ -207,6 +209,7 @@ async function startChat(
                 }),
                 ...logCallbacks,
                 onTurnFinished: (status, durationMs, turnId) => {
+                    states.snapshotCache.flush(terminalId, state.projection.snapshot);
                     logCallbacks.onTurnFinished(status, durationMs, turnId);
                     void recordChatTurnMetrics(
                         {
@@ -225,12 +228,15 @@ async function startChat(
         );
         session = created;
         state.session = created;
+        const driverStartStartedAt = performance.now();
         const mode = await runWithObservationContext(runContext, () => created.start());
         if (!isCurrent()) {
             await session.close();
             return;
         }
+        const driverStartMs = Math.round(performance.now() - driverStartStartedAt);
         // Before ready, so the first turn after a restart, suspension, or crash already runs on the Chat's own choice.
+        const restoreChoiceStartedAt = performance.now();
         await restoreChatChoice(
             host,
             terminalId,
@@ -244,7 +250,10 @@ async function startChat(
             await session.close();
             return;
         }
+        const restoreChoiceMs = Math.round(performance.now() - restoreChoiceStartedAt);
+        const activateEndpointStartedAt = performance.now();
         await endpoint.activate(terminalId);
+        const activateEndpointMs = Math.round(performance.now() - activateEndpointStartedAt);
         states.setStatus(terminalId, 'ready');
         states.writeProcessState(terminalId, 'running');
         states.publish(terminalId);
@@ -253,7 +262,19 @@ async function startChat(
         // Keeps the trace of the request that started it, and names the Agent Run its later records carry.
         logger.write('info', logEventCatalog.agentChat.processStarted, {
             context: { agentRunId: launchId },
-            fields: { terminalId, outcome: 'ready', mode, durationMs: Date.now() - startedAt },
+            fields: {
+                terminalId,
+                provider,
+                outcome: 'ready',
+                mode,
+                durationMs: Date.now() - startedAt,
+                hydratedFromCache: state.hydratedFromCache === true,
+                prepareMs,
+                driverStartMs,
+                restoreChoiceMs,
+                activateEndpointMs,
+                ...created.startTimings,
+            },
         });
         options.onReady?.(terminalId);
     } catch (error) {

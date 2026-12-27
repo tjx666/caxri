@@ -405,3 +405,103 @@ describe('Server discovery', () => {
         });
     });
 });
+
+describe('ServerClient prevalidatedMethods', () => {
+    it('skips Zod result parsing only for configured methods', async () => {
+        const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+        await new Promise<void>((resolve, reject) => {
+            server.once('listening', resolve);
+            server.once('error', reject);
+        });
+        const address = server.address();
+        if (!address || typeof address === 'string') throw new TypeError('Expected a TCP listener');
+        const manifest = {
+            endpoint: {
+                protocol: 'ws' as const,
+                host: '127.0.0.1' as const,
+                port: address.port,
+                path: '/control' as const,
+            },
+            manifestVersion: 2 as const,
+            operatorToken: 'a'.repeat(64),
+            pid: process.pid,
+            processIdentity: 'b'.repeat(32),
+            profileId: 'profile-1',
+            protocolVersion: 2 as const,
+            startedAt: 1,
+            version: '1.0.0',
+        };
+        server.on('connection', (socket) => {
+            socket.on('message', (data) => {
+                if (!Buffer.isBuffer(data)) return;
+                const message = JSON.parse(data.toString('utf8')) as {
+                    type: string;
+                    request?: { id: string; method: string };
+                };
+                if (message.type === 'hello') {
+                    socket.send(
+                        JSON.stringify({
+                            type: 'welcome',
+                            profileId: manifest.profileId,
+                            processIdentity: manifest.processIdentity,
+                            protocolVersion: 2,
+                            principal: { kind: 'desktop', id: 'desktop-1', generation: 1 },
+                            capabilities: ['desktop'],
+                            commands: [],
+                            features: [],
+                            desktopLease: {
+                                desktopId: 'desktop-1',
+                                generation: 1,
+                                expiresAt: Date.now() + 60_000,
+                            },
+                        }),
+                    );
+                    return;
+                }
+                if (message.type === 'command' && message.request) {
+                    socket.send(
+                        JSON.stringify({
+                            type: 'reply',
+                            reply: {
+                                protocolVersion: 2,
+                                id: message.request.id,
+                                ok: true,
+                                result: { rawPassthrough: message.request.method },
+                            },
+                        }),
+                    );
+                }
+            });
+        });
+
+        let client: ServerClient | undefined;
+        try {
+            client = await ServerClient.connect(
+                manifest,
+                2_000,
+                {
+                    kind: 'desktop',
+                    desktopId: 'desktop-1',
+                    credential: {
+                        credentialVersion: 1,
+                        profileId: manifest.profileId,
+                        processIdentity: manifest.processIdentity,
+                        desktopToken: 'c'.repeat(64),
+                    },
+                    handleCommand: () => Promise.resolve(null),
+                },
+                { prevalidatedMethods: new Set(['app.bootstrap']) },
+            );
+
+            await expect(client.request('app.bootstrap')).resolves.toEqual({
+                rawPassthrough: 'app.bootstrap',
+            });
+            // Non-prevalidated methods still reject invalid payloads and close the transport.
+            await expect(client.request('app.health')).rejects.toThrow();
+        } finally {
+            client?.close();
+            for (const socket of server.clients) socket.terminate();
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+    });
+});

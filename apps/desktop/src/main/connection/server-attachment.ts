@@ -7,6 +7,7 @@ import type {
 } from '@caxri/client/supervise';
 import { connectDesktopToServer, connectDesktopWithCredential } from '@caxri/client/supervise';
 import type {
+    CaxriMethod,
     DesktopOperation,
     DesktopTargetPayload,
     MethodResult,
@@ -146,12 +147,24 @@ export function waitForServerExit(supervisor: DesktopServerSupervisor, pid: numb
  * Opens the Desktop client. Without `discoverDesktop` this reads the local profile's discovery files; otherwise it uses
  * the documents that hook returns.
  */
+/**
+ * Server Core builds `app.bootstrap` from already-validated models and skips re-parsing it in `with-request-origin`.
+ * Desktop Main skips the duplicate Zod pass on the trusted local Server connection too (never on remote SSH hosts).
+ */
+const LOCAL_PREVALIDATED_METHODS: ReadonlySet<CaxriMethod> = new Set(['app.bootstrap']);
+
 async function connectClient(
     options: DesktopServerConnectionOptions,
     handleCommand: Parameters<typeof connectDesktopToServer>[2],
 ): Promise<ServerClient> {
     if (!options.discoverDesktop)
-        return connectDesktopToServer(options.userDataPath, options.desktopId, handleCommand);
+        return connectDesktopToServer(
+            options.userDataPath,
+            options.desktopId,
+            handleCommand,
+            undefined,
+            { prevalidatedMethods: LOCAL_PREVALIDATED_METHODS },
+        );
     const { credential, manifest } = await options.discoverDesktop();
     return connectDesktopWithCredential(manifest, credential, options.desktopId, handleCommand);
 }

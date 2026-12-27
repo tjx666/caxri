@@ -3,13 +3,19 @@ import type {
     AgentChatSnapshot,
     AgentChatTaskPatch,
     AgentChatTaskSnapshot,
+    PaneNode,
 } from '@caxri/protocol';
 import { emptyAgentChatSnapshot, emptyAgentChatTaskSnapshot } from '@caxri/protocol';
 import { QueryClient } from '@tanstack/react-query';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { caxri } from '../../../lib/caxri';
 import { caxriQueryKey } from '../../../queries/client';
-import { createAgentChatPatchCache, createAgentChatTaskPatchCache } from '../agent-chat-client';
+import {
+    createAgentChatPatchCache,
+    createAgentChatTaskPatchCache,
+    prefetchSessionAgentChats,
+} from '../agent-chat-client';
 
 const queryKey = caxriQueryKey('agentChat.read', { terminalId: 'chat' });
 
@@ -176,5 +182,153 @@ describe('createAgentChatTaskPatchCache', () => {
         cache.apply(output(9, 'gap'));
         expect(queryClient.getQueryState(taskQueryKey)?.isInvalidated).toBe(true);
         cache.dispose();
+    });
+});
+
+function terminalPane(
+    paneId: string,
+    terminalIds: readonly string[],
+    activeTerminalId: string,
+): PaneNode {
+    const tabs = terminalIds.map((terminalId) => ({
+        id: `tab-${terminalId}`,
+        resource: { kind: 'terminal' as const, terminalId },
+    }));
+    return {
+        type: 'pane',
+        id: paneId,
+        tabs,
+        activeTabId: `tab-${activeTerminalId}`,
+    };
+}
+
+describe('prefetchSessionAgentChats', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('prefetches the visible layout Chat tab with staleTime Infinity', async () => {
+        const request = vi.spyOn(caxri, 'request').mockResolvedValue(snapshotAt(1));
+        const query = vi.spyOn(queryClient, 'query');
+        prefetchSessionAgentChats(
+            {
+                sessionStates: [
+                    {
+                        sessionId: 'session-1',
+                        paneLayout: {
+                            activePaneId: 'pane-1',
+                            root: terminalPane('pane-1', ['chat-1', 'chat-hidden'], 'chat-1'),
+                        },
+                    },
+                ],
+                terminals: [
+                    { id: 'chat-1', surface: 'chat' },
+                    { id: 'chat-hidden', surface: 'chat' },
+                ],
+            },
+            'session-1',
+            queryClient,
+        );
+        expect(query).toHaveBeenCalledTimes(1);
+        expect(query).toHaveBeenCalledWith(
+            expect.objectContaining({
+                queryKey: caxriQueryKey('agentChat.read', { terminalId: 'chat-1' }),
+                staleTime: Infinity,
+            }),
+        );
+        await query.mock.results[0]?.value;
+        expect(request).toHaveBeenCalledWith('agentChat.read', { terminalId: 'chat-1' });
+    });
+
+    it('falls back to primaryAgentTerminalId when layout is absent', () => {
+        vi.spyOn(caxri, 'request').mockResolvedValue(snapshotAt(1));
+        const query = vi.spyOn(queryClient, 'query');
+        prefetchSessionAgentChats(
+            {
+                sessions: [{ id: 'session-1', primaryAgentTerminalId: 'chat-primary' }],
+                terminals: [{ id: 'chat-primary', surface: 'chat' }],
+            },
+            'session-1',
+            queryClient,
+        );
+        expect(query).toHaveBeenCalledTimes(1);
+        expect(query.mock.calls[0]?.[0].queryKey).toEqual(
+            caxriQueryKey('agentChat.read', { terminalId: 'chat-primary' }),
+        );
+    });
+
+    it('skips already-cached Chat snapshots', () => {
+        const request = vi.spyOn(caxri, 'request').mockResolvedValue(snapshotAt(1));
+        const query = vi.spyOn(queryClient, 'query');
+        queryClient.setQueryData(
+            caxriQueryKey('agentChat.read', { terminalId: 'chat-1' }),
+            snapshotAt(3),
+        );
+        prefetchSessionAgentChats(
+            {
+                sessions: [{ id: 'session-1', primaryAgentTerminalId: 'chat-1' }],
+                terminals: [{ id: 'chat-1', surface: 'chat' }],
+            },
+            'session-1',
+            queryClient,
+        );
+        expect(query).not.toHaveBeenCalled();
+        expect(request).not.toHaveBeenCalled();
+    });
+
+    it('skips PTY terminals and inactive hidden Chat tabs', () => {
+        vi.spyOn(caxri, 'request').mockResolvedValue(snapshotAt(1));
+        const query = vi.spyOn(queryClient, 'query');
+        prefetchSessionAgentChats(
+            {
+                sessionStates: [
+                    {
+                        sessionId: 'session-1',
+                        paneLayout: {
+                            activePaneId: 'pane-1',
+                            root: terminalPane('pane-1', ['pty-1', 'chat-hidden'], 'pty-1'),
+                        },
+                    },
+                ],
+                terminals: [{ id: 'pty-1' }, { id: 'chat-hidden', surface: 'chat' }],
+            },
+            'session-1',
+            queryClient,
+        );
+        expect(query).not.toHaveBeenCalled();
+    });
+
+    it('prefetches both visible Chats in a split pane', () => {
+        vi.spyOn(caxri, 'request').mockResolvedValue(snapshotAt(1));
+        const query = vi.spyOn(queryClient, 'query');
+        prefetchSessionAgentChats(
+            {
+                sessionStates: [
+                    {
+                        sessionId: 'session-1',
+                        paneLayout: {
+                            activePaneId: 'pane-1',
+                            root: {
+                                type: 'split',
+                                id: 'split-1',
+                                direction: 'horizontal',
+                                ratio: 0.5,
+                                first: terminalPane('pane-1', ['chat-a'], 'chat-a'),
+                                second: terminalPane('pane-2', ['chat-b'], 'chat-b'),
+                            },
+                        },
+                    },
+                ],
+                terminals: [
+                    { id: 'chat-a', surface: 'chat' },
+                    { id: 'chat-b', surface: 'chat' },
+                ],
+            },
+            'session-1',
+            queryClient,
+        );
+        expect(query).toHaveBeenCalledTimes(2);
+        expect(query.mock.calls.map((call) => call[0].queryKey)).toEqual([
+            caxriQueryKey('agentChat.read', { terminalId: 'chat-a' }),
+            caxriQueryKey('agentChat.read', { terminalId: 'chat-b' }),
+        ]);
     });
 });

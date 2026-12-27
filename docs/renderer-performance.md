@@ -73,12 +73,13 @@ with the runner (Primary Sidebar `1.8–9.2 ms`), and two runs failed the local 
 render counts (#3455). Each hosted ceiling is about 1.75 times the observed maximum, so it only
 catches a catastrophe; the render-count budgets stay the same on every runner.
 
-The benchmark also requires one `session.select`, one `app.bootstrap`, each request below `100 ms`,
-an end-to-end duration below `500 ms`, no frame interval at or above `100 ms`, a focused and
-uninterrupted profiling window, bounded sample storage, and a matching structured-log record. The
-refresh-rate estimate, interval percentiles, missed-frame estimate, Long Animation Frames, and Event
-Timing remain diagnostic because display refresh rate and runner load make them too noisy for tighter
-CI budgets.
+The benchmark also requires one `session.select`, zero `app.bootstrap` requests (selecting a Session
+now broadcasts a targeted `state.changed` selection event instead of triggering a full Workbench
+snapshot read), each issued request below `100 ms`, an end-to-end duration below `500 ms`, no frame
+interval at or above `100 ms`, a focused and uninterrupted profiling window, bounded sample storage,
+and a matching structured-log record. The refresh-rate estimate, interval percentiles, missed-frame
+estimate, Long Animation Frames, and Event Timing remain diagnostic because display refresh rate and
+runner load make them too noisy for tighter CI budgets.
 
 The trusted macOS E2E job runs this command after the ordinary production-build suites. It rebuilds
 only for this final profiling scenario, uploads the JSON receipt for seven days, and exposes the step
@@ -109,8 +110,10 @@ clicks back to that Chat are then measured from each state a Session can be in, 
   its conversation; selecting the newer Sessions again evicts it before every switch;
 - `uncached`: after a Renderer reload nothing is cached, and the switch reads the conversation from
   Server Core;
-- `cold`: Server Core was killed and replaced before the reload, so the read also starts the
-  provider and resumes its thread (`docs/agent-chat.md` "Lazy start"); three switches
+- `cold`: Server Core was killed and replaced before the reload, and `thread/resume` is delayed by
+  1,500 ms (`resume-delay-ms` in the fake Codex state directory), so the read must hydrate the
+  persisted tail snapshot (`agent_chat_snapshots`) before the provider finishes resuming
+  (`docs/agent-chat.md` "Lazy start"); three switches
   (`CAXRI_AGENT_CHAT_SWITCH_BENCHMARK_COLD_ITERATIONS`, at most three), because Desktop replaces a
   killed Server Core only three times before 30 seconds of stable uptime reset its restart budget.
 
@@ -138,16 +141,19 @@ conversation appears and the composer takes focus, no painted frame shows the Se
 placeholder turns nor real ones, and for thirty frames after the turns appear every frame shows the
 end of the conversation. A kept-alive Chat draws its turns in the first frame, with no placeholder,
 no `scroll` event, and no read. A cached Chat draws without a placeholder or a read. An uncached one
-reads exactly once, and a cold one at least once. Each surface's median renders and duration stay
+reads exactly once, and a cold one reads at least once and must render persisted turns with no
+placeholder, no blank frame, and no `Starting Codex` composer-strip row while `thread/resume` is
+delayed by 1,500 ms. Each surface's median renders and duration stay
 within the budget in `e2e/agent-chat-switch.performance.e2e.ts`; the kept-alive Workbench budget is
 the one that catches a switch back rendering the transcript again. The median `readableMs` must stay
-within 100 ms for `keptAlive` and one second for `cold` (issue #2215); those ceilings only catch a
-switch that became unusably slow, and the statistical gate is the baseline below. Other times and
-frame gaps stay diagnostic.
+within 100 ms for `keptAlive` and 450 ms for `cold` (issue #2215, tightened with tail snapshot
+hydration); those ceilings only catch a switch that became unusably slow, and the statistical gate
+is the baseline below. Other times and frame gaps stay diagnostic.
 
 The budgets above were calibrated on a fast local machine. When `CAXRI_E2E_RUNNER_KIND` is
 `github-hosted` (the `e2e-perf` job and the sample collector set it), the spec swaps in hosted
-ceilings for the React durations, the cold readable ceiling (1,650 ms), and the cached frame gap and
+ceilings for the React durations, the cold readable ceiling (900 ms, still well below the 1,500 ms
+`thread/resume` delay), and the cached frame gap and
 Long Animation Frame (130 ms each), and one hosted render count (cold primary sidebar, 5). Each is about 1.5 times the
 largest per-receipt `p50` among 44 `macos-15` receipts (see `HOSTED_REACT_BUDGET_OVERRIDES` in
 `e2e/support/agent-chat-switch-budgets.ts`), so they guard against a catastrophe only; local runs keep the tight budgets.

@@ -201,6 +201,7 @@ export async function rewindChat(
         );
         host.options.database.rebindAgentSession(terminalId, provider, resumePoint.agentSessionId);
     }
+    chatStateStore(host.options.database).snapshots.remove(terminalId);
     try {
         await host.restart(terminalId);
         if (version)

@@ -429,6 +429,7 @@ export function subscribeRuntimeQueryInvalidation(queryClient: QueryClient): () 
             return;
         }
         if (event.event === 'state.changed') {
+            if (event.payload.kind === 'selection') return;
             void queryClient.invalidateQueries({ queryKey: BOT_STATUS_QUERY_KEY });
             if (event.payload.kind === 'full') invalidateAgentTranscriptQuery(queryClient);
             else {

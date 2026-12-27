@@ -18,6 +18,7 @@ import {
     firstSelectableProject,
     selectFallbackAfterDeletion,
 } from './session-policy';
+import { listRetiredWorkSummarySessionIds } from './visibility/retired-sessions';
 
 /**
  * Hides a top-level Project together with the worktree Projects registered on its behalf, keeping every row they own.
@@ -174,7 +175,6 @@ export function listWorkSummaryRows(database: CaxriDatabaseConnection): {
     const visible = rows
         .map(mapSession)
         .filter((session) => !excludedProjectIds.has(session.projectId));
-    const visibleIds = visible.map(({ id }) => id);
     const creatorIds = [
         ...new Set(visible.flatMap(({ createdBySessionId }) => createdBySessionId ?? [])),
     ];
@@ -190,6 +190,10 @@ export function listWorkSummaryRows(database: CaxriDatabaseConnection): {
         for (const { id, projectId } of archived)
             if (!excludedProjectIds.has(projectId)) archivedSessionIds.add(id);
     }
+    const retiredIds = listRetiredWorkSummarySessionIds(visible, archivedSessionIds);
+    const activeVisible =
+        retiredIds.size === 0 ? visible : visible.filter((session) => !retiredIds.has(session.id));
+    const visibleIds = activeVisible.map(({ id }) => id);
     const terminalRows: Array<typeof terminals.$inferSelect> = [];
     for (let start = 0; start < visibleIds.length; start += ID_CHUNK) {
         const chunk = visibleIds.slice(start, start + ID_CHUNK);
@@ -203,7 +207,7 @@ export function listWorkSummaryRows(database: CaxriDatabaseConnection): {
     }
     return {
         archivedSessionIds,
-        sessions: visible,
+        sessions: activeVisible,
         // Binary order matches SQLite's default collation in `TerminalsModel.list`.
         terminals: terminalRows
             .toSorted(

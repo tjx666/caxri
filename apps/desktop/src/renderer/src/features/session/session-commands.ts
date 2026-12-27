@@ -16,6 +16,7 @@ import {
     beginPendingSessionTitle,
     settlePendingSessionTitle,
 } from '../../stores/workbench-session-titles';
+import { prefetchSessionAgentChats } from '../agent-chat/agent-chat-client';
 import { cachedHumanControlledSessionIds } from '../delegation/delegation-feed-cache';
 import { recordSessionSwitchLatency } from '../performance-monitor/collector';
 import {
@@ -95,6 +96,7 @@ async function didSendSelection(sessionId: string, releaseDispatch: () => void):
     const finishPerformanceRequest = beginRendererPerformanceRequest('session.select');
     const switchTiming = beginSessionSwitchTiming();
     noteSessionSelection(sessionId);
+    prefetchSessionAgentChats(getBootstrap(), sessionId);
     const selected = await tryCommand(translate('session.errors.selectFailed'), async () => {
         try {
             return await caxri.request('session.select', { sessionId });

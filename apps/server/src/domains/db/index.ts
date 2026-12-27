@@ -1,6 +1,7 @@
 export { caxriBotIdentity, type CaxriBotRowReader, caxriBotTerminal } from './bot-rows';
 export { restrictSqliteDirectory, restrictSqliteFiles } from './connection';
 export { CaxriDatabaseConnection } from './database-connection';
+export type { StoredAgentChatSnapshot } from './models/agent-chat/snapshots';
 export { AgentChatStateModel } from './models/agent-chat-state';
 export type { StoredAgentDelegation } from './models/agent-delegations';
 export { isActiveDelegationStatus } from './models/agent-delegations';
@@ -43,3 +44,4 @@ export { SessionViewsModel } from './models/session-views';
 export { CaxriDatabase } from './repository';
 export type { DelegationHandBackTrigger, DelegationNoticeKind } from './schema';
 export { shutdownOutcome, type ShutdownReason } from './session-policy';
+export { classifySessionsForBootstrap } from './visibility/retired-sessions';

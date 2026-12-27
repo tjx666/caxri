@@ -173,6 +173,7 @@ export function createMenuBarMode(options: MenuBarModeOptions): MenuBarMode {
         observe: (event) => {
             if (!tray) return;
             if (event.event === 'settings.changed') void recheckSetting();
+            if (event.event === 'state.changed' && event.payload.kind === 'selection') return;
             if (REDRAW_EVENTS.has(event.event)) scheduleRedraw();
         },
         quitting: () => {

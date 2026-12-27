@@ -2,6 +2,8 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import Database from 'better-sqlite3';
+
 import { fakeCodexChatAgentMode, openAgentChat } from './support/agent-chat-fixture.ts';
 import type { Locator, Page } from './support/fixtures.ts';
 import { expect, test } from './support/fixtures.ts';
@@ -185,11 +187,12 @@ test('switching Sessions keeps each Chat where the user left it and never shows 
 
 /**
  * After a restart the Chat's Codex is not running, so switching to it resumes the thread, and Codex replays the history
- * only once it answers `thread/resume`. Until then the transcript draws placeholder turns, not a blank pane under the
- * "Starting Codex" status line.
+ * only once it answers `thread/resume`. With a persisted tail snapshot (`agent_chat_snapshots`), real turns paint at
+ * once without placeholder turns; when the snapshot row is absent, placeholder turns still cover the wait instead of
+ * leaving a blank transcript.
  */
 // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured fixture argument.
-test('a Chat whose Codex is still resuming shows placeholder turns, not a blank transcript', async ({}, testInfo) => {
+test('a Chat whose Codex is still resuming hydrates persisted turns immediately and falls back to placeholders without a cache', async ({}, testInfo) => {
     const created = await mkdtemp(join(tmpdir(), 'caxri-session-chat-resume-'));
     const directory = await realpath(created);
     const userData = join(directory, 'user-data');
@@ -220,13 +223,38 @@ test('a Chat whose Codex is still resuming shows placeholder turns, not a blank 
             'data-workbench-session-id',
             shellSessionId,
         );
-        const frames = await sampleSwitchFrames(relaunched, chatSessionId);
+        const cachedFrames = await sampleSwitchFrames(relaunched, chatSessionId);
+        const cachedShown = cachedFrames.filter((frame) => frame.isShown);
+        expect(cachedShown.filter((frame) => !frame.hasPlaceholder && frame.turns === 0)).toEqual(
+            [],
+        );
+        expect(cachedShown.filter((frame) => frame.hasPlaceholder)).toHaveLength(0);
+        expect(cachedShown.at(-1)?.turns).toBeGreaterThan(0);
+        await relaunched.screenshot({ path: testInfo.outputPath('chat-resumed-cached.png') });
+        // Leave the Chat before closing so the next launch starts on the shell Session and measures switching in.
+        await switchTo(relaunched, shellSessionId);
+        await closeAppQuietly(running.app);
+
+        const database = new Database(join(userData, 'caxri.db'));
+        try {
+            database.exec('DELETE FROM agent_chat_snapshots');
+        } finally {
+            database.close();
+        }
+        running = await launchCaxri({ agentMode, userDataDir: userData, testRootPath: root });
+        const uncached = running.page;
+        await expect(sessionCard(uncached, chatSessionId)).toBeVisible();
+        await expect(uncached.locator(VISIBLE_SESSION)).toHaveAttribute(
+            'data-workbench-session-id',
+            shellSessionId,
+        );
+        const frames = await sampleSwitchFrames(uncached, chatSessionId);
         const shown = frames.filter((frame) => frame.isShown);
         expect(shown.filter((frame) => !frame.hasPlaceholder && frame.turns === 0)).toEqual([]);
         expect(shown.filter((frame) => frame.hasPlaceholder).length).toBeGreaterThan(10);
         expect(shown.at(-1)?.hasPlaceholder).toBe(false);
         expect(shown.at(-1)?.turns).toBeGreaterThan(0);
-        await relaunched.screenshot({ path: testInfo.outputPath('chat-resumed.png') });
+        await uncached.screenshot({ path: testInfo.outputPath('chat-resumed.png') });
     } finally {
         await closeAppQuietly(running.app);
         await rm(directory, { recursive: true, force: true });

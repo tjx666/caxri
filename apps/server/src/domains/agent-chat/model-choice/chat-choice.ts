@@ -133,14 +133,7 @@ export async function restoreChatChoice(
 ): Promise<void> {
     const { logger } = options;
     options.defaults?.observeModels(provider, state.projection.snapshot.models);
-    // The Chat's own choice is layered over the default, as over a config file the provider read itself.
-    if (appliesDefaultAtStart.has(provider))
-        await applyStartDefault(options, terminalId, provider, session, state, launchChoice);
-    const { snapshot } = state.projection;
     const stored = chatStateStore(options.database).choice(terminalId);
-    if (!hasChatChoice(stored)) return;
-    states.apply(terminalId, [{ op: 'state', state: { customChoice: true } }]);
-    if (!session.configure) return;
     const log = (outcome: string, keys: string, dropped: string) =>
         logger.write(
             outcome === 'failed' ? 'warn' : 'info',
@@ -149,6 +142,71 @@ export async function restoreChatChoice(
                 fields: { terminalId, provider, trigger: 'start', outcome, keys, dropped },
             },
         );
+    // The Chat's own choice is layered over the default, as over a config file the provider read itself. For
+    // providers that ignore their config file at start, merge both into one `configure` call so startup pays one
+    // round trip instead of two.
+    if (appliesDefaultAtStart.has(provider)) {
+        if (!hasChatChoice(stored)) {
+            await applyStartDefault(options, terminalId, provider, session, state, launchChoice);
+            return;
+        }
+        states.apply(terminalId, [{ op: 'state', state: { customChoice: true } }]);
+        if (!session.configure) return;
+        const { snapshot } = state.projection;
+        const restorable = restorableChatChoice(snapshot, stored);
+        if (!restorable) {
+            log('deferred', '', '');
+            await applyStartDefault(options, terminalId, provider, session, state, launchChoice);
+            return;
+        }
+        const droppedSet = new Set(restorable.dropped);
+        const dropped = restorable.dropped
+            .toSorted((left, right) => left.localeCompare(right))
+            .join(',');
+        let defaults: AgentChatDefaultChoice = {};
+        try {
+            defaults = startDefaultChoice(
+                await resolveStartDefaults(options, provider, launchChoice),
+                launchChoice,
+            );
+        } catch {
+            // Keep applying the Chat's own choice even when reading the global default file fails.
+        }
+        const hasValidStoredModel = stored.model !== undefined && !droppedSet.has('model');
+        const hasValidStoredEffort = stored.effort !== undefined && !droppedSet.has('effort');
+        const merged: AgentChatDefaultChoice = {
+            model: hasValidStoredModel ? stored.model : defaults.model,
+            effort: hasValidStoredEffort
+                ? stored.effort
+                : hasValidStoredModel && defaults.model !== stored.model
+                  ? undefined
+                  : defaults.effort,
+            ultracode:
+                stored.ultracode !== undefined && !droppedSet.has('ultracode')
+                    ? stored.ultracode
+                    : defaults.ultracode,
+            fast:
+                stored.fast !== undefined && !droppedSet.has('fast') ? stored.fast : defaults.fast,
+        };
+        const mergedRequest = defaultChatChoiceRequest(snapshot, merged);
+        const keys = choiceKeys(mergedRequest);
+        if (!hasChatChoice(mergedRequest)) {
+            log('unchanged', '', dropped);
+            return;
+        }
+        try {
+            await session.configure(resolveAgentChatModelChange(snapshot, mergedRequest));
+            log('applied', keys, dropped);
+        } catch {
+            log('failed', keys, dropped);
+            await applyStartDefault(options, terminalId, provider, session, state, launchChoice);
+        }
+        return;
+    }
+    const { snapshot } = state.projection;
+    if (!hasChatChoice(stored)) return;
+    states.apply(terminalId, [{ op: 'state', state: { customChoice: true } }]);
+    if (!session.configure) return;
     const restorable = restorableChatChoice(snapshot, stored);
     if (!restorable) {
         log('deferred', '', '');

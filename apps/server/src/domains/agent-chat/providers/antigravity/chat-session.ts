@@ -108,6 +108,12 @@ class AntigravityChatSession extends AcpChatSession {
     private openedHasModels = false;
 
     /**
+     * Current session mode reported by the most recent `session/new` or `session/load`, used to skip redundant
+     * `session/set_mode` RPCs when the conversation is already in the desired mode.
+     */
+    private openedModeId: string | undefined;
+
+    /**
      * Per-model thinking levels parsed from `session/new` or `session/load`'s `models.availableModels`, so models that
      * support different effort sets keep their own levels regardless of which model is currently active.
      */
@@ -289,11 +295,17 @@ class AntigravityChatSession extends AcpChatSession {
                 'Antigravity did not load any models; check your network connection and sign-in status, then retry.',
             );
         }
-        await this.setMode({
+        const targetPermission: AgentChatPermission = {
             ...(this.launchedPermission && { permissionMode: this.launchedPermission }),
             planMode: this.launchedPlanMode,
-        });
+        };
+        const setModeStartedAt = performance.now();
+        if (this.openedModeId !== antigravityMode(targetPermission))
+            await this.setMode(targetPermission);
+        this.recordStartTiming('setModeMs', performance.now() - setModeStartedAt);
+        const commandsStartedAt = performance.now();
         const commands = await this.openingCommands.wait(ANTIGRAVITY_OPENING_COMMANDS_WAIT_MS);
+        this.recordStartTiming('openingCommandsMs', performance.now() - commandsStartedAt);
         if (!this.isOpen) return;
         if (
             commands !== undefined &&
@@ -332,6 +344,7 @@ class AntigravityChatSession extends AcpChatSession {
     }
 
     protected override onOpening(): void {
+        this.openedModeId = undefined;
         this.openingCommands.reset();
         this.contextUsage.reset();
     }
@@ -373,6 +386,8 @@ class AntigravityChatSession extends AcpChatSession {
         const config = antigravityConfigState(configOptions, this.modelEfforts);
         const models = antigravityModels(configOptions, this.modelEfforts);
         this.openedHasModels = Boolean(config.model) || models.length > 0;
+        const modes = isRecord(opened) && isRecord(opened.modes) ? opened.modes : undefined;
+        this.openedModeId = stringField(modes?.currentModeId);
         const usage = this.contextUsage.resolveOpeningUsage(this.updates.endedWithCompaction);
         return {
             ...config,

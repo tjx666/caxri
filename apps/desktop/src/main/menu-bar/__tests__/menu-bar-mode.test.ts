@@ -48,7 +48,19 @@ function setup(overrides: Partial<MenuBarModeOptions> = {}) {
     };
 }
 
-const stateChanged = { event: 'state.changed' } as ServerEvent;
+const stateChanged = {
+    event: 'state.changed',
+    payload: { kind: 'full', reason: 'session.create' },
+} as ServerEvent;
+const selectionStateChanged = {
+    event: 'state.changed',
+    payload: {
+        kind: 'selection',
+        sessionId: 'session-1',
+        projectId: 'project-1',
+        lastVisitedAt: 1,
+    },
+} as ServerEvent;
 const settingsChanged = { event: 'settings.changed' } as ServerEvent;
 
 describe('createMenuBarMode', () => {
@@ -97,6 +109,15 @@ describe('createMenuBarMode', () => {
         for (let index = 0; index < 5; index += 1) harness.mode.observe(stateChanged);
         await vi.advanceTimersByTimeAsync(MENU_BAR_REFRESH_MS);
         expect(harness.options.readSnapshot).toHaveBeenCalledTimes(1);
+    });
+
+    it('skips redraws for selection-only state changes', async () => {
+        const harness = setup();
+        await harness.mode.windowClosed();
+        vi.mocked(harness.options.readSnapshot).mockClear();
+        harness.mode.observe(selectionStateChanged);
+        await vi.advanceTimersByTimeAsync(MENU_BAR_REFRESH_MS);
+        expect(harness.options.readSnapshot).not.toHaveBeenCalled();
     });
 
     it('leaves with the reason the user came back for', async () => {

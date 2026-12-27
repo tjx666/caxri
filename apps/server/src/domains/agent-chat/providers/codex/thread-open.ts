@@ -1,8 +1,9 @@
 import { isRecord, stringField } from '../../chat-items';
-import type { ChatProcessEnd } from '../../chat-provider';
+import type { AgentChatSessionHost, ChatProcessEnd } from '../../chat-provider';
 import { AgentChatStartError } from '../../chat-provider';
-import type { JsonRpcConnection } from '../../json-rpc-connection';
-import { JsonRpcRequestError } from '../../json-rpc-connection';
+import type { JsonRpcServerRequest } from '../../json-rpc-connection';
+import { JsonRpcConnection, JsonRpcRequestError } from '../../json-rpc-connection';
+import type { StartTimings } from '../start-timings';
 import type { CodexThreadSettings } from './chat-types';
 
 /**
@@ -72,7 +73,7 @@ export async function readCodexThreadTurns(
  * `initialize` and `initialized`. `spawnFailure` reports how the process ended if it never started, which explains a
  * failed handshake better than the handshake error does.
  */
-export async function initializeCodexConnection(
+async function initializeCodexConnection(
     connection: JsonRpcConnection,
     clientVersion: string,
     spawnFailure: () => ChatProcessEnd | undefined,
@@ -274,4 +275,59 @@ export async function openCodexThread(
         throw new AgentChatStartError('handshake_failed', 'Codex did not return a conversation');
     }
     return { outcome: 'started', threadId: startedId, ...reportedModel(result) };
+}
+
+/**
+ * Spawns Codex `app-server`, records its connection through `onConnection`, runs the `initialize` handshake, and
+ * resumes or starts the thread while recording phase timings.
+ */
+export async function connectAndOpenCodexThread(options: {
+    host: Pick<
+        AgentChatSessionHost,
+        | 'clientVersion'
+        | 'cwd'
+        | 'environment'
+        | 'executable'
+        | 'instructions'
+        | 'processGroups'
+        | 'spawnProcess'
+    >;
+    settings: CodexThreadSettings;
+    threadId: string | undefined;
+    timings: StartTimings;
+    onConnection: (connection: JsonRpcConnection) => void;
+    onNotification: (method: string, parameters: Json) => void;
+    onServerRequest: (connection: JsonRpcConnection, request: JsonRpcServerRequest) => void;
+    onEnd: (end: ChatProcessEnd) => void;
+}): Promise<CodexThreadOpening> {
+    let spawnFailure: ChatProcessEnd | undefined;
+    const connection = new JsonRpcConnection({
+        label: 'Codex app-server',
+        executable: options.host.executable,
+        args: [...options.settings.rootArgs, 'app-server', '--listen', 'stdio://'],
+        cwd: options.host.cwd,
+        environment: options.host.environment,
+        spawnProcess: options.host.spawnProcess,
+        processGroups: options.host.processGroups,
+        handlers: {
+            onNotification: options.onNotification,
+            onServerRequest: (request) => options.onServerRequest(connection, request),
+            onEnd: (end) => {
+                if (end.reason === 'spawnFailed') spawnFailure = end;
+                options.onEnd(end);
+            },
+        },
+    });
+    options.onConnection(connection);
+    await options.timings.measure('initializeMs', () =>
+        initializeCodexConnection(connection, options.host.clientVersion, () => spawnFailure),
+    );
+    return options.timings.measure('openThreadMs', () =>
+        openCodexThread(connection, {
+            cwd: options.host.cwd,
+            settings: options.settings,
+            instructions: options.host.instructions,
+            ...(options.threadId && { threadId: options.threadId }),
+        }),
+    );
 }

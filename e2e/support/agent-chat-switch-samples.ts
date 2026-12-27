@@ -41,6 +41,10 @@ export interface ChatSwitchSample {
      */
     blankFrames: number;
     /**
+     * Whether a composer-strip row announcing `Starting Codex` appeared while the Chat opened.
+     */
+    sawStartingRow: boolean;
+    /**
      * Longest gap between two sampled frames, the main-thread block the user sees as the switch freezing.
      */
     maxFrameGapMs: number;

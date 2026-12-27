@@ -232,7 +232,7 @@ test('profiling build gates one representative Session switch', async () => {
         expect(receipt.truncated).toBe(false);
         expect(receipt.requests.sessionSelect.count).toBe(1);
         expect(receipt.requests.sessionSelect.maxDurationMs).toBeLessThan(100);
-        expect(receipt.requests.appBootstrap.count).toBe(1);
+        expect(receipt.requests.appBootstrap.count).toBe(0);
         expect(receipt.requests.appBootstrap.maxDurationMs).toBeLessThan(100);
         for (const [surface, budget] of Object.entries(rendererSurfaceBudgets)) {
             const summary = receipt.react.surfaces[surface as RendererPerformanceSurface];

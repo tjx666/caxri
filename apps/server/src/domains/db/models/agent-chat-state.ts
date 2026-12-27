@@ -6,6 +6,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 
 import * as schema from '../schema';
 import { terminals } from '../schema';
+import { AgentChatSnapshotsModel } from './agent-chat/snapshots';
 import { AgentChatAnsweredNoticesModel } from './agent-chat-answered-notices';
 import { AgentChatProcessGroupsModel } from './agent-chat-process-groups';
 import { AgentChatSubagentsModel } from './agent-chat-subagents';
@@ -22,6 +23,7 @@ export class AgentChatStateModel {
     private readonly database;
     readonly answeredNotices: AgentChatAnsweredNoticesModel;
     readonly processGroups: AgentChatProcessGroupsModel;
+    readonly snapshots: AgentChatSnapshotsModel;
     readonly subagents: AgentChatSubagentsModel;
     readonly versions: AgentChatVersionsModel;
     readonly htmlRenders: AgentChatHtmlRendersModel;
@@ -30,6 +32,7 @@ export class AgentChatStateModel {
         this.database = drizzle(connection, { schema });
         this.answeredNotices = new AgentChatAnsweredNoticesModel(this.database);
         this.processGroups = new AgentChatProcessGroupsModel(this.database);
+        this.snapshots = new AgentChatSnapshotsModel(this.database);
         this.subagents = new AgentChatSubagentsModel(this.database);
         this.versions = new AgentChatVersionsModel(this.database);
         this.htmlRenders = new AgentChatHtmlRendersModel(this.database);

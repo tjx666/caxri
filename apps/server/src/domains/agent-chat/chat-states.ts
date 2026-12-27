@@ -3,12 +3,10 @@ import type {
     AgentChatPatchOperation,
     AgentChatRequest,
     AgentChatSnapshot,
-    AgentProvider,
     ProcessState,
     ServerEvent,
-    TerminalRecord,
 } from '@caxri/protocol';
-import { agentProviderCatalog, CaxriError, isChatTerminal } from '@caxri/protocol';
+import { CaxriError, isChatTerminal } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 import { logEventCatalog } from '@caxri/system';
 
@@ -17,7 +15,6 @@ import type { UsageGuardPath } from '../usage';
 import { delegatedTaskDetails } from './chat-delegated-task';
 import { requireChatTerminal } from './chat-launch';
 import { ChatProjection } from './chat-projection';
-import type { AgentChatProviderSession } from './chat-provider';
 import { ChatSubagentSummaries } from './chat-subagent-summaries';
 import { bindProjectionUsageLimitWaits } from './continuation/attach-continuations';
 import type { ChatNetworkRetries } from './continuation/chat-network-retries';
@@ -28,77 +25,14 @@ import { forgetParsedTranscript } from './history/read';
 import { bindProjectionHtmlRenders } from './html-renders/stamp';
 import { ChatOnePasswordRequests } from './one-password/one-password-requests';
 import { ChatFollowUpQueue } from './queue/follow-up-queue';
+import { ChatSnapshotPersister, shouldPersistSnapshot } from './snapshot-cache/cache';
 import { bindProjectionAnsweredNotices } from './stamps/answered-notices';
 import { deliveredNoticeOf } from './stamps/delegation-notices';
+import type { ChatState, ChatStateDelivery, ChatStopper, ChatTerminal } from './states/types';
 import { ChatBackgroundTaskCounts } from './tasks/background-task-counts';
 import { forgetTaskRevisions } from './tasks/projections';
 
-export type ChatTerminal = TerminalRecord & { provider: AgentProvider };
-
-/**
- * Who asked a running turn to stop, as its fold label names it.
- */
-export type ChatStopper = NonNullable<AgentChatSnapshot['turns'][number]['stoppedBy']>;
-
-/**
- * Why a Chat state is being torn down: `closed` (close, delete, archive, surface switch, shutdown), `detached` (handed
- * to another client, recorded on the Terminal until `session.resume`), or `replaced` (restart).
- */
-type ChatRetirement = 'closed' | 'detached' | 'replaced';
-
-export interface ChatState {
-    projection: ChatProjection;
-    session?: AgentChatProviderSession;
-    launchId?: string;
-    /**
-     * Settles after the last accepted send. Serializes sends so two quick messages cannot both start a turn.
-     */
-    sendQueue: Promise<unknown>;
-    followUps: ChatFollowUpQueue;
-    /**
-     * Set synchronously when a teardown begins, before it awaits the provider. The admission fence refuses a retiring
-     * state, so input queued behind the teardown, or a start racing it, can never spawn a provider for a Chat that is
-     * going away. Reports from the session being stopped are deliberately not fenced by it: its final operations and
-     * lifecycle events (an interrupted turn, resolved attention) must still land.
-     */
-    retiring?: ChatRetirement;
-    /**
-     * Set while idle suspension stops the provider, so its requested exit records `suspended` (restored on selection)
-     * instead of `stopped`, whenever the exit lands. The next start clears it.
-     */
-    suspending?: boolean;
-    /**
-     * When a read started this Chat's provider, cleared by any input, so a provider that only exists because someone
-     * looked at the Chat can be reclaimed (`CHAT_OBSERVATION_LEASE_MS`). Survives a reclaim, so the next read-started
-     * provider of the same unused Chat is reclaimed too.
-     */
-    readLeaseAt?: number;
-    /**
-     * Set by the first input admitted to the send chain (a message, command, or configuration change) and never
-     * cleared, so `AgentChatService.isUntouched` can tell a new Chat nobody used from one whose input is still in
-     * flight before any row reaches the projection.
-     */
-    receivedInput?: boolean;
-    /**
-     * Side questions (`/btw` and the continuation handoff) the provider is answering now. They bypass the send chain
-     * and leave the projection untouched, so suspension reads this count to avoid stopping the provider mid-answer.
-     */
-    sideQuestions?: number;
-    /**
-     * The Client request that started the running turn (`null` when no request did), taken by its
-     * `agent_chat.turn_finished` record. Every provider start clears it.
-     */
-    turnStartRequestId?: string | null;
-}
-
-/**
- * Input delivery for a Chat's serialized send chain, given the state it was admitted under so it never re-resolves (and
- * so implicitly recreates) the Terminal's state after a teardown.
- */
-export type ChatStateDelivery = (
-    session: AgentChatProviderSession,
-    state: ChatState,
-) => Promise<void>;
+export type { ChatState, ChatStateDelivery, ChatStopper, ChatTerminal };
 
 interface ChatStatesOptions {
     database: CaxriDatabase;
@@ -118,22 +52,6 @@ interface ChatStatesOptions {
      */
     usageLimitWaits?: ChatUsageLimitWaits;
     networkRetries?: ChatNetworkRetries;
-}
-
-/**
- * The Chat's open provider session, or an `UNAVAILABLE` error carrying the recorded start failure when it is not
- * running.
- */
-export function requireOpenChatSession(
-    state: ChatState,
-    provider: AgentProvider,
-): AgentChatProviderSession {
-    if (state.session?.isOpen) return state.session;
-    throw new CaxriError(
-        'UNAVAILABLE',
-        state.projection.snapshot.failure?.detail ??
-            `${agentProviderCatalog[provider].displayName} Chat is not running`,
-    );
 }
 
 /**
@@ -171,6 +89,11 @@ export class ChatStates {
      */
     readonly onePasswordRequests: ChatOnePasswordRequests;
 
+    /**
+     * Debounced cold-open tail snapshot persistence (`agent_chat_snapshots`).
+     */
+    readonly snapshotCache: ChatSnapshotPersister;
+
     constructor(private readonly options: ChatStatesOptions) {
         this.subagents = new ChatSubagentSummaries(options.database, (terminalId) =>
             this.publish(terminalId),
@@ -181,6 +104,7 @@ export class ChatStates {
         this.onePasswordRequests = new ChatOnePasswordRequests((terminalId) =>
             this.publish(terminalId),
         );
+        this.snapshotCache = new ChatSnapshotPersister(options.database);
         this.reconcileSubagentsOnStart();
     }
 
@@ -233,6 +157,10 @@ export class ChatStates {
         return this.states.values();
     }
 
+    entries(): MapIterator<[string, ChatState]> {
+        return this.states.entries();
+    }
+
     terminalIds(): MapIterator<string> {
         return this.states.keys();
     }
@@ -255,12 +183,22 @@ export class ChatStates {
                     this.subagents.record(terminalId, tasks);
                     this.backgroundTasks.record(terminalId, tasks);
                 },
-                onApplied: (operations, snapshot) =>
+                onApplied: (operations, snapshot) => {
                     this.onePasswordRequests.observe(
                         terminalId,
                         operations,
                         snapshot.activeTurnId !== undefined,
-                    ),
+                    );
+                    if (
+                        !snapshot.activeTurnId &&
+                        snapshot.items.length > 0 &&
+                        shouldPersistSnapshot(operations)
+                    )
+                        this.snapshotCache.schedule(
+                            terminalId,
+                            () => this.states.get(terminalId)?.projection.snapshot,
+                        );
+                },
                 delegatedTask: (delegationId, redirect) =>
                     delegatedTaskDetails(this.options.database, delegationId, redirect),
                 delegationNotice: deliveredNoticeOf(this.options.database, terminalId),
@@ -320,6 +258,11 @@ export class ChatStates {
                 enqueue: (deliver) => this.options.enqueue(terminalId, state, deliver),
             }),
         };
+        const cached = this.snapshotCache.load(terminalId);
+        if (cached) {
+            state.projection.hydrateFromCache(cached);
+            state.hydratedFromCache = true;
+        }
         this.states.set(terminalId, state);
         const usageGuard = this.options.usage?.view(terminalId);
         if (usageGuard) state.projection.apply([{ op: 'state', state: { usageGuard } }]);
@@ -356,6 +299,7 @@ export class ChatStates {
      * a surface switch keeps the row and may open this Chat again, and its Clients still hold the old revision.
      */
     forget(terminalId: string, isClosed = false, options?: { dropRevisionFloor?: boolean }): void {
+        this.snapshotCache.cancel(terminalId);
         const state = this.states.get(terminalId);
         if (state) {
             this.revisionFloors.set(terminalId, state.projection.retire());
@@ -370,8 +314,10 @@ export class ChatStates {
             forgetTaskRevisions(this.taskRevisionFloors, terminalId);
             // A closed Chat never pages its history again; its parsed transcript would otherwise sit out the TTL.
             forgetParsedTranscript(terminalId);
-            if (options?.dropRevisionFloor || !this.options.database.getTerminal(terminalId))
+            if (options?.dropRevisionFloor || !this.options.database.getTerminal(terminalId)) {
+                this.snapshotCache.delete(terminalId);
                 this.revisionFloors.delete(terminalId);
+            }
         }
     }
 
@@ -379,6 +325,7 @@ export class ChatStates {
      * Server Core shutdown: retires every projection at once.
      */
     clear(): void {
+        this.snapshotCache.cancelAll();
         this.options.networkRetries?.close();
         for (const state of this.states.values()) state.projection.retire();
         this.states.clear();
@@ -583,3 +530,5 @@ export class ChatStates {
         return count;
     }
 }
+
+export { requireOpenChatSession } from './states/types';

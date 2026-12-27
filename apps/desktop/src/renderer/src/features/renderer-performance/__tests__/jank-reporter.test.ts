@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
     bundleFileName,
+    CHAT_LOAD_THRESHOLD_MS,
     JANK_THRESHOLD_MS,
     RendererJankReporter,
     toSlowFrame,
@@ -288,5 +289,83 @@ describe('Renderer jank reporter', () => {
                 false,
             ).topScript?.invokerType,
         ).toBe('unknown');
+    });
+
+    it('reports slow Agent Chat loads and skeleton flashes, ignoring fast cached opens', () => {
+        const { reporter, reports, timers, fire, advance } = createReporter();
+
+        reporter.recordChatLoad({
+            startedAt: 9_000,
+            readAt: 9_010,
+            renderedAt: 9_000 + CHAT_LOAD_THRESHOLD_MS - 1,
+            skeletonMs: 0,
+            provider: 'antigravity',
+            hydrated: true,
+        });
+        expect(timers).toEqual([]);
+        expect(reports).toEqual([]);
+
+        reporter.recordChatLoad({
+            startedAt: 9_500,
+            readAt: 9_560,
+            renderedAt: 9_620,
+            skeletonMs: 60,
+            provider: 'Codex/bad',
+            hydrated: false,
+        });
+        reporter.recordChatLoad({
+            startedAt: 9_000,
+            readAt: 9_050,
+            renderedAt: 9_400,
+            skeletonMs: 0,
+            provider: 'claude',
+            hydrated: true,
+        });
+        advance(100);
+        fire();
+
+        expect(reports).toHaveLength(1);
+        expect(reports[0]?.chatLoads).toEqual([
+            {
+                totalMs: 120,
+                readMs: 60,
+                skeletonMs: 60,
+                provider: 'unknown',
+                hydrated: false,
+                endedAgoMs: 480,
+            },
+            {
+                totalMs: 400,
+                readMs: 50,
+                skeletonMs: 0,
+                provider: 'claude',
+                hydrated: true,
+                endedAgoMs: 700,
+            },
+        ]);
+        expect(reports[0]?.omittedChatLoadCount).toBe(0);
+        expect(() => rendererDiagnosticSchema.parse(reports[0])).not.toThrow();
+    });
+
+    it('keeps the slowest Agent Chat loads in a burst and counts omitted ones', () => {
+        const { reporter, reports, fire } = createReporter();
+
+        for (const totalMs of [300, 320, 340, 360, 380, 950, 260]) {
+            reporter.recordChatLoad({
+                startedAt: 5_000,
+                readAt: 5_020,
+                renderedAt: 5_000 + totalMs,
+                skeletonMs: 0,
+                provider: 'codex',
+                hydrated: true,
+            });
+        }
+        fire();
+
+        const totals = reports[0]?.chatLoads
+            ?.map((load) => load.totalMs)
+            .toSorted((left, right) => left - right);
+        expect(totals).toEqual([320, 340, 360, 380, 950]);
+        expect(reports[0]?.omittedChatLoadCount).toBe(2);
     });
 });

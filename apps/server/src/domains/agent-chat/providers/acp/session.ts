@@ -10,7 +10,7 @@ import type {
 } from '@caxri/protocol';
 import { CaxriError } from '@caxri/protocol';
 
-import { isRecord, slashCommandPrompt } from '../../chat-items';
+import { slashCommandPrompt } from '../../chat-items';
 import { chatPermissionState } from '../../chat-permissions';
 import type {
     AgentChatProviderSession,
@@ -24,14 +24,14 @@ import type {
     ChatTaskHistory,
 } from '../../chat-provider';
 import type { JsonRpcConnection, JsonRpcServerRequest } from '../../json-rpc-connection';
-import { JsonRpcRequestError } from '../../json-rpc-connection';
 import { queuedPromptUuid } from '../../queued-prompt-uuid';
+import { StartTimings } from '../start-timings';
 import type { AcpActiveTurn, AcpDialect } from './dialect';
 import type { AcpToolCall } from './items';
-import { trackPrompt } from './prompt-answers';
+import { sendAcpPrompt } from './prompt-answers';
 import { AcpRequestBroker } from './requests';
 import { AcpRunningTools } from './running-tools';
-import { createAcpConnection, openAcpConversation, readAcpNotification } from './session-open';
+import { connectAndOpenAcpSession, readAcpNotification } from './session-open';
 import { routeAcpMessage } from './steer';
 import type { AcpPromptBlock, AcpTurnDetails } from './turn-operations';
 import {
@@ -48,7 +48,7 @@ import {
     startedTurnEvent,
     userMessageItem,
 } from './turn-operations';
-import { acpDialectUpdates, AcpUpdates, stopReasonStatus } from './updates';
+import { acpDialectUpdates, AcpUpdates } from './updates';
 
 export const TURN_REQUEST_TIMEOUT_MS = 30_000;
 /**
@@ -76,6 +76,8 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
     private rejectedRequests = 0;
 
     private readonly runningTools: AcpRunningTools;
+
+    private readonly timings = new StartTimings();
 
     protected connection: JsonRpcConnection | undefined;
 
@@ -219,37 +221,27 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         for (const settle of turn.onFinished) settle();
     }
 
-    private async awaitPrompt(
+    private awaitPrompt(
         connection: JsonRpcConnection,
         turnId: string,
         prompt: number,
         blocks: AcpPromptBlock[],
     ): Promise<void> {
-        let result: unknown;
-        const meta = this.promptMeta?.(turnId);
-        const sent = trackPrompt(this.options, turnId, prompt, () => this.activeTurn);
-        try {
-            result = await connection.request('session/prompt', {
-                sessionId: this.sessionId,
-                prompt: blocks,
-                ...(meta && { _meta: meta }),
-            });
-        } catch (error) {
-            sent.answered(undefined, true);
-            // A stopped process already closed the turn through `onEnd`; a provider error fails it visibly.
-            if (!(error instanceof JsonRpcRequestError) || !sent.isCurrent()) return;
-            const usageLimit = this.dialect.usageLimitError?.(error.message);
-            this.finishTurn(turnId, 'failed', { error: error.message, usageLimit });
-            if (usageLimit) void this.onUsageLimit?.(turnId);
-            return;
-        }
-        const stopReason = isRecord(result) ? result.stopReason : undefined;
-        sent.answered(stopReason, false);
-        if (!sent.isCurrent()) return;
-        const status = stopReasonStatus(stopReason);
-        // A held end still belongs to this prompt only: a message steered in meanwhile carries the turn on.
-        this.runningTools.endTurn(status, (stopped) => {
-            if (sent.isCurrent()) this.finishTurn(turnId, stopped ?? status, { result });
+        return sendAcpPrompt({
+            connection,
+            host: this.options,
+            dialect: this.dialect,
+            sessionId: this.sessionId,
+            turnId,
+            prompt,
+            blocks,
+            meta: this.promptMeta?.(turnId),
+            activeTurn: () => this.activeTurn,
+            runningTools: this.runningTools,
+            finishTurn: (id, status, details) => this.finishTurn(id, status, details),
+            onUsageLimit: (id) => {
+                void this.onUsageLimit?.(id);
+            },
         });
     }
 
@@ -279,30 +271,28 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
 
     private async open(): Promise<'resumed' | 'started'> {
         const { args, permissionMode, planMode = false } = this.launchArguments();
-        let spawnFailure: ChatProcessEnd | undefined;
-        const connection = createAcpConnection(this.dialect, this.options, args, {
-            isCurrent: (source) => source === this.connection,
-            onNotification: (method, parameters) => this.onNotification(method, parameters),
-            onServerRequest: (source, request) => this.onServerRequest(source, request),
-            onSpawnFailure: (end) => {
-                spawnFailure = end;
-            },
-            onEnd: (end) => this.onEnd(end),
-        });
-        this.connection = connection;
-        this.onOpening?.();
-        const { outcome, sessionId, opened } = await openAcpConversation({
-            connection,
-            dialect: this.dialect,
-            host: this.options,
-            isSessionBound: this.isSessionBound,
-            sessionId: this.sessionId,
-            sessionParameters: () => this.sessionParameters(),
-            newSessionParameters: () => this.newSessionParameters(),
-            onInitialized: (initialized) => this.onInitialized?.(initialized),
-            spawnFailure: () => spawnFailure,
-            updates: this.updates,
-        });
+        const { outcome, sessionId, opened, initializeMs, openSessionMs } =
+            await connectAndOpenAcpSession({
+                dialect: this.dialect,
+                host: this.options,
+                arguments_: args,
+                isCurrent: (source) => source === this.connection,
+                onConnection: (connection) => {
+                    this.connection = connection;
+                },
+                onNotification: (method, parameters) => this.onNotification(method, parameters),
+                onServerRequest: (source, request) => this.onServerRequest(source, request),
+                onEnd: (end) => this.onEnd(end),
+                onOpening: () => this.onOpening?.(),
+                isSessionBound: this.isSessionBound,
+                sessionId: this.sessionId,
+                sessionParameters: () => this.sessionParameters(),
+                newSessionParameters: () => this.newSessionParameters(),
+                onInitialized: (initialized) => this.onInitialized?.(initialized),
+                updates: this.updates,
+            });
+        this.recordStartTiming('initializeMs', initializeMs);
+        this.recordStartTiming('openSessionMs', openSessionMs);
         this.sessionId = sessionId;
         const opening = {
             ...this.openingState(opened),
@@ -444,6 +434,10 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         options: ChatInputOptions | undefined,
     ): Promise<'steered' | 'turnEnded'>;
 
+    protected recordStartTiming(name: string, durationMs: number): void {
+        this.timings.record(name, durationMs);
+    }
+
     protected requireConnection(): JsonRpcConnection {
         if (!this.connection?.isOpen)
             throw new CaxriError('UNAVAILABLE', `${this.dialect.label} Chat is not running`);
@@ -509,7 +503,12 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         return this.connection?.isOpen ?? false;
     }
 
+    get startTimings(): Readonly<Record<string, number>> {
+        return this.timings.values;
+    }
+
     start(): Promise<'resumed' | 'started'> {
+        this.timings.reset();
         return this.open();
     }
 

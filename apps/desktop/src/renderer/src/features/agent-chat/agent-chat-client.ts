@@ -5,11 +5,15 @@ import type {
     AgentChatTaskSnapshot,
     RevisionConvergence,
     RevisionDecision,
+    SessionRecord,
+    SessionState,
+    TerminalRecord,
 } from '@caxri/protocol';
 import {
     applyAgentChatPatch,
     applyAgentChatTaskPatch,
     createRevisionConvergence,
+    listPanes,
 } from '@caxri/protocol';
 import type { QueryClient } from '@tanstack/react-query';
 
@@ -42,6 +46,60 @@ export async function readAgentChatSnapshot(terminalId: string): Promise<AgentCh
  */
 export function cachedAgentChatSnapshot(terminalId: string): AgentChatSnapshot | undefined {
     return queryClient.getQueryData<AgentChatSnapshot>(agentChatQueryKey(terminalId));
+}
+
+interface SessionChatPrefetchState {
+    sessions?: ReadonlyArray<Pick<SessionRecord, 'id' | 'primaryAgentTerminalId'>>;
+    sessionStates?: ReadonlyArray<Pick<SessionState, 'sessionId' | 'paneLayout'>>;
+    terminals?: ReadonlyArray<Pick<TerminalRecord, 'id' | 'surface'>>;
+}
+
+function visibleSessionChatTerminalIds(
+    bootstrap: SessionChatPrefetchState | undefined,
+    sessionId: string,
+): string[] {
+    if (!bootstrap) return [];
+    const sessionState = bootstrap.sessionStates?.find((state) => state.sessionId === sessionId);
+    const candidateIds = new Set<string>();
+    if (sessionState?.paneLayout) {
+        for (const pane of listPanes(sessionState.paneLayout)) {
+            const tab = pane.tabs.find(({ id }) => id === pane.activeTabId) ?? pane.tabs.at(0);
+            if (tab?.resource.kind === 'terminal') candidateIds.add(tab.resource.terminalId);
+        }
+    } else {
+        const primaryTerminalId = bootstrap.sessions?.find(
+            (session) => session.id === sessionId,
+        )?.primaryAgentTerminalId;
+        if (primaryTerminalId) candidateIds.add(primaryTerminalId);
+    }
+    if (candidateIds.size === 0) return [];
+    const terminals = bootstrap.terminals ?? [];
+    return [...candidateIds].filter((terminalId) =>
+        terminals.some((terminal) => terminal.id === terminalId && terminal.surface === 'chat'),
+    );
+}
+
+/**
+ * Starts `agentChat.read` for every visible Chat Terminal of a Session as soon as the user selects it, so the read runs
+ * in parallel with `session.select` and lands ahead of the pane mount instead of queueing behind mount queries.
+ */
+export function prefetchSessionAgentChats(
+    bootstrap: SessionChatPrefetchState | undefined,
+    sessionId: string,
+    client: Pick<QueryClient, 'getQueryData' | 'query'> = queryClient,
+): void {
+    for (const terminalId of visibleSessionChatTerminalIds(bootstrap, sessionId)) {
+        const queryKey = agentChatQueryKey(terminalId);
+        if (client.getQueryData<AgentChatSnapshot>(queryKey) !== undefined) continue;
+        // Swallow errors here: the pane's own `useCaxriQuery` surfaces failures when it mounts.
+        void client
+            .query({
+                queryKey,
+                queryFn: () => caxri.request('agentChat.read', { terminalId }),
+                staleTime: Infinity,
+            })
+            .catch(() => {});
+    }
 }
 
 function agentChatTaskQueryKey(terminalId: string, taskId: string) {

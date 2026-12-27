@@ -11,7 +11,7 @@ import {
     isSessionCommandConvergenceReason,
     resolveNextSessionCommandConvergence,
 } from './session-command-convergence';
-import { markEnvironmentChanged } from './workbench-environments';
+import { didApplyRemoteSelection, markEnvironmentChanged } from './workbench-environments';
 import { recordNotificationEvent } from './workbench-event-notifications';
 import { reportWorkbenchRootChange } from './workbench-root-notice';
 
@@ -82,6 +82,7 @@ export function reportNoticeEvent(event: NoticeEvent, bootstrap: BootstrapState 
  * (`lib/caxri.ts` drops them).
  */
 export function createEnvironmentEventHandler(workbench: {
+    applyComposed?: (next: BootstrapState) => void;
     bootstrap: () => BootstrapState | undefined;
     refresh: () => Promise<void>;
 }): (event: ServerEvent, environmentId: string) => void {
@@ -91,6 +92,24 @@ export function createEnvironmentEventHandler(workbench: {
             return;
         }
         if (event.event !== 'state.changed') return;
+        if (event.payload.kind === 'selection') {
+            const applied =
+                workbench.applyComposed !== undefined &&
+                didApplyRemoteSelection(
+                    environmentId,
+                    event.payload,
+                    workbench.bootstrap(),
+                    workbench.applyComposed,
+                );
+            const convergence = applied
+                ? Promise.resolve()
+                : (() => {
+                      markEnvironmentChanged(environmentId);
+                      return workbench.refresh();
+                  })();
+            resolveNextSessionCommandConvergence('session.select', convergence);
+            return;
+        }
         markEnvironmentChanged(environmentId);
         const refresh = workbench.refresh();
         if (

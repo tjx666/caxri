@@ -15,7 +15,7 @@ import { identifierSchema } from './identifiers.js';
 import { lowCostSandboxFailureReasonSchema } from './low-cost-generation.js';
 import { sessionStateSchema } from './session.js';
 import { terminalRecordSchema } from './terminal-record.js';
-import { windowKeyParameter } from './window-presence-contract.js';
+import { windowKeyParameter, windowKeySchema } from './window-presence-contract.js';
 
 /**
  * One automatic-naming suppression that is still in force.
@@ -70,6 +70,11 @@ const bootstrapStateObjectSchema = z.object({
      * The requesting window's active Session. Per window, not global: two windows each show their own Session.
      */
     selectedSessionId: z.string().optional(),
+    /**
+     * The requesting window's key, echoed so incremental `state.changed` selection events can tell whether they target
+     * this window without re-reading `app.bootstrap`. Absent for internal/CLI callers without a window.
+     */
+    windowKey: windowKeySchema.optional(),
     /**
      * The requesting window's Open Sessions: the Session it shows. A working set that readers must never treat as a
      * source of truth for existence; the Server already drops archived, deleted, and hidden Sessions. Absent means

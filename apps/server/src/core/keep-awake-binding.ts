@@ -34,7 +34,12 @@ export function startServerKeepAwake(options: {
         },
     });
     const unsubscribe = domainService.onEvent((event) => {
-        if (event.event === 'state.changed' || event.event === 'settings.changed')
+        if (event.event === 'settings.changed') {
+            controller.schedule();
+            return;
+        }
+        // Selection never changes which Agents are working or waiting on usage limits.
+        if (event.event === 'state.changed' && event.payload.kind !== 'selection')
             controller.schedule();
     });
     void (async () => {

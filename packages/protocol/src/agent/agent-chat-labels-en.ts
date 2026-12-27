@@ -7,7 +7,9 @@
 export const agentChatLabelsEn = {
     // The composer status line (`agentChatActivity`)
     'agentChat.timeline.loadingConversation': 'Loading conversation…',
+    'agentChat.timeline.loadingConversationSlow': 'Still loading conversation…',
     'agentChat.timeline.starting': 'Starting {{provider}}…',
+    'agentChat.timeline.startingSlow': 'Still starting {{provider}}…',
     'agentChat.timeline.compacting': 'Compacting context…',
 
     // LobeHub's rotating status phrases (`opStatusTray.generatingPhrases`); `agentChatWorkingVerb` picks one per turn

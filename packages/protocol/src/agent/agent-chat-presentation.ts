@@ -236,7 +236,7 @@ export function agentChatWorkingVerb(
 }
 
 export type AgentChatActivity =
-    | { kind: 'starting'; text: string }
+    | { kind: 'starting'; text: string; slowText?: string }
     | {
           kind: 'working';
           text: string;
@@ -289,11 +289,16 @@ export function agentChatActivity(
     t: AgentChatLabelTranslate = translateAgentChatLabel,
 ): AgentChatActivity | undefined {
     if (!snapshot && hasConversation)
-        return { kind: 'starting', text: t('agentChat.timeline.loadingConversation') };
+        return {
+            kind: 'starting',
+            text: t('agentChat.timeline.loadingConversation'),
+            slowText: t('agentChat.timeline.loadingConversationSlow'),
+        };
     if (!snapshot || snapshot.status === 'starting')
         return {
             kind: 'starting',
             text: t('agentChat.timeline.starting', { provider: providerName }),
+            slowText: t('agentChat.timeline.startingSlow', { provider: providerName }),
         };
     const turnId = snapshot.activeTurnId;
     if (turnId && snapshot.requests.length > 0)

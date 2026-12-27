@@ -65,10 +65,26 @@ const slowSessionSwitchSchema = z.strictObject({
     paintMs: durationMsSchema,
 });
 
+const providerIdSchema = z.string().regex(/^[a-z0-9-]{1,40}$/u);
+
 /**
- * A batch of Renderer responsiveness samples that crossed their threshold. Nothing is sent while switches and frames
- * stay fast, and batches are rate limited, so the channel carries timings only: no DOM text, titles, paths, or ids of
- * user content.
+ * One Agent Chat cold load that crossed the latency threshold or showed the loading skeleton while opening a Session.
+ * `readMs` measures the initial snapshot read, `skeletonMs` counts time spent rendering the transcript skeleton, and
+ * `hydrated` marks whether the first snapshot already carried conversation items (for example from the tail cache).
+ */
+const slowChatLoadSchema = z.strictObject({
+    totalMs: durationMsSchema,
+    readMs: durationMsSchema,
+    skeletonMs: durationMsSchema,
+    provider: providerIdSchema,
+    hydrated: z.boolean(),
+    endedAgoMs: durationMsSchema,
+});
+
+/**
+ * A batch of Renderer responsiveness samples that crossed their threshold. Nothing is sent while switches, frames, and
+ * Chat loads stay fast, and batches are rate limited, so the channel carries timings only: no DOM text, titles, paths,
+ * or ids of user content.
  */
 export const rendererJankDiagnosticSchema = z.strictObject({
     kind: z.literal('renderer-jank'),
@@ -78,9 +94,12 @@ export const rendererJankDiagnosticSchema = z.strictObject({
     omittedFrameCount: z.number().int().nonnegative().max(1_000_000),
     switches: z.array(slowSessionSwitchSchema).max(5),
     omittedSwitchCount: z.number().int().nonnegative().max(1_000_000),
+    chatLoads: z.array(slowChatLoadSchema).max(5).optional(),
+    omittedChatLoadCount: z.number().int().nonnegative().max(1_000_000).optional(),
 });
 
 export type LongAnimationFrameInvokerType = (typeof longAnimationFrameInvokerTypes)[number];
 export type SlowAnimationFrame = z.infer<typeof slowAnimationFrameSchema>;
 export type SlowSessionSwitch = z.infer<typeof slowSessionSwitchSchema>;
+export type SlowChatLoad = z.infer<typeof slowChatLoadSchema>;
 export type RendererJankDiagnostic = z.infer<typeof rendererJankDiagnosticSchema>;
