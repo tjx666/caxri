@@ -176,11 +176,9 @@ export async function restoreChatChoice(
         const hasValidStoredEffort = stored.effort !== undefined && !droppedSet.has('effort');
         const merged: AgentChatDefaultChoice = {
             model: hasValidStoredModel ? stored.model : defaults.model,
-            effort: hasValidStoredEffort
-                ? stored.effort
-                : hasValidStoredModel && defaults.model !== stored.model
-                  ? undefined
-                  : defaults.effort,
+            // Layer the Chat's choice over the global default just like the two-step path; `defaultChatChoiceRequest`
+            // falls back to the target model's `defaultEffort` when `defaults.effort` is unsupported.
+            effort: hasValidStoredEffort ? stored.effort : defaults.effort,
             ultracode:
                 stored.ultracode !== undefined && !droppedSet.has('ultracode')
                     ? stored.ultracode

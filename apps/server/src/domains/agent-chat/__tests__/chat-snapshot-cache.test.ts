@@ -305,9 +305,82 @@ describe('restoreChatChoice deduplication', () => {
                 efforts: ['low', 'high'],
                 defaultEffort: 'high',
             },
-            effort: 'high',
+            effort: 'low',
         });
         expect(projection.snapshot.customChoice).toBe(true);
+        database.close();
+    });
+
+    it('falls back to the stored model defaultEffort when the global default effort is unsupported', async () => {
+        const { db: database, terminalId } = createDatabase();
+        chatStateStore(database).setChoice(terminalId, { model: 'gemini-pro' });
+        const configure = vi.fn().mockResolvedValue(undefined);
+        const logger = makeLogger();
+        const projection = new ChatProjection({
+            terminalId,
+            revision: 0,
+            taskRevisionFloors: new Map(),
+            logger,
+            send: () => {},
+            onChange: () => {},
+            delegatedTask: () => ({}),
+        });
+        projection.apply([
+            {
+                op: 'state',
+                state: {
+                    model: 'gemini-flash',
+                    effort: 'medium',
+                    models: [
+                        {
+                            id: 'gemini-flash',
+                            displayName: 'Flash',
+                            efforts: ['low', 'medium', 'high'],
+                            defaultEffort: 'medium',
+                        },
+                        {
+                            id: 'gemini-pro',
+                            displayName: 'Pro',
+                            efforts: ['low', 'high'],
+                            defaultEffort: 'high',
+                        },
+                    ],
+                },
+            },
+        ]);
+        const state = { projection } as ChatState;
+
+        await restoreChatChoice(
+            {
+                options: {
+                    database,
+                    defaults: {
+                        observeModels: vi.fn(),
+                        resolve: vi.fn().mockResolvedValue({
+                            model: 'gemini-flash',
+                            effort: 'medium',
+                        }),
+                    },
+                    logger,
+                },
+                states: { apply: (_id, ops) => projection.apply(ops) },
+            },
+            terminalId,
+            'antigravity',
+            { configure },
+            state,
+        );
+
+        expect(configure).toHaveBeenCalledTimes(1);
+        expect(configure).toHaveBeenCalledWith({
+            model: {
+                id: 'gemini-pro',
+                displayName: 'Pro',
+                efforts: ['low', 'high'],
+                defaultEffort: 'high',
+            },
+            effort: 'high',
+        });
         database.close();
     });
 });
