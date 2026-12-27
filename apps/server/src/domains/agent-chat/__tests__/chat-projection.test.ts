@@ -270,6 +270,42 @@ describe('ChatProjection flush timing', () => {
             expect(calls).toEqual(['agentChat.patch', 'onChange']);
 
             calls.length = 0;
+            chat.apply([
+                {
+                    op: 'upsertItem',
+                    item: {
+                        id: 'turn-1:error',
+                        turnId: 'turn-1',
+                        type: 'notice',
+                        kind: 'error',
+                        message: 'Limit reached',
+                    },
+                },
+            ]);
+            expect(calls).toEqual(['agentChat.patch', 'onChange']);
+
+            calls.length = 0;
+            chat.apply([
+                {
+                    op: 'state',
+                    state: {
+                        usageGuard: {
+                            provider: 'codex',
+                            window: 'weekly',
+                            usedPercent: 100,
+                            resetsAt: 1_800_000_000_000,
+                            handoff: 'available',
+                        },
+                    },
+                },
+            ]);
+            expect(calls).toEqual(['agentChat.patch', 'onChange']);
+
+            calls.length = 0;
+            chat.apply([{ op: 'state', state: { usageGuard: null } }]);
+            expect(calls).toEqual(['agentChat.patch', 'onChange']);
+
+            calls.length = 0;
             chat.apply([{ op: 'reset' }]);
             expect(calls).toEqual(['agentChat.patch', 'onChange']);
         } finally {

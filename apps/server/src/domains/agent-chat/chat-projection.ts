@@ -388,6 +388,7 @@ export class ChatProjection {
         const previousActiveTurnId = this.snapshot.activeTurnId;
         const previousStatus = this.snapshot.status;
         const previousRequests = this.snapshot.requests;
+        const previousUsageGuard = this.snapshot.usageGuard;
         const isHistoryReplay = operations.some((operation) => operation.op === 'reset');
         const carried = observeUsageLimitWaits(
             isHistoryReplay ? this.carryNotices(operations) : this.persistNewNotices(operations),
@@ -458,14 +459,19 @@ export class ChatProjection {
         if (!isHistoryReplay)
             observeNetworkRetries(applied, previousTurns, this.options.networkRetries);
         this.queued.push(...this.withoutEvictedItems(applied, evictedInBatch));
-        // Flush lifecycle boundaries immediately so Clients receive the final Chat patch before `onChange()` or
-        // subsequent `state.changed` / activity events advertise turn completion or a pending prompt; keep 16ms batching
-        // for streaming deltas.
+        // Flush lifecycle boundaries, discrete notice updates, and usage-guard transitions immediately so Clients
+        // receive the final Chat patch before `onChange()` or subsequent `state.changed` / activity events advertise
+        // turn completion, a pending prompt, or an updated notice; keep 16ms batching for streaming deltas.
+        const hasNoticeUpdate = applied.some(
+            (operation) => operation.op === 'upsertItem' && operation.item.type === 'notice',
+        );
         const shouldFlushImmediately =
             isReplacement ||
+            hasNoticeUpdate ||
             this.snapshot.activeTurnId !== previousActiveTurnId ||
             this.snapshot.status !== previousStatus ||
-            this.snapshot.requests !== previousRequests;
+            this.snapshot.requests !== previousRequests ||
+            this.snapshot.usageGuard !== previousUsageGuard;
         if (shouldFlushImmediately) this.flush();
         else this.scheduleFlush();
         this.options.onChange();
