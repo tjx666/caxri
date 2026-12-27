@@ -8,12 +8,22 @@ import { useMobileClient } from '../../connection/mobile-client-provider';
 import { useSavedPanels } from '../../panels/use-panels';
 import { isDashboardRouteVisible } from '../dashboard';
 import { useRecentSessions } from '../hooks/use-recent-sessions';
-import type { SavedAgentAvailability } from '../hooks/use-saved-agent-availability';
-import { useSavedAgentAvailability } from '../hooks/use-saved-agent-availability';
+import type {
+    SavedAgentAvailability,
+    SavedLastNewSessionAgent,
+} from '../hooks/use-saved-agent-availability';
+import {
+    useSavedAgentAvailability,
+    useSavedLastNewSessionAgent,
+} from '../hooks/use-saved-agent-availability';
 import { useSavedDrafts } from '../hooks/use-saved-drafts';
 import { useSessionPolling } from '../hooks/use-session-polling';
 import type { NewSessionCreateState, NewSessionSelection } from '../new-session-model';
-import { emptyNewSessionSelection, forgetNewSessionProject } from '../new-session-model';
+import {
+    emptyNewSessionSelection,
+    forgetNewSessionAgent,
+    forgetNewSessionProject,
+} from '../new-session-model';
 import type { RecentSessions } from '../recent-sessions';
 import type { SessionListGroupStates } from '../session-list-groups';
 import {
@@ -52,8 +62,14 @@ interface HostSessionsContextValue {
      */
     savedAgentAvailability: SavedAgentAvailability | null;
     saveAgentAvailability: ReturnType<typeof useSavedAgentAvailability>['save'];
+    /**
+     * The last Agent this pairing launched successfully from New Session, used when no default Agent is configured.
+     */
+    savedLastNewSessionAgent: SavedLastNewSessionAgent | null;
+    saveLastNewSessionAgent: ReturnType<typeof useSavedLastNewSessionAgent>['save'];
     newSessionCreateState: NewSessionCreateState;
     focusComposerSessionId: string | null;
+    clearNewSessionAgent: () => void;
     consumeComposerFocus: (sessionId: string) => void;
     requestComposerFocus: (sessionId: string) => void;
     setNewSessionAgent: (agent: TerminalKind) => void;
@@ -102,11 +118,16 @@ export const HostSessionsProvider = ({
     const { connectionScopeKey } = useMobileClient();
     const { save: saveAgentAvailability, saved: savedAgentAvailability } =
         useSavedAgentAvailability(connectionScopeKey);
+    const { save: saveLastNewSessionAgent, saved: savedLastNewSessionAgent } =
+        useSavedLastNewSessionAgent(connectionScopeKey);
     const [newSessionSelection, setNewSessionSelection] = useState(emptyNewSessionSelection);
     const [newSessionCreateState, setNewSessionCreateState] = useState<NewSessionCreateState>({
         kind: 'idle',
     });
     const [focusComposerSessionId, setFocusComposerSessionId] = useState<string | null>(null);
+    const clearNewSessionAgent = useCallback((): void => {
+        setNewSessionSelection(forgetNewSessionAgent);
+    }, []);
     const setNewSessionAgent = useCallback((agent: TerminalKind): void => {
         setNewSessionSelection((current) => ({ ...current, agent }));
     }, []);
@@ -161,8 +182,11 @@ export const HostSessionsProvider = ({
             newSessionSelection,
             savedAgentAvailability,
             saveAgentAvailability,
+            savedLastNewSessionAgent,
+            saveLastNewSessionAgent,
             newSessionCreateState,
             focusComposerSessionId,
+            clearNewSessionAgent,
             consumeComposerFocus,
             requestComposerFocus,
             setNewSessionAgent,
@@ -185,8 +209,11 @@ export const HostSessionsProvider = ({
             newSessionSelection,
             savedAgentAvailability,
             saveAgentAvailability,
+            savedLastNewSessionAgent,
+            saveLastNewSessionAgent,
             newSessionCreateState,
             focusComposerSessionId,
+            clearNewSessionAgent,
             consumeComposerFocus,
             requestComposerFocus,
             setNewSessionAgent,

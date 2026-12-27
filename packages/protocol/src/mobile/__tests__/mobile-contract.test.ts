@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
+import { terminalKindSchema } from '../../index.js';
 import {
     MOBILE_SPEED_TEST_MAX_BYTES,
     mobileConnectionDiagnosticsResultSchema,
     mobileConnectionSpeedTestParametersSchema,
     mobileConnectionSpeedTestResultSchema,
 } from '../mobile-computer-contract.js';
-import { mobileSessionCreateResultSchema } from '../mobile-contract.js';
+import {
+    mobileAgentAvailabilityResultSchema,
+    mobileSessionCreateResultSchema,
+} from '../mobile-contract.js';
 
 describe('mobile Session creation result', () => {
     it('contains only navigation IDs and a bounded safe launch error', () => {
@@ -104,6 +108,43 @@ describe('mobile connection diagnostics and speed-test contracts', () => {
                 serverTime: 1_700_000_000_000,
                 receivedBytes: 0,
                 payload: 'x'.repeat(MOBILE_SPEED_TEST_MAX_BYTES + 1),
+            }).success,
+        ).toBe(false);
+    });
+});
+
+describe('mobile Agent availability result', () => {
+    const agents = terminalKindSchema.options.map((kind) => ({
+        kind,
+        available: kind === 'codex',
+    }));
+
+    it('requires defaultAgent as a valid Terminal kind or null', () => {
+        expect(
+            mobileAgentAvailabilityResultSchema.safeParse({
+                agents,
+                defaultAgent: 'codex',
+                openAgentsInChat: true,
+            }).success,
+        ).toBe(true);
+        expect(
+            mobileAgentAvailabilityResultSchema.safeParse({
+                agents,
+                defaultAgent: null,
+                openAgentsInChat: false,
+            }).success,
+        ).toBe(true);
+        expect(
+            mobileAgentAvailabilityResultSchema.safeParse({
+                agents,
+                openAgentsInChat: true,
+            }).success,
+        ).toBe(false);
+        expect(
+            mobileAgentAvailabilityResultSchema.safeParse({
+                agents,
+                defaultAgent: 'unknown-agent',
+                openAgentsInChat: true,
             }).success,
         ).toBe(false);
     });

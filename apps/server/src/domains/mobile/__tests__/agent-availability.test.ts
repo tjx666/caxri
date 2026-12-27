@@ -42,6 +42,7 @@ describe('mobile Agent availability', () => {
             { kind: 'antigravity', available: false, reason: 'Agent CLI is unavailable' },
             { kind: 'shell', available: true },
         ]);
+        expect(result.defaultAgent).toBeNull();
         expect(result.openAgentsInChat).toBe(true);
         expect(mobileMethods['mobile.agent.availability'].result.safeParse(result).success).toBe(
             true,
@@ -73,6 +74,35 @@ describe('mobile Agent availability', () => {
             },
         });
         expect(result.openAgentsInChat).toBe(true);
+    });
+
+    it("reports the Mac's configured default Agent setting", async () => {
+        const handler = createMobileAgentAvailabilityHandler({
+            configuration: {
+                getSettings: () => ({
+                    value: { ...defaultAppSettings, 'session.defaultAgent': 'codex' },
+                }),
+            } as unknown as ConfigService,
+            database: {
+                listVisibleProjects: () => [{ id: 'project-1' }],
+            } as unknown as CaxriDatabase,
+            discover: () => Promise.resolve(undefined),
+        });
+        const result = await handler({
+            projectId: 'project-1',
+            principal: {
+                kind: 'paired-device',
+                id: 'paired-device:device-1',
+                deviceId: 'device-1',
+                generation: 1,
+                role: 'control',
+                projectIds: ['project-1'],
+            },
+        });
+        expect(result.defaultAgent).toBe('codex');
+        expect(mobileMethods['mobile.agent.availability'].result.safeParse(result).success).toBe(
+            true,
+        );
     });
 });
 

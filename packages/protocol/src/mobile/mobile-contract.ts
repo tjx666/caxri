@@ -229,6 +229,10 @@ export const mobileAgentAvailabilityResultSchema = z.strictObject({
      */
     agents: z.array(mobileAgentAvailabilitySchema).length(terminalKindSchema.options.length),
     /**
+     * The Mac's `session.defaultAgent` setting, or `null` when Desktop asks each time.
+     */
+    defaultAgent: terminalKindSchema.nullable(),
+    /**
      * The Mac's `session.openAgentsInChat` setting, so a new mobile Session defaults to the same surface as Desktop.
      */
     openAgentsInChat: z.boolean(),

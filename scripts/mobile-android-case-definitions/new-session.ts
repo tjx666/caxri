@@ -35,6 +35,12 @@ export const cases = {
         recordingOwner: 'scenario',
         scenario: 'new-session-open-saved-availability',
     },
+    'MOB-NEW-DEFAULT-AGENT-01': {
+        desktopProfile: 'managed-by-isolated-e2e',
+        media: ['screenshot'],
+        recordingOwner: 'scenario',
+        scenario: 'new-session-default-agent',
+    },
     'MOB-PARTIAL-01': {
         desktopProfile: 'managed-by-isolated-e2e',
         media: ['screenshot'],

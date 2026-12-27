@@ -71,18 +71,48 @@ export const sortNewSessionProjects = (projects: NewSessionProject[]): NewSessio
     });
 };
 
+/**
+ * The candidate Agents New Session considers in order: an explicit tap during this visit, the computer's configured
+ * `session.defaultAgent`, and the last Agent this pairing launched successfully.
+ */
+export interface NewSessionAgentPreferences {
+    defaultAgent: TerminalKind | null;
+    lastUsed: TerminalKind | null;
+    picked: TerminalKind | null;
+}
+
 export const availableNewSessionAgent = (
-    preferred: TerminalKind | null,
+    preferences: NewSessionAgentPreferences,
     agents: NewSessionAgent[],
 ): TerminalKind | null => {
-    if (preferred && agents.some((agent) => agent.kind === preferred && agent.available))
-        return preferred;
+    const isAvailable = (kind: TerminalKind | null): kind is TerminalKind =>
+        kind !== null && agents.some((agent) => agent.kind === kind && agent.available);
+    if (isAvailable(preferences.picked)) return preferences.picked;
+    if (isAvailable(preferences.defaultAgent)) return preferences.defaultAgent;
+    if (isAvailable(preferences.lastUsed)) return preferences.lastUsed;
     return (
         NEW_SESSION_AGENT_ORDER.find((kind) =>
             agents.some((agent) => agent.kind === kind && agent.available),
         ) ?? null
     );
 };
+
+/**
+ * Clears the temporary Agent tap made on the current New Session visit so the next open resolves from the computer's
+ * default and the pairing's last-used Agent again. Returns the same object when there was no tap.
+ */
+export const forgetNewSessionAgent = (selection: NewSessionSelection): NewSessionSelection =>
+    selection.agent === null ? selection : { ...selection, agent: null };
+
+/**
+ * The last New Session Agent saved for `connectionScopeKey`, or `null` when none exists or the saved value belongs to
+ * another pairing.
+ */
+export const savedLastNewSessionAgentForScope = (
+    saved: { scope: string; value: TerminalKind } | null,
+    connectionScopeKey: string | null,
+): TerminalKind | null =>
+    connectionScopeKey !== null && saved?.scope === connectionScopeKey ? saved.value : null;
 
 /**
  * The surface a new Session opens with, or `null` when the Agent has no Chat and the surface choice is hidden. An

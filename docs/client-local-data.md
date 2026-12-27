@@ -44,6 +44,7 @@ database in the Renderer profile on Desktop.
 | Client  | Data                                                 | Bound                                       | Cleared when                                                     |
 | ------- | ---------------------------------------------------- | ------------------------------------------- | ---------------------------------------------------------------- |
 | Phone   | Saved Session list, Conversations, Chats             | 50 items each, 20 Conversations and Chats   | Forgetting the computer, a revoked device, or a new pairing      |
+| Phone   | Last New Session Agent and Agent availability        | One entry each per pairing                  | Same as above                                                    |
 | Phone   | Unsent composer drafts                               | 50 drafts, 1,000,000 characters             | Same as above; a sent or cleared draft is removed                |
 | Desktop | Unsaved Editor buffers (hot exit)                    | 50 buffers per environment                  | Save, revert, close without saving, Session deletion, Don't Save |
 | Desktop | Recent files for `Cmd+P`                             | 200 paths per Workbench Root                | Never cleared; a file that no longer opens is dropped            |

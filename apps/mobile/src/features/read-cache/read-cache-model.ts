@@ -5,6 +5,7 @@ import type {
     DeviceStoreEntry,
     MethodResult,
     MobileDashboardResult,
+    TerminalKind,
 } from '@caxri/protocol';
 import {
     agentChatSnapshotSchema,
@@ -13,6 +14,7 @@ import {
     findAgentChatNamedModel,
     mobileAgentAvailabilityResultSchema,
     mobileDashboardResultSchema,
+    terminalKindSchema,
 } from '@caxri/protocol';
 import { z } from 'zod';
 
@@ -35,6 +37,7 @@ export type ReadCacheKey =
     | { kind: 'agentAvailability' }
     | { kind: 'dashboard' }
     | { kind: 'drafts' }
+    | { kind: 'lastNewSessionAgent' }
     | { kind: 'panels' }
     | { kind: 'recentSessions' }
     | { kind: 'timeline'; sessionId: string }
@@ -52,6 +55,9 @@ export const readCacheFileName = (key: ReadCacheKey): string => {
         }
         case 'drafts': {
             return 'drafts.json';
+        }
+        case 'lastNewSessionAgent': {
+            return 'last-new-session-agent.json';
         }
         case 'panels': {
             return 'panels.json';
@@ -87,6 +93,12 @@ export const liveReadSaveScope = (
  */
 export const cachedAgentAvailabilitySchema: z.ZodType<MethodResult<'mobile.agent.availability'>> =
     mobileAgentAvailabilityResultSchema;
+
+/**
+ * The last Agent successfully launched from New Session for this pairing, so cold starts keep the user's choice when
+ * the computer has no configured `session.defaultAgent`.
+ */
+export const cachedLastNewSessionAgentSchema: z.ZodType<TerminalKind> = terminalKindSchema;
 
 export const cachedDashboardSchema: z.ZodType<MobileDashboardResult> = mobileDashboardResultSchema;
 

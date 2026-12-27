@@ -88,6 +88,7 @@ export function createMobileAgentAvailabilityHandler(options: {
         );
         return {
             agents: [...providers, { kind: 'shell' as const, available: true }],
+            defaultAgent: settings['session.defaultAgent'],
             openAgentsInChat: settings['session.openAgentsInChat'],
         };
     };

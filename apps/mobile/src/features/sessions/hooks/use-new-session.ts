@@ -20,6 +20,7 @@ import {
     newSessionDefaultSurface,
     newSessionSurface,
     projectFilterAfterCreate,
+    savedLastNewSessionAgentForScope,
     selectedNewSessionProject,
     sortNewSessionProjects,
 } from '../new-session-model';
@@ -32,12 +33,15 @@ export const useNewSession = () => {
     const { t } = useTranslation();
     const { connectionScopeKey, isForeground, request, status } = useMobileClient();
     const {
+        clearNewSessionAgent,
         hostId,
         newSessionCreateState,
         newSessionSelection,
         requestComposerFocus,
         saveAgentAvailability,
         savedAgentAvailability,
+        savedLastNewSessionAgent,
+        saveLastNewSessionAgent,
         sessions,
         setNewSessionAgent,
         setNewSessionCreateState,
@@ -97,7 +101,25 @@ export const useNewSession = () => {
             saveAgentAvailability(connectionScopeKey, liveAvailability);
     }, [connectionScopeKey, liveAvailability, saveAgentAvailability]);
     const agents = availability.data?.agents ?? [];
-    const selectedAgent = availableNewSessionAgent(newSessionSelection.agent, agents);
+    const defaultAgent = availability.data?.defaultAgent ?? null;
+    const lastUsedAgent = savedLastNewSessionAgentForScope(
+        savedLastNewSessionAgent,
+        connectionScopeKey,
+    );
+    const selectedAgent = availableNewSessionAgent(
+        { defaultAgent, lastUsed: lastUsedAgent, picked: newSessionSelection.agent },
+        agents,
+    );
+    const createStateKindReference = useRef(newSessionCreateState.kind);
+    useEffect(() => {
+        createStateKindReference.current = newSessionCreateState.kind;
+    }, [newSessionCreateState.kind]);
+    useEffect(
+        () => () => {
+            if (createStateKindReference.current === 'idle') clearNewSessionAgent();
+        },
+        [clearNewSessionAgent],
+    );
     const defaultSurface = newSessionDefaultSurface(availability.data?.openAgentsInChat);
     const selectedSurface = newSessionSurface(
         newSessionSelection.surface,
@@ -121,6 +143,7 @@ export const useNewSession = () => {
     const openCreatedSession = useCallback(
         (sessionId: string, shouldFocusComposer: boolean): void => {
             setNewSessionCreateState({ kind: 'idle' });
+            clearNewSessionAgent();
             if (shouldFocusComposer) requestComposerFocus(sessionId);
             sessions.selectSession(sessionId);
             router.replace(
@@ -128,7 +151,14 @@ export const useNewSession = () => {
             );
             void sessions.refresh().catch(() => {});
         },
-        [hostId, requestComposerFocus, router, sessions, setNewSessionCreateState],
+        [
+            clearNewSessionAgent,
+            hostId,
+            requestComposerFocus,
+            router,
+            sessions,
+            setNewSessionCreateState,
+        ],
     );
     const checkSessions = useCallback((): void => {
         setNewSessionCreateState(markUncertainSessionsChecked);
@@ -195,6 +225,8 @@ export const useNewSession = () => {
                 });
                 return;
             }
+            if (connectionScopeKey !== null)
+                saveLastNewSessionAgent(connectionScopeKey, launch.agent);
             // A Chat renders its own streamed view with its own composer, so it waits for no transcript.
             const isChat = launch.surface === 'chat';
             if (!isChat && (launch.agent === 'claude' || launch.agent === 'codex')) {
@@ -211,11 +243,13 @@ export const useNewSession = () => {
         availability.isPlaceholderData,
         availabilityQuery,
         canCreate,
+        connectionScopeKey,
         filterProjectId,
         newSessionSelection.surface,
         openCreatedSession,
         queryClient,
         request,
+        saveLastNewSessionAgent,
         selectedAgent,
         selectedProjectId,
         selectedSurface,
