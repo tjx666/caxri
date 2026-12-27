@@ -19,6 +19,12 @@ const COLORIZED_MARKUP =
 
 type Monaco = typeof MonacoModule.monaco;
 
+const monacoCache: {
+    monaco?: Monaco;
+    readThemeKey?: () => string | undefined;
+} = {};
+const languageNameCache = new Map<string, string | undefined>();
+
 /**
  * JSON dialects Agents fence often (`tsconfig.json` is JSONC) that Monaco's JSON registration does not alias. They are
  * painted with the JSON tokenizer, which already colors comments, rather than added to that registration: the editor
@@ -54,6 +60,39 @@ function monacoLanguageId(monaco: Monaco, fence: string): string | undefined {
     return undefined;
 }
 
+function resolveLanguageName(monaco: Monaco, fence: string): string | undefined {
+    const wanted = fence.trim().toLowerCase();
+    const dialect = JSON_DIALECTS.get(wanted);
+    if (dialect) return dialect;
+    if (languageNameCache.has(wanted)) return languageNameCache.get(wanted);
+    const languageId = monacoLanguageId(monaco, fence);
+    const displayName = languageId
+        ? monaco.languages.getLanguages().find((language) => language.id === languageId)
+              ?.aliases?.[0]
+        : undefined;
+    languageNameCache.set(wanted, displayName);
+    return displayName;
+}
+
+/**
+ * Synchronously returns cached colorized markup for the active Monaco theme, avoiding a plain-text flash when a
+ * kept-alive Chat returns or a block remounts after Monaco has already loaded.
+ */
+export function peekColorizedCode(
+    code: string,
+    fence: string,
+): { html: string; languageName?: string } | undefined {
+    const { monaco, readThemeKey } = monacoCache;
+    if (!monaco || !readThemeKey) return undefined;
+    const themeKey = readThemeKey();
+    if (themeKey === undefined) return undefined;
+    const languageId = monacoLanguageId(monaco, fence);
+    if (!languageId) return undefined;
+    const html = colorizedBlocks.get(`${themeKey}\0${languageId}\0${code}`);
+    if (html === undefined) return undefined;
+    return { html, languageName: resolveLanguageName(monaco, fence) };
+}
+
 /**
  * The display name Monaco registers for a fence word (`ts` reads as `TypeScript`), for a code block's header. Comes
  * from the same registration that paints the block, so the label and the colors always agree.
@@ -61,11 +100,9 @@ function monacoLanguageId(monaco: Monaco, fence: string): string | undefined {
 export async function codeLanguageName(fence: string): Promise<string | undefined> {
     const dialect = JSON_DIALECTS.get(fence.trim().toLowerCase());
     if (dialect) return dialect;
-    const { monaco } = await import('./monaco');
-    const languageId = monacoLanguageId(monaco, fence);
-    if (!languageId) return undefined;
-    return monaco.languages.getLanguages().find((language) => language.id === languageId)
-        ?.aliases?.[0];
+    const monaco = monacoCache.monaco ?? (await import('./monaco')).monaco;
+    monacoCache.monaco = monaco;
+    return resolveLanguageName(monaco, fence);
 }
 
 /**
@@ -85,6 +122,8 @@ export async function colorizeCode(
         import('./monaco'),
         import('./editor-theme'),
     ]);
+    monacoCache.monaco = monaco;
+    monacoCache.readThemeKey = appliedEditorThemeKey;
     if (theme) applyEditorTheme(theme);
     const languageId = monacoLanguageId(monaco, fence);
     if (!languageId) return undefined;
@@ -93,6 +132,9 @@ export async function colorizeCode(
     if (cached !== undefined) return cached;
     const html = await monaco.editor.colorize(code, languageId, {});
     if (!COLORIZED_MARKUP.test(html)) return undefined;
-    colorizedBlocks.set(key, html);
-    return html;
+    // Monaco's colorizer appends `<br/>` after every line, including the last, adding a blank line compared with
+    // plain `<code>{code}</code>` and shifting layout by one line height when highlighting resolves.
+    const normalized = html.replace(/<br\/?>$/u, '');
+    colorizedBlocks.set(key, normalized);
+    return normalized;
 }

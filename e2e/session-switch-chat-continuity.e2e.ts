@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -255,6 +255,169 @@ test('a Chat whose Codex is still resuming hydrates persisted turns immediately 
         expect(shown.at(-1)?.hasPlaceholder).toBe(false);
         expect(shown.at(-1)?.turns).toBeGreaterThan(0);
         await uncached.screenshot({ path: testInfo.outputPath('chat-resumed.png') });
+    } finally {
+        await closeAppQuietly(running.app);
+        await rm(directory, { recursive: true, force: true });
+    }
+});
+
+interface ReturnFrameSample {
+    isShown: boolean;
+    hasNewText: boolean;
+    hasCollapsedFold: boolean;
+    runningHeightAnimations: number;
+    scrollGap: number;
+    scrollHeight: number;
+}
+
+/**
+ * A kept-alive Chat whose turn produces new output and finishes while another Session is visible must show the new text
+ * on Frame 1 of returning, leave its folded turn still (no stale collapse height transition), and stay pinned at the
+ * end with no layout jump.
+ */
+// eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured fixture argument.
+test('returning to a kept-alive Chat after background output shows final text on frame 1 without collapse animation or jump', async ({}, testInfo) => {
+    const created = await mkdtemp(join(tmpdir(), 'caxri-session-chat-return-'));
+    const directory = await realpath(created);
+    const userData = join(directory, 'user-data');
+    const root = join(directory, 'project');
+    const controlDirectory = join(directory, 'control');
+    const scriptPath = join(directory, 'codex-script.json');
+    const holdFile = join(controlDirectory, 'release-bg.flag');
+    await Promise.all([
+        mkdir(root, { recursive: true }),
+        mkdir(controlDirectory, { recursive: true }),
+    ]);
+    await writeFile(holdFile, 'hold');
+    await writeFile(
+        scriptPath,
+        JSON.stringify({
+            turns: [
+                {
+                    prompt: 'background-update',
+                    steps: [
+                        { kind: 'command', command: 'echo checking', output: 'ok' },
+                        { kind: 'hold', file: 'release-bg.flag' },
+                        {
+                            kind: 'message',
+                            text: [
+                                'BACKGROUND_DONE_MARKER',
+                                '',
+                                '```ts',
+                                'export const refreshed = true;',
+                                '```',
+                                '',
+                                ...Array.from(
+                                    { length: 8 },
+                                    (_, index) => `Follow-up line ${index + 1}`,
+                                ),
+                            ].join('\n\n'),
+                        },
+                    ],
+                },
+            ],
+        }),
+    );
+    const agentMode = await fakeCodexChatAgentMode(directory, userData, {
+        controlDirectory,
+        scriptPath,
+    });
+    const running = await launchCaxri({ agentMode, userDataDir: userData, testRootPath: root });
+    try {
+        const { page } = running;
+        await createProjectSession(page, 'shell');
+        const chatSessionId = await selectedSessionId(page);
+        await openAgentChat(page, 'Codex Chat');
+        const chat = page.locator(`[data-workbench-session-id="${chatSessionId}"]`);
+        const message = chat.getByRole('textbox', { name: 'Message' });
+        await message.fill('table please');
+        await message.press('Enter');
+        await expect(chat.getByRole('table')).toHaveCount(1);
+        await expect(chat.getByRole('button', { name: 'Stop' })).toHaveCount(0);
+
+        await message.fill('background-update');
+        await message.press('Enter');
+        await expect(chat.getByRole('button', { name: 'Stop' })).toBeVisible();
+
+        await createAdditionalShellSession(page);
+        const shellSessionId = await selectedSessionId(page);
+        await expect(page.locator(VISIBLE_SESSION)).toHaveAttribute(
+            'data-workbench-session-id',
+            shellSessionId,
+        );
+        await expect(
+            sessionCard(page, chatSessionId).locator('[data-session-status="running"]'),
+        ).toHaveCount(1);
+
+        await unlink(holdFile);
+        await expect(
+            sessionCard(page, chatSessionId).locator('[data-session-status="attention"]'),
+        ).toHaveCount(1);
+
+        const frames = await page.evaluate(async (sessionId) => {
+            const samples: ReturnFrameSample[] = [];
+            document
+                .querySelector<HTMLElement>(
+                    `.session-card[data-session-id="${CSS.escape(sessionId)}"]`,
+                )
+                ?.click();
+            for (let frame = 0; frame < 20; frame += 1) {
+                // eslint-disable-next-line no-await-in-loop -- one sample per presented frame
+                await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+                const session = document.querySelector(
+                    `.workbench-session[data-workbench-session-id="${CSS.escape(sessionId)}"]`,
+                );
+                const isShown = Boolean(session && !session.hasAttribute('hidden'));
+                if (!isShown) {
+                    samples.push({
+                        isShown,
+                        hasNewText: false,
+                        hasCollapsedFold: false,
+                        runningHeightAnimations: 0,
+                        scrollGap: 0,
+                        scrollHeight: 0,
+                    });
+                    continue;
+                }
+                const log = session?.querySelector('[role="log"]');
+                const folds = [
+                    ...(session?.querySelectorAll<HTMLElement>(
+                        '[data-disclosure="agent-chat-turn"]',
+                    ) ?? []),
+                ];
+                const runningHeightAnimations = folds
+                    .flatMap((fold) => fold.getAnimations())
+                    .filter(
+                        (animation) =>
+                            animation.playState === 'running' &&
+                            animation instanceof CSSTransition &&
+                            animation.transitionProperty === 'height',
+                    ).length;
+                samples.push({
+                    isShown,
+                    hasNewText: (log?.textContent ?? '').includes('BACKGROUND_DONE_MARKER'),
+                    hasCollapsedFold: folds.some((fold) => fold.dataset.expanded === 'false'),
+                    runningHeightAnimations,
+                    scrollGap: log ? log.scrollHeight - log.scrollTop - log.clientHeight : Infinity,
+                    scrollHeight: log?.scrollHeight ?? 0,
+                });
+            }
+            return samples;
+        }, chatSessionId);
+
+        const shown = frames.filter((frame) => frame.isShown);
+        expect(shown.length).toBeGreaterThan(0);
+        expect(shown[0]?.hasNewText).toBe(true);
+        expect(shown[0]?.hasCollapsedFold).toBe(true);
+        expect(shown[0]?.runningHeightAnimations).toBe(0);
+        const firstHeight = shown[0].scrollHeight;
+        for (const frame of shown) {
+            expect(frame.hasNewText).toBe(true);
+            expect(frame.runningHeightAnimations).toBe(0);
+            expect(frame.scrollGap).toBeLessThanOrEqual(2);
+            expect(Math.abs(frame.scrollHeight - firstHeight)).toBeLessThanOrEqual(2);
+        }
+        await page.screenshot({ path: testInfo.outputPath('chat-returned-after-bg-output.png') });
     } finally {
         await closeAppQuietly(running.app);
         await rm(directory, { recursive: true, force: true });

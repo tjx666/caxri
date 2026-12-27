@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import type { AgentChatItem, AgentChatSnapshot } from '@caxri/protocol';
 
@@ -38,7 +38,7 @@ function useAgentChatAnchorAbove(
 ): boolean | undefined {
     // Keyed by anchor, so a measurement of the previous anchor never answers for the next one.
     const [measured, setMeasured] = useState<{ anchorId: string; isAbove: boolean | undefined }>();
-    useEffect(() => {
+    useLayoutEffect(() => {
         const view = scrollReference.current;
         const content = contentReference.current;
         if (!view || !content || anchorId === undefined) return;

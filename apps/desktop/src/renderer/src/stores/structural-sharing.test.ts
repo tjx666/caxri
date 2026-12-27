@@ -139,4 +139,24 @@ describe('mergeStructurally', () => {
         expect(merged.meta).not.toBe(previous.meta);
         expect(Object.hasOwn(merged.meta, 'note')).toBe(false);
     });
+
+    it('handles array shrink, grow with undefined, and NaN properties under lazy allocation', () => {
+        const previous = {
+            values: [1, 2, 3],
+            maybe: [1],
+            metric: NaN,
+        };
+        const shrunk = mergeStructurally(previous, {
+            values: [1, 2],
+            maybe: [1, undefined],
+            metric: NaN,
+        });
+
+        expect(shrunk.values).toEqual([1, 2]);
+        expect(shrunk.maybe).toEqual([1, undefined]);
+        expect(shrunk.maybe).toHaveLength(2);
+        expect(Number.isNaN(shrunk.metric)).toBe(true);
+        // Same-length NaN and untouched array stay reference-identical.
+        expect(mergeStructurally(shrunk, { ...shrunk })).toBe(shrunk);
+    });
 });

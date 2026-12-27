@@ -21,7 +21,7 @@ import {
     isMobileAgentChatRequest,
 } from './agent-chat-requests';
 import { createMobileAgentUsageRequests } from './agent-usage-requests';
-import { createAllProjectsGrantFollower } from './all-projects-grant';
+import { createAllProjectsGrantFollower, isProjectSetChange } from './all-projects-grant';
 import { invokeMobileAttentionRequest } from './attention-requests';
 import { createMobileAuthorityQueue } from './authority-queue';
 import { invokeMobileBotInboxRequest } from './bot-inbox-requests';
@@ -226,8 +226,7 @@ export const openMobileAccessController = (options: {
                 void computerName.refresh().then((changed) => changed && gateway?.publish(event));
                 return;
             }
-            if (event.event === 'state.changed' && event.payload.kind === 'full')
-                followAllProjects?.();
+            if (isProjectSetChange(event)) followAllProjects?.();
             gateway?.publish(event);
         },
         invokeControl: async (

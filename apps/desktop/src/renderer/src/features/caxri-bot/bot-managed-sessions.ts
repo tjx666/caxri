@@ -1,4 +1,10 @@
-import type { BotInputTakeBack, BotManagedSessions, BotStatus, ServerEvent } from '@caxri/protocol';
+import type {
+    BotInputTakeBack,
+    BotManagedSessions,
+    BotStatus,
+    FullStateChangeReason,
+    ServerEvent,
+} from '@caxri/protocol';
 
 import type { Translate } from '../../i18n';
 import { translate } from '../../i18n';
@@ -51,13 +57,34 @@ export function unseenInputTakeBacks(
 }
 
 /**
+ * Full `state.changed` reasons that cannot change Caxri Bot ownership or take-back membership. Skipping them prevents
+ * `bot.managedSessions` from firing behind every Session switch, reorder, or Project metadata change.
+ */
+const NON_MEMBERSHIP_FULL_REASONS: ReadonlySet<FullStateChangeReason> = new Set([
+    'project.reorder',
+    'project.repositoryKeys',
+    'project.runningOrder',
+    'project.setChatDefault',
+    'project.setIcon',
+    'session.reorder',
+    'session.reorderPinned',
+    'session.select',
+    'session.setPinned',
+    'session.workbenchRoot',
+    'window.openSessions',
+]);
+
+/**
  * Whether an event can have changed the managed set. Every hand-over and take-back announces a full `state.changed`; a
  * Server restart or reconnect may have lost events, and a restarted Server Core starts with an empty take-back list.
  */
 export function isBotManagedSessionsEvent(event: ServerEvent): boolean {
     switch (event.event) {
         case 'state.changed':
-            return event.payload.kind === 'full';
+            return (
+                event.payload.kind === 'full' &&
+                !NON_MEMBERSHIP_FULL_REASONS.has(event.payload.reason)
+            );
         case 'runtime.status':
             return event.payload.status === 'ready';
         case 'host.connectionChanged':

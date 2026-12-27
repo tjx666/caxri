@@ -6,6 +6,7 @@ import type {
 } from '@caxri/protocol';
 
 import { agentProviderStateRoot } from '../agents';
+import { listRetiredChildSessionIds } from '../db';
 
 /**
  * Entry shapes the Session pull-request service caches, and the pure predicates over them, split out so the service
@@ -187,13 +188,47 @@ export function sessionDiscoveryContext(session: SessionRecord, lookup: Terminal
     ].join('\u{0}');
 }
 
-/**
- * One `terminals` read for a pass over every Session. The per-Session `getTerminal` it replaces cost ~30 µs a call,
- * which is 60 ms of synchronous event-loop time for 2,000 Sessions on every snapshot poll.
- */
-export function bulkTerminalLookup(database: {
+function activePullRequestSessions(database: {
+    listVisibleSessions(): readonly SessionRecord[];
+}): SessionRecord[] {
+    const allSessions = database.listVisibleSessions();
+    const retiredIds = listRetiredChildSessionIds(allSessions);
+    return allSessions.filter(
+        (session) => session.archivedAt === undefined && !retiredIds.has(session.id),
+    );
+}
+
+export function loadActivePullRequestContext(database: {
+    listVisibleSessions(): readonly SessionRecord[];
     listTerminals(): readonly TerminalRecord[];
-}): TerminalLookup {
-    const terminals = new Map(database.listTerminals().map((terminal) => [terminal.id, terminal]));
+    listTerminalsBySessionIds?(sessionIds: readonly string[]): readonly TerminalRecord[];
+}): { lookup: TerminalLookup; sessions: SessionRecord[] } {
+    const sessions = activePullRequestSessions(database);
+    return {
+        sessions,
+        lookup: bulkTerminalLookup(
+            database,
+            sessions.map((session) => session.id),
+        ),
+    };
+}
+
+/**
+ * Reads Terminals for a pass over active Sessions. Prefers the chunked `session_id IN (...)` query when the database
+ * exposes it so retired and archived Terminals are never hydrated; falls back to `listTerminals()` for minimal test
+ * doubles.
+ */
+function bulkTerminalLookup(
+    database: {
+        listTerminals(): readonly TerminalRecord[];
+        listTerminalsBySessionIds?(sessionIds: readonly string[]): readonly TerminalRecord[];
+    },
+    sessionIds?: readonly string[],
+): TerminalLookup {
+    const records =
+        sessionIds !== undefined && database.listTerminalsBySessionIds
+            ? database.listTerminalsBySessionIds(sessionIds)
+            : database.listTerminals();
+    const terminals = new Map(records.map((terminal) => [terminal.id, terminal]));
     return (id) => terminals.get(id);
 }

@@ -24,6 +24,8 @@ import {
 } from '@caxri/protocol';
 import { ChevronRight } from 'lucide-react';
 
+import { useSurfaceVisibility } from '@/hooks/surface-visibility/use-surface-visibility';
+
 import { DiffStat } from '../../../components/diff-stat';
 import { DisclosureMotion } from '../../../components/disclosure-motion';
 import { FOCUS_RING_CLASS_NAME } from '../../../components/ui/button';
@@ -140,6 +142,7 @@ function DisclosureRow({
         containedItems,
         isDefaultExpanded,
     });
+    const { visibilityGeneration } = useSurfaceVisibility();
     const detailId = useId();
     const titleId = useId();
     const hasSubtitle = subtitle !== undefined;
@@ -207,7 +210,13 @@ function DisclosureRow({
             ) : (
                 row
             )}
-            <DisclosureMotion animate expanded={isExpanded} id={detailId} kind={disclosureKind}>
+            <DisclosureMotion
+                animate
+                expanded={isExpanded}
+                id={detailId}
+                kind={disclosureKind}
+                suppressTransitionGeneration={visibilityGeneration}
+            >
                 <div className={isList ? 'mb-1 ml-7' : 'mt-1 mb-2 ml-7 space-y-2'}>{children}</div>
             </DisclosureMotion>
         </div>

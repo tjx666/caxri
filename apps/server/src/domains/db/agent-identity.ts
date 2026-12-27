@@ -39,14 +39,11 @@ export class AgentIdentity {
             if (
                 snapshot.sessionId &&
                 snapshot.sessionId !== terminal.agentSessionId &&
-                this.db.terminals
-                    .list()
-                    .some(
-                        (candidate) =>
-                            candidate.id !== terminalId &&
-                            candidate.provider === snapshot.provider &&
-                            candidate.agentSessionId === snapshot.sessionId,
-                    )
+                this.db.terminals.isAgentSessionClaimedByOther(
+                    snapshot.provider,
+                    snapshot.sessionId,
+                    terminalId,
+                )
             ) {
                 return false;
             }
@@ -237,21 +234,19 @@ export class AgentIdentity {
 
     claimedAgentSessionIdsForProvider(
         provider: AgentProvider,
-        excludingTerminalId: string,
+        excludingTerminalId?: string,
     ): string[] {
-        const claimed: string[] = [];
-        for (const candidate of this.db.terminals.list())
-            if (
-                candidate.id !== excludingTerminalId &&
-                candidate.provider === provider &&
-                candidate.agentSessionId
-            )
-                claimed.push(candidate.agentSessionId);
-        return claimed;
+        return this.db.terminals.listClaimedAgentSessionIds(provider, excludingTerminalId);
     }
 
     isAgentSessionClaimedByOtherTerminal(terminalId: string, agentSessionId: string): boolean {
-        return this.claimedAgentSessionIds(terminalId).includes(agentSessionId);
+        const terminal = this.db.terminals.get(terminalId);
+        if (!terminal?.provider) return false;
+        return this.db.terminals.isAgentSessionClaimedByOther(
+            terminal.provider,
+            agentSessionId,
+            terminalId,
+        );
     }
 
     /**

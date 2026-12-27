@@ -7,27 +7,35 @@ import { isPinnedSession } from '@caxri/protocol';
  */
 const MAX_CREATOR_WALK = 16;
 
-function isWaitingOnUser(
-    session: Pick<
-        SessionRecord,
-        'agentActivityState' | 'hasPendingAttention' | 'lastAttentionKind'
-    >,
-): boolean {
+type RetiredSessionCandidate = Pick<SessionRecord, 'archivedAt' | 'id'> &
+    Partial<
+        Pick<
+            SessionRecord,
+            | 'agentActivityState'
+            | 'createdByRelation'
+            | 'createdBySessionId'
+            | 'hasPendingAttention'
+            | 'lastAttentionKind'
+            | 'pinnedAt'
+        >
+    >;
+
+function isWaitingOnUser(session: RetiredSessionCandidate): boolean {
     return (
         session.agentActivityState === 'waiting' ||
-        (session.hasPendingAttention && session.lastAttentionKind === 'waiting')
+        (session.hasPendingAttention === true && session.lastAttentionKind === 'waiting')
     );
 }
 
-function canNestWithoutTakeover(session: SessionRecord): boolean {
+function canNestWithoutTakeover(session: RetiredSessionCandidate): boolean {
     if (session.createdBySessionId === undefined) return false;
     if (session.createdByRelation === 'consult') return true;
     return session.createdByRelation === 'delegated' && !isPinnedSession(session);
 }
 
 function hasArchivedCreatorChain(
-    session: SessionRecord,
-    sessionsById: ReadonlyMap<string, SessionRecord>,
+    session: RetiredSessionCandidate,
+    sessionsById: ReadonlyMap<string, RetiredSessionCandidate>,
     archivedSessionIds: ReadonlySet<string>,
 ): boolean {
     const seen = new Set([session.id]);
@@ -99,6 +107,31 @@ export function classifySessionsForBootstrap(
 }
 
 /**
+ * Unarchived `consult` and unpinned `delegated` Sessions whose creator chain reaches an archived host, excluding
+ * anything still running, waiting on the user, or pinned.
+ */
+export function listRetiredChildSessionIds(
+    sessions: readonly RetiredSessionCandidate[],
+    archivedSessionIds: ReadonlySet<string> = new Set(),
+): Set<string> {
+    const sessionsById = new Map(sessions.map((session) => [session.id, session]));
+    const retired = new Set<string>();
+    for (const session of sessions) {
+        if (
+            session.archivedAt !== undefined ||
+            archivedSessionIds.has(session.id) ||
+            session.createdBySessionId === undefined
+        )
+            continue;
+        if (session.agentActivityState === 'running' || isWaitingOnUser(session)) continue;
+        if (!canNestWithoutTakeover(session)) continue;
+        if (hasArchivedCreatorChain(session, sessionsById, archivedSessionIds))
+            retired.add(session.id);
+    }
+    return retired;
+}
+
+/**
  * IDs of unarchived Sessions retired under an archived host (excluding any that are currently working or waiting on the
  * user), so `listWorkSummaryRows` skips loading their Terminals.
  */
@@ -106,16 +139,5 @@ export function listRetiredWorkSummarySessionIds(
     sessions: readonly SessionRecord[],
     archivedSessionIds: ReadonlySet<string>,
 ): ReadonlySet<string> {
-    const { excludedRetiredConsultIds, slimmedSessionIds } = classifySessionsForBootstrap(
-        sessions,
-        new Set(),
-        archivedSessionIds,
-    );
-    const retired = new Set<string>(excludedRetiredConsultIds);
-    const sessionsById = new Map(sessions.map((session) => [session.id, session]));
-    for (const id of slimmedSessionIds) {
-        const session = sessionsById.get(id);
-        if (session?.createdByRelation === 'delegated') retired.add(id);
-    }
-    return retired;
+    return listRetiredChildSessionIds(sessions, archivedSessionIds);
 }

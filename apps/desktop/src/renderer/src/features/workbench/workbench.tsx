@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { isChatTerminal, listPaneTerminalIds } from '@caxri/protocol';
 import { X } from 'lucide-react';
 
 import { Button } from '../../components/ui/button';
@@ -16,6 +15,7 @@ import { useReportViewedSession } from '../session/hooks/use-report-viewed-sessi
 import { retainTerminalProgress } from '../terminal/terminal-progress';
 import { reconcileSessionAnimations } from './hidden-session-transitions';
 import { PaneView } from './pane-view';
+import { createWorkbenchRetentionSync } from './retention/sync';
 import { useSessionFocusHandoff } from './session-focus-handoff';
 import {
     pruneKeepAliveSessions,
@@ -100,12 +100,6 @@ export function Workbench() {
     useSessionFocusHandoff(selectedSessionId);
     useReportViewedSession(selectedSessionId);
     useDepartedSessionCleanup();
-    const liveSessionKey = useWorkbenchStore(
-        (state) => state.bootstrap?.sessions.map(({ id }) => id).join('\u{0}') ?? '',
-    );
-    useEffect(() => {
-        pruneKeepAliveSessions(new Set(liveSessionKey ? liveSessionKey.split('\u{0}') : []));
-    }, [liveSessionKey]);
     /**
      * Retained once for every mounted Session, not per `PaneView`: `retainTerminalProgress` drops every Terminal
      * outside the set it is given, so one call per Workbench would have the visible Session clearing the progress
@@ -123,35 +117,24 @@ export function Workbench() {
         () => retained.toSorted((left, right) => left.localeCompare(right)),
         [retained],
     );
-    const terminalKey = useWorkbenchStore((state) =>
-        (state.bootstrap?.sessionStates ?? [])
-            .filter(({ sessionId }) => retainedIds.has(sessionId))
-            .flatMap(({ paneLayout }) => listPaneTerminalIds(paneLayout))
-            .join('\u{0}'),
+    const retentionSyncReference = useRef<ReturnType<typeof createWorkbenchRetentionSync> | null>(
+        null,
     );
     useEffect(() => {
-        retainTerminalProgress(new Set(terminalKey ? terminalKey.split('\u{0}') : []));
-    }, [terminalKey]);
-    /**
-     * Every Chat Terminal of every Session, not only the mounted ones: a Chat's unsent images and "Edit from here" must
-     * survive its Session leaving the keep-alive set, and are released only once the Chat itself is gone (closed,
-     * deleted with its Session or Project, or switched to the Terminal surface). `undefined` until the first snapshot,
-     * so nothing is released before the Workbench knows which Chats exist.
-     */
-    const chatTerminalKey = useWorkbenchStore((state) =>
-        state.bootstrap
-            ? [...state.bootstrap.terminals, ...state.bootstrap.archivedTerminals]
-                  .filter((terminal) => isChatTerminal(terminal))
-                  .map(({ id }) => id)
-                  .join('\u{0}')
-            : undefined,
-    );
-    useEffect(() => {
-        if (chatTerminalKey === undefined) return;
-        retainAgentChatComposerState(
-            new Set(chatTerminalKey ? chatTerminalKey.split('\u{0}') : []),
-        );
-    }, [chatTerminalKey]);
+        const current = retentionSyncReference.current;
+        const sync =
+            current ??
+            createWorkbenchRetentionSync({
+                pruneKeepAliveSessions,
+                retainAgentChatComposerState,
+                retainTerminalProgress,
+            });
+        if (current === null) retentionSyncReference.current = sync;
+        sync(useWorkbenchStore.getState().bootstrap, retainedIds);
+        return useWorkbenchStore.subscribe((state) => {
+            sync(state.bootstrap, retainedIds);
+        });
+    }, [retainedIds]);
     useEffect(() => {
         // One frame later, so the blur that hiding causes has started its transitions and the switch has painted.
         const frame = requestAnimationFrame(() => reconcileSessionAnimations(document));

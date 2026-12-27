@@ -22,6 +22,7 @@ export function fakeCodexChatProvider(
     nativeUsageHome?: string,
     shouldWriteRollouts?: boolean,
     scriptPath?: string,
+    controlDirectory?: string,
 ) {
     return {
         executableSource: fakeCodexChatExecutableSource({
@@ -29,6 +30,7 @@ export function fakeCodexChatProvider(
             nativeUsageHome,
             shouldWriteRollouts,
             scriptPath,
+            controlDirectory,
         }),
     };
 }
@@ -42,6 +44,10 @@ export function fakeCodexChatAgentMode(
     directory: string,
     userData: string,
     options: {
+        /**
+         * Directory whose files scripted `hold` steps wait on (`FAKE_CODEX_CONTROL_DIR`).
+         */
+        controlDirectory?: string;
         /**
          * Scripted turns (`fake-codex-script.ts`) that replace the canned replies for matching prompts.
          */
@@ -57,6 +63,7 @@ export function fakeCodexChatAgentMode(
                 join(userData, 'e2e-agents', 'codex'),
                 options.shouldWriteRollouts,
                 options.scriptPath,
+                options.controlDirectory,
             ),
         },
     });

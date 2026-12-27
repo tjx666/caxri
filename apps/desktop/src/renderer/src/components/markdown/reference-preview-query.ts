@@ -8,6 +8,8 @@ import type {
 import { notifyListeners } from '@caxri/utils';
 import { useQuery } from '@tanstack/react-query';
 
+import { useSurfaceVisibility } from '@/hooks/surface-visibility/use-surface-visibility';
+
 import { translate } from '../../i18n';
 import { bulkReadQueue } from '../../lib/bulk-read/bulk-read-queue';
 import { caxri } from '../../lib/caxri';
@@ -26,7 +28,7 @@ export interface PullRequestReference {
  * How long a settled reference (a merged or closed pull request, an issue) is trusted before a focus or remount
  * refetches it.
  */
-const SETTLED_STALE_TIME_MS = 5 * 60_000;
+const SETTLED_STALE_TIME_MS = 30 * 60_000;
 /**
  * How long a pull request that can still change (open, draft, or not yet known) is trusted. A transcript can stay
  * mounted for hours, so a pull request merged in the browser must show as merged shortly after the user returns to
@@ -130,6 +132,17 @@ export function referencePreviewStaleTime(preview: TerminalReferencePreview | un
 }
 
 /**
+ * Whether window focus should re-read this preview: only visible surfaces showing a still-live preview refresh; hidden
+ * kept-alive panes and settled PRs/issues stay quiet.
+ */
+export function shouldRefetchReferencePreviewOnFocus(
+    preview: TerminalReferencePreview | undefined,
+    isVisible: boolean,
+): boolean {
+    return isVisible && referencePreviewStaleTime(preview) === LIVE_STALE_TIME_MS;
+}
+
+/**
  * The one Terminal reference preview read behind a pull request link's icon and text, and the Chat's tracker card.
  * Sharing the query key and options lets them dedupe into one request and one targeted invalidation.
  */
@@ -137,6 +150,7 @@ export function useReferencePreview(
     terminalId: string | undefined,
     reference: PullRequestReference | undefined,
 ) {
+    const { isVisible } = useSurfaceVisibility();
     const parameters = {
         terminalId: terminalId ?? '',
         reference: {
@@ -150,7 +164,8 @@ export function useReferencePreview(
         queryFn: () =>
             bulkReadQueue.run(() => caxri.request('terminal.reference.preview', parameters)),
         enabled: terminalId !== undefined && reference !== undefined,
-        refetchOnWindowFocus: true,
+        refetchOnWindowFocus: (query) =>
+            shouldRefetchReferencePreviewOnFocus(query.state.data, isVisible),
         retry: false,
         staleTime: (query) => referencePreviewStaleTime(query.state.data),
     });

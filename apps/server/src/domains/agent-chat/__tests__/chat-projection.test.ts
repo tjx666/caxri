@@ -1,7 +1,7 @@
-import type { AgentChatItem, AgentChatPatchOperation } from '@caxri/protocol';
+import type { AgentChatItem, AgentChatPatchOperation, ServerEvent } from '@caxri/protocol';
 import { applyAgentChatOperation, emptyAgentChatSnapshot } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { carryAnsweredNotices, ChatProjection } from '../chat-projection';
 import { stampNewItems, stampStoppedTurns } from '../stamps/item-stamps';
@@ -179,5 +179,137 @@ describe('ChatProjection history replay', () => {
         expect(chat.snapshot.historyId).toBe(historyId);
         chat.apply([{ op: 'reset' }, message('a')]);
         expect(chat.snapshot.historyId).not.toBe(historyId);
+    });
+});
+
+describe('ChatProjection flush timing', () => {
+    const createHarness = () => {
+        const calls: string[] = [];
+        const events: ServerEvent[] = [];
+        const chat = new ChatProjection({
+            terminalId: 'terminal-1',
+            revision: 0,
+            taskRevisionFloors: new Map(),
+            logger: { write: () => {} } as unknown as StructuredLogger,
+            send: (event) => {
+                calls.push(event.event);
+                events.push(event);
+            },
+            onChange: () => {
+                calls.push('onChange');
+            },
+            delegatedTask: () => ({}),
+        });
+        return { calls, chat, events };
+    };
+
+    it('keeps streaming text deltas batched until flushed', () => {
+        vi.useFakeTimers();
+        try {
+            const { calls, chat, events } = createHarness();
+            chat.apply([{ op: 'state', state: { activeTurnId: 'turn-1' } }]);
+            calls.length = 0;
+            events.length = 0;
+
+            chat.apply([
+                {
+                    op: 'upsertItem',
+                    item: {
+                        id: 'm1',
+                        turnId: 'turn-1',
+                        type: 'agentMessage',
+                        text: 'Hel',
+                        streaming: true,
+                    },
+                },
+            ]);
+            chat.apply([{ op: 'appendText', itemId: 'm1', delta: 'lo' }]);
+
+            expect(events).toHaveLength(0);
+            expect(calls).toEqual(['onChange', 'onChange']);
+
+            vi.advanceTimersByTime(16);
+            expect(events).toHaveLength(1);
+            expect(events[0]?.event).toBe('agentChat.patch');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('flushes lifecycle transitions synchronously before onChange', () => {
+        vi.useFakeTimers();
+        try {
+            const { calls, chat } = createHarness();
+
+            chat.apply([{ op: 'state', state: { activeTurnId: 'turn-1' } }]);
+            expect(calls).toEqual(['agentChat.patch', 'onChange']);
+
+            calls.length = 0;
+            chat.apply([{ op: 'state', state: { activeTurnId: null } }]);
+            expect(calls).toEqual(['agentChat.patch', 'onChange']);
+
+            calls.length = 0;
+            chat.apply([{ op: 'state', state: { status: 'ready' } }]);
+            expect(calls).toEqual(['agentChat.patch', 'onChange']);
+
+            calls.length = 0;
+            chat.apply([
+                {
+                    op: 'state',
+                    state: {
+                        requests: [
+                            {
+                                id: 'req-1',
+                                kind: 'command',
+                                command: 'echo ok',
+                            },
+                        ],
+                    },
+                },
+            ]);
+            expect(calls).toEqual(['agentChat.patch', 'onChange']);
+
+            calls.length = 0;
+            chat.apply([
+                {
+                    op: 'upsertItem',
+                    item: {
+                        id: 'turn-1:error',
+                        turnId: 'turn-1',
+                        type: 'notice',
+                        kind: 'error',
+                        message: 'Limit reached',
+                    },
+                },
+            ]);
+            expect(calls).toEqual(['agentChat.patch', 'onChange']);
+
+            calls.length = 0;
+            chat.apply([
+                {
+                    op: 'state',
+                    state: {
+                        usageGuard: {
+                            provider: 'codex',
+                            window: 'weekly',
+                            usedPercent: 100,
+                            resetsAt: 1_800_000_000_000,
+                            handoff: 'available',
+                        },
+                    },
+                },
+            ]);
+            expect(calls).toEqual(['agentChat.patch', 'onChange']);
+
+            calls.length = 0;
+            chat.apply([{ op: 'state', state: { usageGuard: null } }]);
+            expect(calls).toEqual(['agentChat.patch', 'onChange']);
+
+            calls.length = 0;
+            chat.apply([{ op: 'reset' }]);
+            expect(calls).toEqual(['agentChat.patch', 'onChange']);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

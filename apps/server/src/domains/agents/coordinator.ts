@@ -694,8 +694,8 @@ export class AgentCoordinator {
     }
 
     probeSessionPrimaryAgent(sessionId: string): void {
-        const session = this.database.getSession(sessionId);
-        if (session?.primaryAgentTerminalId) this.probeTerminal(session.primaryAgentTerminalId);
+        const terminalId = this.database.getSession(sessionId)?.primaryAgentTerminalId;
+        if (terminalId) this.probes.probeOncePerTurn(sessionId, terminalId);
     }
 
     /**

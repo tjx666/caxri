@@ -18,6 +18,7 @@ interface ShellHarness {
     snapshot: AgentChatSnapshot;
     taskOutputs: Map<string, { output: string; truncated: boolean }>;
     releasedHolds: string[];
+    releasedOutputs: Map<string, string>;
     tasks: AntigravityTasks;
     cleanup: () => Promise<void>;
 }
@@ -35,6 +36,7 @@ async function createShellHarness(): Promise<ShellHarness> {
     };
     const taskOutputs = new Map<string, { output: string; truncated: boolean }>();
     const releasedHolds: string[] = [];
+    const releasedOutputs = new Map<string, string>();
     let nowValue = 1_000;
     const tasks = new AntigravityTasks({
         brainDirectory,
@@ -47,6 +49,7 @@ async function createShellHarness(): Promise<ShellHarness> {
         },
         onReleaseTurnHold: (callId) => {
             releasedHolds.push(callId);
+            releasedOutputs.set(callId, taskOutputs.get(callId)?.output ?? '');
         },
         host: {
             read: () => snapshot,
@@ -84,6 +87,7 @@ async function createShellHarness(): Promise<ShellHarness> {
         snapshot,
         taskOutputs,
         releasedHolds,
+        releasedOutputs,
         tasks,
         cleanup: async () => {
             tasks.close();
@@ -206,6 +210,7 @@ describe('AntigravityTasks background shells', () => {
             command: 'bun run watch-ci.ts',
         });
         expect(harness.releasedHolds).toEqual([callId]);
+        expect(harness.releasedOutputs.get(callId)).toBe('step 1: ');
         expect(harness.tasks.onTurnFinished('turn-1', 'completed').has(callId)).toBe(true);
         expect(harness.taskOutputs.get(callId)?.output).toBe('step 1: ');
 

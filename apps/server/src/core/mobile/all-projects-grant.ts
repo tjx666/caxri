@@ -1,8 +1,29 @@
+import type { FullStateChangeReason, ServerEvent } from '@caxri/protocol';
 import { logEventCatalog } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 
 import type { ServerDomainService } from '../domain-service';
 import type { MobileDeviceRegistry } from './device-registry';
+
+/**
+ * Full `state.changed` reasons that can add, remove, or hide a top-level Project. Skipping selection, record patches,
+ * and unrelated ordering updates avoids running `project.list` synchronously inside `session.select`.
+ */
+const PROJECT_SET_CHANGE_REASONS: ReadonlySet<FullStateChangeReason> = new Set([
+    'project.create',
+    'project.delete',
+    'project.hide',
+    'project.import',
+    'unknown',
+]);
+
+export function isProjectSetChange(event: ServerEvent): boolean {
+    return (
+        event.event === 'state.changed' &&
+        event.payload.kind === 'full' &&
+        PROJECT_SET_CHANGE_REASONS.has(event.payload.reason)
+    );
+}
 
 /**
  * Keeps devices paired with "All Projects" holding every top-level Project the Workbench shows. A Project can be added
