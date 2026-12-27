@@ -123,6 +123,7 @@ export const primarySidebar = {
     'primarySidebar.sessionMenu.openProjectInEditor': 'Open Project in Editor',
     'primarySidebar.sessionMenu.openPullRequest': 'Open Pull Request #{{number}}',
     'primarySidebar.sessionMenu.goToCreatingSession': 'Go to Creating Session',
+    'primarySidebar.sessionMenu.restoreCreatingSession': 'Restore and Go to Creating Session',
     'primarySidebar.sessionMenu.copy': 'Copy',
     'primarySidebar.sessionMenu.copySessionLink': 'Session Link',
     'primarySidebar.sessionMenu.copyConversationId': 'Conversation ID',

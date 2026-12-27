@@ -44,14 +44,15 @@ describe('resolveSessionCreator', () => {
         ).toEqual({ kind: 'session', session: creator });
     });
 
-    it('names an archived creator without offering to open it', () => {
+    it('returns the full record for an archived creator so callers can restore and open it', () => {
+        const creator = session('caller', { title: 'Coordinator', archivedAt: 1 });
         expect(
             resolveSessionCreator(
                 session('child', { createdBySessionId: 'caller' }),
-                [session('caller', { title: 'Coordinator', archivedAt: 1 })],
+                [creator],
                 undefined,
             ),
-        ).toEqual({ kind: 'archived', title: 'Coordinator' });
+        ).toEqual({ kind: 'archived', session: creator });
     });
 
     it('names Caxri Bot for its own hidden Session', () => {

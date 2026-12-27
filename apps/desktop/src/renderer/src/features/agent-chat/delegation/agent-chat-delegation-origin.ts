@@ -17,7 +17,7 @@ export interface DelegationOrigin {
      */
     control: DelegationControl;
     /**
-     * An archived parent stays named but cannot be opened: navigating to it never restores it.
+     * An archived parent keeps Hand back blocked and hides auto-return notes; clicking its link restores and opens it.
      */
     isParentArchived: boolean;
     /**

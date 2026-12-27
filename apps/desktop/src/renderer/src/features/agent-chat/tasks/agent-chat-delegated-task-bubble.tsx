@@ -9,9 +9,9 @@ import { useTranslation } from '../../../i18n';
 import { cn } from '../../../lib/utilities';
 import { useProjectById, useSessions } from '../../../stores/selectors';
 import { resolveSessionCreator } from '../../primary-sidebar/session-creator';
-import { openSession } from '../../session/session-commands';
 import { sessionTitleForDisplay } from '../../session/session-title';
 import { useIsAgentChatClamped } from '../hooks/use-is-agent-chat-clamped';
+import { AgentChatSessionLink } from '../session-handoff/agent-chat-session-link';
 
 /**
  * The Project of the Session that delegated, after its title (`Delegated by Plan the release · caxri`), so two Sessions
@@ -48,9 +48,9 @@ function taskSourceKeys(task: AgentChatDelegatedTask) {
 }
 
 /**
- * "Delegated by" and who: a link to an open Session, Caxri Bot, or an archived Session's title. A source the Workbench
- * cannot show (deleted, or in a hidden Project) reads as a plain delegated task. A hand-off (`/new-session`) reads
- * "Continued from" its Session instead, since this Session carries that one's work on.
+ * "Delegated by" and who: a link to an open or archived Session (archived ones restore and open on click), or Caxri
+ * Bot. A source the Workbench cannot show (deleted, or in a hidden Project) reads as a plain delegated task. A hand-off
+ * (`/new-session`) reads "Continued from" its Session instead, since this Session carries that one's work on.
  */
 function DelegatedTaskSource({ task }: { task: AgentChatDelegatedTask }) {
     const { t } = useTranslation();
@@ -67,37 +67,23 @@ function DelegatedTaskSource({ task }: { task: AgentChatDelegatedTask }) {
     const creator =
         source &&
         resolveSessionCreator({ createdBySessionId: source.sessionId }, sessions ?? [], undefined);
-    const creatorProjectId =
-        creator && sessions?.find((candidate) => candidate.id === source.sessionId)?.projectId;
-    if (creator?.kind === 'session') {
+    if (creator?.kind === 'session' || creator?.kind === 'archived') {
         const title = sessionTitleForDisplay(creator.session.title, t);
         return (
             <>
                 {by}
-                <Button
-                    size="inline"
-                    variant="link"
-                    className="block min-w-0 truncate text-[13px] text-accent underline-offset-2"
-                    onClick={() => openSession(creator.session.id)}
-                >
-                    {title}
-                </Button>
-                {creatorProjectId && <DelegatingProject projectId={creatorProjectId} />}
+                <AgentChatSessionLink
+                    className="text-[13px]"
+                    isArchived={creator.kind === 'archived'}
+                    sessionId={creator.session.id}
+                    title={title}
+                />
+                {creator.session.projectId && (
+                    <DelegatingProject projectId={creator.session.projectId} />
+                )}
             </>
         );
     }
-    if (creator?.kind === 'archived')
-        return (
-            <>
-                {by}
-                <span className="min-w-0 truncate">
-                    {t('agentChat.delegated.archived', {
-                        title: sessionTitleForDisplay(creator.title, t),
-                    })}
-                </span>
-                {creatorProjectId && <DelegatingProject projectId={creatorProjectId} />}
-            </>
-        );
     return <span>{t(taskSourceKeys(task).unknown)}</span>;
 }
 
@@ -173,10 +159,10 @@ function DelegatedTaskPointer({ text }: { text: string }) {
 
 /**
  * A delegated task in place of the user's bubble. Its text is only the pointer to a private task file, which the user
- * never typed and cannot act on, so the bubble names who delegated it (a link to that Session, Caxri Bot, or an
- * archived Session's title) and shows the task the caller wrote, from the delegation record. Only a task whose record
- * is gone falls back to the pointer behind Show instruction. Copy and the message's other actions still take the
- * pointer text. A hand-off wears the `/new-session` card's glyph, so its two ends read as one move. A redirect
+ * never typed and cannot act on, so the bubble names who delegated it (a link to that Session, restoring it first when
+ * archived, or Caxri Bot) and shows the task the caller wrote, from the delegation record. Only a task whose record is
+ * gone falls back to the pointer behind Show instruction. Copy and the message's other actions still take the pointer
+ * text. A hand-off wears the `/new-session` card's glyph, so its two ends read as one move. A redirect
  * (`task.redirect`) of a running task reads "Updated direction from" the same way and shows the new direction in place
  * of the task; it steered the task's own turn and is no takeover.
  */

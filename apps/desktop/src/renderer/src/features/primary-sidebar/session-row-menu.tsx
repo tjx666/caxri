@@ -35,7 +35,7 @@ import {
     resumeSession,
     sessionForkBlocker,
 } from '../session/session-agent-commands';
-import { archiveSession } from '../session/session-archive-commands';
+import { archiveSession, restoreAndOpenSession } from '../session/session-archive-commands';
 import {
     deleteSession,
     openProjectInExternalEditor,
@@ -306,8 +306,7 @@ async function sessionRowMenu({
      */
     const isPrimaryTerminalActive = isActiveTerminal(primaryTerminal?.id);
     /**
-     * The keyboard route to the detail card's "Created by" link, offered only for a creating Session the user can open
-     * as it is: navigating must not restore an archived one.
+     * The keyboard route to the detail card's "Created by" link; an archived creator restores and opens in one step.
      */
     const creator = resolveSessionCreator(session, sessions, undefined);
     const [isAutoAllowGranted, isResumable, botKind, reopenable, continueEntry] = await Promise.all(
@@ -425,9 +424,16 @@ async function sessionRowMenu({
             shortcut: readCommandShortcut('project.openInEditor'),
             onSelect: () => openProjectInExternalEditor(project, session.id),
         },
-        goToCreatingSession: creator?.kind === 'session' && {
-            label: translate('primarySidebar.sessionMenu.goToCreatingSession'),
-            onSelect: () => openSession(creator.session.id),
+        goToCreatingSession: (creator?.kind === 'session' || creator?.kind === 'archived') && {
+            label: translate(
+                creator.kind === 'archived'
+                    ? 'primarySidebar.sessionMenu.restoreCreatingSession'
+                    : 'primarySidebar.sessionMenu.goToCreatingSession',
+            ),
+            onSelect: () =>
+                creator.kind === 'archived'
+                    ? restoreAndOpenSession(creator.session.id)
+                    : openSession(creator.session.id),
         },
         openPullRequest: pullRequest && {
             label: translate('primarySidebar.sessionMenu.openPullRequest', {

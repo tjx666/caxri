@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => {
         caxriRequest: vi.fn((): Promise<unknown> => Promise.resolve([])),
         confirmBeforeEndingTurn:
             vi.fn<(terminalId: string, copy: unknown, proceed: () => void) => Promise<void>>(),
+        didSelectSession: vi.fn(() => Promise.resolve(true)),
         getBootstrap: vi.fn((): unknown => undefined),
         getSelectedSession: vi.fn(),
         pushToast,
@@ -57,10 +58,15 @@ vi.mock('../../closed-items/recording', () => ({
 vi.mock('../../terminal/agent-turn-guard', () => ({
     confirmBeforeEndingTurn: mocks.confirmBeforeEndingTurn,
 }));
+vi.mock('../session-commands', () => ({
+    didSelectSession: mocks.didSelectSession,
+}));
 
 import {
     archiveSelectedSession,
     archiveSession,
+    restoreAndOpenArchivedSession,
+    restoreAndOpenSession,
     unarchiveSession,
     unarchiveSessions,
 } from '../session-archive-commands';
@@ -70,6 +76,8 @@ describe('Session archive and restore notices', () => {
         mocks.caxriRequest.mockReset();
         mocks.caxriRequest.mockResolvedValue([]);
         mocks.confirmBeforeEndingTurn.mockClear();
+        mocks.didSelectSession.mockReset();
+        mocks.didSelectSession.mockResolvedValue(true);
         mocks.getBootstrap.mockReset();
         mocks.getSelectedSession.mockReset();
         mocks.pushToast.mockClear();
@@ -334,6 +342,90 @@ describe('Session archive and restore notices', () => {
 
             expect(requestsTo('session.archive')).toHaveLength(0);
             expect(mocks.pushToast).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('restoreAndOpenArchivedSession / restoreAndOpenSession', () => {
+        it('restores an archived Session to the top, posts a notice, and opens it', async () => {
+            mocks.getBootstrap.mockReturnValue({
+                sessions: [{ id: 'session-1', title: 'api-fix', archivedAt: 1 }],
+            });
+            mocks.caxriRequest.mockResolvedValueOnce({ id: 'session-1', title: 'api-fix' });
+
+            await expect(restoreAndOpenArchivedSession('session-1')).resolves.toBe(true);
+
+            expect(mocks.caxriRequest).toHaveBeenCalledExactlyOnceWith('session.unarchive', {
+                placement: 'top',
+                sessionId: 'session-1',
+            });
+            expect(mocks.tryCommand.mock.calls[0]?.[2]).toEqual({
+                refresh: mocks.refreshWorkbench,
+            });
+            expect(mocks.pushToast).toHaveBeenCalledExactlyOnceWith('info', 'Restored "api-fix"');
+            expect(mocks.didSelectSession).toHaveBeenCalledExactlyOnceWith('session-1');
+        });
+
+        it('opens directly without unarchiving when the Session is already active', async () => {
+            mocks.getBootstrap.mockReturnValue({
+                sessions: [{ id: 'session-1', title: 'api-fix' }],
+            });
+
+            await expect(restoreAndOpenArchivedSession('session-1')).resolves.toBe(true);
+
+            expect(mocks.caxriRequest).not.toHaveBeenCalled();
+            expect(mocks.pushToast).not.toHaveBeenCalled();
+            expect(mocks.didSelectSession).toHaveBeenCalledExactlyOnceWith('session-1');
+        });
+
+        it('does not select the Session when restoring fails', async () => {
+            mocks.getBootstrap.mockReturnValue({
+                sessions: [{ id: 'session-1', title: 'api-fix', archivedAt: 1 }],
+            });
+            mocks.caxriRequest.mockRejectedValueOnce(new Error('Server is not ready'));
+
+            await expect(restoreAndOpenArchivedSession('session-1')).resolves.toBe(false);
+
+            expect(mocks.pushToast).toHaveBeenCalledExactlyOnceWith(
+                'error',
+                'Session restore failed: Server is not ready',
+            );
+            expect(mocks.didSelectSession).not.toHaveBeenCalled();
+        });
+
+        it('deduplicates concurrent clicks on the same Session and releases after completion', async () => {
+            mocks.getBootstrap.mockReturnValue({
+                sessions: [{ id: 'session-1', title: 'api-fix', archivedAt: 1 }],
+            });
+            const { promise: pendingRestore, resolve: resolveRestore } =
+                Promise.withResolvers<unknown>();
+            mocks.caxriRequest.mockImplementationOnce(() => pendingRestore);
+
+            restoreAndOpenSession('session-1');
+            const second = restoreAndOpenArchivedSession('session-1');
+            resolveRestore({ id: 'session-1', title: 'api-fix' });
+            await expect(second).resolves.toBe(true);
+
+            expect(mocks.caxriRequest).toHaveBeenCalledOnce();
+            expect(mocks.pushToast).toHaveBeenCalledOnce();
+            expect(mocks.didSelectSession).toHaveBeenCalledExactlyOnceWith('session-1');
+
+            // After completion the lock clears, so a later click runs again.
+            mocks.caxriRequest.mockResolvedValueOnce({ id: 'session-1', title: 'api-fix' });
+            await expect(restoreAndOpenArchivedSession('session-1')).resolves.toBe(true);
+            expect(mocks.caxriRequest).toHaveBeenCalledTimes(2);
+        });
+
+        it('skips selecting when the restored Session is already selected', async () => {
+            mocks.getBootstrap.mockReturnValue({
+                sessions: [{ id: 'session-1', title: 'api-fix', archivedAt: 1 }],
+            });
+            mocks.getSelectedSession.mockReturnValue({ id: 'session-1' });
+            mocks.caxriRequest.mockResolvedValueOnce({ id: 'session-1', title: 'api-fix' });
+
+            await expect(restoreAndOpenArchivedSession('session-1')).resolves.toBe(true);
+
+            expect(mocks.caxriRequest).toHaveBeenCalledOnce();
+            expect(mocks.didSelectSession).not.toHaveBeenCalled();
         });
     });
 });

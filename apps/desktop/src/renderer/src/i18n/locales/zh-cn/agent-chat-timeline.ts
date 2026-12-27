@@ -76,6 +76,7 @@ export const agentChatTimeline: TranslatedNamespace<typeof source> = {
     'agentChat.delegated.redirectedBy': '新的方向来自',
     'agentChat.delegated.redirect': '新的方向',
     'agentChat.delegated.archived': '{{title}}（已归档）',
+    'agentChat.delegated.restoreAndOpen': '恢复并打开 {{title}}',
     'agentChat.delegated.showInstruction': '显示原始指令',
     'agentChat.delegated.hideInstruction': '收起原始指令',
     'agentChat.handoff.command': '新会话',

@@ -64,15 +64,30 @@ function recordLabel(
         : t('delegation.record.label', { title });
 }
 
+function recordDisplayText(
+    status: AgentDelegationStatusEntry | undefined,
+    title: string | undefined,
+    isArchived: boolean,
+    projectTitle: string | undefined,
+    t: ReturnType<typeof useTranslation>['t'],
+): string {
+    if (title === undefined) return t('delegation.record.unavailable');
+    const displayTitle = isArchived ? t('agentChat.delegated.archived', { title }) : title;
+    const label = recordLabel(status, displayTitle, t);
+    return projectTitle ? `${label} · ${projectTitle}` : label;
+}
+
 /**
- * The accessible name of a record that opens its child: the task's state (and that it was retried) with the title, or
- * the title alone when the Server no longer has the task's state.
+ * The accessible name of a record that opens its child: restoring an archived child, or the task's state (and that it
+ * was retried) with the title, or the title alone when the Server no longer has the task's state.
  */
 function recordOpenAria(
     state: { headline: string; isRetried: boolean } | undefined,
     title: string,
+    isArchived: boolean,
     t: ReturnType<typeof useTranslation>['t'],
 ): string {
+    if (isArchived) return t('agentChat.delegated.restoreAndOpen', { title });
     if (!state) return t('delegation.record.openAriaUnknown', { title });
     const status = state.isRetried
         ? `${state.headline}, ${t('delegation.retry.retried')}`
@@ -108,6 +123,7 @@ function DelegationRecordRow({
     const copy = delegationCopy(copyInput, now, t);
     // A task whose state the Server no longer has shows no state rather than the "No task details" headline.
     const glyph = status ? copy.glyph : 'ordinary';
+    const isArchived = session?.archivedAt !== undefined;
     const title = session ? sessionTitleForDisplay(session.title, t) : undefined;
     // A pending scheduled retry holds `retriedAs` too, but nothing was retried yet: its clock glyph says so instead.
     const isRetried = status?.retriedAs !== undefined && !isDelegationRetryPending(status);
@@ -118,14 +134,7 @@ function DelegationRecordRow({
                 <Icon aria-hidden="true" className="size-3.5" />
             </span>
             <span className="min-w-0 flex-1 truncate">
-                {title === undefined ? (
-                    t('delegation.record.unavailable')
-                ) : (
-                    <>
-                        {recordLabel(status, title, t)}
-                        {project && ` · ${project.title}`}
-                    </>
-                )}
+                {recordDisplayText(status, title, isArchived, project?.title, t)}
             </span>
             {isRetried && (
                 <Tooltip content={t('delegation.retry.retried')}>
@@ -137,23 +146,36 @@ function DelegationRecordRow({
             <AgentChatDelegationGlyph glyph={glyph} label={copy.headline} />
         </>
     );
-    return !isOpenable || title === undefined ? (
-        <div className={ROW_CLASS_NAME} data-agent-chat-delegation-record={delegation.delegationId}>
-            {content}
-        </div>
-    ) : (
-        <button
-            aria-label={recordOpenAria(status && { headline: copy.headline, isRetried }, title, t)}
-            className={cn(
-                ROW_CLASS_NAME,
-                'cursor-pointer border-0 bg-transparent text-left hover:bg-list-hover-background hover:text-list-hover-foreground focus-visible:outline focus-visible:outline-accent',
-            )}
-            data-agent-chat-delegation-record={delegation.delegationId}
-            type="button"
-            onClick={() => openDelegatedChild(delegation.sessionId)}
-        >
-            {content}
-        </button>
+    if (!isOpenable || title === undefined)
+        return (
+            <div
+                className={ROW_CLASS_NAME}
+                data-agent-chat-delegation-record={delegation.delegationId}
+            >
+                {content}
+            </div>
+        );
+    const ariaLabel = recordOpenAria(
+        status && { headline: copy.headline, isRetried },
+        title,
+        isArchived,
+        t,
+    );
+    return (
+        <Tooltip content={ariaLabel} disabled={!isArchived}>
+            <button
+                aria-label={ariaLabel}
+                className={cn(
+                    ROW_CLASS_NAME,
+                    'cursor-pointer border-0 bg-transparent text-left hover:bg-list-hover-background hover:text-list-hover-foreground focus-visible:outline focus-visible:outline-accent',
+                )}
+                data-agent-chat-delegation-record={delegation.delegationId}
+                type="button"
+                onClick={() => openDelegatedChild(delegation.sessionId)}
+            >
+                {content}
+            </button>
+        </Tooltip>
     );
 }
 

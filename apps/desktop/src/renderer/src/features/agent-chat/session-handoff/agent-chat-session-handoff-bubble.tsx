@@ -1,16 +1,14 @@
 import { agentChatSessionHandoffTarget } from '@caxri/protocol';
 import { MessageSquareShare } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
-
 import { useTranslation } from '../../../i18n';
 import { useSessions, useTerminal } from '../../../stores/selectors';
-import { openSession } from '../../session/session-commands';
 import { sessionTitleForDisplay } from '../../session/session-title';
 import { useAgentChatTerminal } from '../hooks/use-agent-chat-terminal';
+import { AgentChatSessionLink } from './agent-chat-session-link';
 
 /**
- * Where the hand-off went, once the Agent created the new Session: a link to it, or an archived Session's title.
+ * Where the hand-off went, once the Agent created the new Session: a link to it (restoring it first when archived).
  * Nothing while it does not exist yet; the Agent's reply says what it is doing meanwhile.
  */
 function HandoffTargetRow({ sentAt }: { sentAt: number | undefined }) {
@@ -23,21 +21,13 @@ function HandoffTargetRow({ sentAt }: { sentAt: number | undefined }) {
     return (
         <div className="mt-1.5 flex min-w-0 items-center gap-1.5 border-t border-border pt-1.5 text-[12px] leading-4">
             <span className="flex-none text-muted">{t('agentChat.handoff.continuedIn')}</span>
-            {target.archivedAt === undefined ? (
-                <Button
-                    size="inline"
-                    variant="link"
-                    className="block min-w-0 truncate text-[12px] text-accent underline-offset-2"
-                    data-agent-chat-handoff-target={target.id}
-                    onClick={() => openSession(target.id)}
-                >
-                    {title}
-                </Button>
-            ) : (
-                <span className="min-w-0 truncate">
-                    {t('agentChat.delegated.archived', { title })}
-                </span>
-            )}
+            <AgentChatSessionLink
+                className="text-[12px]"
+                handoffTargetId={target.id}
+                isArchived={target.archivedAt !== undefined}
+                sessionId={target.id}
+                title={title}
+            />
         </div>
     );
 }

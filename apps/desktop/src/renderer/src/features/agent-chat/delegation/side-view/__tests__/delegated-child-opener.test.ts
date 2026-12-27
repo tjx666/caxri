@@ -1,13 +1,36 @@
 import type { SessionRecord, TerminalRecord } from '@caxri/protocol';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { besideChatDelegationTerminalId, canOpenDelegatedChild } from '../delegated-child-opener';
+const mocks = vi.hoisted(() => ({
+    getBootstrap: vi.fn(
+        (): { sessions: SessionRecord[]; terminals: TerminalRecord[] } | undefined => undefined,
+    ),
+    openAgentChatDelegation: vi.fn(),
+    openSession: vi.fn(),
+    restoreAndOpenSession: vi.fn(),
+}));
 
-const child = (relation: SessionRecord['createdByRelation']) =>
+vi.mock('../../../../../stores/selectors', () => ({ getBootstrap: mocks.getBootstrap }));
+vi.mock('../../../../session/session-archive-commands', () => ({
+    restoreAndOpenSession: mocks.restoreAndOpenSession,
+}));
+vi.mock('../../../../session/session-commands', () => ({ openSession: mocks.openSession }));
+vi.mock('../../../tasks/agent-chat-task-opener', () => ({
+    openAgentChatDelegation: mocks.openAgentChatDelegation,
+}));
+
+import {
+    besideChatDelegationTerminalId,
+    canOpenDelegatedChild,
+    openDelegatedChild,
+} from '../delegated-child-opener';
+
+const child = (relation: SessionRecord['createdByRelation'], archivedAt?: number) =>
     ({
         id: 's-child',
         createdByRelation: relation,
         primaryAgentTerminalId: 't-agent',
+        ...(archivedAt !== undefined && { archivedAt }),
     }) as SessionRecord;
 const terminal = (id: string, surface?: 'chat') =>
     ({ id, sessionId: 's-child', ...(surface && { surface }) }) as TerminalRecord;
@@ -50,5 +73,66 @@ describe('canOpenDelegatedChild', () => {
 
     it('opens a task still starting before its Terminal appears', () => {
         expect(canOpenDelegatedChild({ hasTerminal: false, isFailed: false })).toBe(true);
+    });
+});
+
+describe('openDelegatedChild', () => {
+    beforeEach(() => {
+        mocks.getBootstrap.mockReset();
+        mocks.openAgentChatDelegation.mockClear();
+        mocks.openSession.mockClear();
+        mocks.restoreAndOpenSession.mockClear();
+    });
+
+    it('restores and opens an archived delegated child instead of selecting it directly', () => {
+        mocks.getBootstrap.mockReturnValue({
+            sessions: [child('delegated', 10)],
+            terminals: [terminal('t-agent', 'chat')],
+        });
+
+        openDelegatedChild('s-child');
+
+        expect(mocks.restoreAndOpenSession).toHaveBeenCalledExactlyOnceWith('s-child');
+        expect(mocks.openSession).not.toHaveBeenCalled();
+        expect(mocks.openAgentChatDelegation).not.toHaveBeenCalled();
+    });
+
+    it('restores and opens an archived consult child as its own Session instead of the Side View', () => {
+        mocks.getBootstrap.mockReturnValue({
+            sessions: [child('consult', 10)],
+            terminals: [terminal('t-agent', 'chat')],
+        });
+
+        openDelegatedChild('s-child');
+
+        expect(mocks.restoreAndOpenSession).toHaveBeenCalledExactlyOnceWith('s-child');
+        expect(mocks.openAgentChatDelegation).not.toHaveBeenCalled();
+        expect(mocks.openSession).not.toHaveBeenCalled();
+    });
+
+    it('opens an active consult child with a Chat terminal in the Side View', () => {
+        mocks.getBootstrap.mockReturnValue({
+            sessions: [child('consult')],
+            terminals: [terminal('t-agent', 'chat')],
+        });
+
+        openDelegatedChild('s-child');
+
+        expect(mocks.openAgentChatDelegation).toHaveBeenCalledExactlyOnceWith('t-agent');
+        expect(mocks.restoreAndOpenSession).not.toHaveBeenCalled();
+        expect(mocks.openSession).not.toHaveBeenCalled();
+    });
+
+    it('opens an active delegated child as its own Session', () => {
+        mocks.getBootstrap.mockReturnValue({
+            sessions: [child('delegated')],
+            terminals: [terminal('t-agent', 'chat')],
+        });
+
+        openDelegatedChild('s-child');
+
+        expect(mocks.openSession).toHaveBeenCalledExactlyOnceWith('s-child');
+        expect(mocks.restoreAndOpenSession).not.toHaveBeenCalled();
+        expect(mocks.openAgentChatDelegation).not.toHaveBeenCalled();
     });
 });

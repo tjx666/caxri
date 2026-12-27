@@ -80,6 +80,7 @@ export const agentChatTimeline = {
     'agentChat.delegated.redirectedBy': 'Updated direction from',
     'agentChat.delegated.redirect': 'Updated direction',
     'agentChat.delegated.archived': '{{title}} (archived)',
+    'agentChat.delegated.restoreAndOpen': 'Restore and open {{title}}',
     'agentChat.delegated.showInstruction': 'Show instruction',
     'agentChat.delegated.hideInstruction': 'Hide instruction',
     'agentChat.handoff.command': 'New Session',

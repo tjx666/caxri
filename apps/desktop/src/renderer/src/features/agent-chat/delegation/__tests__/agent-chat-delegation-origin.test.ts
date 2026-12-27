@@ -22,7 +22,7 @@ describe('delegationOrigin', () => {
         );
     });
 
-    it('marks an archived parent so the row names it without a way back', () => {
+    it('marks an archived parent so hand-back stays blocked while the link can still restore it', () => {
         expect(
             delegationOrigin({ createdByRelation: 'delegated' }, { ...parent, archivedAt: 5 }, 1),
         ).toMatchObject({ isParentArchived: true, isTakenOver: true });
