@@ -60,9 +60,10 @@ an intact suffix or
 a bounded ID/revision snapshot when its cursor has fallen behind. Terminal output never enters that
 journal; one-shot Desktop commands are transient too. Main keeps a second local journal only for
 Renderer reloads. Terminal output retains its specialized attachment, snapshot, and backpressure path. Structural state
-changes request the full bootstrap convergence snapshot; steady-state Terminal and Agent metadata
-events carry typed Session/Terminal identities and use the bounded `app.records` read so they never
-resend the whole application graph. An unrecognized state-change scope normalizes to the full
+changes request the full bootstrap convergence snapshot; Terminal creation/closure and steady-state
+Terminal and Agent metadata events carry typed Session/Terminal identities and use the bounded
+`app.records` read (with optional `sessionStates`) so they never resend the whole application graph.
+An unrecognized state-change scope normalizes to the full
 convergence path.
 An invalid internal event is rejected inside the Server Core listener before it can reach a structured control or
 journal boundary. The rejection records only its known event name plus bounded schema paths, codes, and array counts,

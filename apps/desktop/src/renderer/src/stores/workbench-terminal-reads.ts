@@ -1,32 +1,64 @@
-import type { SessionRecord, TerminalRecord } from '@caxri/protocol';
+import type { BootstrapState, SessionRecord, SessionState, TerminalRecord } from '@caxri/protocol';
+
+import { mergeExternalEditorTabs } from '../features/editor/external-editor-state';
+import { caxri } from '../lib/caxri';
+import { environmentOfSession, environmentOfTerminal } from '../lib/environment-routing';
+import { markEnvironmentChanged } from './workbench-environments';
+import { applyPendingSessionStatePatches, sessionStateWrites } from './workbench-session-patches';
+import { withPendingSessionTitles } from './workbench-session-titles';
+
+interface ReadOrderTracker {
+    active: Map<number, ReadonlySet<string>>;
+    appliedById: Map<string, number>;
+    sent: number;
+}
+
+function createReadOrderTracker(): ReadOrderTracker {
+    return { active: new Map(), appliedById: new Map(), sent: 0 };
+}
+
+function beginTrackedRead(tracker: ReadOrderTracker, ids: ReadonlySet<string> = new Set()): number {
+    tracker.sent += 1;
+    tracker.active.set(tracker.sent, new Set(ids));
+    return tracker.sent;
+}
+
+function finishTrackedRead(tracker: ReadOrderTracker, readSequence: number): void {
+    tracker.active.delete(readSequence);
+    const oldestActiveSequence = Math.min(...tracker.active.keys());
+    for (const [id, appliedSequence] of tracker.appliedById)
+        if (oldestActiveSequence >= appliedSequence) tracker.appliedById.delete(id);
+}
+
+function acceptTrackedReads(
+    tracker: ReadOrderTracker,
+    ids: Iterable<string>,
+    readSequence: number,
+): Set<string> {
+    const accepted = new Set<string>();
+    for (const id of ids) {
+        if ((tracker.appliedById.get(id) ?? -1) > readSequence) continue;
+        accepted.add(id);
+        tracker.appliedById.set(id, readSequence);
+    }
+    return accepted;
+}
 
 /**
- * Per-Terminal request ordering for the two read paths that can overlap: full `app.bootstrap` and targeted
- * `app.records`. One monotonic counter timestamps request issuance, while `appliedById` keeps the latest successfully
- * applied read for each affected Terminal. Entries retire as soon as no older request can still resolve, so deleted
- * Terminal IDs cannot accumulate as permanent tombstones.
+ * Per-Terminal and per-Session-state request ordering for the two read paths that can overlap: full `app.bootstrap` and
+ * targeted `app.records`. One monotonic counter per slice timestamps request issuance, while `appliedById` keeps the
+ * latest successfully applied read for each affected ID. Entries retire as soon as no older request can still resolve,
+ * so deleted IDs cannot accumulate as permanent tombstones.
  */
-const terminalReads = {
-    active: new Map<number, ReadonlySet<string>>(),
-    appliedById: new Map<string, number>(),
-    sent: 0,
-};
+const terminalReads = createReadOrderTracker();
+const sessionStateReads = createReadOrderTracker();
 
 export function beginTerminalRead(terminalIds: ReadonlySet<string> = new Set()): number {
-    terminalReads.sent += 1;
-    terminalReads.active.set(terminalReads.sent, new Set(terminalIds));
-    return terminalReads.sent;
+    return beginTrackedRead(terminalReads, terminalIds);
 }
 
 export function finishTerminalRead(readSequence: number): void {
-    terminalReads.active.delete(readSequence);
-    const oldestActiveSequence = Math.min(...terminalReads.active.keys());
-    for (const [terminalId, appliedSequence] of terminalReads.appliedById)
-        if (oldestActiveSequence >= appliedSequence) terminalReads.appliedById.delete(terminalId);
-}
-
-function isCurrentTerminalRead(terminalId: string, readSequence: number): boolean {
-    return (terminalReads.appliedById.get(terminalId) ?? -1) <= readSequence;
+    finishTrackedRead(terminalReads, readSequence);
 }
 
 /**
@@ -34,17 +66,23 @@ function isCurrentTerminalRead(terminalId: string, readSequence: number): boolea
  * read. Callers apply exactly the returned IDs, so an older response can never roll `dead` back to `running` or
  * resurrect a Terminal a newer targeted read already deleted.
  */
-export function acceptTerminalReads(
-    terminalIds: Iterable<string>,
-    readSequence: number,
-): Set<string> {
-    const accepted = new Set<string>();
-    for (const terminalId of terminalIds) {
-        if (!isCurrentTerminalRead(terminalId, readSequence)) continue;
-        accepted.add(terminalId);
-        terminalReads.appliedById.set(terminalId, readSequence);
-    }
-    return accepted;
+function acceptTerminalReads(terminalIds: Iterable<string>, readSequence: number): Set<string> {
+    return acceptTrackedReads(terminalReads, terminalIds, readSequence);
+}
+
+export function beginSessionStateRead(sessionIds: ReadonlySet<string> = new Set()): number {
+    return beginTrackedRead(sessionStateReads, sessionIds);
+}
+
+export function finishSessionStateRead(readSequence: number): void {
+    finishTrackedRead(sessionStateReads, readSequence);
+}
+
+/**
+ * Narrows a read's Session IDs to the ones it is still the newest `SessionState` read for.
+ */
+function acceptSessionStateReads(sessionIds: Iterable<string>, readSequence: number): Set<string> {
+    return acceptTrackedReads(sessionStateReads, sessionIds, readSequence);
 }
 
 /**
@@ -52,7 +90,7 @@ export function acceptTerminalReads(
  * same database step, while teardown emits per-Terminal events before the full refresh lands; reading only the Terminal
  * dropped it and left its Session row behind, so the sidebar row flashed the shell icon before disappearing.
  */
-export function withOwningSessionIds(
+function withOwningSessionIds(
     sessionIds: ReadonlySet<string>,
     terminalIds: ReadonlySet<string>,
     terminals: readonly TerminalRecord[],
@@ -63,20 +101,22 @@ export function withOwningSessionIds(
     return owning;
 }
 
-function replaceRequestedRecords<Record extends { id: string }>(
+function replaceRequestedByKey<Record>(
     current: readonly Record[],
-    requestedIds: ReadonlySet<string>,
+    requestedKeys: ReadonlySet<string>,
     updates: readonly Record[],
+    keyOf: (record: Record) => string,
 ): Record[] {
-    const updatesById = new Map(updates.map((record) => [record.id, record]));
-    const currentIds = new Set(current.map((record) => record.id));
+    const updatesByKey = new Map(updates.map((record) => [keyOf(record), record]));
+    const currentKeys = new Set(current.map(keyOf));
     return [
         ...current.flatMap((record) => {
-            if (!requestedIds.has(record.id)) return [record];
-            const update = updatesById.get(record.id);
+            const key = keyOf(record);
+            if (!requestedKeys.has(key)) return [record];
+            const update = updatesByKey.get(key);
             return update ? [update] : [];
         }),
-        ...updates.filter((record) => !currentIds.has(record.id)),
+        ...updates.filter((record) => !currentKeys.has(keyOf(record))),
     ];
 }
 
@@ -84,20 +124,56 @@ function replaceRequestedRecords<Record extends { id: string }>(
  * Replaces the Sessions and accepted Terminals a targeted `app.records` read covered; a requested ID the read no longer
  * returns was deleted.
  */
-export function replaceRecordRead(
+function replaceRecordRead(
     current: { sessions: readonly SessionRecord[]; terminals: readonly TerminalRecord[] },
     sessionIds: ReadonlySet<string>,
     acceptedTerminalIds: ReadonlySet<string>,
     records: { sessions: readonly SessionRecord[]; terminals: readonly TerminalRecord[] },
 ): { sessions: SessionRecord[]; terminals: TerminalRecord[] } {
     return {
-        sessions: replaceRequestedRecords(current.sessions, sessionIds, records.sessions),
-        terminals: replaceRequestedRecords(
+        sessions: replaceRequestedByKey(
+            current.sessions,
+            sessionIds,
+            records.sessions,
+            (r) => r.id,
+        ),
+        terminals: replaceRequestedByKey(
             current.terminals,
             acceptedTerminalIds,
             records.terminals.filter((terminal) => acceptedTerminalIds.has(terminal.id)),
+            (r) => r.id,
         ),
     };
+}
+
+function replaceRequestedSessionStates(
+    current: readonly SessionState[],
+    requestedSessionIds: ReadonlySet<string>,
+    updates: readonly SessionState[],
+): SessionState[] {
+    return replaceRequestedByKey(current, requestedSessionIds, updates, (s) => s.sessionId);
+}
+
+function applyFullTrackedSnapshot<Record>(
+    tracker: ReadOrderTracker,
+    current: readonly Record[],
+    incoming: readonly Record[],
+    readSequence: number,
+    keyOf: (record: Record) => string,
+): Record[] {
+    const currentKeys = new Set(current.map(keyOf));
+    const candidateKeys = new Set([
+        ...currentKeys,
+        ...incoming.map(keyOf),
+        ...tracker.appliedById.keys(),
+    ]);
+    for (const ids of tracker.active.values()) for (const id of ids) candidateKeys.add(id);
+    const authoritativeKeys = acceptTrackedReads(tracker, candidateKeys, readSequence);
+    const safeIncoming = incoming.filter((record) => {
+        const key = keyOf(record);
+        return authoritativeKeys.has(key) || currentKeys.has(key);
+    });
+    return replaceRequestedByKey(current, authoritativeKeys, safeIncoming, keyOf);
 }
 
 /**
@@ -110,17 +186,216 @@ export function applyFullTerminalSnapshot(
     incoming: readonly TerminalRecord[],
     readSequence: number,
 ): TerminalRecord[] {
-    const currentIds = new Set(current.map((terminal) => terminal.id));
-    const candidateIds = new Set([
-        ...currentIds,
-        ...incoming.map((terminal) => terminal.id),
-        ...terminalReads.appliedById.keys(),
-    ]);
-    for (const terminalIds of terminalReads.active.values())
-        for (const terminalId of terminalIds) candidateIds.add(terminalId);
-    const authoritativeIds = acceptTerminalReads(candidateIds, readSequence);
-    const safeIncoming = incoming.filter(
-        (terminal) => authoritativeIds.has(terminal.id) || currentIds.has(terminal.id),
+    return applyFullTrackedSnapshot(terminalReads, current, incoming, readSequence, (r) => r.id);
+}
+
+/**
+ * Applies every `SessionState` in a full snapshot except Sessions already covered by a newer successful targeted read.
+ */
+export function applyFullSessionStateSnapshot(
+    current: readonly SessionState[],
+    incoming: readonly SessionState[],
+    readSequence: number,
+): SessionState[] {
+    return applyFullTrackedSnapshot(
+        sessionStateReads,
+        current,
+        incoming,
+        readSequence,
+        (state) => state.sessionId,
     );
-    return replaceRequestedRecords(current, authoritativeIds, safeIncoming);
+}
+
+/**
+ * Coalesces targeted `app.records` reads across `state.changed` events and explicit command waits (such as `Cmd+T`
+ * creating a Terminal), keeping ordering safe against overlapping `app.bootstrap` snapshots.
+ */
+export function createWorkbenchRecordRefresh(dependencies: {
+    getBootstrap: () => BootstrapState | undefined;
+    mergeBootstrap: (updater: (current: BootstrapState) => BootstrapState) => void;
+    refreshWorkbench: () => Promise<void>;
+    supportsRecordReads: () => boolean;
+}) {
+    const recordRefresh = {
+        inFlight: undefined as Promise<void> | undefined,
+        queued: undefined as Promise<void> | undefined,
+        sessionIds: new Set<string>(),
+        terminalIds: new Set<string>(),
+    };
+    const pendingSessionRecordIds = new Set<string>();
+    const pendingTerminalRecordIds = new Set<string>();
+
+    function applyRecordSnapshot(
+        sessionIds: ReadonlySet<string>,
+        terminalIds: ReadonlySet<string>,
+        records: {
+            sessions: SessionRecord[];
+            terminals: TerminalRecord[];
+            sessionStates?: SessionState[];
+        },
+        sessionReadStamp: number,
+        terminalReadSequence: number | undefined,
+        sessionStateReadSequence: number | undefined,
+    ): void {
+        dependencies.mergeBootstrap((current) => {
+            const acceptedTerminalIds =
+                terminalReadSequence === undefined
+                    ? new Set<string>()
+                    : acceptTerminalReads(terminalIds, terminalReadSequence);
+            const acceptedSessionStateIds =
+                sessionStateReadSequence === undefined || records.sessionStates === undefined
+                    ? new Set<string>()
+                    : acceptSessionStateReads(sessionIds, sessionStateReadSequence);
+            return {
+                ...current,
+                ...replaceRecordRead(current, sessionIds, acceptedTerminalIds, {
+                    sessions: withPendingSessionTitles(records.sessions),
+                    terminals: records.terminals,
+                }),
+                ...(acceptedSessionStateIds.size > 0 &&
+                    records.sessionStates !== undefined && {
+                        sessionStates: replaceRequestedSessionStates(
+                            current.sessionStates,
+                            acceptedSessionStateIds,
+                            applyPendingSessionStatePatches(
+                                records.sessionStates.filter((state) =>
+                                    acceptedSessionStateIds.has(state.sessionId),
+                                ),
+                                sessionReadStamp,
+                                acceptedSessionStateIds,
+                            ).map(mergeExternalEditorTabs),
+                        ),
+                    }),
+            };
+        });
+    }
+
+    async function runRecordRefresh(
+        sessionIds: ReadonlySet<string>,
+        terminalIds: ReadonlySet<string>,
+    ): Promise<void> {
+        const sessionReadStamp = sessionStateWrites.sent;
+        const terminalReadSequence =
+            terminalIds.size > 0 ? beginTerminalRead(terminalIds) : undefined;
+        const sessionStateReadSequence =
+            sessionIds.size > 0 ? beginSessionStateRead(sessionIds) : undefined;
+        try {
+            const records = await caxri.request('app.records', {
+                sessionIds: [...sessionIds],
+                terminalIds: [...terminalIds],
+                ...(sessionIds.size > 0 && { includeSessionStates: true }),
+            });
+            applyRecordSnapshot(
+                sessionIds,
+                terminalIds,
+                records,
+                sessionReadStamp,
+                terminalReadSequence,
+                sessionStateReadSequence,
+            );
+        } catch {
+            await dependencies.refreshWorkbench();
+        } finally {
+            if (terminalReadSequence !== undefined) finishTerminalRead(terminalReadSequence);
+            if (sessionStateReadSequence !== undefined)
+                finishSessionStateRead(sessionStateReadSequence);
+            recordRefresh.inFlight = undefined;
+            recordRefresh.sessionIds = new Set();
+            recordRefresh.terminalIds = new Set();
+            if (
+                !recordRefresh.queued &&
+                (pendingSessionRecordIds.size > 0 || pendingTerminalRecordIds.size > 0)
+            )
+                // Genuinely fire-and-forget: this kicks off the next coalesced refresh round, and
+                // scheduleRecordRefresh() already catches its own failures internally.
+                void scheduleRecordRefresh();
+        }
+    }
+
+    async function runQueuedRecordRefresh(waitFor: Promise<void>): Promise<void> {
+        await waitFor;
+        recordRefresh.queued = undefined;
+        if (pendingSessionRecordIds.size === 0 && pendingTerminalRecordIds.size === 0)
+            return recordRefresh.inFlight;
+        return scheduleRecordRefresh();
+    }
+
+    function scheduleRecordRefresh(): Promise<void> {
+        if (recordRefresh.inFlight) {
+            if (pendingSessionRecordIds.size === 0 && pendingTerminalRecordIds.size === 0)
+                return recordRefresh.inFlight;
+            recordRefresh.queued ??= runQueuedRecordRefresh(recordRefresh.inFlight);
+            return recordRefresh.queued;
+        }
+        const bootstrap = dependencies.getBootstrap();
+        if (!bootstrap || !dependencies.supportsRecordReads()) {
+            pendingSessionRecordIds.clear();
+            pendingTerminalRecordIds.clear();
+            return dependencies.refreshWorkbench();
+        }
+        const terminalIds = new Set(pendingTerminalRecordIds);
+        const sessionIds = withOwningSessionIds(
+            pendingSessionRecordIds,
+            terminalIds,
+            bootstrap.terminals,
+        );
+        pendingSessionRecordIds.clear();
+        pendingTerminalRecordIds.clear();
+        recordRefresh.sessionIds = sessionIds;
+        recordRefresh.terminalIds = terminalIds;
+        recordRefresh.inFlight = runRecordRefresh(sessionIds, terminalIds);
+        return recordRefresh.inFlight;
+    }
+
+    return {
+        applyRecordsChange(sessionIds: readonly string[], terminalIds: readonly string[]) {
+            for (const sessionId of sessionIds) pendingSessionRecordIds.add(sessionId);
+            for (const terminalId of terminalIds) pendingTerminalRecordIds.add(terminalId);
+            return scheduleRecordRefresh();
+        },
+        refreshRecords(sessionIds: readonly string[], terminalIds: readonly string[]) {
+            const bootstrap = dependencies.getBootstrap();
+            if (!bootstrap || !dependencies.supportsRecordReads())
+                return dependencies.refreshWorkbench();
+            const remoteEnvironments = new Set<string>();
+            for (const sessionId of sessionIds) {
+                const environmentId = environmentOfSession(sessionId);
+                if (environmentId) remoteEnvironments.add(environmentId);
+            }
+            for (const terminalId of terminalIds) {
+                const environmentId = environmentOfTerminal(terminalId);
+                if (environmentId) remoteEnvironments.add(environmentId);
+            }
+            if (remoteEnvironments.size > 0) {
+                for (const environmentId of remoteEnvironments)
+                    markEnvironmentChanged(environmentId);
+                return dependencies.refreshWorkbench();
+            }
+            const requestedTerminals = new Set(terminalIds);
+            const requestedSessions = withOwningSessionIds(
+                new Set(sessionIds),
+                requestedTerminals,
+                bootstrap.terminals,
+            );
+            const knownTerminalIds = new Set(bootstrap.terminals.map((terminal) => terminal.id));
+            // A newly created Terminal UUID absent from the store can only enter an in-flight targeted read after the
+            // mutation committed on the Server, so joining that read guarantees freshness with one round trip.
+            const canJoinInFlight =
+                recordRefresh.inFlight !== undefined &&
+                requestedTerminals.size > 0 &&
+                [...requestedTerminals].every(
+                    (id) =>
+                        !knownTerminalIds.has(id) &&
+                        recordRefresh.terminalIds.has(id) &&
+                        !pendingTerminalRecordIds.has(id),
+                ) &&
+                [...requestedSessions].every(
+                    (id) => recordRefresh.sessionIds.has(id) && !pendingSessionRecordIds.has(id),
+                );
+            if (canJoinInFlight) return recordRefresh.inFlight!;
+            for (const sessionId of requestedSessions) pendingSessionRecordIds.add(sessionId);
+            for (const terminalId of requestedTerminals) pendingTerminalRecordIds.add(terminalId);
+            return scheduleRecordRefresh();
+        },
+    };
 }

@@ -24,7 +24,8 @@ export function createAppHandlers(options: {
         'app.bootstrap': ({ windowKey }) => snapshots.bootstrap(windowKey),
         'app.activeContext': () => readActiveContext(database, () => presence.currentSessionId()),
         'app.sessionContext': ({ sessionId }) => readActiveContext(database, () => sessionId),
-        'app.records': ({ sessionIds, terminalIds }) => snapshots.records(sessionIds, terminalIds),
+        'app.records': ({ sessionIds, terminalIds, includeSessionStates }) =>
+            snapshots.records(sessionIds, terminalIds, includeSessionStates),
         'app.health': () => ({
             ready: true,
             pid: options.pid,

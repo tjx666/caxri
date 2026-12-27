@@ -87,6 +87,7 @@ describe('workbench targeted record reads', () => {
         expect(mocks.request).toHaveBeenCalledWith('app.records', {
             sessionIds: ['session-1'],
             terminalIds: ['terminal-1'],
+            includeSessionStates: true,
         });
         expect(useWorkbenchStore.getState().bootstrap?.terminals).toEqual([
             { ...running, lastProcessState: 'stopped' },
@@ -123,6 +124,7 @@ describe('workbench targeted record reads', () => {
         expect(mocks.request).toHaveBeenCalledWith('app.records', {
             sessionIds: ['session-1'],
             terminalIds: ['terminal-1'],
+            includeSessionStates: true,
         });
         // No intermediate state leaves the Session without its Agent Terminal (the shell-icon flash).
         expect(useWorkbenchStore.getState().bootstrap?.sessions).toEqual([]);

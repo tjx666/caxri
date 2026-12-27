@@ -139,7 +139,7 @@ describe('subscribeRuntimeQueryInvalidation transcript queries', () => {
 
         mocks.state.handler?.({
             event: 'state.changed',
-            payload: { kind: 'full', reason: 'terminal.create' },
+            payload: { kind: 'full', reason: 'session.archive' },
         });
 
         expect(

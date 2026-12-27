@@ -21,7 +21,11 @@ import { caxri } from '../../lib/caxri';
 import { closeSettings } from '../../stores/dialogs';
 import { getBootstrap, getSelectedSession, getSessionState } from '../../stores/selectors';
 import { pushToast, tryCommand } from '../../stores/toasts';
-import { patchSessionState, refreshWorkbench } from '../../stores/workbench';
+import {
+    patchSessionState,
+    refreshWorkbench,
+    refreshWorkbenchRecords,
+} from '../../stores/workbench';
 import { confirmBeforeEndingTurn } from './agent-turn-guard';
 import { newAgentSurface, newTerminalCommandKind } from './new-terminal-agent';
 import { canSendTerminalInput } from './terminal-pane-handlers';
@@ -124,7 +128,7 @@ export async function createTerminalForSession(
              * means `openResource` below finds that placement already there and reuses its tab id, computing a second,
              * competing tab id here would fight the server's for the same Terminal and flash a duplicate.
              */
-            await refreshWorkbench();
+            await refreshWorkbenchRecords([sessionId], [terminal.id]);
             /**
              * `Cmd+T` immediately followed by `Cmd+W` can close this Terminal while the refresh above is still in
              * flight. Placing it afterwards would open a tab for a Terminal the Server has already deleted, which
@@ -192,6 +196,9 @@ function splitKeepingPaneSelection(
 }
 
 export function closeTerminal(terminalId: string): void {
+    const sessionId = getBootstrap()?.terminals.find(
+        (candidate) => candidate.id === terminalId,
+    )?.sessionId;
     // This is a sync UI handler; tryCommand already routes any failure into a toast.
     void tryCommand(
         translate('terminal.errors.closeFailed'),
@@ -200,7 +207,7 @@ export function closeTerminal(terminalId: string): void {
             clearTerminalProgress(terminalId);
         },
         {
-            refresh: refreshWorkbench,
+            refresh: () => refreshWorkbenchRecords(sessionId ? [sessionId] : [], [terminalId]),
         },
     );
 }

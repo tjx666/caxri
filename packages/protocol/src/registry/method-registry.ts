@@ -97,6 +97,7 @@ import { identifierSchema, pathSchema } from '../domain/identifiers.js';
 import { projectIconSchema } from '../domain/project-customization.js';
 import { projectFolderBrowseMethods } from '../domain/project-folder-browse-contract.js';
 import { projectStatusMethods } from '../domain/project-status-contract.js';
+import { sessionStateSchema } from '../domain/session.js';
 import { terminateAllReasonSchema } from '../domain/session/session-quit-restore.js';
 import { sessionInternalMethods, sessionMethods } from '../domain/session-contract.js';
 import { sessionPullRequestMethods } from '../domain/session-pull-request.js';
@@ -210,10 +211,12 @@ export const methods = {
         params: z.object({
             sessionIds: z.array(identifierSchema).max(64).default([]),
             terminalIds: z.array(identifierSchema).max(64).default([]),
+            includeSessionStates: z.boolean().optional(),
         }),
         result: z.object({
             sessions: z.array(sessionRecordSchema),
             terminals: z.array(terminalRecordSchema),
+            sessionStates: z.array(sessionStateSchema).optional(),
         }),
     },
     'app.health': {

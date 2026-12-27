@@ -26,6 +26,20 @@ export interface ChatLaunchReceipt {
 }
 
 /**
+ * Announces a newly inserted dispatch Terminal with its owning Session so Clients refresh only those records.
+ */
+export function emitTerminalCreated(
+    options: Pick<AgentDispatchServiceOptions, 'emit'>,
+    sessionId: string,
+    terminalId: string,
+): void {
+    options.emit({
+        event: 'state.changed',
+        payload: { kind: 'records', sessionIds: [sessionId], terminalIds: [terminalId] },
+    });
+}
+
+/**
  * Hands a delegated launch to the Chat that runs it, before the start that must use it: the task's frozen launch
  * settings, its delegation id, and the conversation id a fresh Claude Code child presets. A non-delegated launch keeps
  * the Chat's own settings.

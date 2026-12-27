@@ -1,6 +1,26 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { TERMINAL_FONT_FAMILY, terminalFontFamily } from '../terminal-fonts';
+import {
+    areTerminalFontsLoaded,
+    loadTerminalFonts,
+    TERMINAL_FONT_FAMILY,
+    terminalFontFamily,
+} from '../terminal-fonts';
+
+describe('loadTerminalFonts', () => {
+    it('marks bundled fonts as loaded once document.fonts.load resolves', async () => {
+        const load = vi.fn(() => Promise.resolve([] as FontFace[]));
+        vi.stubGlobal('document', { fonts: { load } });
+        try {
+            expect(areTerminalFontsLoaded()).toBe(false);
+            await loadTerminalFonts();
+            expect(areTerminalFontsLoaded()).toBe(true);
+            expect(load).toHaveBeenCalledTimes(5);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+});
 
 describe('terminalFontFamily', () => {
     it('returns the bundled stack when the setting is unset or blank', () => {

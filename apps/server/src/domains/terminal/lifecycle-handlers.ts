@@ -1,9 +1,9 @@
-import type { FullStateChangeReason, TerminalKind, TerminalRecord } from '@caxri/protocol';
+import type { TerminalKind, TerminalRecord } from '@caxri/protocol';
 
 import type { AgentChatService } from '../agent-chat';
 import type { AgentCoordinator, AgentTranscriptWatcher } from '../agents';
 import type { CaxriDatabase } from '../db';
-import type { DomainHandlers } from '../domain-services';
+import type { DomainDependencies, DomainHandlers } from '../domain-services';
 import type { MobileTerminalMutationQueue } from '../mobile';
 import type { createTerminalCreation } from './creation';
 import type { TerminalManager } from './manager';
@@ -22,7 +22,7 @@ interface TerminalLifecycleHandlerOptions {
     ) => Promise<TerminalRecord>;
     database: CaxriDatabase;
     mobileTerminalMutations: MobileTerminalMutationQueue;
-    sendFullStateChange: (reason: FullStateChangeReason) => void;
+    send: DomainDependencies['send'];
     terminals: Pick<TerminalManager, 'close'>;
     transcripts: Pick<AgentTranscriptWatcher, 'forgetTerminal'>;
 }
@@ -32,7 +32,16 @@ interface TerminalLifecycleHandlerOptions {
  * first read; closing one ends its provider process alongside the record.
  */
 export function createTerminalLifecycleHandlers(options: TerminalLifecycleHandlerOptions) {
-    const { agentChat, coordinator, sendFullStateChange } = options;
+    const { agentChat, coordinator } = options;
+    const sendRecordsChange = (sessionIds: readonly string[], terminalIds: readonly string[]) =>
+        options.send({
+            event: 'state.changed',
+            payload: {
+                kind: 'records',
+                sessionIds: [...sessionIds],
+                terminalIds: [...terminalIds],
+            },
+        });
     const handlers: Pick<
         DomainHandlers,
         'terminal.close' | 'terminal.create' | 'terminal.createInExternalDirectory'
@@ -43,7 +52,7 @@ export function createTerminalLifecycleHandlers(options: TerminalLifecycleHandle
                     ? await options.createChatTerminal(sessionId, kind, cwd)
                     : await options.createAndStartTerminal(sessionId, kind, cwd);
             if (terminal.provider) coordinator.probeTerminal(terminal.id);
-            sendFullStateChange('terminal.create');
+            sendRecordsChange([sessionId], [terminal.id]);
             return terminal;
         },
         'terminal.createInExternalDirectory': async ({ sessionId, cwd }) => {
@@ -54,7 +63,7 @@ export function createTerminalLifecycleHandlers(options: TerminalLifecycleHandle
                 undefined,
                 cwd,
             );
-            sendFullStateChange('terminal.create');
+            sendRecordsChange([sessionId], [terminal.id]);
             return terminal;
         },
         'terminal.close': ({ terminalId }) => closeTerminal(options, terminalId),
@@ -85,7 +94,7 @@ function closeTerminal(
     terminalId: string,
     isEligible?: () => boolean,
 ) {
-    const { agentChat, coordinator, database, sendFullStateChange, terminals } = options;
+    const { agentChat, coordinator, database, send, terminals } = options;
     return options.mobileTerminalMutations.run(terminalId, () => {
         if (isEligible && !isEligible()) return null;
         const sessionId = database.getTerminal(terminalId)?.sessionId;
@@ -94,7 +103,14 @@ function closeTerminal(
         void agentChat.close(terminalId);
         terminals.close(terminalId);
         if (sessionId) coordinator.probeSessionPrimaryAgent(sessionId);
-        sendFullStateChange('terminal.close');
+        send({
+            event: 'state.changed',
+            payload: {
+                kind: 'records',
+                sessionIds: sessionId ? [sessionId] : [],
+                terminalIds: [terminalId],
+            },
+        });
         return null;
     });
 }

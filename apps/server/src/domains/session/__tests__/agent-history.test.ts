@@ -119,12 +119,13 @@ describe('SessionAgentHistoryService', () => {
             cwd: f.repo,
         });
         expect(reopened.lastProcessState).toBe('detached');
-        expect(f.onTerminalCreated).toHaveBeenCalledOnce();
+        expect(f.onTerminalCreated).toHaveBeenCalledTimes(1);
+        expect(f.onTerminalCreated).toHaveBeenCalledWith(f.session.id, terminalId);
         // Reopening again focuses that Terminal instead of creating a second one for the same conversation.
         await expect(f.service.reopen(f.session.id, 'codex', FIRST)).resolves.toEqual({
             terminalId,
         });
-        expect(f.onTerminalCreated).toHaveBeenCalledOnce();
+        expect(f.onTerminalCreated).toHaveBeenCalledTimes(1);
     });
 
     it('creates one Terminal when the same conversation is reopened twice at once', async () => {
@@ -137,7 +138,8 @@ describe('SessionAgentHistoryService', () => {
         ]);
 
         expect(second).toEqual(first);
-        expect(f.onTerminalCreated).toHaveBeenCalledOnce();
+        expect(f.onTerminalCreated).toHaveBeenCalledTimes(1);
+        expect(f.onTerminalCreated).toHaveBeenCalledWith(f.session.id, first.terminalId);
     });
 
     it('returns the open Terminal for a conversation the Session still holds', async () => {

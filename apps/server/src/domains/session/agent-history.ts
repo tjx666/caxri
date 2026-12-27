@@ -35,7 +35,7 @@ export class SessionAgentHistoryService {
         private readonly options: {
             database: CaxriDatabase;
             index: Pick<SessionSearchIndex, 'describe'>;
-            onTerminalCreated: () => void;
+            onTerminalCreated: (sessionId: string, terminalId: string) => void;
         },
     ) {}
 
@@ -136,7 +136,7 @@ export class SessionAgentHistoryService {
         database.rebindAgentSession(created.id, provider, agentSessionId);
         database.updateTerminalState(created.id, 'detached');
         database.updateAgentProcessState(created.id, 'detached');
-        this.options.onTerminalCreated();
+        this.options.onTerminalCreated(sessionId, created.id);
         return { terminalId: created.id };
     }
 }

@@ -4,7 +4,7 @@ import { translate } from '../../i18n';
 import { caxri } from '../../lib/caxri';
 import { getBootstrap } from '../../stores/selectors';
 import { tryCommand } from '../../stores/toasts';
-import { refreshWorkbench } from '../../stores/workbench';
+import { refreshWorkbenchRecords } from '../../stores/workbench';
 import { didSelectSession } from '../session/session-commands';
 import { activateTerminal } from '../terminal/terminal-commands';
 
@@ -17,18 +17,15 @@ export async function reopenSessionConversation(
     sessionId: string,
     entry: Pick<SessionAgentHistoryEntry, 'agentSessionId' | 'provider'>,
 ): Promise<void> {
-    const reopened = await tryCommand(
-        translate('primarySidebar.card.history.reopenFailed'),
-        () =>
-            caxri.request('session.reopenConversation', {
-                sessionId,
-                provider: entry.provider,
-                agentSessionId: entry.agentSessionId,
-            }),
-        { refresh: refreshWorkbench },
+    const reopened = await tryCommand(translate('primarySidebar.card.history.reopenFailed'), () =>
+        caxri.request('session.reopenConversation', {
+            sessionId,
+            provider: entry.provider,
+            agentSessionId: entry.agentSessionId,
+        }),
     );
     if (!reopened) return;
-    await refreshWorkbench();
+    await refreshWorkbenchRecords([sessionId], [reopened.terminalId]);
     if (getBootstrap()?.selectedSessionId !== sessionId && !(await didSelectSession(sessionId)))
         return;
     activateTerminal(reopened.terminalId);
