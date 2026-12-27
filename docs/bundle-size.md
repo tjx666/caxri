@@ -66,6 +66,14 @@ TensorFlow.js 3 core, converter, and CPU backend plus the `@vscode/vscode-langua
 whose weights are an inline module for the same `file://` reason. The Worker starts only when an
 untitled buffer first needs detection, so the initial Renderer bundle carries just the client.
 
+Active-file token counting adds one lazy Worker chunk of ~2.18 MiB (shipped, 2026-12; ~4.67 MiB
+Source Map): `gpt-tokenizer/encoding/o200k_base` for OpenAI models plus the vendored MIT Claude
+`v4.8` count model (`vocab_v4_7` and Unicode 15.1.0 tables) inlined as JSON for the same `file://`
+reason. Shared metrics and types live in `file-token-metrics.ts`, and the Worker starts only when an
+editor file is opened, so the initial Renderer entry bundle (`index-*.js`) carries only the client.
+The `out/renderer` and `app.asar` ceilings moved to 50 MiB and 53 MiB (~10% headroom above the
+measured 45.30 MiB and 48.20 MiB shipped baselines).
+
 The renderer carries the full `@yutengjing/vscode-icons` SVG set (~4.5 MiB across 1553 files,
 emitted as individual assets). This is a conscious budget increase, not drift: the Files secondarySidebar
 can encounter any file or folder name in a user's project at runtime, so there is no meaningful

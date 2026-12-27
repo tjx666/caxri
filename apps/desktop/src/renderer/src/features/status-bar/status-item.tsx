@@ -74,7 +74,7 @@ export function StatusItem({
     children?: ReactNode;
     className?: string;
     href?: string;
-    icon: ReactNode;
+    icon?: ReactNode;
     /**
      * Renders `title` in a hover card the pointer can enter, for a title that carries its own links.
      */

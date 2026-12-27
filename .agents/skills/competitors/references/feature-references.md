@@ -449,3 +449,11 @@ Seeded on 2026-10-13 from an evidence sweep of docs, code comments, and commit h
 ## cmux (GPL-3.0; reference-only, ideas only)
 
 - **Antigravity binary-fingerprint model refresh and in-band `⚠` turn error detection**: Revalidating cached Antigravity models when the `agy` binary fingerprint changes (and retrying after a failed probe), and promoting trailing `\n⚠ <error>\n` chunks returned with `end_turn` into failed turns. Ideas only, no code. Evidence: `apps/server/src/domains/agent-chat/model-choice/chat-defaults.ts`; `apps/server/src/domains/agent-chat/providers/antigravity/items.ts` (`antigravityInBandError`); `docs/antigravity.md`.
+
+## vscode-neo-file-utils (MIT)
+
+- **Editor status bar file token count**: Compact token count formatting (`5.06k tokens`), edit debouncing, and 10M-character file-size ceiling. Evidence: `apps/desktop/src/renderer/src/features/status-bar/file-tokens/file-token-label.ts`; `apps/desktop/src/renderer/src/features/editor/token-count/count-tokens.ts`.
+
+## ctok / coder/ai-tokenizer (MIT)
+
+- **Offline Claude file token counting**: Vendored TypeScript port of `ctok` 1.3.0 `v4.8` (`vocab_v4_7`) count model and Unicode tables (copied; in `THIRD_PARTY_NOTICES.md`). Evidence: `apps/desktop/src/renderer/src/features/editor/token-count/claude-codec.ts`; `THIRD_PARTY_NOTICES.md`.

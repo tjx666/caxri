@@ -98,6 +98,8 @@ describe('sendActiveFileReference', () => {
                 selectionStartLine: 12,
                 selectionEndLine: 12,
                 selectedCharacters: 0,
+                selectionStartOffset: 0,
+                selectionEndOffset: 0,
                 languageId: 'typescript',
             });
 
@@ -121,6 +123,8 @@ describe('sendActiveFileReference', () => {
                 selectionStartLine: 3,
                 selectionEndLine: 9,
                 selectedCharacters: 120,
+                selectionStartOffset: 0,
+                selectionEndOffset: 120,
                 languageId: 'typescript',
             });
 

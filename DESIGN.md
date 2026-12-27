@@ -393,10 +393,15 @@ dropped; the pickers cap their own width instead.
 Acceptance outranks Linear because it reports whether the current work passed, which changes what
 the reviewer does next; the pull request survives longest because it is the branch's identity.
 The right side follows the active tab: a normal file shows
-current-line blame, selection, cursor position, and language; an external file (opened from outside
-the Project, such as from a Terminal link) shows the same minus blame, since there is no Project
+current-line blame, token count, selection, cursor position, and language; an external or untitled
+file (outside the Project or not yet saved) shows the same minus blame, since there is no Project
 history to blame it against; a Terminal shows Terminal progress, process-tree memory, and child
-count. Terminal progress takes an hourglass (`Hourglass`), because `Gauge` belongs to the Agent
+count. The file token count sits to the left of selection and cursor position so async Worker
+updates and selection changes never nudge them, runs exact offline Claude (`claude_v4_8`) and OpenAI
+(`o200k_base`) tokenizers in a lazy Renderer Web Worker, defaults to the Session's primary Agent
+encoding (falling back to OpenAI `o200k_base`), shows `selected / total tokens` when text is
+selected, lists both exact counts plus character, line, and UTF-8 byte metrics in its
+`StructuredTooltip`, and switches encoding on click. Terminal progress takes an hourglass (`Hourglass`), because `Gauge` belongs to the Agent
 output-speed chip that sits beside it. The memory chip turns `--danger` while that Terminal's tree is
 above the shared resource-alert thresholds (see `docs/process-explorer.md`), and its tooltip names
 the CPU reading and the threshold, so a runaway Agent is visible before its alert toast fires.

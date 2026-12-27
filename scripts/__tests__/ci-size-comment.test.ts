@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { SIZE_BUDGETS } from '../ci-bundle-budget';
 import {
     COMMENT_MARKER,
     formatBytes,
@@ -14,6 +15,14 @@ import type { SizeReport } from '../ci-size-report';
 const HEAD = '1'.repeat(40);
 const BASE = '2'.repeat(40);
 const MiB = 1_024 * 1_024;
+
+const budgetFor = (path: string): string => {
+    const budget = SIZE_BUDGETS.find((entry) => entry.path === path)?.maxBytes;
+    if (budget === undefined) {
+        throw new Error(`Missing SIZE_BUDGETS entry for ${path}`);
+    }
+    return formatBytes(budget);
+};
 
 const desktop = (sha: string, renderer: number): SizeReport => ({
     schema: 1,
@@ -82,8 +91,10 @@ describe('ci-size-comment', () => {
 
         expect(body.startsWith(COMMENT_MARKER)).toBe(true);
         expect(body).toContain('**Desktop build** (compared with `main` at `2222222`)');
-        expect(body).toContain('| out/renderer | 41.00 MiB | +1.00 MiB (+2.5%) | 46.00 MiB |');
-        expect(body).toContain('| out/main | 2.00 MiB | 0 | 2.50 MiB |');
+        expect(body).toContain(
+            `| out/renderer | 41.00 MiB | +1.00 MiB (+2.5%) | ${budgetFor('out/renderer')} |`,
+        );
+        expect(body).toContain(`| out/main | 2.00 MiB | 0 | ${budgetFor('out/main')} |`);
         expect(body).toContain('only full-scope CI runs package the app');
         expect(body).toContain('the mobile export did not upload a report');
         expect(body).toContain(
@@ -99,7 +110,7 @@ describe('ci-size-comment', () => {
             runUrl: 'https://github.com/owner/project/actions/runs/1',
         });
         expect(body).toContain('no `main` baseline within 30 commits, absolute sizes only');
-        expect(body).toContain('| out/renderer | 41.00 MiB | — | 46.00 MiB |');
+        expect(body).toContain(`| out/renderer | 41.00 MiB | — | ${budgetFor('out/renderer')} |`);
     });
 
     it('reads only finite p50 figures from a performance receipt', () => {

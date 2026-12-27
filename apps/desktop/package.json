@@ -45,6 +45,7 @@
         "cmdk": "^1.1.1",
         "dompurify": "^3.4.17",
         "es-toolkit": "^1.52.0",
+        "gpt-tokenizer": "^4.1.2",
         "jsonc-parser": "^3.3.1",
         "lucide-react": "^1.59.0",
         "mermaid": "^12.2.0",
