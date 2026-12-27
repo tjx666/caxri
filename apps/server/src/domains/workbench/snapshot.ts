@@ -5,6 +5,7 @@ import type {
     BotIdentity,
     ProjectRecord,
     SessionRecord,
+    SessionState,
     TerminalRecord,
     TerminalSubagentSummary,
 } from '@caxri/protocol';
@@ -215,20 +216,31 @@ export function createWorkbenchSnapshots(dependencies: {
          * withheld here exactly as `bootstrap` withholds them; Caxri Bot's window reads them through `bot.snapshot`
          * instead.
          */
-        records: (sessionIds: readonly string[], terminalIds: readonly string[]) => {
+        records: (
+            sessionIds: readonly string[],
+            terminalIds: readonly string[],
+            shouldIncludeSessionStates = false,
+        ) => {
             const botSessionId = database.caxriBotRows()?.sessionId;
-            return {
-                sessions: [...new Set(sessionIds)].flatMap((sessionId) => {
-                    const session = database.getSession(sessionId);
-                    return session && session.id !== botSessionId ? [session] : [];
-                }),
-                terminals: [...new Set(terminalIds)].flatMap((terminalId) => {
-                    const terminal = database.getTerminal(terminalId);
-                    return terminal && terminal.sessionId !== botSessionId
-                        ? [liveTerminalRecord(terminal)]
-                        : [];
-                }),
-            };
+            const sessions = [...new Set(sessionIds)].flatMap((sessionId) => {
+                const session = database.getSession(sessionId);
+                return session && session.id !== botSessionId ? [session] : [];
+            });
+            const terminals = [...new Set(terminalIds)].flatMap((terminalId) => {
+                const terminal = database.getTerminal(terminalId);
+                return terminal && terminal.sessionId !== botSessionId
+                    ? [liveTerminalRecord(terminal)]
+                    : [];
+            });
+            if (!shouldIncludeSessionStates) return { sessions, terminals };
+            const sessionStates: SessionState[] = [];
+            for (const session of sessions) {
+                if (session.archivedAt !== undefined) continue;
+                const project = database.getProject(session.projectId);
+                if (!project || project.hiddenAt !== undefined) continue;
+                sessionStates.push(database.getSessionState(session.id));
+            }
+            return { sessions, terminals, sessionStates };
         },
         /**
          * Caxri Bot window's Workbench: only Caxri Bot's rows, with its own Session selected so the ordinary Terminal

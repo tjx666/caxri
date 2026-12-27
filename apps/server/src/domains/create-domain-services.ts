@@ -330,7 +330,7 @@ export async function createDomainServices(
         createChatTerminal,
         database,
         mobileTerminalMutations,
-        sendFullStateChange,
+        send,
         terminals,
         transcripts,
     });

@@ -1,4 +1,4 @@
-import type { BootstrapState, SessionRecord, SessionState, TerminalRecord } from '@caxri/protocol';
+import type { BootstrapState, SessionState } from '@caxri/protocol';
 import { assertNever } from '@caxri/protocol';
 import { isEqual } from 'es-toolkit';
 
@@ -44,12 +44,13 @@ import {
 import { withPendingSessionTitles } from './workbench-session-titles';
 import { createSnapshotFailureHandler } from './workbench-snapshot-failure';
 import {
-    acceptTerminalReads,
+    applyFullSessionStateSnapshot,
     applyFullTerminalSnapshot,
+    beginSessionStateRead,
     beginTerminalRead,
+    createWorkbenchRecordRefresh,
+    finishSessionStateRead,
     finishTerminalRead,
-    replaceRecordRead,
-    withOwningSessionIds,
 } from './workbench-terminal-reads';
 
 interface WorkbenchState {
@@ -113,14 +114,16 @@ const snapshotFailures = createSnapshotFailureHandler(() => {
  */
 const snapshotSource = {
     read: (): Promise<BootstrapState> => readComposedSnapshot(),
+    supportsRecordReads: true,
 };
 
-export function configureWorkbenchSnapshotSource(read: () => Promise<BootstrapState>): void {
+export function configureWorkbenchSnapshotSource(
+    read: () => Promise<BootstrapState>,
+    options: { supportsRecordReads?: boolean } = {},
+): void {
     snapshotSource.read = read;
+    snapshotSource.supportsRecordReads = options.supportsRecordReads ?? true;
 }
-const recordRefresh = { inFlight: undefined as Promise<void> | undefined };
-const pendingSessionRecordIds = new Set<string>();
-const pendingTerminalRecordIds = new Set<string>();
 
 export const useWorkbenchStore = createStore<WorkbenchState>('workbench', (set, get) => ({
     bootstrap: undefined,
@@ -318,6 +321,7 @@ function applySnapshot(
     state: BootstrapState,
     sessionReadStamp: number,
     terminalReadSequence: number,
+    sessionStateReadSequence: number,
 ): void {
     const patched = applyPendingSessionPatches(state, sessionReadStamp);
     const current = {
@@ -332,8 +336,17 @@ function applySnapshot(
             current.terminals,
             terminalReadSequence,
         );
+        const sessionStates = applyFullSessionStateSnapshot(
+            previous.bootstrap?.sessionStates ?? [],
+            current.sessionStates,
+            sessionStateReadSequence,
+        );
         return {
-            bootstrap: mergeStructurally(previous.bootstrap, { ...current, terminals }),
+            bootstrap: mergeStructurally(previous.bootstrap, {
+                ...current,
+                terminals,
+                sessionStates,
+            }),
         };
     });
     // After the store holds the snapshot, so the toast can name the Project and Session the notice belongs to.
@@ -344,50 +357,26 @@ function applySnapshot(
     syncConfigErrorNotice(current.configurationErrors);
 }
 
-function applyRecordSnapshot(
-    sessionIds: ReadonlySet<string>,
-    terminalIds: ReadonlySet<string>,
-    records: { sessions: SessionRecord[]; terminals: TerminalRecord[] },
-    terminalReadSequence: number | undefined,
-): void {
-    useWorkbenchStore.setState((current) => {
-        if (!current.bootstrap) return current;
-        const acceptedTerminalIds =
-            terminalReadSequence === undefined
-                ? new Set<string>()
-                : acceptTerminalReads(terminalIds, terminalReadSequence);
-        const next = {
-            ...current.bootstrap,
-            ...replaceRecordRead(current.bootstrap, sessionIds, acceptedTerminalIds, {
-                sessions: withPendingSessionTitles(records.sessions),
-                terminals: records.terminals,
-            }),
-        };
-        return { bootstrap: mergeStructurally(current.bootstrap, next) };
-    });
-}
+const recordReads = createWorkbenchRecordRefresh({
+    getBootstrap: () => useWorkbenchStore.getState().bootstrap,
+    mergeBootstrap: (updater) =>
+        useWorkbenchStore.setState((current) =>
+            current.bootstrap
+                ? { bootstrap: mergeStructurally(current.bootstrap, updater(current.bootstrap)) }
+                : current,
+        ),
+    refreshWorkbench,
+    supportsRecordReads: () => snapshotSource.supportsRecordReads,
+});
 
-async function runRecordRefresh(
-    sessionIds: ReadonlySet<string>,
-    terminalIds: ReadonlySet<string>,
+/**
+ * Re-reads only the named Sessions, Terminals, and their `SessionState` rows when supported by the snapshot source.
+ */
+export function refreshWorkbenchRecords(
+    sessionIds: readonly string[],
+    terminalIds: readonly string[],
 ): Promise<void> {
-    const terminalReadSequence = terminalIds.size > 0 ? beginTerminalRead(terminalIds) : undefined;
-    try {
-        const records = await caxri.request('app.records', {
-            sessionIds: [...sessionIds],
-            terminalIds: [...terminalIds],
-        });
-        applyRecordSnapshot(sessionIds, terminalIds, records, terminalReadSequence);
-    } catch {
-        await refreshWorkbench();
-    } finally {
-        if (terminalReadSequence !== undefined) finishTerminalRead(terminalReadSequence);
-        recordRefresh.inFlight = undefined;
-        if (pendingSessionRecordIds.size > 0 || pendingTerminalRecordIds.size > 0)
-            // Genuinely fire-and-forget: this kicks off the next coalesced refresh round, and
-            // scheduleRecordRefresh() already catches its own failures internally.
-            void scheduleRecordRefresh();
-    }
+    return recordReads.refreshRecords(sessionIds, terminalIds);
 }
 
 /**
@@ -407,45 +396,22 @@ export function showSessionTitle(sessionId: string, title: string): void {
     });
 }
 
-function scheduleRecordRefresh(): Promise<void> {
-    if (recordRefresh.inFlight) return recordRefresh.inFlight;
-    const bootstrap = useWorkbenchStore.getState().bootstrap;
-    if (!bootstrap) return refreshWorkbench();
-    const terminalIds = new Set(pendingTerminalRecordIds);
-    const sessionIds = withOwningSessionIds(
-        pendingSessionRecordIds,
-        terminalIds,
-        bootstrap.terminals,
-    );
-    pendingSessionRecordIds.clear();
-    pendingTerminalRecordIds.clear();
-    recordRefresh.inFlight = runRecordRefresh(sessionIds, terminalIds);
-    return recordRefresh.inFlight;
-}
-
-function enqueueRecordRefresh(
-    sessionIds: readonly string[],
-    terminalIds: readonly string[],
-): Promise<void> {
-    for (const sessionId of sessionIds) pendingSessionRecordIds.add(sessionId);
-    for (const terminalId of terminalIds) pendingTerminalRecordIds.add(terminalId);
-    return scheduleRecordRefresh();
-}
-
 async function runLoadBootstrap(): Promise<void> {
     const terminalReadSequence = beginTerminalRead();
+    const sessionStateReadSequence = beginSessionStateRead();
     const finishPerformanceRequest = beginRendererPerformanceRequest('app.bootstrap');
     try {
         const readStamp = sessionStateWrites.sent;
         const state = await snapshotSource.read();
         finishPerformanceRequest();
-        applySnapshot(state, readStamp, terminalReadSequence);
+        applySnapshot(state, readStamp, terminalReadSequence, sessionStateReadSequence);
         snapshotFailures.succeeded();
     } catch (error: unknown) {
         finishPerformanceRequest();
         snapshotFailures.failed(error, Boolean(useWorkbenchStore.getState().bootstrap));
     } finally {
         finishTerminalRead(terminalReadSequence);
+        finishSessionStateRead(sessionStateReadSequence);
         bootstrapRead.inFlight = undefined;
     }
 }
@@ -550,7 +516,8 @@ export function subscribeWorkbenchEvents(handlers: WorkbenchEventHandlers): () =
                             current.bootstrap ? { bootstrap: updater(current.bootstrap) } : current,
                         ),
                     refreshWorkbench,
-                    enqueueRecords: enqueueRecordRefresh,
+                    enqueueRecords: (sessionIds, terminalIds) =>
+                        recordReads.applyRecordsChange(sessionIds, terminalIds),
                 });
                 return;
             }

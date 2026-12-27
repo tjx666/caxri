@@ -29,7 +29,7 @@ installDwellShimmerRest();
 syncWorkbenchLocale();
 // Before the first render: Main denies this window `app.bootstrap`, so every shared refresh path must already read the
 // Caxri Bot-scoped snapshot by the time a Terminal pane can trigger one.
-configureWorkbenchSnapshotSource(readCaxriBotWorkbench);
+configureWorkbenchSnapshotSource(readCaxriBotWorkbench, { supportsRecordReads: false });
 configureBotToastActions();
 configureBotTerminalHost();
 configureAgentChatAttachmentsForBot();

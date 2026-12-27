@@ -158,6 +158,25 @@ describe('app.bootstrap scope', () => {
     );
 });
 
+describe('app.records sessionStates', () => {
+    it('returns sessionStates only when requested and excludes archived, hidden, and missing Sessions', async () => {
+        const { active, archived, database, snapshots } = await fixture({ active: 1, archived: 1 });
+        const hiddenProject = database.createProject('/tmp/caxri-hidden-project');
+        const hiddenCreated = database.createSession(hiddenProject.id, 'shell');
+        database.hideProject(hiddenProject.id);
+
+        const omitted = snapshots.records([active[0].id], []);
+        expect(omitted).not.toHaveProperty('sessionStates');
+
+        const included = snapshots.records(
+            [active[0].id, archived[0].id, hiddenCreated.session.id, 'missing-session'],
+            [],
+            true,
+        );
+        expect(included.sessionStates?.map(({ sessionId }) => sessionId)).toEqual([active[0].id]);
+    });
+});
+
 describe('listActiveWorktreeBindings', () => {
     it('returns only unarchived Sessions bound to another Project', async () => {
         const { active, archived, database } = await fixture({ active: 2, archived: 1 });

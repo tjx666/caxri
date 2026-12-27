@@ -28,8 +28,6 @@ export const FULL_STATE_CHANGE_ACTION: Record<
     'session.resume': 'reconcile',
     'session.delete': 'reconcile',
     'session.workbenchRoot': 'ignore',
-    'terminal.create': 'reconcile',
-    'terminal.close': 'reconcile',
     'terminal.moveToNewSession': 'reconcile',
     'unknown': 'reconcile',
     'window.openSessions': 'visibility',

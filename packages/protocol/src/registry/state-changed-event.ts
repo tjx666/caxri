@@ -24,8 +24,6 @@ const fullStateChangeReasonSchema = z.enum([
     'session.resume',
     'session.delete',
     'session.workbenchRoot',
-    'terminal.create',
-    'terminal.close',
     'terminal.moveToNewSession',
     'unknown',
     'window.openSessions',

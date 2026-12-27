@@ -26,7 +26,6 @@ import {
     prepareTerminalLongPaste,
     resizeTerminal,
 } from '../terminal-commands';
-import { loadTerminalFonts } from '../terminal-fonts';
 import { createTerminalImageAddon, registerTerminalImageAddon } from '../terminal-images';
 import {
     registerTerminalClipboardHandlers,
@@ -62,6 +61,7 @@ import {
     TerminalPaneResizeController,
     TerminalResizeSettler,
 } from '../terminal-size';
+import { useTerminalFonts } from './use-terminal-fonts';
 import { useTerminalPaneSearch } from './use-terminal-pane-search';
 import {
     didHandleTerminalSizeOwnershipEvent,
@@ -146,7 +146,7 @@ export function useTerminalPaneRuntime({
      * the mount's own attachment.
      */
     const wasSuspendedReference = useRef(false);
-    const [fontsReady, setFontsReady] = useState(false);
+    const { fontsReady } = useTerminalFonts();
     const [longPasteState, setLongPasteState] = useState({ id: terminalId, pending: false });
     const longPastePending = longPasteState.id === terminalId && longPasteState.pending;
     const sizeOwnership = useTerminalSizeOwnership(terminalId, attachEpoch, processState);
@@ -185,27 +185,6 @@ export function useTerminalPaneRuntime({
         registerSearchAddon,
         searchResults,
     } = useTerminalPaneSearch(latestReference);
-
-    useEffect(() => {
-        let isCanceled = false;
-        const load = async (): Promise<void> => {
-            try {
-                await loadTerminalFonts();
-            } catch (error) {
-                onError(describeFailureKey(error, 'terminal.errors.fontsFailed', translate));
-            }
-            /**
-             * A corrupt font must degrade to the system monospace stack instead of blocking the PTY. After the
-             * try/catch rather than in a `finally`, which React Compiler cannot lower; the catch never rethrows.
-             */
-            if (!isCanceled) setFontsReady(true);
-        };
-        // Effects cannot be async themselves; the failure path above already reports the error.
-        void load();
-        return () => {
-            isCanceled = true;
-        };
-    }, []);
 
     useEffect(() => {
         const container = containerReference.current;

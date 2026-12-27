@@ -121,6 +121,37 @@ export function settledSessionState(sent: SessionState, answer: unknown): Sessio
 }
 
 /**
+ * Preserves unacknowledged Session-state writes across an older snapshot response. When `coveredSessionIds` is provided
+ * (for a targeted `app.records` read), only persisted overlays belonging to those Sessions retire, so unrelated
+ * Sessions remain shielded from an older `app.bootstrap` still in flight.
+ */
+export function applyPendingSessionStatePatches(
+    sessionStates: readonly SessionState[],
+    readStamp: number,
+    coveredSessionIds?: ReadonlySet<string>,
+): SessionState[] {
+    // A read issued after a write was sent observes it once it lands (Server serializes requests in
+    // arrival order), so the snapshot is authoritative for that Session again and the persisted overlay
+    // can retire.
+    for (const [key, entry] of persistedSessionPatches)
+        if (
+            entry.sendStamp <= readStamp &&
+            (coveredSessionIds === undefined || coveredSessionIds.has(entry.state.sessionId))
+        )
+            persistedSessionPatches.delete(key);
+    if (pendingSessionPatches.size === 0 && persistedSessionPatches.size === 0)
+        return [...sessionStates];
+    return sessionStates.map((sessionState) => {
+        const key = sessionPatchKey(sessionState);
+        const pending = pendingSessionPatches.get(key);
+        if (pending && (pending.retained || pending.sendStamp > readStamp)) return pending.state;
+        const persisted = persistedSessionPatches.get(key);
+        if (persisted && persisted.sendStamp > readStamp) return persisted.state;
+        return sessionState;
+    });
+}
+
+/**
  * A bootstrap read started before `session.updateState` can resolve after the optimistic Renderer write. Preserve the
  * latest unacknowledged Session state so that stale Server snapshots cannot make a just-selected tab or layout visibly
  * jump backwards.
@@ -129,21 +160,11 @@ export function applyPendingSessionPatches(
     state: BootstrapState,
     readStamp: number,
 ): BootstrapState {
-    // A read issued after a write was sent observes it once it lands (Server serializes requests in
-    // arrival order), so the snapshot is authoritative for that Session again and the persisted overlay
-    // can retire.
-    for (const [key, entry] of persistedSessionPatches)
-        if (entry.sendStamp <= readStamp) persistedSessionPatches.delete(key);
     if (pendingSessionPatches.size === 0 && persistedSessionPatches.size === 0) return state;
-    const sessionStates = state.sessionStates.map((sessionState) => {
-        const key = sessionPatchKey(sessionState);
-        const pending = pendingSessionPatches.get(key);
-        if (pending && (pending.retained || pending.sendStamp > readStamp)) return pending.state;
-        const persisted = persistedSessionPatches.get(key);
-        if (persisted && persisted.sendStamp > readStamp) return persisted.state;
-        return sessionState;
-    });
-    return { ...state, sessionStates };
+    return {
+        ...state,
+        sessionStates: applyPendingSessionStatePatches(state.sessionStates, readStamp),
+    };
 }
 
 /**

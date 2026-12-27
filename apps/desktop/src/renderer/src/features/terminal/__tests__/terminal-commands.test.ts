@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     patchSessionState: vi.fn(),
     pushToast: vi.fn(),
     refreshWorkbench: vi.fn(() => Promise.resolve()),
+    refreshWorkbenchRecords: vi.fn(() => Promise.resolve()),
     showConfirm: vi.fn<(...parameters: unknown[]) => Promise<boolean>>(() => Promise.resolve(true)),
     tryCommand: vi.fn(
         async (
@@ -49,10 +50,12 @@ vi.mock('../../../stores/toasts', () => ({
 vi.mock('../../../stores/workbench', () => ({
     patchSessionState: mocks.patchSessionState,
     refreshWorkbench: mocks.refreshWorkbench,
+    refreshWorkbenchRecords: mocks.refreshWorkbenchRecords,
 }));
 
 import type { ToastAction } from '../../../stores/toast-actions';
 import {
+    closeTerminal,
     createTerminal,
     createTerminalForSession,
     detachTerminalQuietly,
@@ -108,6 +111,7 @@ beforeEach(() => {
     mocks.patchSessionState.mockClear();
     mocks.pushToast.mockClear();
     mocks.refreshWorkbench.mockClear();
+    mocks.refreshWorkbenchRecords.mockClear();
     mocks.showConfirm.mockClear();
     mocks.tryCommand.mockClear();
 });
@@ -375,7 +379,27 @@ describe('createTerminal', () => {
 
         await createTerminal();
 
+        expect(mocks.refreshWorkbenchRecords).toHaveBeenCalledWith(['session-1'], ['terminal-new']);
+        expect(mocks.refreshWorkbench).not.toHaveBeenCalled();
         expect(mocks.patchSessionState).toHaveBeenCalledTimes(1);
+    });
+
+    it('refreshes only the closed Terminal and its Session through app.records', async () => {
+        mocks.getBootstrap.mockReturnValue(bootstrapWith(terminalFixture({ id: 'terminal-1' })));
+        mocks.tryCommand.mockImplementationOnce(async (...[, run, options]) => {
+            await run();
+            await options?.refresh?.();
+            return;
+        });
+
+        closeTerminal('terminal-1');
+        await mocks.tryCommand.mock.results[0]?.value;
+
+        expect(mocks.caxriRequest).toHaveBeenCalledWith('terminal.close', {
+            terminalId: 'terminal-1',
+        });
+        expect(mocks.refreshWorkbenchRecords).toHaveBeenCalledWith(['session-1'], ['terminal-1']);
+        expect(mocks.refreshWorkbench).not.toHaveBeenCalled();
     });
 
     /**

@@ -36,8 +36,11 @@ export function createSessionSearchServices({
     const sessionAgentHistory = new SessionAgentHistoryService({
         database,
         index,
-        onTerminalCreated: () =>
-            emit({ event: 'state.changed', payload: { kind: 'full', reason: 'terminal.create' } }),
+        onTerminalCreated: (sessionId, terminalId) =>
+            emit({
+                event: 'state.changed',
+                payload: { kind: 'records', sessionIds: [sessionId], terminalIds: [terminalId] },
+            }),
     });
     return { sessionAgentHistory, sessionSearch };
 }

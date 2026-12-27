@@ -19,7 +19,7 @@ import { logEventCatalog, SingleFlight } from '@caxri/system';
 // oxlint-disable-next-line react-doctor/no-barrel-import
 import { agentProviders } from '../agents';
 import type { TerminalLifecycleCause, TerminalWorkingDirectoryIdentity } from '../terminal';
-import { launchChat, prepareDelegatedChat } from './chat-launch';
+import { emitTerminalCreated, launchChat, prepareDelegatedChat } from './chat-launch';
 import { currentAgentLaunchId, isAgentLive, requireDispatchChats } from './chat-target';
 import { DispatchWaiters } from './dispatch-waiters';
 import { dispatchFingerprint, launchProjection } from './launch-projection';
@@ -109,10 +109,7 @@ export class AgentDispatchService {
                 return this.fail(dispatchId, error, 'launch_failed');
             }
             try {
-                this.options.emit({
-                    event: 'state.changed',
-                    payload: { kind: 'full', reason: 'terminal.create' },
-                });
+                emitTerminalCreated(this.options, input.sessionId, terminal.id);
                 this.options.coordinator.prepareTerminalStart(terminal.id);
             } catch (error) {
                 return this.fail(dispatchId, error, 'launch_failed');

@@ -147,7 +147,7 @@ describe('generic extension runtime event routing', () => {
                     },
                     {
                         event: 'state.changed',
-                        payload: { kind: 'full', reason: 'terminal.create' },
+                        payload: { kind: 'full', reason: 'terminal.moveToNewSession' },
                     },
                 ] satisfies ServerEvent[]
             ).map((event) => routeExtensionDomainEvent(service, { request: activeContext }, event)),

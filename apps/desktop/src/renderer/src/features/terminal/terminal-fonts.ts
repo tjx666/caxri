@@ -20,7 +20,18 @@ const BUNDLED_FONT_REQUESTS = [
     ['400 13px "Caxri Nerd Symbols"', '\u{E0B0}\u{F17C}'],
 ] as const;
 
-const fontLoadState: { current: Promise<void> | undefined } = { current: undefined };
+const fontLoadState: { current: Promise<void> | undefined; loaded: boolean } = {
+    current: undefined,
+    loaded: false,
+};
+
+/**
+ * Whether the bundled faces have already finished loading in this Renderer, so subsequent Terminal mounts can skip an
+ * extra render cycle before constructing xterm.
+ */
+export function areTerminalFontsLoaded(): boolean {
+    return fontLoadState.loaded;
+}
 
 /**
  * Loads bundled faces before xterm measures cells, following Kero's font cascade.
@@ -31,6 +42,7 @@ export async function loadTerminalFonts(): Promise<void> {
         await Promise.all(
             BUNDLED_FONT_REQUESTS.map(([font, text]) => document.fonts.load(font, text)),
         );
+        fontLoadState.loaded = true;
     })();
     await fontLoadState.current;
 }

@@ -15,6 +15,7 @@ import { caxriQueryKey, queryClient } from '../../../queries/client';
 import {
     configureWorkbenchSnapshotSource,
     refreshWorkbench,
+    refreshWorkbenchRecords,
     useWorkbenchStore,
 } from '../../../stores/workbench';
 import {
@@ -85,7 +86,7 @@ describe('Caxri Bot snapshot', () => {
     });
 
     it('routes every Workbench refresh through bot.snapshot instead of app.bootstrap', async () => {
-        configureWorkbenchSnapshotSource(readCaxriBotWorkbench);
+        configureWorkbenchSnapshotSource(readCaxriBotWorkbench, { supportsRecordReads: false });
         mocks.request.mockResolvedValueOnce(snapshot('replacement-terminal'));
 
         await refreshWorkbench();
@@ -93,6 +94,11 @@ describe('Caxri Bot snapshot', () => {
         expect(mocks.request.mock.calls).toEqual([['bot.snapshot']]);
         expect(storedTerminalIds()).toEqual(['replacement-terminal']);
         expect(useCaxriBotStore.getState().identity?.terminalId).toBe('replacement-terminal');
+
+        mocks.request.mockResolvedValueOnce(snapshot('record-refresh-terminal'));
+        await refreshWorkbenchRecords(['bot-session'], ['record-refresh-terminal']);
+        expect(mocks.request.mock.calls).toEqual([['bot.snapshot'], ['bot.snapshot']]);
+        expect(storedTerminalIds()).toEqual(['record-refresh-terminal']);
     });
 
     it('reports a Caxri Bot that no longer exists instead of emptying the store', async () => {
