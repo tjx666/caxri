@@ -6,8 +6,8 @@ import { setSessionSearchOpen } from '../../../stores/dialogs';
 import { pushToast, tryCommand } from '../../../stores/toasts';
 import { refreshWorkbench } from '../../../stores/workbench';
 import { handOffAgentChatFind } from '../../agent-chat/find/agent-chat-find-handoff';
+import { restoreAndOpenArchivedSession } from '../session-archive-commands';
 import { openSession } from '../session-commands';
-import { describeRestoredSession } from '../session-notice-copy';
 import { sessionSearchAction, sessionSearchFindQuery } from './session-search-model';
 
 /**
@@ -30,18 +30,7 @@ export async function runSessionSearchAction(
         return;
     }
     if (action === 'restore') {
-        const restored = await tryCommand(
-            translate('session.errors.restoreFailed'),
-            () =>
-                caxri.request('session.unarchive', {
-                    placement: 'top',
-                    sessionId: entry.sessionId!,
-                }),
-            { refresh: refreshWorkbench },
-        );
-        if (!restored) return;
-        pushToast('info', describeRestoredSession(restored.title));
-        openSession(restored.id);
+        await restoreAndOpenArchivedSession(entry.sessionId!);
         return;
     }
     const imported = await tryCommand(

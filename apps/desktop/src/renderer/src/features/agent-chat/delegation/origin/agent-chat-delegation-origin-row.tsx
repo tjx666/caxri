@@ -80,9 +80,9 @@ function DelegatedSummary({
  * The first row of the composer strip in a Chat another Session delegated its work to: who delegated, that the result
  * goes back on its own. The parent's name, said once, is the way back to that Session. Until the user takes the Session
  * over it also warns that sending a message, Stop, or Rewind here does so; afterwards it says the replies no longer go
- * back, with a Hand back button whose tooltip explains when it cannot work. An archived parent is named without a way
- * back, because navigating to it never restores it. Renders nothing for a hand-off, an unrelated Session, or a parent
- * that is gone.
+ * back, with a Hand back button whose tooltip explains when it cannot work. An archived parent keeps Hand back disabled
+ * and hides the auto-return note while still letting the link restore and open it. Renders nothing for a hand-off, an
+ * unrelated Session, or a parent that is gone.
  *
  * Not collapsible: it is the Session's standing context, and folding it would hide the warning exactly when it matters.
  */

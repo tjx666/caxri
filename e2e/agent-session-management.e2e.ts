@@ -178,6 +178,42 @@ process.stdout.write('Synthetic caller ready\r\n');
                         .selectedSessionId,
             )
             .toBe(callerSessionId);
+
+        // Archiving the creator switches the menu item to restore and open it in one step.
+        await pageRequest(running.page, 'session.archive', { sessionId: callerSessionId });
+        await expect
+            .poll(
+                async () =>
+                    (
+                        await pageRequest<BootstrapState>(running.page, 'app.bootstrap')
+                    ).sessions.find((session) => session.id === callerSessionId)?.archivedAt,
+            )
+            .toBeDefined();
+        await pageRequest(running.page, 'session.select', { sessionId });
+        await expect
+            .poll(
+                async () =>
+                    (await pageRequest<BootstrapState>(running.page, 'app.bootstrap'))
+                        .selectedSessionId,
+            )
+            .toBe(sessionId);
+        await sessionCard(running.page, sessionId).click({ button: 'right' });
+        await chooseContextMenuItem(running.app, 'Restore and Go to Creating Session');
+        await expect
+            .poll(
+                async () =>
+                    (await pageRequest<BootstrapState>(running.page, 'app.bootstrap'))
+                        .selectedSessionId,
+            )
+            .toBe(callerSessionId);
+        await expect
+            .poll(
+                async () =>
+                    (
+                        await pageRequest<BootstrapState>(running.page, 'app.bootstrap')
+                    ).sessions.find((session) => session.id === callerSessionId)?.archivedAt,
+            )
+            .toBeUndefined();
     } finally {
         await running.app.close();
         await rm(directory, { recursive: true, force: true });

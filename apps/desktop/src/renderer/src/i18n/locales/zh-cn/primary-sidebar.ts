@@ -126,6 +126,7 @@ export const primarySidebar: TranslatedNamespace<typeof source> = {
     'primarySidebar.sessionMenu.openProjectInEditor': '在编辑器中打开项目',
     'primarySidebar.sessionMenu.openPullRequest': '打开 Pull Request #{{number}}',
     'primarySidebar.sessionMenu.goToCreatingSession': '前往创建它的会话',
+    'primarySidebar.sessionMenu.restoreCreatingSession': '恢复并前往创建它的会话',
     'primarySidebar.sessionMenu.copy': '复制',
     'primarySidebar.sessionMenu.copySessionLink': '会话链接',
     'primarySidebar.sessionMenu.copyConversationId': '对话 ID',

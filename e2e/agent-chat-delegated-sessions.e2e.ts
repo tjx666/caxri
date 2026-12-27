@@ -128,6 +128,40 @@ test('a Chat shows the Session it delegated to as a strip row and a timeline rec
             text: `Reviewed the retry design.\n\nSummary: ${CHILD_SUMMARY}`,
         });
         expect(JSON.stringify(transcript.rows)).not.toContain('One more question');
+
+        // Archiving the parent keeps both the origin link and delegated task bubble clickable to restore and open it.
+        await selectSession(page, childId);
+        await pageRequest(page, 'session.archive', { sessionId: parentId });
+        const restoreParentName = `Restore and open ${parent.title}`;
+        const originRestoreButton = takenOver.getByRole('button', { name: restoreParentName });
+        const bubbleRestoreButton = bubble.getByRole('button', { name: restoreParentName });
+        await expect(originRestoreButton).toContainText(`${parent.title} (archived)`);
+        await expect(bubbleRestoreButton).toContainText(`${parent.title} (archived)`);
+        await originRestoreButton.click();
+        await expect.poll(() => selectedSessionId(page)).toBe(parentId);
+        await expect
+            .poll(
+                async () =>
+                    (await pageRequest<BootstrapState>(page, 'app.bootstrap')).sessions.find(
+                        (entry) => entry.id === parentId,
+                    )?.archivedAt,
+            )
+            .toBeUndefined();
+
+        // Archiving the child marks its timeline record "(archived)" and clicking it restores and opens the child.
+        await pageRequest(page, 'session.archive', { sessionId: childId });
+        const archivedRecord = session.locator('[data-agent-chat-delegation-record]');
+        await expect(archivedRecord).toContainText(`${CHILD_TITLE} (archived)`);
+        await archivedRecord.click();
+        await expect.poll(() => selectedSessionId(page)).toBe(childId);
+        await expect
+            .poll(
+                async () =>
+                    (await pageRequest<BootstrapState>(page, 'app.bootstrap')).sessions.find(
+                        (entry) => entry.id === childId,
+                    )?.archivedAt,
+            )
+            .toBeUndefined();
     } finally {
         await chat.cleanup();
     }

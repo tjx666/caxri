@@ -22,8 +22,8 @@ import { resolveAgentIcon } from '../../../icons/agents/agent-icon-registry';
 import { AgentIdentityIcon } from '../../../icons/agents/agent-identity-icon';
 import { useCaxriQuery } from '../../../queries/client';
 import { useSessions } from '../../../stores/selectors';
-import { openSession } from '../../session/session-commands';
 import { sessionTitleForDisplay } from '../../session/session-title';
+import { AgentChatSessionLink } from '../session-handoff/agent-chat-session-link';
 import {
     agentChatContinuationChoice,
     agentChatContinuationUnavailableLabel,
@@ -31,11 +31,9 @@ import {
 import { continueAgentChatInAgent } from './agent-chat-usage-limit-commands';
 import { useCanContinueInAgent } from './use-can-continue-in-agent';
 
-const LINK_CLASS = 'block min-w-0 truncate text-[12px] text-accent underline-offset-2';
-
 /**
- * Where another Agent already continued this work: a link to that Session, like the `/new-session` bubble's "Continued
- * in" row. A Session the Workbench no longer lists reads as its Agent's name.
+ * Where another Agent already continued this work: a link to that Session (restoring it first when archived), like the
+ * `/new-session` bubble's "Continued in" row. A Session the Workbench no longer lists reads as its Agent's name.
  */
 function ContinuedInRow({ continuedIn }: { continuedIn: AgentChatContinuation }) {
     const { t } = useTranslation();
@@ -50,15 +48,13 @@ function ContinuedInRow({ continuedIn }: { continuedIn: AgentChatContinuation })
         >
             <span className="flex-none text-muted">{t('agentChat.handoff.continuedIn')}</span>
             <AgentIdentityIcon identity={continuedIn.provider} size={12} />
-            {session && session.archivedAt === undefined ? (
-                <Button
-                    size="inline"
-                    variant="link"
-                    className={LINK_CLASS}
-                    onClick={() => openSession(session.id)}
-                >
-                    {title}
-                </Button>
+            {session ? (
+                <AgentChatSessionLink
+                    className="text-[12px]"
+                    isArchived={session.archivedAt !== undefined}
+                    sessionId={session.id}
+                    title={title}
+                />
             ) : (
                 <span className="min-w-0 truncate">{title}</span>
             )}

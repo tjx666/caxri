@@ -14,6 +14,7 @@ import { refreshWorkbench } from '../../stores/workbench';
 import { recordClosedSession } from '../closed-items/recording';
 import { confirmBeforeEndingTurn } from '../terminal/agent-turn-guard';
 import { detachTurnTerminalId } from './session-agent-commands';
+import { didSelectSession } from './session-commands';
 import { describeRestoredSession, describeRestoredSessions } from './session-notice-copy';
 import { sessionTitleForDisplay } from './session-title';
 
@@ -163,6 +164,40 @@ export function unarchiveSession(
 ): void {
     // Fire-and-forget: `didRestoreSessionWithNotice` funnels its own failures into a toast via `tryCommand`.
     void didRestoreSessionWithNotice(sessionId, placement);
+}
+
+const inFlightRestores = new Map<string, Promise<boolean>>();
+
+async function didRestoreAndOpenSession(sessionId: string): Promise<boolean> {
+    try {
+        const current = getBootstrap()?.sessions.find((session) => session.id === sessionId);
+        if (!current || current.archivedAt !== undefined) {
+            const restored = await didRestoreSessionWithNotice(sessionId, 'top');
+            if (!restored) return false;
+        }
+        if (getSelectedSession()?.id === sessionId) return true;
+        return await didSelectSession(sessionId);
+    } finally {
+        inFlightRestores.delete(sessionId);
+    }
+}
+
+/**
+ * Restores an archived Session on top of its Project and opens it, deduplicating concurrent clicks on the same Session
+ * so a rapid double-click fires one `session.unarchive` request and posts one notice. If another window has already
+ * restored the Session, skips unarchiving and selects it directly.
+ */
+export function restoreAndOpenArchivedSession(sessionId: string): Promise<boolean> {
+    const existing = inFlightRestores.get(sessionId);
+    if (existing) return existing;
+    const pending = didRestoreAndOpenSession(sessionId);
+    inFlightRestores.set(sessionId, pending);
+    return pending;
+}
+
+export function restoreAndOpenSession(sessionId: string): void {
+    // Fire-and-forget: `restoreAndOpenArchivedSession` funnels its own failures into toasts via `tryCommand`.
+    void restoreAndOpenArchivedSession(sessionId);
 }
 
 /**

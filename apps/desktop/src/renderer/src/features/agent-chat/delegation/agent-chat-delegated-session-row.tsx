@@ -117,6 +117,23 @@ function DelegatedSessionRowContent({
     );
 }
 
+/**
+ * Tooltip copy for an openable delegated child row: restore-and-open when archived, followed by the preset summary if
+ * any.
+ */
+function delegatedSessionTooltip(
+    isArchived: boolean,
+    rawTitle: string,
+    presetSummary: string | undefined,
+    t: ReturnType<typeof useTranslation>['t'],
+): string | undefined {
+    if (!isArchived) return presetSummary;
+    const tooltip = [t('agentChat.delegated.restoreAndOpen', { title: rawTitle }), presetSummary]
+        .filter(Boolean)
+        .join('\n');
+    return tooltip || undefined;
+}
+
 const ROW_CLASS_NAME =
     'flex min-w-0 flex-1 items-center gap-2 rounded border-0 bg-transparent px-2 py-0.5 text-left text-[12px] leading-5 text-muted';
 
@@ -168,10 +185,15 @@ export function AgentChatDelegatedSessionRow({
         entry.settledAt === undefined || isDelegationCopyClockDependent(copyInput),
     );
     const copy = delegationCopy(copyInput, now, t);
-    const title = session
+    const isArchived = session?.archivedAt !== undefined;
+    const rawTitle = session
         ? sessionTitleForDisplay(session.title, t)
         : t('delegation.strip.unavailable');
+    const displayTitle = isArchived
+        ? t('agentChat.delegated.archived', { title: rawTitle })
+        : rawTitle;
     const presetSummary = delegationPresetSummary(entry.selection, t);
+    const tooltip = delegatedSessionTooltip(isArchived, rawTitle, presetSummary, t);
     const content = (
         <DelegatedSessionRowContent
             attempt={attempt}
@@ -187,7 +209,7 @@ export function AgentChatDelegatedSessionRow({
                     ? undefined
                     : [copy.headline, copy.detail].filter(Boolean).join(' · ')
             }
-            title={title}
+            title={displayTitle}
             viaTitle={
                 viaSessionId === undefined
                     ? undefined
@@ -209,7 +231,7 @@ export function AgentChatDelegatedSessionRow({
                 )}
             >
                 {isOpenable ? (
-                    <Tooltip content={presetSummary} disabled={presetSummary === undefined}>
+                    <Tooltip content={tooltip} disabled={tooltip === undefined}>
                         <button
                             className={cn(
                                 ROW_CLASS_NAME,
@@ -230,7 +252,7 @@ export function AgentChatDelegatedSessionRow({
                         onDismiss ? (
                             <AgentChatStripDismissButton
                                 detail={t('agentChat.tasks.dismissDelegatedDetail')}
-                                title={title}
+                                title={rawTitle}
                                 onDismiss={onDismiss}
                             />
                         ) : undefined
@@ -244,7 +266,7 @@ export function AgentChatDelegatedSessionRow({
                     entry={entry}
                     projectId={session.projectId}
                     projectTitle={project?.title ?? ''}
-                    sessionTitle={title}
+                    sessionTitle={rawTitle}
                 />
             )}
         </li>

@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 
+import type { BootstrapState } from '@caxri/protocol';
+
 import { fakeClaudeChatExecutableSource } from '../apps/server/src/domains/agent-chat/__tests__/fixtures/fake-chat-executables.ts';
 import { fakeCodexChatProvider, openAgentChat } from './support/agent-chat-fixture.ts';
 import { createFakeAgentMode } from './support/agent-fixture.ts';
@@ -12,6 +14,8 @@ import {
     closeAppQuietly,
     createProjectSession,
     launchCaxri,
+    pageRequest,
+    selectedSessionId,
     VISIBLE_SESSION,
 } from './support/helpers.ts';
 import {
@@ -82,6 +86,50 @@ test('a Claude Chat that used up its 5-hour limit continues in Codex in a new Se
         await continued.getByText('Continued from').locator('..').getByRole('button').click();
         const link = page.locator(VISIBLE_SESSION).locator('[data-agent-chat-continued-in]');
         await expect(link).toContainText('Continued in');
+        const sourceId = await selectedSessionId(page);
+        const continuedId = (await link.getAttribute('data-agent-chat-continued-in'))!;
+
+        // Archiving the continued Session keeps its link clickable to restore and open it.
+        await pageRequest(page, 'session.archive', { sessionId: continuedId });
+        const archivedContinuedButton = link.getByRole('button', { name: /^Restore and open /u });
+        await expect(archivedContinuedButton).toContainText('(archived)');
+        // Archiving stops the continued Session's live delegation status; wait for any running strip row to settle
+        // before hovering so an unrelated Tooltip unmount inside the strip cannot clear Base UI's hover rest timer.
+        await expect(
+            page.locator(VISIBLE_SESSION).locator('[data-agent-chat-delegation-glyph="running"]'),
+        ).toHaveCount(0);
+        await page.mouse.move(0, 0);
+        await archivedContinuedButton.hover();
+        await expect(page.locator('.tooltip-popup')).toContainText('Restore and open');
+        await archivedContinuedButton.click();
+        await expect.poll(() => selectedSessionId(page)).toBe(continuedId);
+        await expect
+            .poll(
+                async () =>
+                    (await pageRequest<BootstrapState>(page, 'app.bootstrap')).sessions.find(
+                        (entry) => entry.id === continuedId,
+                    )?.archivedAt,
+            )
+            .toBeUndefined();
+
+        // Archiving the source Session keeps "Continued from" clickable to restore and open it.
+        await pageRequest(page, 'session.archive', { sessionId: sourceId });
+        const archivedSourceButton = page
+            .locator(VISIBLE_SESSION)
+            .getByText('Continued from')
+            .locator('..')
+            .getByRole('button', { name: /^Restore and open /u });
+        await expect(archivedSourceButton).toContainText('(archived)');
+        await archivedSourceButton.click();
+        await expect.poll(() => selectedSessionId(page)).toBe(sourceId);
+        await expect
+            .poll(
+                async () =>
+                    (await pageRequest<BootstrapState>(page, 'app.bootstrap')).sessions.find(
+                        (entry) => entry.id === sourceId,
+                    )?.archivedAt,
+            )
+            .toBeUndefined();
     } finally {
         await closeAppQuietly(running.app);
         await rm(directory, { recursive: true, force: true });

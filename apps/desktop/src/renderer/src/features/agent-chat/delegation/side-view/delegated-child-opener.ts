@@ -3,6 +3,7 @@ import { isChatTerminal } from '@caxri/protocol';
 
 import { getBootstrap } from '../../../../stores/selectors';
 import { sessionAgentTerminal } from '../../../session/session-agent-terminal';
+import { restoreAndOpenSession } from '../../../session/session-archive-commands';
 import { openSession } from '../../../session/session-commands';
 import { openAgentChatDelegation } from '../../tasks/agent-chat-task-opener';
 
@@ -36,12 +37,16 @@ export function canOpenDelegatedChild({
 }
 
 /**
- * Opens a delegated child from the asking Chat: a consult's Chat in the Side View beside it, anything else as its own
- * Session.
+ * Opens a delegated child from the asking Chat: an archived child restores and opens as its own Session; a consult's
+ * active Chat opens in the Side View beside it, and anything else opens as its own Session.
  */
 export function openDelegatedChild(sessionId: string): void {
     const bootstrap = getBootstrap();
     const session = bootstrap?.sessions.find((candidate) => candidate.id === sessionId);
+    if (session?.archivedAt !== undefined) {
+        restoreAndOpenSession(sessionId);
+        return;
+    }
     const terminalId = besideChatDelegationTerminalId(session, bootstrap?.terminals ?? []);
     if (terminalId) openAgentChatDelegation(terminalId);
     else openSession(sessionId);

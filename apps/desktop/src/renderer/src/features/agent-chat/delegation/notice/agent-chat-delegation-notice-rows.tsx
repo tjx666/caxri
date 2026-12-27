@@ -12,6 +12,8 @@ import {
     Undo2,
 } from 'lucide-react';
 
+import { Tooltip } from '@/components/ui/tooltip';
+
 import { useTranslation } from '../../../../i18n';
 import { cn } from '../../../../lib/utilities';
 import { useSessionById } from '../../../../stores/selectors';
@@ -53,7 +55,14 @@ function DelegationNoticeRow({ item }: { item: AgentChatDelegationNotice['items'
     const isOpenable = useCanOpenDelegatedChild(item.sessionId, item.event === 'failed');
     const Icon = ICONS[item.event];
     const status = t(noticeEventKey(item.event));
+    const isArchived = session?.archivedAt !== undefined;
     const title = session ? sessionTitleForDisplay(session.title, t) : undefined;
+    const displayTitle =
+        title === undefined
+            ? undefined
+            : isArchived
+              ? t('agentChat.delegated.archived', { title })
+              : title;
     const content = (
         <>
             <span className="flex h-5 w-4 shrink-0 items-center justify-center">
@@ -66,28 +75,38 @@ function DelegationNoticeRow({ item }: { item: AgentChatDelegationNotice['items'
                 />
             </span>
             <span className="min-w-0 flex-1 truncate">
-                {title ?? t('delegation.notice.unavailable')}
+                {displayTitle ?? t('delegation.notice.unavailable')}
             </span>
             <span className="shrink-0">{status}</span>
         </>
     );
-    return !isOpenable || title === undefined ? (
-        <div className={ROW_CLASS_NAME} data-agent-chat-delegation-notice-item={item.delegationId}>
-            {content}
-        </div>
-    ) : (
-        <button
-            aria-label={t('delegation.notice.openAria', { status, title })}
-            className={cn(
-                ROW_CLASS_NAME,
-                'cursor-pointer border-0 bg-transparent text-left hover:bg-list-hover-background hover:text-list-hover-foreground focus-visible:outline focus-visible:outline-accent',
-            )}
-            data-agent-chat-delegation-notice-item={item.delegationId}
-            type="button"
-            onClick={() => openDelegatedChild(item.sessionId)}
-        >
-            {content}
-        </button>
+    if (!isOpenable || title === undefined)
+        return (
+            <div
+                className={ROW_CLASS_NAME}
+                data-agent-chat-delegation-notice-item={item.delegationId}
+            >
+                {content}
+            </div>
+        );
+    const restoreLabel = t('agentChat.delegated.restoreAndOpen', { title });
+    return (
+        <Tooltip content={restoreLabel} disabled={!isArchived}>
+            <button
+                aria-label={
+                    isArchived ? restoreLabel : t('delegation.notice.openAria', { status, title })
+                }
+                className={cn(
+                    ROW_CLASS_NAME,
+                    'cursor-pointer border-0 bg-transparent text-left hover:bg-list-hover-background hover:text-list-hover-foreground focus-visible:outline focus-visible:outline-accent',
+                )}
+                data-agent-chat-delegation-notice-item={item.delegationId}
+                type="button"
+                onClick={() => openDelegatedChild(item.sessionId)}
+            >
+                {content}
+            </button>
+        </Tooltip>
     );
 }
 
