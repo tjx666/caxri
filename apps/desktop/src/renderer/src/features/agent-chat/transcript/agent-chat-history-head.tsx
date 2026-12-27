@@ -21,6 +21,7 @@ const PRELOAD_MARGIN_PX = 1600;
 export function AgentChatHistoryHead({
     hasFailed,
     hasMore,
+    isAutoLoadEnabled = true,
     isLoading,
     isUnavailable,
     loadedCount,
@@ -31,6 +32,10 @@ export function AgentChatHistoryHead({
 }: {
     hasFailed: boolean;
     hasMore: boolean;
+    /**
+     * Disabled while tail-first mount is still filling or the Chat is hidden so the observer cannot race startup.
+     */
+    isAutoLoadEnabled?: boolean;
     isLoading: boolean;
     /**
      * Older history exists that Chat cannot show.
@@ -48,7 +53,7 @@ export function AgentChatHistoryHead({
 }): ReactNode {
     const { t } = useTranslation();
     const sentinelReference = useRef<HTMLDivElement | null>(null);
-    const canLoad = hasMore && !isLoading && !hasFailed;
+    const canLoad = hasMore && isAutoLoadEnabled && !isLoading && !hasFailed;
     useEffect(() => {
         const sentinel = sentinelReference.current;
         const root = scrollReference.current;

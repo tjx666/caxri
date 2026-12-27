@@ -209,6 +209,7 @@ async function startChat(
                 }),
                 ...logCallbacks,
                 onTurnFinished: (status, durationMs, turnId) => {
+                    state.projection.flush();
                     states.snapshotCache.flush(terminalId, state.projection.snapshot);
                     logCallbacks.onTurnFinished(status, durationMs, turnId);
                     void recordChatTurnMetrics(

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { codeLanguageName, colorizeCode } from '../../lib/code-colorize';
+import { codeLanguageName, colorizeCode, peekColorizedCode } from '../../lib/code-colorize';
 import { useTheme } from '../../stores/selectors';
 
 interface ColorizedCode {
@@ -23,8 +23,16 @@ export function useColorizedCode(
     isEnabled: boolean,
 ): ColorizedCode {
     const theme = useTheme();
-    const [painted, setPainted] = useState<{ key: string } & ColorizedCode>();
     const key = `${language ?? ''}\0${code}`;
+    const [painted, setPainted] = useState<({ key: string } & ColorizedCode) | undefined>(() => {
+        if (!isEnabled || !language) return;
+        const cached = peekColorizedCode(code, language);
+        return cached ? { key, ...cached } : undefined;
+    });
+    const synchronousHit =
+        isEnabled && language && painted?.key !== key
+            ? peekColorizedCode(code, language)
+            : undefined;
     useEffect(() => {
         if (!isEnabled || !language) return;
         let isCurrent = true;
@@ -34,7 +42,15 @@ export function useColorizedCode(
                     colorizeCode(code, language, theme),
                     codeLanguageName(language),
                 ]);
-                if (isCurrent) setPainted({ key, html, languageName });
+                if (isCurrent) {
+                    setPainted((previous) =>
+                        previous?.key === key &&
+                        previous.html === html &&
+                        previous.languageName === languageName
+                            ? previous
+                            : { key, html, languageName },
+                    );
+                }
             } catch {
                 // An unpaintable block keeps its plain-text rendering.
             }
@@ -44,5 +60,6 @@ export function useColorizedCode(
             isCurrent = false;
         };
     }, [code, isEnabled, key, language, theme]);
-    return painted?.key === key ? painted : {};
+    if (painted?.key === key) return painted;
+    return synchronousHit ?? {};
 }

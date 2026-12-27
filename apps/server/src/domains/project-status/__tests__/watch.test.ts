@@ -311,9 +311,27 @@ describe('session dormancy', () => {
                     record('recent', dormancyNow - 60_000),
                     record('dormant', dormancyNow - 2 * DORMANT_AFTER_MS),
                     record('archived', dormancyNow - 60_000, dormancyNow),
+                    {
+                        ...record('retired-child', dormancyNow - 60_000),
+                        createdBySessionId: 'archived',
+                        createdByRelation: 'delegated' as const,
+                    },
+                    {
+                        ...record('waiting-child', dormancyNow - 60_000),
+                        createdBySessionId: 'archived',
+                        createdByRelation: 'delegated' as const,
+                        hasPendingAttention: true,
+                        lastAttentionKind: 'waiting' as const,
+                    },
+                    {
+                        ...record('pinned-child', dormancyNow - 60_000),
+                        createdBySessionId: 'archived',
+                        createdByRelation: 'delegated' as const,
+                        pinnedAt: dormancyNow,
+                    },
                 ],
                 dormancyNow,
             ),
-        ).toEqual(['recent']);
+        ).toEqual(['recent', 'waiting-child', 'pinned-child']);
     });
 });

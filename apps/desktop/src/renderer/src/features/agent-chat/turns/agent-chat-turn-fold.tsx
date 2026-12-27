@@ -5,6 +5,8 @@ import type { AgentChatTurnMetrics } from '@caxri/protocol';
 import { agentChatTurnLabel } from '@caxri/protocol';
 import { ChevronRight, CircleStop, CircleX } from 'lucide-react';
 
+import { useSurfaceVisibility } from '@/hooks/surface-visibility/use-surface-visibility';
+
 import { DisclosureMotion } from '../../../components/disclosure-motion';
 import { Tooltip } from '../../../components/ui/tooltip';
 import { useTranslation } from '../../../i18n';
@@ -238,6 +240,7 @@ export function AgentChatTurnFold({
     const detailId = useId();
     const links = use(AgentChatTaskLinksContext);
     const { t } = useTranslation();
+    const { visibilityGeneration } = useSurfaceVisibility();
     const reveal = useAgentChatRevealWorkItem();
     const container = useRef<HTMLDivElement>(null);
     const subagents = useMemo(
@@ -278,6 +281,7 @@ export function AgentChatTurnFold({
                 expanded={isExpanded}
                 id={detailId}
                 kind="agent-chat-turn"
+                suppressTransitionGeneration={visibilityGeneration}
             >
                 <div className="mt-3 flex flex-col gap-3">
                     {entry.entries.map((child) => renderEntry(child))}

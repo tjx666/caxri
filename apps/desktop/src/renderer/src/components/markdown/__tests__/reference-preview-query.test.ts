@@ -5,6 +5,7 @@ import {
     mergePullRequestLink,
     pullRequestReferenceKey,
     referencePreviewStaleTime,
+    shouldRefetchReferencePreviewOnFocus,
 } from '../reference-preview-query';
 
 function github(overrides: Partial<Extract<TerminalReferencePreview, { kind: 'github' }>>) {
@@ -33,12 +34,23 @@ describe('referencePreviewStaleTime', () => {
         ).toBe(60_000);
     });
 
-    it('trusts a merged or closed pull request and an issue for five minutes', () => {
+    it('trusts a merged or closed pull request and an issue for thirty minutes', () => {
         expect(referencePreviewStaleTime(github({ isMerged: true, state: 'closed' }))).toBe(
-            300_000,
+            1_800_000,
         );
-        expect(referencePreviewStaleTime(github({ state: 'closed' }))).toBe(300_000);
-        expect(referencePreviewStaleTime(github({ isPullRequest: false }))).toBe(300_000);
+        expect(referencePreviewStaleTime(github({ state: 'closed' }))).toBe(1_800_000);
+        expect(referencePreviewStaleTime(github({ isPullRequest: false }))).toBe(1_800_000);
+    });
+
+    it('refetches on window focus only for visible non-settled previews', () => {
+        const open = github({});
+        const merged = github({ isMerged: true, state: 'closed' });
+        expect(shouldRefetchReferencePreviewOnFocus(open, true)).toBe(true);
+        expect(shouldRefetchReferencePreviewOnFocus(open, false)).toBe(false);
+        expect(shouldRefetchReferencePreviewOnFocus(merged, true)).toBe(false);
+        expect(shouldRefetchReferencePreviewOnFocus(merged, false)).toBe(false);
+        expect(shouldRefetchReferencePreviewOnFocus(undefined, true)).toBe(true);
+        expect(shouldRefetchReferencePreviewOnFocus(undefined, false)).toBe(false);
     });
 });
 

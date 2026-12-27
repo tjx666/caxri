@@ -70,6 +70,78 @@ describe('CaxriDatabase Agent metadata', () => {
         database.close();
     });
 
+    it('queries claimed Agent session IDs per provider and lists Terminals in chunks', async () => {
+        const directory = await temporaryDirectory('caxri-db-claimed-and-chunks-');
+        const database = new CaxriDatabase(join(directory, 'state.db'));
+        const project = database.createProject(directory);
+        const first = database.createSession(project.id, 'codex');
+        const second = database.createSession(project.id, 'codex');
+        const otherProvider = database.createSession(project.id, 'claude');
+
+        database.updateAgentMetadata(first.terminal!.id, {
+            provider: 'codex',
+            available: true,
+            observedAt: Date.now(),
+            sessionId: 'shared-id',
+            status: 'running',
+        });
+        database.updateAgentMetadata(otherProvider.terminal!.id, {
+            provider: 'claude',
+            available: true,
+            observedAt: Date.now(),
+            sessionId: 'shared-id',
+            status: 'running',
+        });
+
+        expect(database.claimedAgentSessionIdsForProvider('codex')).toEqual(['shared-id']);
+        expect(database.claimedAgentSessionIdsForProvider('codex', first.terminal!.id)).toEqual([]);
+        expect(database.claimedAgentSessionIdsForProvider('codex', second.terminal!.id)).toEqual([
+            'shared-id',
+        ]);
+        expect(database.isAgentSessionClaimedByOtherTerminal(first.terminal!.id, 'shared-id')).toBe(
+            false,
+        );
+        expect(
+            database.isAgentSessionClaimedByOtherTerminal(second.terminal!.id, 'shared-id'),
+        ).toBe(true);
+        // Heuristic rebind from another Terminal of the same provider is rejected by the indexed check.
+        expect(
+            database.updateAgentMetadata(second.terminal!.id, {
+                provider: 'codex',
+                available: true,
+                observedAt: Date.now(),
+                sessionId: 'shared-id',
+                status: 'running',
+            }),
+        ).toBe(false);
+
+        const extraSessionIds = Array.from({ length: 505 }, (_, index) => {
+            const session = database.createSession(project.id, 'shell');
+            // Stop each extra Terminal immediately so creation stays below the 128-running-Terminal cap while all 505 rows remain.
+            database.updateTerminalExitState(session.terminal!.id, 'stopped');
+            return { sessionId: session.session.id, index };
+        });
+        const subset = [first.session.id, ...extraSessionIds.map((entry) => entry.sessionId)];
+        const listed = database.listTerminalsBySessionIds(subset);
+        expect(listed).toHaveLength(subset.length);
+        const expectedOrder = listed.map(
+            (terminal) => `${terminal.sessionId}:${terminal.orderIndex}`,
+        );
+        expect(expectedOrder).toEqual(
+            [...listed]
+                .toSorted((left, right) =>
+                    left.sessionId < right.sessionId
+                        ? -1
+                        : left.sessionId > right.sessionId
+                          ? 1
+                          : left.orderIndex - right.orderIndex,
+                )
+                .map((terminal) => `${terminal.sessionId}:${terminal.orderIndex}`),
+        );
+        expect(database.listTerminalsBySessionIds([])).toEqual([]);
+        database.close();
+    });
+
     it('persists reliable primary-Agent attention and acknowledges only the current epoch', async () => {
         const directory = await temporaryDirectory('caxri-db-session-attention-');
         const databasePath = join(directory, 'state.db');

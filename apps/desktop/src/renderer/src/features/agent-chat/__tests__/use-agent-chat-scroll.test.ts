@@ -37,6 +37,10 @@ describe('isScrolledToEnd', () => {
             false,
         );
     });
+
+    it('treats a hidden zero-height view as not at the end', () => {
+        expect(isScrolledToEnd({ scrollHeight: 0, scrollTop: 0, clientHeight: 0 })).toBe(false);
+    });
 });
 
 describe('isFollowingAfterScroll', () => {
@@ -304,9 +308,18 @@ describe('isAgentChatCatchUpScroll', () => {
         ).toBe(false);
     });
 
-    it('treats a jump of more than one screen as a catch-up once the view has moved', () => {
+    it('treats a jump of more than one screen or a visibility return as a catch-up once the view has moved', () => {
         expect(
             isAgentChatCatchUpScroll({ from: 4000, hasMoved: true, to: 4601, viewHeight: 600 }),
+        ).toBe(true);
+        expect(
+            isAgentChatCatchUpScroll({
+                from: 4000,
+                hasMoved: true,
+                isVisibilityReturn: true,
+                to: 4120,
+                viewHeight: 600,
+            }),
         ).toBe(true);
     });
 

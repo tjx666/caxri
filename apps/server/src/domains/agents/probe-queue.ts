@@ -17,6 +17,7 @@ const CLOSE_WAIT_MS = 1000;
 export class ProbeQueue {
     private readonly probes = new SingleFlight<string, void>();
     private readonly trailingRequests = new Set<string>();
+    private readonly sameTurnKeys = new Set<string>();
     private readonly running = new Set<Promise<void>>();
     private isClosed = false;
 
@@ -28,6 +29,18 @@ export class ProbeQueue {
         await this.probes.run(terminalId, () => this.probeOnce(terminalId));
         if (isJoining) return;
         if (this.trailingRequests.delete(terminalId)) await this.probe(terminalId);
+    }
+
+    /**
+     * Suppresses duplicate synchronous triggers for the same key until the current microtask turn ends.
+     */
+    probeOncePerTurn(key: string, terminalId: string): void {
+        if (this.isClosed || this.sameTurnKeys.has(key)) return;
+        this.sameTurnKeys.add(key);
+        queueMicrotask(() => {
+            this.sameTurnKeys.delete(key);
+        });
+        void this.probe(terminalId);
     }
 
     async probe(terminalId: string): Promise<void> {
@@ -43,6 +56,7 @@ export class ProbeQueue {
 
     async close(): Promise<void> {
         this.isClosed = true;
+        this.sameTurnKeys.clear();
         let timer: NodeJS.Timeout | undefined;
         const deadline = new Promise<void>((resolve) => {
             timer = setTimeout(resolve, CLOSE_WAIT_MS);

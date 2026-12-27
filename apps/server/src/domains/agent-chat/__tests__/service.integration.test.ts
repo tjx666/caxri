@@ -18,7 +18,11 @@ describe('AgentChatService with a fake Codex app-server', () => {
 
         await service.send(terminal.id, { text: 'hi there' });
         const snapshot = await until(
-            (current) => current.turns.at(-1)?.status === 'completed' && !current.activeTurnId,
+            (current) =>
+                current.turns.at(-1)?.status === 'completed' &&
+                !current.activeTurnId &&
+                // Wait for the async post-turn `recordChatTurnMetrics` patch so `service.read` compares the same revision.
+                current.turns.at(-1)?.metrics !== undefined,
         );
         expect(snapshot.items.map((item) => item.type)).toEqual([
             'userMessage',

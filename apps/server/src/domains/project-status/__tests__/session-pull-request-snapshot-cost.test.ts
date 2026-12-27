@@ -28,13 +28,22 @@ async function buildService(
     terminals: () => TerminalRecord[],
     sessionCount: number,
     summary = vi.fn(() => Promise.resolve(gitSummary('main'))),
+    options?: {
+        listTerminalsBySessionIds?: (sessionIds: readonly string[]) => TerminalRecord[];
+        sessions?: Array<ReturnType<typeof session>>;
+    },
 ) {
     const home = await temporaryDirectory('caxri-session-pr-snapshot-home-');
-    const sessions = Array.from({ length: sessionCount }, (_, index) =>
-        session({ id: `session-${index}`, primaryAgentTerminalId: `terminal-${index}` }),
-    );
+    const sessions =
+        options?.sessions ??
+        Array.from({ length: sessionCount }, (_, index) =>
+            session({ id: `session-${index}`, primaryAgentTerminalId: `terminal-${index}` }),
+        );
     const getTerminal = vi.fn((id: string) => terminals().find((terminal) => terminal.id === id));
     const listTerminals = vi.fn(terminals);
+    const listTerminalsBySessionIds = options?.listTerminalsBySessionIds
+        ? vi.fn(options.listTerminalsBySessionIds)
+        : undefined;
     const runner: ExternalStatusRunner = () =>
         Promise.reject(new ExternalStatusCliError('gh', 'other', 'no pull requests found'));
     const service = new SessionPullRequestService(
@@ -42,6 +51,7 @@ async function buildService(
             getSession: (id) => sessions.find((candidate) => candidate.id === id),
             getTerminal,
             listTerminals,
+            ...(listTerminalsBySessionIds && { listTerminalsBySessionIds }),
             listVisibleSessions: () => sessions,
         },
         {
@@ -57,7 +67,7 @@ async function buildService(
             load: { shouldDefer: () => true },
         },
     );
-    return { getTerminal, listTerminals, service, summary };
+    return { getTerminal, listTerminals, listTerminalsBySessionIds, service, summary };
 }
 
 describe('session pull request snapshot cost', () => {
@@ -104,5 +114,57 @@ describe('session pull request snapshot cost', () => {
         await service.refresh();
 
         expect(settled.sessions.get('session-0')?.context).not.toBe(before);
+    });
+
+    it('uses listTerminalsBySessionIds and skips retired children of archived hosts', async () => {
+        const now = Date.now();
+        const sessions = [
+            session({ id: 'archived-host', archivedAt: now, primaryAgentTerminalId: 't-host' }),
+            session({
+                id: 'retired-delegated',
+                createdBySessionId: 'archived-host',
+                createdByRelation: 'delegated',
+                primaryAgentTerminalId: 't-retired',
+            }),
+            session({
+                id: 'running-delegated',
+                createdBySessionId: 'archived-host',
+                createdByRelation: 'delegated',
+                agentActivityState: 'running',
+                primaryAgentTerminalId: 't-running',
+            }),
+            session({
+                id: 'pinned-delegated',
+                createdBySessionId: 'archived-host',
+                createdByRelation: 'delegated',
+                pinnedAt: now,
+                primaryAgentTerminalId: 't-pinned',
+            }),
+        ];
+        const bySession = new Map<string, TerminalRecord>([
+            [
+                'running-delegated',
+                { ...terminalRecord(1), id: 't-running', sessionId: 'running-delegated' },
+            ],
+            [
+                'pinned-delegated',
+                { ...terminalRecord(2), id: 't-pinned', sessionId: 'pinned-delegated' },
+            ],
+        ]);
+        const { listTerminals, listTerminalsBySessionIds, service } = await buildService(
+            () => [],
+            0,
+            undefined,
+            {
+                sessions,
+                listTerminalsBySessionIds: (ids) => ids.flatMap((id) => bySession.get(id) ?? []),
+            },
+        );
+        service.snapshot();
+        expect(listTerminals).not.toHaveBeenCalled();
+        expect(listTerminalsBySessionIds).toHaveBeenCalledWith([
+            'running-delegated',
+            'pinned-delegated',
+        ]);
     });
 });

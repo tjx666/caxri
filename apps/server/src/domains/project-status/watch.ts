@@ -5,6 +5,7 @@ import { logEventCatalog, mapWithConcurrency } from '@caxri/system';
 import { runAsBackgroundWork } from '../../observability/background-work';
 import type { BackgroundLoadGate } from '../../observability/machine-load';
 import { machineLoad } from '../../observability/machine-load';
+import { listRetiredChildSessionIds } from '../db';
 import type { SummaryCacheEntry } from './carry-over';
 
 /**
@@ -279,11 +280,28 @@ export function watchedSessionIds(
         Pick<
             SessionRecord,
             'archivedAt' | 'createdAt' | 'id' | 'lastVisitedAt' | 'sessionActivityAt'
-        >
+        > &
+            Partial<
+                Pick<
+                    SessionRecord,
+                    | 'agentActivityState'
+                    | 'createdByRelation'
+                    | 'createdBySessionId'
+                    | 'hasPendingAttention'
+                    | 'lastAttentionKind'
+                    | 'pinnedAt'
+                >
+            >
     >,
     now: number,
 ): string[] {
+    const retiredIds = listRetiredChildSessionIds(sessions);
     return sessions
-        .filter((session) => session.archivedAt === undefined && !isDormantSession(session, now))
+        .filter(
+            (session) =>
+                session.archivedAt === undefined &&
+                !retiredIds.has(session.id) &&
+                !isDormantSession(session, now),
+        )
         .map((session) => session.id);
 }

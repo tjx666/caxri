@@ -100,6 +100,9 @@ export class CaxriDatabase {
     readonly attentionMarks: SessionAttentionMarks;
     readonly listActiveWorktreeBindings = () => listActiveWorktreeBindings(this.db.db);
     readonly listWorkSummaryRows = () => listWorkSummaryRows(this.db);
+    readonly listTerminalsBySessionIds = (sessionIds: readonly string[]) =>
+        this.db.terminals.listBySessionIds(sessionIds);
+    readonly listProjectRootPaths = () => this.db.projects.listRootPaths();
 
     constructor(path: string, options?: CaxriDatabaseOptions) {
         this.db = new CaxriDatabase_(path, options);
@@ -127,10 +130,6 @@ export class CaxriDatabase {
 
     listProjects(): ProjectRecord[] {
         return this.db.projects.list();
-    }
-
-    listProjectRootPaths(): string[] {
-        return this.db.projects.listRootPaths();
     }
 
     getProject(id: string): ProjectRecord | undefined {
@@ -366,7 +365,7 @@ export class CaxriDatabase {
 
     claimedAgentSessionIdsForProvider(
         provider: AgentProvider,
-        excludingTerminalId: string,
+        excludingTerminalId?: string,
     ): string[] {
         return this.agentIdentity.claimedAgentSessionIdsForProvider(provider, excludingTerminalId);
     }

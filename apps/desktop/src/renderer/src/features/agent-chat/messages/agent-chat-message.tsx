@@ -11,6 +11,8 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { Check, CircleAlert, Hourglass, RotateCw, ServerCrash, WifiOff } from 'lucide-react';
 
+import { useSurfaceVisibility } from '@/hooks/surface-visibility/use-surface-visibility';
+
 import { writeToClipboardWithFeedback } from '../../../components/copy-feedback';
 import { CopyIconButton } from '../../../components/markdown/copy-icon-button';
 import { MarkdownBlocks } from '../../../components/markdown/markdown-blocks';
@@ -20,7 +22,10 @@ import { cn } from '../../../lib/utilities';
 import { AgentChatGoalNotice } from '../activity/agent-chat-goal-notice';
 import { useAgentChatDiagrams } from '../hooks/use-agent-chat-diagrams';
 import { useAgentChatDesktopFileActions } from '../hooks/use-agent-chat-open-file';
-import { useAgentChatPacedText } from '../hooks/use-agent-chat-paced-text';
+import {
+    resolveAgentChatMessageText,
+    useAgentChatPacedText,
+} from '../hooks/use-agent-chat-paced-text';
 import { useAgentChatReplyMenu } from '../hooks/use-agent-chat-reply-menu';
 import { useAgentChatSkills } from '../hooks/use-agent-chat-skills';
 import { useAgentChatTerminal } from '../hooks/use-agent-chat-terminal';
@@ -55,13 +60,38 @@ export function AgentChatMessage({
     text: string;
     onOpenFile?: (target: string) => void;
 }) {
-    const deferredText = useDeferredValue(useAgentChatPacedText(text, isStreaming));
+    const { visibilityGeneration } = useSurfaceVisibility();
+    const pacedText = useAgentChatPacedText(text, isStreaming);
+    const deferredText = useDeferredValue(pacedText);
+    const [catchUp, setCatchUp] = useState<{ floorText: string | undefined; generation: number }>({
+        floorText: undefined,
+        generation: visibilityGeneration,
+    });
+    if (catchUp.generation !== visibilityGeneration) {
+        setCatchUp({
+            floorText: isStreaming ? text : undefined,
+            generation: visibilityGeneration,
+        });
+    } else if (!isStreaming && catchUp.floorText !== undefined) {
+        setCatchUp({ floorText: undefined, generation: visibilityGeneration });
+    }
+    const visibleText = resolveAgentChatMessageText({
+        catchUpFloorText:
+            catchUp.generation === visibilityGeneration
+                ? catchUp.floorText
+                : isStreaming
+                  ? text
+                  : undefined,
+        deferredText,
+        isStreaming,
+        pacedText,
+    });
     const terminalId = useAgentChatTerminal();
     const [repair] = useState(createStreamingMarkdownRepair);
     const [parser] = useState(() => createStreamingMarkdownParser(CHAT_PARSE_OPTIONS));
     const source = useMemo(
-        () => (isStreaming ? repair.repair(deferredText) : deferredText),
-        [deferredText, isStreaming, repair],
+        () => (isStreaming ? repair.repair(visibleText) : visibleText),
+        [visibleText, isStreaming, repair],
     );
     const blocks = useMemo(() => parser.parse(source), [parser, source]);
     const commands = useAgentChatCommands(terminalId);

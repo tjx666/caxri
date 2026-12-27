@@ -2,9 +2,12 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import type { AgentProviderCatalogEntry } from '@caxri/protocol';
 
-import { LoadingSkeleton } from '../../components/loading-skeleton';
+import {
+    SurfaceVisibilityContext,
+    useSurfaceVisibilityValue,
+} from '@/hooks/surface-visibility/use-surface-visibility';
+
 import { useTranslation } from '../../i18n';
-import { cn } from '../../lib/utilities';
 import { useCaxriQuery } from '../../queries/client';
 import { useTerminal } from '../../stores/selectors';
 import { dismissReturn } from '../session/session-look-boundary';
@@ -18,7 +21,6 @@ import { usePaneViewSession } from '../workbench/pane-view-session';
 import { agentChatReadFollowOptions } from './agent-chat-cache-retention';
 import { recoverAgentChat } from './agent-chat-commands';
 import { AgentChatDock } from './agent-chat-dock';
-import { AgentChatEmptyState } from './agent-chat-empty-state';
 import type { AgentChatHost } from './agent-chat-host';
 import { agentChatHostCapabilities } from './agent-chat-host';
 import { AgentChatComposer } from './composer/agent-chat-composer';
@@ -28,10 +30,7 @@ import { useAgentChatComposerSnapshot } from './composer-snapshot/use-agent-chat
 import { AgentChatFindScope } from './find/agent-chat-find-scope';
 import { useAgentChatActivationFocus } from './hooks/use-agent-chat-activation-focus';
 import { useAgentChatEditActions } from './hooks/use-agent-chat-edit';
-import {
-    AgentChatExpansionContext,
-    useAgentChatExpansionHost,
-} from './hooks/use-agent-chat-expansion';
+import { useAgentChatExpansionHost } from './hooks/use-agent-chat-expansion';
 import type { AgentChatDropHandlers } from './hooks/use-agent-chat-file-input';
 import { useAgentChatHistory } from './hooks/use-agent-chat-history';
 import { useAgentChatFileLinks } from './hooks/use-agent-chat-open-file';
@@ -41,24 +40,16 @@ import {
     useAgentChatReturnHintSlot,
 } from './hooks/use-agent-chat-return-hint';
 import { useAgentChatScroll } from './hooks/use-agent-chat-scroll';
-import { AgentChatTaskLinksContext, useAgentChatTaskLinks } from './hooks/use-agent-chat-task-link';
+import { useAgentChatTaskLinks } from './hooks/use-agent-chat-task-link';
 import { useAgentChatTimelines } from './hooks/use-agent-chat-timelines';
-import {
-    AGENT_CHAT_REPLY_NAVIGATION_SHORTCUTS,
-    onAgentChatTranscriptKeyDown,
-} from './keyboard/agent-chat-reply-navigation';
 import { useAgentChatPaneKeys } from './keyboard/use-agent-chat-pane-keys';
 import { useAgentChatLoadTiming } from './load-timing/use-agent-chat-load-timing';
 import { useLoadingStyle } from './loading';
 import { AgentChatSelectionToolbar } from './messages/agent-chat-selection-toolbar';
 import { AGENT_CHAT_PANE_ATTRIBUTE } from './permissions/agent-chat-approval-commands';
 import { AgentChatMessageRail } from './rail/agent-chat-message-rail';
-import {
-    AGENT_CHAT_USER_MESSAGE_ATTRIBUTE,
-    isAgentChatMessageRailShown,
-} from './rail/agent-chat-rail-marks';
+import { AGENT_CHAT_USER_MESSAGE_ATTRIBUTE } from './rail/agent-chat-rail-marks';
 import { useAgentChatMessageRail } from './rail/hooks/use-agent-chat-message-rail';
-import { AgentChatHistoryHead } from './transcript/agent-chat-history-head';
 import {
     agentChatEmptyHint,
     agentChatEmptyMessage,
@@ -66,13 +57,9 @@ import {
     isAgentChatTurnLive,
 } from './transcript/agent-chat-presentation';
 import { AgentChatReturnHint } from './transcript/agent-chat-return-hint';
-import { isAgentChatAwaitingReplyInTimeline } from './transcript/agent-chat-timeline';
-import {
-    AgentChatAwayRecap,
-    AgentChatJumpToLatestWithRecap,
-} from './transcript/away-recap/agent-chat-away-recap';
+import { AgentChatJumpToLatestWithRecap } from './transcript/away-recap/agent-chat-away-recap';
 import { useAgentChatTailFirstMount } from './transcript/mount/use-agent-chat-tail-first-mount';
-import { AgentChatTimelineBody } from './transcript/timeline/agent-chat-timeline-body';
+import { AgentChatTranscriptViewport } from './transcript/viewport/agent-chat-transcript-viewport';
 import { AgentChatTurnAnnouncer } from './turns/agent-chat-turn-announcer';
 import { useAgentChatVersionView } from './versions/use-agent-chat-versions';
 import { markAgentChatOnScreen } from './waiting/agent-chat-on-screen';
@@ -171,6 +158,7 @@ function AgentChatPaneContent({
     terminalId,
 }: AgentChatPaneProperties) {
     const { t } = useTranslation();
+    const visibility = useSurfaceVisibilityValue(isSessionVisible && isShown);
     const query = useCaxriQuery(
         'agentChat.read',
         { terminalId },
@@ -199,6 +187,7 @@ function AgentChatPaneContent({
         latestPromptId: snapshot?.items.findLast((item) => item.type === 'userMessage')?.id,
         traceLabel: terminalId.slice(0, 8),
         turnSelector: AGENT_CHAT_TURN_SELECTOR,
+        visibilityGeneration: visibility.visibilityGeneration,
     });
     const {
         scrollReference,
@@ -288,170 +277,132 @@ function AgentChatPaneContent({
         recoverAgentChat(terminalId, recoveryNotice, query.refetch);
     };
     return (
-        <section
-            {...{ [AGENT_CHAT_PANE_ATTRIBUTE]: '' }}
-            aria-label={ariaLabel}
-            // `relative` anchors the composer's whole-Chat drop tint (see `AgentChatComposer`).
-            className="relative flex h-full min-h-0 flex-col bg-background"
-            // Picks the status line and running work rows' sweep (`activity-shimmer` in styles.css).
-            data-agent-chat-status-shimmer={statusShimmer}
-            onKeyDown={onKeyDown}
-            onDragLeave={(event) => composerDrop.current?.onDragLeave(event)}
-            onDragOver={(event) => composerDrop.current?.onDragOver(event)}
-            onDrop={(event) => composerDrop.current?.onDrop(event)}
-        >
-            <div className="relative min-h-0 flex-1">
-                <AgentChatFindScope
-                    agentSessionId={terminal?.agentSessionId}
-                    contentReference={contentReference}
-                    focusComposer={focusComposer}
-                    hasUnsearchedHistory={history.hasEarlier}
-                    earlierStatus={history.history.status}
-                    loadEarlier={history.hasMore ? history.loadOlder : undefined}
-                    onOpen={mountAll}
-                    scrollReference={scrollReference}
-                    stopFollowing={stopFollowing}
-                    terminalId={terminalId}
-                >
-                    {/* A named log, so screen readers can find the transcript, and focusable so the keyboard can scroll
-                        it without a pointer. `aria-live` is off because a log is polite by default, which would read
-                        every streamed token aloud; `AgentChatTurnAnnouncer` owns what is announced. */}
-                    <div
-                        aria-keyshortcuts={AGENT_CHAT_REPLY_NAVIGATION_SHORTCUTS}
-                        aria-label={t('agentChat.timeline.transcriptLabel')}
-                        aria-live="off"
-                        // The transcript runs on under Jump to latest (DESIGN.md "Scroll edge cues").
-                        className="absolute inset-0 overflow-y-auto outline-none focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-accent"
-                        ref={scrollReference}
-                        role="log"
-                        tabIndex={0}
-                        onKeyDown={onAgentChatTranscriptKeyDown}
-                        onScroll={onTranscriptScroll}
-                    >
-                        <div
-                            className={cn(
-                                'mx-auto flex max-w-3xl flex-col gap-3 px-4 py-4 select-none',
-                                // Clear the rail on both sides, by what the centering margin lacks (DESIGN.md "Spacing and radius").
-                                isAgentChatMessageRailShown(railMarks) &&
-                                    'px-[clamp(1rem,calc(2rem_-_(100%_-_48rem)_/_2),2rem)]',
-                            )}
-                            ref={contentReference}
-                        >
-                            <AgentChatHistoryHead
-                                hasFailed={history.history.status === 'failed'}
-                                hasMore={history.hasMore}
-                                isLoading={history.history.status === 'loading'}
-                                isUnavailable={history.history.truncated}
-                                loadedCount={olderItems.length}
-                                providerName={providerName}
-                                scrollReference={scrollReference}
-                                onLoad={history.loadOlder}
-                                onOpenAsTerminal={openAsTerminal}
-                            />
-                            {isConversationLoading && <ConversationLoading />}
-                            <AgentChatExpansionContext value={expansion}>
-                                <AgentChatTaskLinksContext value={taskLinks}>
-                                    <AgentChatTimelineBody
-                                        dayBreaks={dayBreaks}
-                                        isAwaitingReply={
-                                            pending.timeline.length === 0 &&
-                                            isAgentChatAwaitingReplyInTimeline(snapshot, timeline)
-                                        }
-                                        isHistoryComplete={!history.hasEarlier}
-                                        mcpServers={snapshot?.mcpServers}
-                                        mountedFrom={mountedFrom}
-                                        pending={pending}
-                                        canFork={canFork}
-                                        settledChunks={settledChunks}
-                                        terminalId={terminalId}
-                                        timeline={timeline}
-                                        versionView={versionView}
-                                        fileLinks={fileLinks}
-                                    />
-                                </AgentChatTaskLinksContext>
-                            </AgentChatExpansionContext>
-                            <AgentChatAwayRecap
-                                snapshot={snapshot}
-                                terminalId={terminalId}
-                                onReply={focusComposer}
-                            />
-                            <AgentChatEmptyState
-                                freshChatTerminal={freshChatTerminal}
-                                hint={emptyHint}
-                                message={emptyMessage}
-                            />
-                        </div>
-                        <div aria-hidden data-agent-chat-turn-space ref={spacerReference} />
-                        {/* Keeps the return hint, shown only at the latest entry, off the last line. */}
-                        <div aria-hidden className="h-0" ref={returnHintSlotReference} />
-                    </div>
-                    <AgentChatPaneOverlays
+        <SurfaceVisibilityContext value={visibility}>
+            <section
+                {...{ [AGENT_CHAT_PANE_ATTRIBUTE]: '' }}
+                aria-label={ariaLabel}
+                // `relative` anchors the composer's whole-Chat drop tint (see `AgentChatComposer`).
+                className="relative flex h-full min-h-0 flex-col bg-background"
+                // Picks the status line and running work rows' sweep (`activity-shimmer` in styles.css).
+                data-agent-chat-status-shimmer={statusShimmer}
+                onKeyDown={onKeyDown}
+                onDragLeave={(event) => composerDrop.current?.onDragLeave(event)}
+                onDragOver={(event) => composerDrop.current?.onDragOver(event)}
+                onDrop={(event) => composerDrop.current?.onDrop(event)}
+            >
+                <div className="relative min-h-0 flex-1">
+                    <AgentChatFindScope
+                        agentSessionId={terminal?.agentSessionId}
                         contentReference={contentReference}
-                        inputReference={inputReference}
-                        isLatestInView={isLatestInView}
-                        rail={rail}
-                        railMarks={railMarks}
-                        returnHint={returnHint}
+                        focusComposer={focusComposer}
+                        hasUnsearchedHistory={history.hasEarlier}
+                        earlierStatus={history.history.status}
+                        loadEarlier={history.hasMore ? history.loadOlder : undefined}
+                        onOpen={mountAll}
                         scrollReference={scrollReference}
-                        snapshot={snapshot}
-                        terminal={terminal}
+                        stopFollowing={stopFollowing}
                         terminalId={terminalId}
-                        onFocusComposer={focusComposer}
-                        onJumpToLatest={jumpToLatest}
-                    />
-                </AgentChatFindScope>
-            </div>
-            <AgentChatDock
-                answeredRequestIds={pending.answeredRequestIds}
-                projectRoot={projectRoot}
-                providerName={providerName}
-                recoveryNotice={recoveryNotice}
-                snapshot={snapshot}
-                terminalId={terminalId}
-                onAnswered={focusComposer}
-                onOpenAsTerminal={openAsTerminal}
-                onRecover={recover}
-            />
-            <AgentChatTurnAnnouncer activeTurnId={snapshot?.activeTurnId} turns={snapshot?.turns} />
-            <TerminalLinkPicker
-                isOpen={linkPicker.isOpen}
-                isTruncated={linkPicker.isTruncated}
-                links={linkPicker.links}
-                mode={linkPicker.mode}
-                status={linkPicker.status}
-                onOpenChange={linkPicker.onOpenChange}
-                onSelect={linkPicker.selectLink}
-            />
-            <AgentChatComposer
-                activeTurnId={composerView.activeTurnId}
-                activity={composerView.activity}
-                canOpenContext={canOpenContext}
-                canSaveProjectDefault={canSaveProjectDefault}
-                sendBlock={composerView.sendBlock}
-                commands={composerView.commands}
-                dropHandlersReference={composerDrop}
-                edit={{
-                    handleReference: composerEdit,
-                    filesUnsupportedReason: capabilities.chatRewindFiles
-                        ? undefined
-                        : t('agentChat.pane.filesUnsupported', { provider: providerName }),
-                    onEditingChange: setEditingId,
-                }}
-                inputReference={inputReference}
-                isBusy={composerView.isBusy}
-                isQueuePaused={composerView.isQueuePaused}
-                isShown={isShown}
-                providerName={providerName}
-                onOpenTask={taskLinks.openTask}
-                onSent={sentAction(terminal, jumpToLatest, versionView.showCurrent)}
-                pendingQueue={composerView.pendingQueue}
-                promptSuggestion={composerView.promptSuggestion}
-                queue={composerView.queue}
-                snapshot={composerView.snapshot}
-                supportsImages={capabilities.chatImages}
-                terminalId={terminalId}
-            />
-        </section>
+                    >
+                        <AgentChatTranscriptViewport
+                            canFork={canFork}
+                            contentReference={contentReference}
+                            dayBreaks={dayBreaks}
+                            emptyHint={emptyHint}
+                            emptyMessage={emptyMessage}
+                            expansion={expansion}
+                            fileLinks={fileLinks}
+                            freshChatTerminal={freshChatTerminal}
+                            history={history}
+                            isConversationLoading={isConversationLoading}
+                            isSessionVisible={isSessionVisible}
+                            mountedFrom={mountedFrom}
+                            openAsTerminal={openAsTerminal}
+                            pending={pending}
+                            providerName={providerName}
+                            railMarks={railMarks}
+                            returnHintSlotReference={returnHintSlotReference}
+                            scrollReference={scrollReference}
+                            settledChunks={settledChunks}
+                            snapshot={snapshot}
+                            spacerReference={spacerReference}
+                            taskLinks={taskLinks}
+                            terminalId={terminalId}
+                            timeline={timeline}
+                            versionView={versionView}
+                            onFocusComposer={focusComposer}
+                            onScroll={onTranscriptScroll}
+                        />
+                        <AgentChatPaneOverlays
+                            contentReference={contentReference}
+                            inputReference={inputReference}
+                            isLatestInView={isLatestInView}
+                            rail={rail}
+                            railMarks={railMarks}
+                            returnHint={returnHint}
+                            scrollReference={scrollReference}
+                            snapshot={snapshot}
+                            terminal={terminal}
+                            terminalId={terminalId}
+                            onFocusComposer={focusComposer}
+                            onJumpToLatest={jumpToLatest}
+                        />
+                    </AgentChatFindScope>
+                </div>
+                <AgentChatDock
+                    answeredRequestIds={pending.answeredRequestIds}
+                    projectRoot={projectRoot}
+                    providerName={providerName}
+                    recoveryNotice={recoveryNotice}
+                    snapshot={snapshot}
+                    terminalId={terminalId}
+                    onAnswered={focusComposer}
+                    onOpenAsTerminal={openAsTerminal}
+                    onRecover={recover}
+                />
+                <AgentChatTurnAnnouncer
+                    activeTurnId={snapshot?.activeTurnId}
+                    turns={snapshot?.turns}
+                />
+                <TerminalLinkPicker
+                    isOpen={linkPicker.isOpen}
+                    isTruncated={linkPicker.isTruncated}
+                    links={linkPicker.links}
+                    mode={linkPicker.mode}
+                    status={linkPicker.status}
+                    onOpenChange={linkPicker.onOpenChange}
+                    onSelect={linkPicker.selectLink}
+                />
+                <AgentChatComposer
+                    activeTurnId={composerView.activeTurnId}
+                    activity={composerView.activity}
+                    canOpenContext={canOpenContext}
+                    canSaveProjectDefault={canSaveProjectDefault}
+                    sendBlock={composerView.sendBlock}
+                    commands={composerView.commands}
+                    dropHandlersReference={composerDrop}
+                    edit={{
+                        handleReference: composerEdit,
+                        filesUnsupportedReason: capabilities.chatRewindFiles
+                            ? undefined
+                            : t('agentChat.pane.filesUnsupported', { provider: providerName }),
+                        onEditingChange: setEditingId,
+                    }}
+                    inputReference={inputReference}
+                    isBusy={composerView.isBusy}
+                    isQueuePaused={composerView.isQueuePaused}
+                    isShown={isShown}
+                    providerName={providerName}
+                    onOpenTask={taskLinks.openTask}
+                    onSent={sentAction(terminal, jumpToLatest, versionView.showCurrent)}
+                    pendingQueue={composerView.pendingQueue}
+                    promptSuggestion={composerView.promptSuggestion}
+                    queue={composerView.queue}
+                    snapshot={composerView.snapshot}
+                    supportsImages={capabilities.chatImages}
+                    terminalId={terminalId}
+                />
+            </section>
+        </SurfaceVisibilityContext>
     );
 }
 
@@ -510,20 +461,5 @@ function AgentChatPaneOverlays({
                 onJump={onJumpToLatest}
             />
         </>
-    );
-}
-
-/**
- * Placeholder turns while the conversation is read. They are drawn at once rather than after the usual skeleton delay:
- * the header and composer are already on screen, so a blank transcript reads as an empty conversation, not a wait.
- */
-function ConversationLoading() {
-    const { t } = useTranslation();
-    return (
-        <LoadingSkeleton
-            isImmediate
-            label={t('agentChat.timeline.loadingConversation')}
-            variant="transcript"
-        />
     );
 }

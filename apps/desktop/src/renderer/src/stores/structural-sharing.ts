@@ -36,39 +36,81 @@ function buildKeyIndex(previous: readonly unknown[]): Map<string, unknown> {
     return byKey;
 }
 
+function hasSamePrimaryId(previous: unknown, next: unknown): boolean {
+    return (
+        isPlainObject(previous) &&
+        isPlainObject(next) &&
+        typeof previous.id === 'string' &&
+        previous.id === next.id
+    );
+}
+
 function mergeArray(previous: readonly unknown[], next: readonly unknown[]): unknown[] {
     let byKey: Map<string, unknown> | undefined;
-    let isIdentical = previous.length === next.length;
-    const merged: unknown[] = Array.from({ length: next.length });
+    let merged: unknown[] | undefined;
     for (const [index, value] of next.entries()) {
         const previousAtIndex = previous[index];
-        const key = elementKey(value);
         let candidate = previousAtIndex;
-        if (key !== undefined && key !== elementKey(previousAtIndex)) {
-            byKey ??= buildKeyIndex(previous);
-            candidate = byKey.get(key) ?? previousAtIndex;
+        // Fast path: when array order is unchanged, matching `id` at the same index avoids allocating key strings or a
+        // lookup map across thousands of Session and Terminal rows.
+        if (!hasSamePrimaryId(previousAtIndex, value)) {
+            const key = elementKey(value);
+            if (key !== undefined && key !== elementKey(previousAtIndex)) {
+                byKey ??= buildKeyIndex(previous);
+                candidate = byKey.get(key) ?? previousAtIndex;
+            }
         }
         const result = mergeStructurally(candidate, value);
-        merged[index] = result;
-        if (result !== previousAtIndex) isIdentical = false;
+        if (merged === undefined) {
+            if (index >= previous.length || !Object.is(result, previousAtIndex)) {
+                merged = previous.slice(0, index);
+                merged.push(result);
+            }
+        } else {
+            merged.push(result);
+        }
     }
-    return isIdentical ? (previous as unknown[]) : merged;
+    if (merged !== undefined) return merged;
+    return previous.length === next.length
+        ? (previous as unknown[])
+        : previous.slice(0, next.length);
+}
+
+function copyPrefixObject(previous: PlainObject, next: PlainObject, stopKey: string): PlainObject {
+    const copied: PlainObject = {};
+    for (const key in next) {
+        if (key === stopKey) break;
+        if (!Object.hasOwn(next, key)) continue;
+        copied[key] = previous[key];
+    }
+    return copied;
 }
 
 function mergeObject(previous: PlainObject, next: PlainObject): PlainObject {
     let previousKeyCount = 0;
     for (const key in previous) if (Object.hasOwn(previous, key)) previousKeyCount += 1;
     let nextKeyCount = 0;
-    let isIdentical = true;
-    const merged: PlainObject = {};
+    let merged: PlainObject | undefined;
     for (const key in next) {
         if (!Object.hasOwn(next, key)) continue;
         nextKeyCount += 1;
-        const value = mergeStructurally(previous[key], next[key]);
-        merged[key] = value;
-        if (!(value === previous[key] && Object.hasOwn(previous, key))) isIdentical = false;
+        const hasPrevious = Object.hasOwn(previous, key);
+        const previousValue = previous[key];
+        const value = hasPrevious ? mergeStructurally(previousValue, next[key]) : next[key];
+        if (merged === undefined) {
+            if (!hasPrevious || !Object.is(value, previousValue)) {
+                merged = copyPrefixObject(previous, next, key);
+                merged[key] = value;
+            }
+        } else {
+            merged[key] = value;
+        }
     }
-    return isIdentical && nextKeyCount === previousKeyCount ? previous : merged;
+    if (merged !== undefined) return merged;
+    if (nextKeyCount === previousKeyCount) return previous;
+    const shrunk: PlainObject = {};
+    for (const key in next) if (Object.hasOwn(next, key)) shrunk[key] = previous[key];
+    return shrunk;
 }
 
 /**

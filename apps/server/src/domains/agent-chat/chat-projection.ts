@@ -385,6 +385,9 @@ export class ChatProjection {
         if (operations.length === 0) return;
         const previousTasks = this.snapshot.tasks;
         const previousTurns = this.snapshot.turns;
+        const previousActiveTurnId = this.snapshot.activeTurnId;
+        const previousStatus = this.snapshot.status;
+        const previousRequests = this.snapshot.requests;
         const isHistoryReplay = operations.some((operation) => operation.op === 'reset');
         const carried = observeUsageLimitWaits(
             isHistoryReplay ? this.carryNotices(operations) : this.persistNewNotices(operations),
@@ -455,7 +458,16 @@ export class ChatProjection {
         if (!isHistoryReplay)
             observeNetworkRetries(applied, previousTurns, this.options.networkRetries);
         this.queued.push(...this.withoutEvictedItems(applied, evictedInBatch));
-        this.scheduleFlush();
+        // Flush lifecycle boundaries immediately so Clients receive the final Chat patch before `onChange()` or
+        // subsequent `state.changed` / activity events advertise turn completion or a pending prompt; keep 16ms batching
+        // for streaming deltas.
+        const shouldFlushImmediately =
+            isReplacement ||
+            this.snapshot.activeTurnId !== previousActiveTurnId ||
+            this.snapshot.status !== previousStatus ||
+            this.snapshot.requests !== previousRequests;
+        if (shouldFlushImmediately) this.flush();
+        else this.scheduleFlush();
         this.options.onChange();
     }
 

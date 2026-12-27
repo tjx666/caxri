@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useLayoutEffect } from 'react';
 
 import { useOnVisible } from '@/hooks/use-on-visible';
 
@@ -24,7 +24,7 @@ export function useSessionLookTracker(): void {
         const persisted = session && session.id === sessionId ? session.lastViewedAt : undefined;
         setWatchedSession(isWindowShown() ? sessionId : undefined, persisted);
     }, [sessionId]);
-    useEffect(() => {
+    useLayoutEffect(() => {
         sync();
     }, [sync]);
     useOnVisible(sync);

@@ -16,6 +16,7 @@ import type { CaxriDrizzleDatabase } from '../connection';
 import { terminals } from '../schema';
 import { assertTerminalCapacity } from '../terminal-capacity';
 import type { AgentSessionUsageModel } from './agent-session-usage';
+import { TerminalQueries } from './terminal-queries/queries';
 
 const LIVE_PROCESS_STATES: readonly ProcessState[] = ['starting', 'running'];
 
@@ -92,11 +93,14 @@ function chatPermissionColumns(permission: AgentChatPermission | undefined): {
  */
 export class TerminalsModel {
     private listAllStatement?: ReturnType<TerminalsModel['prepareListAll']>;
+    private readonly queries: TerminalQueries;
 
     constructor(
         private readonly database: CaxriDrizzleDatabase,
         private readonly usageLedger?: Pick<AgentSessionUsageModel, 'recordBindings'>,
-    ) {}
+    ) {
+        this.queries = new TerminalQueries(database);
+    }
 
     private prepareListAll() {
         return this.database
@@ -119,6 +123,26 @@ export class TerminalsModel {
                   .all()
             : (this.listAllStatement ??= this.prepareListAll()).all();
         return rows.map(mapTerminal);
+    }
+
+    listBySessionIds(sessionIds: readonly string[]): TerminalRecord[] {
+        return this.queries.listBySessionIds(sessionIds, mapTerminal);
+    }
+
+    listClaimedAgentSessionIds(provider: AgentProvider, excludingTerminalId?: string): string[] {
+        return this.queries.listClaimedAgentSessionIds(provider, excludingTerminalId);
+    }
+
+    isAgentSessionClaimedByOther(
+        provider: AgentProvider,
+        agentSessionId: string,
+        excludingTerminalId: string,
+    ): boolean {
+        return this.queries.isAgentSessionClaimedByOther(
+            provider,
+            agentSessionId,
+            excludingTerminalId,
+        );
     }
 
     get(id: string): TerminalRecord | undefined {

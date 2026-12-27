@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createMemoryMobileDeviceStore } from '../../__tests__/credential-stores.fixture';
-import { createAllProjectsGrantFollower } from '../all-projects-grant';
+import { createAllProjectsGrantFollower, isProjectSetChange } from '../all-projects-grant';
 import { MobileDeviceRegistry } from '../device-registry';
 
 const project = (id: string, ownerProjectId?: string) => ({
@@ -69,5 +69,69 @@ describe('createAllProjectsGrantFollower', () => {
         expect(logger.write).toHaveBeenCalledWith('warn', 'mobile_gateway.all_projects_grant', {
             fields: { capped: 0, granted: 0, outcome: 'failed' },
         });
+    });
+});
+
+describe('isProjectSetChange', () => {
+    it('matches only full state changes that can add, remove, or hide top-level Projects', () => {
+        expect(
+            isProjectSetChange({
+                event: 'state.changed',
+                payload: { kind: 'full', reason: 'project.create' },
+            }),
+        ).toBe(true);
+        expect(
+            isProjectSetChange({
+                event: 'state.changed',
+                payload: { kind: 'full', reason: 'project.delete' },
+            }),
+        ).toBe(true);
+        expect(
+            isProjectSetChange({
+                event: 'state.changed',
+                payload: { kind: 'full', reason: 'project.hide' },
+            }),
+        ).toBe(true);
+        expect(
+            isProjectSetChange({
+                event: 'state.changed',
+                payload: { kind: 'full', reason: 'project.import' },
+            }),
+        ).toBe(true);
+        expect(
+            isProjectSetChange({
+                event: 'state.changed',
+                payload: { kind: 'full', reason: 'unknown' },
+            }),
+        ).toBe(true);
+        expect(
+            isProjectSetChange({
+                event: 'state.changed',
+                payload: { kind: 'full', reason: 'session.select' },
+            }),
+        ).toBe(false);
+        expect(
+            isProjectSetChange({
+                event: 'state.changed',
+                payload: { kind: 'full', reason: 'project.reorder' },
+            }),
+        ).toBe(false);
+        expect(
+            isProjectSetChange({
+                event: 'state.changed',
+                payload: {
+                    kind: 'selection',
+                    sessionId: 'session-1',
+                    projectId: 'project-1',
+                    lastVisitedAt: 1,
+                },
+            }),
+        ).toBe(false);
+        expect(
+            isProjectSetChange({
+                event: 'state.changed',
+                payload: { kind: 'records', sessionIds: ['session-1'], terminalIds: [] },
+            }),
+        ).toBe(false);
     });
 });

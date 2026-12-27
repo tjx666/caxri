@@ -48,9 +48,43 @@ describe('unseenInputTakeBacks', () => {
 });
 
 describe('isBotManagedSessionsEvent', () => {
-    it('re-reads on a full state change or a recovered connection, never on a record patch', () => {
+    it('re-reads on membership-changing full state changes or a recovered connection, never on record patches or UI reasons', () => {
         const events: Array<[ServerEvent, boolean]> = [
             [{ event: 'state.changed', payload: { kind: 'full', reason: 'session.create' } }, true],
+            [
+                { event: 'state.changed', payload: { kind: 'full', reason: 'session.select' } },
+                false,
+            ],
+            [
+                { event: 'state.changed', payload: { kind: 'full', reason: 'project.reorder' } },
+                false,
+            ],
+            [
+                {
+                    event: 'state.changed',
+                    payload: { kind: 'full', reason: 'window.openSessions' },
+                },
+                false,
+            ],
+            [
+                {
+                    event: 'state.changed',
+                    payload: { kind: 'full', reason: 'session.workbenchRoot' },
+                },
+                false,
+            ],
+            [
+                {
+                    event: 'state.changed',
+                    payload: {
+                        kind: 'selection',
+                        sessionId: 'session-1',
+                        projectId: 'project-1',
+                        lastVisitedAt: 1,
+                    },
+                },
+                false,
+            ],
             [
                 {
                     event: 'state.changed',

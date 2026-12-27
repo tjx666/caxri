@@ -39,12 +39,12 @@ import type {
 } from './session-pull-request-entries';
 import {
     branchFallbackEntry,
-    bulkTerminalLookup,
     isCachedBranchFallbackFresh,
     isCachedCreatedFresh,
     isCachedMentionFresh,
     isMatchingGitHubRemote,
     isSettled,
+    loadActivePullRequestContext,
     pullRequestKey,
     sessionDiscoveryContext,
     wasMergedBefore,
@@ -77,7 +77,8 @@ import { VercelDeploymentStore } from './vercel';
 type SessionPullRequestDatabase = Pick<
     CaxriDatabase,
     'getSession' | 'getTerminal' | 'listTerminals' | 'listVisibleSessions'
->;
+> &
+    Partial<Pick<CaxriDatabase, 'listTerminalsBySessionIds'>>;
 
 /**
  * Discovers and tracks the pull request each active Session is delivering. Discovery prefers the Session's own Agent
@@ -172,29 +173,18 @@ export class SessionPullRequestService {
         this.dormantSweeps.clear();
     }
 
-    /**
-     * Deleted Sessions vanish from `listSessions()`, so every sweep prunes them; a snapshot never reports a Session
-     * that is not currently active.
-     */
-    private activeSessions(): SessionRecord[] {
-        return this.database
-            .listVisibleSessions()
-            .filter((session) => session.archivedAt === undefined);
-    }
-
     private async runSweep(): Promise<boolean> {
         const startedAt = performance.now();
         const changed: string[] = [];
         let lookups = 0;
         let isContextChanged = false;
         try {
-            const sessions = this.activeSessions();
+            const { lookup, sessions } = loadActivePullRequestContext(this.database);
             const liveIds = new Set(sessions.map((session) => session.id));
             for (const sessionId of this.sessions.keys())
                 if (!liveIds.has(sessionId)) this.sessions.delete(sessionId);
             for (const sessionId of this.forcedSessionIds)
                 if (!liveIds.has(sessionId)) this.forcedSessionIds.delete(sessionId);
-            const lookup = bulkTerminalLookup(this.database);
             const due = this.dormantSweeps.select(sessions, this.now(), (session) =>
                 dormantDeferral(
                     this.forcedSessionIds.has(session.id),
@@ -614,8 +604,8 @@ export class SessionPullRequestService {
         const unavailable: NonNullable<SessionPullRequests['unavailable']> = {};
         let isStale = false;
         let isMissing = false;
-        const lookup = bulkTerminalLookup(this.database);
-        for (const session of this.activeSessions()) {
+        const { lookup, sessions: activeSessions } = loadActivePullRequestContext(this.database);
+        for (const session of activeSessions) {
             const entry = this.currentEntry(session, lookup);
             if (!entry) isMissing = true;
             else if (
@@ -692,9 +682,11 @@ export class SessionPullRequestService {
     async refresh(): Promise<void> {
         if (this.sweep) {
             // A Session may have settled before another lookup; preserve requests that invalidate that earlier result.
-            const lookup = bulkTerminalLookup(this.database);
+            const { lookup, sessions: activeSessions } = loadActivePullRequestContext(
+                this.database,
+            );
             if (
-                this.activeSessions().some(
+                activeSessions.some(
                     (session) =>
                         this.sessions.get(session.id)?.context !==
                         this.discoveryContext(session, lookup),

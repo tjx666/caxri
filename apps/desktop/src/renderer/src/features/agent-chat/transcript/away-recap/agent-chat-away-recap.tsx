@@ -1,10 +1,12 @@
 import type { ComponentProps } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { AgentChatSnapshot } from '@caxri/protocol';
 import { Reply, Sparkles, X } from 'lucide-react';
 import { AnimatePresence, domAnimation, LazyMotion } from 'motion/react';
 import * as m from 'motion/react-m';
 
+import { useSurfaceVisibility } from '@/hooks/surface-visibility/use-surface-visibility';
 import { useRelativeTime } from '@/hooks/use-relative-time';
 import { useShouldReduceMotion } from '@/hooks/use-should-reduce-motion';
 
@@ -40,7 +42,19 @@ export function AgentChatAwayRecap({
     const dismiss = useAgentChatAwayRecapStore((state) => state.dismiss);
     const recap = useVisibleAgentChatAwayRecap(snapshot, terminalId);
     const shouldReduceMotion = useShouldReduceMotion();
-    const enter = shouldReduceMotion
+    const { visibilityGeneration } = useSurfaceVisibility();
+    const [settledGeneration, setSettledGeneration] = useState(visibilityGeneration);
+    const isVisibilityReturn = settledGeneration !== visibilityGeneration;
+    useEffect(() => {
+        if (settledGeneration === visibilityGeneration) return;
+        // Clear suppression on the frame after paint so Frame 1 renders without an enter animation.
+        const frame = requestAnimationFrame(() => {
+            setSettledGeneration(visibilityGeneration);
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [settledGeneration, visibilityGeneration]);
+    const skipEnter = shouldReduceMotion || isVisibilityReturn;
+    const enter = skipEnter
         ? { duration: 0 }
         : {
               duration: motionDurationMs('--motion-overlay-enter') / 1000,
@@ -60,7 +74,7 @@ export function AgentChatAwayRecap({
                         key={recap.generatedAt}
                         animate={{ opacity: 1, y: 0, transition: enter }}
                         exit={{ opacity: 0, transition: exit }}
-                        initial={{ opacity: 0, y: 4 }}
+                        initial={skipEnter ? false : { opacity: 0, y: 4 }}
                     >
                         <AwayRecapCard
                             generatedAt={recap.generatedAt}
