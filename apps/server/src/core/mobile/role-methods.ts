@@ -19,9 +19,10 @@ const mobileEveryRoleMethods = [
     'mobile.update.check',
     'mobile.update.prepare',
     /**
-     * A phone reporting its own previous exit reads no Desktop data.
+     * A phone reporting its own previous exit or Session home notice transitions reads no Desktop data.
      */
     'mobile.diagnostics.reportExit',
+    'mobile.diagnostics.reportHomeNotice',
     /**
      * The computer's current private addresses, which every pairing link already carried; a phone needs them to reach
      * the computer directly after it changed networks.

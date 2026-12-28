@@ -126,6 +126,7 @@ export const SessionsScreen = ({ routeSessionId }: { routeSessionId: string | nu
                             : 'stale'
                         : null
                 }
+                isFresh={fresh}
                 isListVisible={layout !== 'phone' || !routeSessionId}
                 isSessionCovered={isSessionCovered}
                 now={now}

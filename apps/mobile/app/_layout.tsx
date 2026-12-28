@@ -12,6 +12,7 @@ import { RouteErrorScreen } from '../src/components/route-error-screen';
 import { ToastHost } from '../src/components/toast';
 import { MobileClientProvider } from '../src/features/connection/mobile-client-provider';
 import { DeviceActionListener } from '../src/features/device-actions/device-action-listener';
+import { HomeNoticeDiagnosticsReporter } from '../src/features/diagnostics/home-notice-diagnostics-reporter';
 import { PreviousExitReporter } from '../src/features/diagnostics/previous-exit-reporter';
 import { expoReadCache } from '../src/features/read-cache/expo-read-cache';
 import { ReadCacheContext } from '../src/features/read-cache/read-cache-context';
@@ -90,6 +91,7 @@ export default function RootLayout() {
                             </ThemeProvider>
                             <ToastHost />
                             <PreviousExitReporter />
+                            <HomeNoticeDiagnosticsReporter />
                             <DeviceActionListener />
                         </MobileClientProvider>
                     </ReadCacheContext.Provider>

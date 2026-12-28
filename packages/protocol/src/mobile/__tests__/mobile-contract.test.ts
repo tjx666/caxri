@@ -9,6 +9,7 @@ import {
 } from '../mobile-computer-contract.js';
 import {
     mobileAgentAvailabilityResultSchema,
+    mobileReportHomeNoticeParametersSchema,
     mobileSessionCreateResultSchema,
 } from '../mobile-contract.js';
 
@@ -145,6 +146,83 @@ describe('mobile Agent availability result', () => {
                 agents,
                 defaultAgent: 'unknown-agent',
                 openAgentsInChat: true,
+            }).success,
+        ).toBe(false);
+    });
+});
+
+describe('mobile home-notice diagnostics contract', () => {
+    const validReport = {
+        bootedAt: 1_790_000_000_000,
+        seq: 1,
+        event: 'shown',
+        elapsedMs: 1_750,
+        sinceShownMs: 0,
+        fromKind: 'saved-copy',
+        toKind: 'update-available',
+        topCandidate: 'update-available',
+        connection: 'none',
+        connectionStatus: 'connected',
+        connectionEpoch: 1,
+        route: 'relay',
+        isFresh: true,
+        isForeground: true,
+        isListVisible: true,
+        isListErrorShown: false,
+        isSavedCopy: true,
+        hasLoaded: false,
+        updateCheckStatus: 'available',
+        updatePhase: 'idle',
+        hasUpdate: true,
+        updateVersionCode: 224,
+        isDismissed: false,
+        dismissedByPress: false,
+        isBannerMounted: true,
+        layoutHeightDp: 65,
+        layoutWidthDp: 400,
+        layoutYDp: 48,
+        measuredHeightDp: null,
+        measuredWidthDp: null,
+        measuredYDp: null,
+        noticeMountCount: 1,
+        appVersion: '0.0.221',
+        buildNumber: 221,
+    } as const;
+
+    it('accepts content-free transitions with or without androidApiLevel', () => {
+        expect(mobileReportHomeNoticeParametersSchema.safeParse(validReport).success).toBe(true);
+        expect(
+            mobileReportHomeNoticeParametersSchema.safeParse({
+                ...validReport,
+                androidApiLevel: 36,
+            }).success,
+        ).toBe(true);
+    });
+
+    it('rejects unknown text fields and out-of-range integers', () => {
+        expect(
+            mobileReportHomeNoticeParametersSchema.safeParse({
+                ...validReport,
+                message: 'Session title',
+            }).success,
+        ).toBe(false);
+        expect(
+            mobileReportHomeNoticeParametersSchema.safeParse({ ...validReport, seq: 33 }).success,
+        ).toBe(false);
+        expect(
+            mobileReportHomeNoticeParametersSchema.safeParse({ ...validReport, elapsedMs: -1 })
+                .success,
+        ).toBe(false);
+        expect(
+            mobileReportHomeNoticeParametersSchema.safeParse({
+                ...validReport,
+                layoutHeightDp: 20_001,
+            }).success,
+        ).toBe(false);
+        expect(
+            mobileReportHomeNoticeParametersSchema.safeParse({
+                ...validReport,
+                measuredYDp: -10_001,
             }).success,
         ).toBe(false);
     });

@@ -1,4 +1,6 @@
+import type { RefObject } from 'react';
 import { useEffect, useState } from 'react';
+import type { HostInstance, LayoutChangeEvent } from 'react-native';
 import { View } from 'react-native';
 
 import { useRouter } from 'expo-router';
@@ -43,27 +45,52 @@ const useHasPinnedReconnectPersisted = (isPinned: boolean): boolean => {
  * flow flat (react-doctor/no-high-complexity-react-function).
  */
 export const UpdateBanner = ({
+    bannerRef,
+    onBannerLayout,
+    onBannerMountChange,
+    onDismissPress,
     theme,
     update,
 }: {
+    bannerRef?: RefObject<HostInstance | null>;
+    onBannerLayout?: (event: LayoutChangeEvent) => void;
+    onBannerMountChange?: (isMounted: boolean) => void;
+    onDismissPress?: () => void;
     theme: MobileTheme;
     update: MobileUpdateNotice;
-}) => (
-    <NoticeBanner
-        actionLabel={update.action ? update.actionLabel : undefined}
-        actionTestID={
-            update.action === 'retry-check' ? 'mobile-update-retry' : 'mobile-update-install'
-        }
-        message={update.message}
-        onAction={update.run}
-        onSecondaryAction={update.canDismiss ? update.dismiss : undefined}
-        secondaryActionLabel={update.canDismiss ? update.dismissLabel : undefined}
-        secondaryActionTestID="mobile-update-later"
-        testID={update.testID}
-        theme={theme}
-        tone={update.tone}
-    />
-);
+}) => {
+    useEffect(() => {
+        onBannerMountChange?.(true);
+        return () => {
+            onBannerMountChange?.(false);
+        };
+    }, [onBannerMountChange]);
+    return (
+        <NoticeBanner
+            actionLabel={update.action ? update.actionLabel : undefined}
+            actionTestID={
+                update.action === 'retry-check' ? 'mobile-update-retry' : 'mobile-update-install'
+            }
+            bannerRef={bannerRef}
+            message={update.message}
+            onAction={update.run}
+            onLayout={onBannerLayout}
+            onSecondaryAction={
+                update.canDismiss
+                    ? () => {
+                          onDismissPress?.();
+                          update.dismiss();
+                      }
+                    : undefined
+            }
+            secondaryActionLabel={update.canDismiss ? update.dismissLabel : undefined}
+            secondaryActionTestID="mobile-update-later"
+            testID={update.testID}
+            theme={theme}
+            tone={update.tone}
+        />
+    );
+};
 
 /**
  * The stale or unverified connection notice; split out of `SessionHomeNotice` like `UpdateBanner`. An automatic

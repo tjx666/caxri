@@ -1,5 +1,6 @@
 import { useTranslation } from '../../../i18n';
 import type { MobileTheme } from '../../../theme/tokens';
+import { useHomeNoticeDiagnostics } from '../../diagnostics/use-home-notice-diagnostics';
 import type { MobileUpdateNotice } from '../../update/use-mobile-update-notice';
 import { useSettledHomeNotice } from '../hooks/use-settled-home-notice';
 import { homeNoticeCandidates, isSessionListErrorShown } from '../session-notices';
@@ -32,6 +33,7 @@ const homeNoticeFamily: Record<HomeNoticeKind, 'connection' | 'list' | 'update'>
  */
 export const SessionHomeNotice = ({
     connection,
+    isFresh,
     isListVisible,
     isSessionCovered,
     now,
@@ -44,6 +46,7 @@ export const SessionHomeNotice = ({
      * (which the update notice explains).
      */
     connection: 'stale' | 'unverified' | null;
+    isFresh: boolean;
     /**
      * Whether the Session list itself is on screen, as opposed to a Session detail on a phone.
      */
@@ -60,23 +63,41 @@ export const SessionHomeNotice = ({
     const { t } = useTranslation();
     const { sessions } = useHostSessions();
     const { error, hasLoaded, savedAt } = sessions;
+    const isListError = isSessionListErrorShown({
+        error,
+        hasLoaded,
+        isConnectionNoticeShown: connection !== null,
+    });
+    const isSavedCopy = savedAt !== null;
     const candidates = homeNoticeCandidates({
         connection,
-        isListErrorShown: isSessionListErrorShown({
-            error,
-            hasLoaded,
-            isConnectionNoticeShown: connection !== null,
-        }),
+        isListErrorShown: isListError,
         isListVisible,
-        isSavedCopy: savedAt !== null,
+        isSavedCopy,
         update: update?.kind ?? null,
     });
     const kind = useSettledHomeNotice(candidates);
+    const updateDiagnostics = useHomeNoticeDiagnostics({
+        connection,
+        hasLoaded,
+        isFresh,
+        isListErrorShown: isListError,
+        isListVisible,
+        isSavedCopy,
+        kind,
+        topCandidate: candidates.at(0) ?? null,
+    });
     if (kind === null) return null;
     const saved = savedAt === null ? null : savedAgeLabel(savedAt, now, t);
     switch (homeNoticeFamily[kind]) {
         case 'update':
-            return update ? <UpdateBanner theme={theme} update={update} /> : null;
+            return update ? (
+                <UpdateBanner
+                    {...(kind === 'update-available' && updateDiagnostics)}
+                    theme={theme}
+                    update={update}
+                />
+            ) : null;
         case 'connection':
             return (
                 <ConnectionBanner

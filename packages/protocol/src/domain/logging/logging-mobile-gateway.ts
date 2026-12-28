@@ -55,6 +55,12 @@ export const mobileGatewayLogEvents = {
      */
     previousExit: 'mobile_gateway.previous_exit',
     /**
+     * One content-free Session home update-banner lifecycle transition reported by a paired phone (`event`, `fromKind`,
+     * `toKind`, `topCandidate`, connection and update state enums, integer dp layout and window bounds, `appVersion`,
+     * `buildNumber`, and optional `androidApiLevel`). Never includes Session or Project names, paths, URLs, or text.
+     */
+    homeNotice: 'mobile_gateway.home_notice',
+    /**
      * One record per action a CLI or Agent asked a phone to carry out: its `kind` (`openUrl`, `termuxExec`), a closed
      * `outcome` (`opened`, `exited`, `failed` with the phone's closed `reason`, or `no-listener`, `ambiguous-target`,
      * `disconnected`, `answer-timeout` when no answer came), and `durationMs`. Never the URL, the command, or its
