@@ -116,7 +116,9 @@ describe('dependency security patches', () => {
     });
 
     it('rejects the nested DigestAlgorithm signature forgery from GHSA-86w9-cpqp-85rv', () => {
-        expect(forgePackage.version).toBe('1.4.0');
+        expect(forgePackage.version).toMatch(
+            /^(?:1\.4\.[1-9]\d*|1\.(?:[5-9]|\d{2,})\.\d+|[2-9]\d*\.\d+\.\d+)$/,
+        );
         const modulus = new ForgeJsbn.BigInteger(
             'E932AC92252F585B3A80A4DD76A897C8B7652952FE788F6EC8DD640587A1EE56' +
                 '47670A8AD4C2BE0F9FA6E49C605ADF77B5174230AF7BD50E5D6D6D6D28CCF0A8' +

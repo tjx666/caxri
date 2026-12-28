@@ -47,7 +47,11 @@ export function claudeChatPermission(mode: string): {
  * The part of the Agent SDK `Query` that switches the permission mode in place.
  */
 interface PermissionModeSwitch {
-    setPermissionMode(mode: ClaudePermissionMode): Promise<void>;
+    /**
+     * Callers ignore the SDK's optional response payload (`SDKControlSetPermissionModeResponse | undefined`), while
+     * test doubles return `Promise<void>`.
+     */
+    setPermissionMode(mode: ClaudePermissionMode): Promise<unknown>;
 }
 
 /**

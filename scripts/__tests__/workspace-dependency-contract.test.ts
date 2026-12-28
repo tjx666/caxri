@@ -170,10 +170,7 @@ describe('pnpm dependency contract', () => {
          */
         expect(Object.keys(workspace.overrides ?? {})).toEqual([
             'dompurify',
-            'vitest>tinybench',
-            'lodash-es',
             '@esbuild-kit/core-utils>esbuild',
-            'xcode>uuid',
             'react-devtools-core>shell-quote',
             'react-scan>react-doctor',
             'http-cache-semantics',
@@ -184,17 +181,15 @@ describe('pnpm dependency contract', () => {
             expect(`${selector}: ${version}`).toMatch(/: \d+\.\d+\.\d+$/);
         expect(workspace.auditConfig?.ignoreGhsas).toEqual([
             'GHSA-vcc3-ghjq-m6fr',
-            'GHSA-86w9-cpqp-85rv',
             'GHSA-vfj7-8cjw-p6xm',
         ]);
         expect(workspace.patchedDependencies).toEqual({
             'app-builder-lib': 'patches/app-builder-lib.patch',
             'braces@3.0.3': 'patches/braces@3.0.3.patch',
-            'node-forge@1.4.0': 'patches/node-forge@1.4.0.patch',
             'react-native-webview@14.0.1': 'patches/react-native-webview.patch',
             'sonner@2.0.8': 'patches/sonner.patch',
-            '@xterm/addon-serialize@0.15.0-beta.310': 'patches/xterm-addon-serialize.patch',
             'node-pty@1.1.0': 'patches/node-pty@1.1.0.patch',
+            '@xterm/addon-serialize@0.15.0-beta.334': 'patches/xterm-addon-serialize.patch',
         });
         expect(rootManifest.devDependencies?.['@oxlint/plugins']).toBe(workspace.catalog?.oxlint);
         // `--max-warnings=0` mirrors the `lint` script: ESLint exits 0 on a warning, so without it the hook lets
@@ -298,7 +293,7 @@ describe('pnpm dependency contract', () => {
             to: 'server',
         });
         expect(rootManifest.devDependencies).toMatchObject({
-            'better-sqlite3': '^13.0.3',
+            'better-sqlite3': '^13.2.0',
             'node-pty': '^1.1.0',
             'ws': 'catalog:',
         });

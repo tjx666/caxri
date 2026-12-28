@@ -7,7 +7,6 @@ export const common: TranslatedNamespace<typeof source> = {
     'common.apply': '应用',
     'common.back': '返回',
     'common.browse': '浏览…',
-    'common.close': '关闭',
     'common.collapse': '折叠',
     'common.copy': '复制',
     'common.copied': '已复制',

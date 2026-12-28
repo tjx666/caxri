@@ -173,9 +173,11 @@ describe('createAgentChatFindRepaintScheduler', () => {
         const repaints = createAgentChatFindRepaintScheduler(repaint);
         const streamMs = 2000;
         const chunkMs = 16;
+        // Advance before each subsequent chunk so the loop stops at the last change (t = 1984ms), before
+        // es-toolkit 1.54+'s fixed-window throttle flushes on the 2000ms boundary.
         for (let elapsed = 0; elapsed < streamMs; elapsed += chunkMs) {
+            if (elapsed > 0) vi.advanceTimersByTime(chunkMs);
             repaints.schedule();
-            vi.advanceTimersByTime(chunkMs);
         }
         const whileStreaming = repaint.mock.calls.length;
         expect(whileStreaming).toBeGreaterThan(1);
