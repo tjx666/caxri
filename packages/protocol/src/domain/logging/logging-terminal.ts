@@ -64,8 +64,9 @@ export const terminalLogEvents = {
      */
     keychainWatchStopped: 'terminal.keychain_watch_stopped',
     /**
-     * A browser open attributed from the `open` shim: `attributed`, `kind`, `provider`, and `hasUserCode`. Never the
-     * URL, host, user code, command, or cwd.
+     * A browser open attributed from the `open` shim: `attributed`, `kind`, `provider`, `hasUserCode`, and when
+     * `attributed` is `false` the closed `reason` (`unownedProcess`, `unknownSession`). Never the URL, host, user code,
+     * command, or cwd.
      */
     browserAuthShown: 'terminal.browser_auth_shown',
     /**
