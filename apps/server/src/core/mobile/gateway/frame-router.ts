@@ -30,7 +30,11 @@ import type {
 import { boundedMobileReply, forbiddenMobileReply } from './reply';
 import { MobileGatewaySubscriptions } from './subscriptions';
 
-const MAXIMUM_ACTIVE_OPERATIONS = 8;
+/**
+ * Matches the mobile client's `MobileFrameRouter` in-flight cap (32) so reconnect bursts of reads and subscriptions do
+ * not fail with `CAPACITY`.
+ */
+export const MAXIMUM_ACTIVE_OPERATIONS = 32;
 const HEARTBEAT_CHECK_MS = 3_000;
 const HEARTBEAT_IDLE_MS = 12_000;
 /**

@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 
 import { readCacheFileName } from '../../read-cache/read-cache-model';
 import type { PanelsList } from '../saved-panels';
-import { cachedPanelsSchema, panelsListQueryKey, seedSavedPanels } from '../saved-panels';
+import {
+    cachedPanelsSchema,
+    panelsListQueryKey,
+    projectPanelViewState,
+    seedSavedPanels,
+} from '../saved-panels';
 
 const savedList: PanelsList = {
     panels: [
@@ -44,5 +49,51 @@ describe('saved Project views', () => {
         queryClient.setQueryData(panelsListQueryKey('scope-a'), live);
         seedSavedPanels(queryClient, 'scope-a', { savedAt: 1_000, value: savedList });
         expect(queryClient.getQueryData(panelsListQueryKey('scope-a'))).toBe(live);
+    });
+});
+
+describe('projectPanelViewState', () => {
+    it('returns pending while the panel list has no initial result', () => {
+        expect(
+            projectPanelViewState({
+                hasData: false,
+                hasPanel: false,
+                isError: false,
+                isPending: true,
+            }),
+        ).toBe('pending');
+    });
+
+    it('returns error when the initial panel list load fails', () => {
+        expect(
+            projectPanelViewState({
+                hasData: false,
+                hasPanel: false,
+                isError: true,
+                isPending: false,
+            }),
+        ).toBe('error');
+    });
+
+    it('keeps the open panel ready when a background refresh fails with cached data', () => {
+        expect(
+            projectPanelViewState({
+                hasData: true,
+                hasPanel: true,
+                isError: true,
+                isPending: false,
+            }),
+        ).toBe('ready');
+    });
+
+    it('returns missing when loaded data does not contain the requested panel', () => {
+        expect(
+            projectPanelViewState({
+                hasData: true,
+                hasPanel: false,
+                isError: false,
+                isPending: false,
+            }),
+        ).toBe('missing');
     });
 });

@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import { createContext, use, useEffect, useRef, useState } from 'react';
 import type { ScrollViewInstance, ViewStyle } from 'react-native';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ChevronRight } from 'lucide-react-native';
 
 import { useTranslation } from '../../../i18n';
+import { mobileSpace, mobileType } from '../../../theme/scale';
 import type { MobileTheme } from '../../../theme/tokens';
 import { ConversationMessageLongPress } from '../conversation-message-actions';
 import { MARKDOWN_TABLE_CELL_GAP } from './markdown-table-columns';
@@ -16,26 +17,18 @@ import { MARKDOWN_TABLE_CELL_GAP } from './markdown-table-columns';
  */
 const MarkdownTableColumns = createContext<number[]>([]);
 
-const TABLE_STYLE: ViewStyle = { marginBottom: 8, marginTop: 4 };
-
 const TABLE_CELL_STYLE: ViewStyle = { paddingRight: MARKDOWN_TABLE_CELL_GAP, paddingVertical: 6 };
 const TABLE_LAST_CELL_STYLE: ViewStyle = { paddingVertical: 6 };
 
 const styles = StyleSheet.create({
-    overflowCue: {
+    scrollHint: {
         alignItems: 'center',
-        borderRadius: 10,
-        borderWidth: StyleSheet.hairlineWidth,
-        bottom: 0,
-        height: 20,
-        justifyContent: 'center',
-        opacity: 0.9,
-        position: 'absolute',
-        right: 2,
-        top: 6,
-        width: 20,
+        flexDirection: 'row',
+        gap: mobileSpace.xxs,
+        justifyContent: 'flex-end',
+        marginTop: mobileSpace.xs,
     },
-    wrapper: { position: 'relative' },
+    wrapper: { marginBottom: 8, marginTop: 4 },
 });
 
 export const MarkdownTableCell = ({
@@ -58,8 +51,8 @@ export const MarkdownTableCell = ({
 
 /**
  * A reply's table, scrolled sideways when its columns outgrow the screen. A phone fits about three columns, so the
- * scrollbar stays visible on Android, flashes once on iOS, and shows a subtle trailing chevron while more columns lie
- * off-screen to the right.
+ * scrollbar stays visible on Android, flashes once on iOS, and a non-overlapping hint row below the table fades out
+ * once the user reaches the right edge (keeping the row height reserved so scrolling never jumps).
  *
  * When rendered inside a message with long-press actions (`ConversationMessageLongPress`), the inner `Pressable` claims
  * the touch responder inside the `ScrollView` instead of letting the outer `ConversationMessagePress` claim it: on
@@ -82,8 +75,8 @@ export const MarkdownTable = ({
     const [containerWidth, setContainerWidth] = useState(0);
     const [contentWidth, setContentWidth] = useState(0);
     const [scrollX, setScrollX] = useState(0);
-    const hasMoreRight =
-        contentWidth > containerWidth + 2 && scrollX < contentWidth - containerWidth - 2;
+    const isScrollable = contentWidth > containerWidth + 2;
+    const hasMoreRight = isScrollable && scrollX < contentWidth - containerWidth - 2;
     useEffect(() => {
         scroll.current?.flashScrollIndicators();
     }, []);
@@ -104,7 +97,6 @@ export const MarkdownTable = ({
                 persistentScrollbar
                 ref={scroll}
                 showsHorizontalScrollIndicator
-                style={TABLE_STYLE}
                 testID="conversation-table"
             >
                 <MarkdownTableColumns value={widths}>
@@ -115,15 +107,17 @@ export const MarkdownTable = ({
                     )}
                 </MarkdownTableColumns>
             </ScrollView>
-            {hasMoreRight ? (
+            {isScrollable ? (
                 <View
+                    accessibilityElementsHidden={!hasMoreRight}
+                    importantForAccessibility={hasMoreRight ? 'auto' : 'no-hide-descendants'}
                     pointerEvents="none"
-                    style={[
-                        styles.overflowCue,
-                        { backgroundColor: theme.surface, borderColor: theme.border },
-                    ]}
+                    style={[styles.scrollHint, { opacity: hasMoreRight ? 1 : 0 }]}
                 >
-                    <ChevronRight color={theme.muted} size={14} />
+                    <Text style={[mobileType.caption, { color: theme.muted }]}>
+                        {t('conversation.tableScrollHint')}
+                    </Text>
+                    <ChevronRight color={theme.muted} size={12} />
                 </View>
             ) : null}
         </View>
