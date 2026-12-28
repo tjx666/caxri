@@ -120,19 +120,7 @@ describe('weekly limit daily bars helpers', () => {
             today: '2026-03-02',
             now: NOW,
         });
-        expect(sameWindow.isEstimated).toBe(false);
-        expect(sameWindow.days.at(-1)).toEqual({ date: '2026-03-02', usedPercent: 12 });
-
-        // Server-estimated series preserves isEstimated.
-        expect(
-            dailyWeeklyLimitSeries({
-                weeklyLimitActivity: [{ ...series[0], isEstimated: true }],
-                provider: 'codex',
-                window: baseWindow,
-                today: '2026-03-02',
-                now: NOW,
-            }).isEstimated,
-        ).toBe(true);
+        expect(sameWindow.at(-1)).toEqual({ date: '2026-03-02', usedPercent: 12 });
 
         // Newer window (reset moved forward >1h): full new usedPercent adds to today.
         expect(
@@ -142,7 +130,7 @@ describe('weekly limit daily bars helpers', () => {
                 window: { ...baseWindow, usedPercent: 5, resetsAt: NOW + 12 * DAY },
                 today: '2026-03-02',
                 now: NOW,
-            }).days.at(-1),
+            }).at(-1),
         ).toEqual({ date: '2026-03-02', usedPercent: 11 });
 
         // Earlier reset (account switch): no bogus delta added.
@@ -153,10 +141,10 @@ describe('weekly limit daily bars helpers', () => {
                 window: { ...baseWindow, usedPercent: 50, resetsAt: NOW + 2 * DAY },
                 today: '2026-03-02',
                 now: NOW,
-            }).days.at(-1),
+            }).at(-1),
         ).toEqual({ date: '2026-03-02', usedPercent: 6 });
 
-        // Cold start without stored series: spreads 20% evenly across 2 elapsed days and marks estimated.
+        // Cold start without stored series: spreads 20% evenly across 2 elapsed days.
         const cold = dailyWeeklyLimitSeries({
             weeklyLimitActivity: undefined,
             provider: 'codex',
@@ -164,8 +152,7 @@ describe('weekly limit daily bars helpers', () => {
             today: '2026-03-02',
             now: NOW,
         });
-        expect(cold.isEstimated).toBe(true);
-        expect(cold.days.slice(-3)).toEqual([
+        expect(cold.slice(-3)).toEqual([
             { date: '2026-02-28', usedPercent: 0 },
             { date: '2026-03-01', usedPercent: 10 },
             { date: '2026-03-02', usedPercent: 10 },
@@ -179,8 +166,7 @@ describe('weekly limit daily bars helpers', () => {
             today: '2026-03-02',
             now: NOW,
         });
-        expect(noReset.isEstimated).toBe(true);
-        expect(noReset.days).toHaveLength(7);
-        expect(noReset.days.every((day) => day.usedPercent === 5)).toBe(true);
+        expect(noReset).toHaveLength(7);
+        expect(noReset.every((day) => day.usedPercent === 5)).toBe(true);
     });
 });

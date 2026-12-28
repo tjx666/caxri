@@ -525,11 +525,11 @@ export function limitWindowState(
 
 /**
  * How a cost cell reads when some usage has no known price: `No price` when nothing in it could be priced (a `$0` there
- * would claim it was free), and `partial` when the figure leaves some usage out. Matches the Models table. The unpriced
- * variant carries no label: `UsageCost` words it in the active language.
+ * would claim it was free), and the priced dollar figure otherwise. Partial coverage is reported in the KPI detail,
+ * Models table, and coverage footnotes instead of beside the figure. The unpriced variant carries no label: `UsageCost`
+ * words it in the active language.
  */
-export type UsageCostDisplay =
-    { kind: 'priced'; label: string } | { kind: 'partial'; label: string } | { kind: 'unpriced' };
+export type UsageCostDisplay = { kind: 'priced'; label: string } | { kind: 'unpriced' };
 
 export function usageCostDisplay({
     costUsd,
@@ -541,7 +541,6 @@ export function usageCostDisplay({
     hasUnpriced: boolean;
 }): UsageCostDisplay {
     if (hasUnpriced && hasTokens && costUsd <= 0) return { kind: 'unpriced' };
-    if (hasUnpriced) return { kind: 'partial', label: formatUsd(costUsd) };
     return { kind: 'priced', label: formatUsd(costUsd) };
 }
 
