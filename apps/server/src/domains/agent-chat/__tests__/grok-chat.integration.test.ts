@@ -7,7 +7,11 @@ describe('AgentChatService with a fake Grok Build ACP agent', () => {
         const { database, service, terminal, signals, until, sessionOpens } = await fixture({
             provider: 'grok',
         });
-        await until((snapshot) => snapshot.status === 'ready');
+        // `fake-grok-acp.ts` returns `['compact']` in `initialize`, responds to `session/new` (transitioning to
+        // `ready`), and only then emits the trailing `available_commands_update` with `['compact', 'review']`.
+        await until(
+            (snapshot) => snapshot.status === 'ready' && (snapshot.commands?.length ?? 0) >= 2,
+        );
         expect(database.getTerminal(terminal.id)?.agentSessionId).toBeUndefined();
         expect(service.read(terminal.id).commands?.map((command) => command.name)).toEqual([
             'compact',

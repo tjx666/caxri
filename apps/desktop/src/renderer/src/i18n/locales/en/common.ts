@@ -1,14 +1,14 @@
 /**
  * Generic words shared by several features. `@lobehub/ui` already ships `common.cancel`, `common.clear`,
- * `common.confirm`, `common.delete`, `common.edit`, and `common.empty`; use those keys instead of redefining them here.
- * Feature-specific phrasing belongs in the feature's own namespace even when it starts with one of these words.
+ * `common.close`, `common.confirm`, `common.delete`, `common.edit`, and `common.empty`; use those keys instead of
+ * redefining them here. Feature-specific phrasing belongs in the feature's own namespace even when it starts with one
+ * of these words.
  */
 export const common = {
     'common.add': 'Add',
     'common.apply': 'Apply',
     'common.back': 'Back',
     'common.browse': 'Browse…',
-    'common.close': 'Close',
     'common.collapse': 'Collapse',
     'common.copy': 'Copy',
     'common.copied': 'Copied',
