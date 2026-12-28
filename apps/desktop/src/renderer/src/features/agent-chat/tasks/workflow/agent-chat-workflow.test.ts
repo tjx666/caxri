@@ -57,7 +57,7 @@ describe('isAgentChatWorkflowMemberQuiet', () => {
 });
 
 describe('agentChatWorkflowBilled', () => {
-    it('sums every member and marks a total with an unpriced model as a lower bound', () => {
+    it('sums every member and shows the priced total without a >= prefix when some models are unpriced', () => {
         expect(agentChatWorkflowBilled([readout(), null, readout()])).toEqual({
             totalTokens: 2_000,
             cost: '$1.00',
@@ -67,7 +67,7 @@ describe('agentChatWorkflowBilled', () => {
                 readout(),
                 readout({ models: ['a', 'b'], unpricedModels: ['b'] }),
             ]),
-        ).toMatchObject({ cost: '≥$1.00' });
+        ).toMatchObject({ cost: '$1.00' });
         expect(agentChatWorkflowBilled([readout({ unpricedModels: ['claude-sonnet'] })])).toEqual({
             totalTokens: 1_000,
             cost: undefined,

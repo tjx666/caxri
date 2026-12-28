@@ -204,16 +204,15 @@ export function isPlanPaceDismissed(
 
 /**
  * How the conversation's estimated cost reads: undefined while every model is unpriced (`$0.00` would read as free),
- * and `≥$3.40` while only some are, since the figure then leaves the unpriced models' usage out and is a lower bound.
- * The Usage page marks the same case with a muted `partial` beside the figure; the status bar chip and the phone's
- * Session usage sheet have no room for a word.
+ * and the priced figure (`$3.40`) once at least one model has a price. Partial coverage is stated in surrounding detail
+ * surfaces (the status bar hover card, the Usage page, and the phone's Session usage sheet) instead of prefixing `≥` on
+ * the compact figure.
  */
 export function agentUsageCostLabel(
     readout: Pick<AgentUsageReadout, 'costUsd' | 'models' | 'unpricedModels'>,
 ): string | undefined {
     if (readout.unpricedModels.length >= readout.models.length) return undefined;
-    const cost = formatUsd(readout.costUsd);
-    return readout.unpricedModels.length > 0 ? `≥${cost}` : cost;
+    return formatUsd(readout.costUsd);
 }
 
 /**
