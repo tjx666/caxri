@@ -41,7 +41,7 @@ const decodeXmlAttribute = (value: string): string =>
     value.replaceAll(/&(?:#(?:x[\da-fA-F]+|\d+)|amp|apos|gt|lt|quot);/gu, (entity) => {
         const reference = entity.slice(1, -1);
         if (reference.startsWith('#')) {
-            const isHexadecimal = reference[1]?.toLowerCase() === 'x';
+            const isHexadecimal = reference.at(1)?.toLowerCase() === 'x';
             const codePoint = Number.parseInt(
                 reference.slice(isHexadecimal ? 2 : 1),
                 isHexadecimal ? 16 : 10,

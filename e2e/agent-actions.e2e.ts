@@ -413,7 +413,7 @@ test('Agent Commands & Skills stays discoverable, describes its target, and pres
                         'agents.providers': {
                             codex: {
                                 actions: {
-                                    items: Record<string, { enabled?: boolean }>;
+                                    items: Partial<Record<string, { enabled?: boolean }>>;
                                     recent: { invocations: string[] };
                                 };
                             };

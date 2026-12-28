@@ -60,7 +60,7 @@ const binaryStreamOperationSchema = z.discriminatedUnion('method', [
         })
         .strict()
         .refine((value) => (value.cols === undefined) === (value.rows === undefined), {
-            message: 'Terminal attachment dimensions must be provided together',
+            error: 'Terminal attachment dimensions must be provided together',
         }),
     z
         .object({

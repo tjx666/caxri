@@ -61,7 +61,7 @@ export function parseAgentChatCommand(
     if (hasImages) return undefined;
     const match = /^\/([\w:.-]+)(?:\s([\s\S]*))?$/u.exec(draft.trim());
     if (!match || !commands?.some((command) => command.name === match[1])) return undefined;
-    const arguments_ = match[2]?.trim();
+    const arguments_ = match.at(2)?.trim();
     return { name: match[1], ...(arguments_ && { arguments: arguments_ }) };
 }
 

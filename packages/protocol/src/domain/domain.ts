@@ -304,7 +304,7 @@ export const workbenchRootOptionSchema = z
                 ? option.projectId !== undefined
                 : option.projectId === undefined,
         {
-            message: 'Only authorized worktrees carry a Project ID',
+            error: 'Only authorized worktrees carry a Project ID',
         },
     );
 

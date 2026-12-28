@@ -28,7 +28,7 @@ describe('SessionPullRequestService dormant Sessions', () => {
         const ghCalls = () => runner.mock.calls.filter(([command]) => command === 'gh').length;
 
         await service.refresh();
-        expect(service.snapshot().pullRequests['session-1']?.number).toBe(42);
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({ number: 42 });
         const afterFirstSweep = ghCalls();
         expect(afterFirstSweep).toBeGreaterThan(0);
 
@@ -64,7 +64,7 @@ describe('SessionPullRequestService dormant Sessions', () => {
         const ghCalls = () => runner.mock.calls.filter(([command]) => command === 'gh').length;
 
         await service.refresh();
-        expect(service.snapshot().pullRequests['session-1']?.state).toBe('merged');
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({ state: 'merged' });
         const afterFirstSweep = ghCalls();
 
         now += 3 * 60 * 60_000;
@@ -101,7 +101,7 @@ describe('SessionPullRequestService dormant Sessions', () => {
         const ghCalls = () => runner.mock.calls.filter(([command]) => command === 'gh').length;
 
         await service.refresh();
-        expect(service.snapshot().pullRequests['closed-pr']?.state).toBe('closed');
+        expect(service.snapshot().pullRequests['closed-pr']).toMatchObject({ state: 'closed' });
         expect(service.snapshot().pullRequests['no-pr']).toBeUndefined();
         const afterFirstSweep = ghCalls();
         expect(afterFirstSweep).toBeGreaterThan(0);
@@ -154,7 +154,7 @@ describe('SessionPullRequestService dormant Sessions', () => {
         isUnavailable = false;
         now += 2 * 60_000;
         await service.refresh();
-        expect(service.snapshot().pullRequests['session-1']?.number).toBe(42);
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({ number: 42 });
 
         const beforeForced = ghCalls();
         now += 2 * 60_000;

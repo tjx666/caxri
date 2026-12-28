@@ -359,7 +359,8 @@ export function useSettingsPageController() {
          * still lets StrictMode cleanup cancel its first effect pass.
          */
         queueMicrotask(() => {
-            if (isCancelled || handledRequestId.current === request.id) return;
+            if (isCancelled) return;
+            if (handledRequestId.current === request.id) return;
             handledRequestId.current = request.id;
             if (view === 'source') commitSource(tab);
             const section = settingsSectionForRequest(request.view);

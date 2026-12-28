@@ -28,8 +28,8 @@ catalog:
   markdown-it: ^15.2.1
   markdownlint: ^0.42.2
   markdownlint-cli2: ^0.25.0
-  oxlint: ^1.89.0
-  oxlint-tsgolint: ^7.0.2004
+  oxlint: ^1.99.0
+  oxlint-tsgolint: ^7.1.2000
   prism-react-renderer: ^2.4.1
   react-qr-code: ^2.2.0
   react-scan: ^0.5.7
@@ -68,9 +68,9 @@ overrides:
   # tokens, without taking 1.12.0's unrelated parse changes on the REACT_EDITOR command path.
   # https://github.com/advisories/GHSA-pqg4-j6r4-53mv
   'react-devtools-core>shell-quote': 1.11.0
-  # react-scan declares react-doctor through the floating `latest` tag. Keep the already-reviewed 0.9.18 toolchain
+  # react-scan declares react-doctor through the floating `latest` tag. Keep the already-reviewed 0.9.23 toolchain
   # until a dedicated react-doctor upgrade can validate its binary and plugin changes.
-  'react-scan>react-doctor': 0.9.18
+  'react-scan>react-doctor': 0.9.23
   # Electron Builder's download path accepts http-cache-semantics 4.x. GitHub still marks <=4.2.0 as vulnerable,
   # while upstream disputes the max-stale report; 4.3.0 exits the advisory range and includes later cache fixes.
   # https://github.com/advisories/GHSA-ch52-4w7c-c8xp

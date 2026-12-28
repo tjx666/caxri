@@ -132,7 +132,9 @@ const LinearStatusGlyph = ({ color, kind, size }: GlyphProperties & { kind: Line
                             id={maskId}
                             maskUnits="userSpaceOnUse"
                             width="16"
+                            // oxlint-disable-next-line typescript/no-deprecated -- react-native-svg MaskProps inherits TransformProps.@deprecated without own JSDoc
                             x="0"
+                            // oxlint-disable-next-line typescript/no-deprecated -- react-native-svg MaskProps inherits TransformProps.@deprecated without own JSDoc
                             y="0"
                         >
                             <Rect fill="white" height="16" width="16" />

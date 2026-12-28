@@ -21,10 +21,10 @@ export const agentActionInvocationSchema = z
     .min(2)
     .max(MAX_AGENT_ACTION_INVOCATION_LENGTH)
     .refine((value) => value.startsWith('/') || value.startsWith('$'), {
-        message: 'Agent action invocation must start with / or $',
+        error: 'Agent action invocation must start with / or $',
     })
     .refine((value) => !hasControlOrWhitespace(value), {
-        message: 'Agent action invocation must not contain whitespace or control characters',
+        error: 'Agent action invocation must not contain whitespace or control characters',
     });
 
 const agentActionOverrideSchema = z.strictObject({
@@ -39,7 +39,7 @@ export const agentActionRecentSettingsSchema = z.strictObject({
         .array(agentActionInvocationSchema)
         .max(MAX_RECENT_AGENT_ACTIONS)
         .refine((value) => new Set(value).size === value.length, {
-            message: 'Recent Agent action invocations must be unique',
+            error: 'Recent Agent action invocations must be unique',
         }),
 });
 
@@ -51,7 +51,7 @@ const defaultAgentActionRecentSettings: z.infer<typeof agentActionRecentSettings
 const agentActionItemsSchema = z
     .record(agentActionInvocationSchema, agentActionOverrideSchema)
     .refine((value) => Object.keys(value).length <= MAX_AGENT_ACTIONS, {
-        message: `Agent actions support at most ${MAX_AGENT_ACTIONS} overrides`,
+        error: `Agent actions support at most ${MAX_AGENT_ACTIONS} overrides`,
     })
     .default({});
 

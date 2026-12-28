@@ -209,9 +209,9 @@ describe('delegatedCost', () => {
         const cost = delegatedCost(database, root, priceOf);
 
         expect(cost.isPartial).toBe(true);
-        const byId = Object.fromEntries(cost.children.map((child) => [child.sessionId, child]));
-        expect(byId[deep]?.isPartial).toBe(true);
-        expect(byId[shallow]?.isPartial).toBe(false);
+        const byId = new Map(cost.children.map((child) => [child.sessionId, child]));
+        expect(byId.get(deep)?.isPartial).toBe(true);
+        expect(byId.get(shallow)?.isPartial).toBe(false);
     });
 
     it('keeps a branch that only has a running task so its row can show ~', async () => {

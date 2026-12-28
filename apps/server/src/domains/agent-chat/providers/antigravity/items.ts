@@ -186,7 +186,7 @@ export function parseAntigravityAutoCompactOverride(
     const dot = numberText.indexOf('.');
     const integerPart = dot === -1 ? numberText : numberText.slice(0, dot);
     const fractionPart = dot === -1 ? '' : numberText.slice(dot + 1);
-    const unit = match[2]?.toLowerCase();
+    const unit = match.at(2)?.toLowerCase();
     const digits = BigInt(integerPart + fractionPart);
     if (digits <= 0n) return undefined;
     const scale = 10n ** BigInt(fractionPart.length);

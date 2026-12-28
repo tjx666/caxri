@@ -547,7 +547,7 @@ export const agentDelegationSessionsMethods = {
             .refine(
                 ({ provider, mode, scheduleAt }) =>
                     provider === undefined || (mode === 'fresh' && scheduleAt === undefined),
-                { message: 'provider requires mode fresh and no scheduleAt', path: ['provider'] },
+                { error: 'provider requires mode fresh and no scheduleAt', path: ['provider'] },
             ),
         result: delegationRetryReplySchema,
     },

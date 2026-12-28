@@ -97,7 +97,9 @@ export function evaluatePerformanceTrend(
     const alarmRatio = options.alarmRatio ?? DEFAULT_TREND_ALARM_RATIO;
     const eligibleMetrics = options.eligibleMetrics ?? TREND_ELIGIBLE_METRICS;
     const applicable = eligibleMetrics.filter(
-        (metric) => baseline.metrics[metric]?.kind === 'continuous',
+        (metric) =>
+            Object.hasOwn(baseline.metrics, metric) &&
+            baseline.metrics[metric].kind === 'continuous',
     );
     if (applicable.length === 0) {
         return {

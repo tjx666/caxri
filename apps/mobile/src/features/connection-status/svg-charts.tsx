@@ -140,13 +140,16 @@ const LatencySvg = ({
                     />
                 </>
             ) : null}
+            {/* oxlint-disable-next-line typescript/no-deprecated -- react-native-svg TextProps inherits TransformProps.@deprecated without own JSDoc */}
             <SvgText fill={theme.muted} fontSize={10} x={6} y={geometry.plotTop + 10}>
                 {formatLatency(geometry.maxY)}
             </SvgText>
             <SvgText
                 fill={theme.muted}
                 fontSize={10}
+                // oxlint-disable-next-line typescript/no-deprecated -- react-native-svg TextProps inherits TransformProps.@deprecated without own JSDoc
                 x={6}
+                // oxlint-disable-next-line typescript/no-deprecated -- react-native-svg TextProps inherits TransformProps.@deprecated without own JSDoc
                 y={(geometry.plotTop + geometry.plotBottom) / 2 - 3}
             >
                 {formatLatency(geometry.midY)}
@@ -334,13 +337,16 @@ export const ThroughputChart = ({
                                 strokeWidth={2}
                             />
                         ) : null}
+                        {/* oxlint-disable-next-line typescript/no-deprecated -- react-native-svg TextProps inherits TransformProps.@deprecated without own JSDoc */}
                         <SvgText fill={theme.muted} fontSize={10} x={6} y={geometry.plotTop + 10}>
                             {formatRate(geometry.maxY)}
                         </SvgText>
                         <SvgText
                             fill={theme.muted}
                             fontSize={10}
+                            // oxlint-disable-next-line typescript/no-deprecated -- react-native-svg TextProps inherits TransformProps.@deprecated without own JSDoc
                             x={6}
+                            // oxlint-disable-next-line typescript/no-deprecated -- react-native-svg TextProps inherits TransformProps.@deprecated without own JSDoc
                             y={(geometry.plotTop + geometry.plotBottom) / 2 - 3}
                         >
                             {formatRate(geometry.midY)}

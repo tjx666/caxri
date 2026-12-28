@@ -432,7 +432,7 @@ export const methods = {
                 rows: z.number().int().min(1).max(1_000).optional(),
             })
             .refine((value) => (value.cols === undefined) === (value.rows === undefined), {
-                message: 'Terminal attachment dimensions must be provided together',
+                error: 'Terminal attachment dimensions must be provided together',
             }),
         result: terminalSnapshotSchema.nullable(),
     },

@@ -91,7 +91,7 @@ export function delegationWaitResultSchema(
         })
         .refine(
             ({ outcome, questionId }) => (outcome === 'question') === (questionId !== undefined),
-            { message: 'questionId accompanies exactly the question outcome' },
+            { error: 'questionId accompanies exactly the question outcome' },
         )
         .refine(
             ({ outcome, approval }) => {
@@ -101,6 +101,6 @@ export function delegationWaitResultSchema(
                     (shown !== undefined && shown.covered && !shown.escalated)
                 );
             },
-            { message: 'The approval outcome carries exactly a covered, unescalated approval' },
+            { error: 'The approval outcome carries exactly a covered, unescalated approval' },
         ) as unknown as z.ZodType<AgentDelegationWaitResult>;
 }

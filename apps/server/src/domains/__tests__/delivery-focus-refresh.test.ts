@@ -24,7 +24,7 @@ describe('SessionPullRequestService.refreshSession', () => {
         });
         await setTranscript(createdPullRequestLines);
         await service.refresh();
-        expect(service.snapshot().pullRequests['session-1']?.state).toBe('open');
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({ state: 'open' });
 
         // Merged in the browser; the open entry is still inside its TTL, so an ordinary sweep keeps it.
         state = 'MERGED';
@@ -35,7 +35,7 @@ describe('SessionPullRequestService.refreshSession', () => {
         await service.refreshSession('session-1');
 
         expect(gh).toHaveBeenCalledTimes(2);
-        expect(service.snapshot().pullRequests['session-1']?.state).toBe('merged');
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({ state: 'merged' });
         expect(emitted).toHaveLength(2);
     });
 
@@ -127,18 +127,18 @@ describe('refreshAfterMerge', () => {
             ],
         });
         await service.refresh();
-        expect(service.snapshot().pullRequests['session-1']?.state).toBe('open');
-        expect(service.snapshot().pullRequests['session-2']?.state).toBe('open');
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({ state: 'open' });
+        expect(service.snapshot().pullRequests['session-2']).toMatchObject({ state: 'open' });
 
         // Merged from the Status panel moments later: an ordinary sweep keeps both open entries inside their TTL.
         state = 'MERGED';
         clock.now = 10_000;
         await service.refresh();
-        expect(service.snapshot().pullRequests['session-2']?.state).toBe('open');
+        expect(service.snapshot().pullRequests['session-2']).toMatchObject({ state: 'open' });
 
         await refreshAfterMerge(service, 'session-1', 42);
 
-        expect(service.snapshot().pullRequests['session-1']?.state).toBe('merged');
-        expect(service.snapshot().pullRequests['session-2']?.state).toBe('merged');
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({ state: 'merged' });
+        expect(service.snapshot().pullRequests['session-2']).toMatchObject({ state: 'merged' });
     });
 });

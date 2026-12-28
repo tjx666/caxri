@@ -64,7 +64,7 @@ const MAX_FILES_EXCLUDE_PATTERNS = 100;
 const filesExcludeRecordSchema = z
     .record(z.string().min(1).max(256), z.boolean())
     .refine((value) => Object.keys(value).length <= MAX_FILES_EXCLUDE_PATTERNS, {
-        message: `File exclusions support at most ${MAX_FILES_EXCLUDE_PATTERNS} patterns`,
+        error: `File exclusions support at most ${MAX_FILES_EXCLUDE_PATTERNS} patterns`,
     });
 
 export const agentLaunchSettingsSchema = z.object({
@@ -93,7 +93,7 @@ const agentOutputRecoverySettingsSchema = z
                     new Set(patterns.map((pattern) => pattern.toLowerCase())).size ===
                     patterns.length,
                 {
-                    message: 'Recovery patterns must be unique',
+                    error: 'Recovery patterns must be unique',
                 },
             ),
         settleDelayMs: z

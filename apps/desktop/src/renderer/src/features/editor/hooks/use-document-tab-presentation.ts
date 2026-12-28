@@ -13,7 +13,11 @@ import { useShallow } from 'zustand/react/shallow';
 
 import { useTranslation } from '../../../i18n';
 import { useTerminal } from '../../../stores/selectors';
-import { sessionViewScope, useSessionViewStore } from '../../../stores/session-view';
+import {
+    readSessionDocument,
+    sessionViewScope,
+    useSessionViewStore,
+} from '../../../stores/session-view';
 import { useCachedAgentChatTask } from '../../agent-chat/hooks/use-agent-chat-task';
 import { usePaneViewSession } from '../../workbench/pane-view-session';
 import { documentTabPresentation } from '../document-tab-presentation';
@@ -47,7 +51,7 @@ export function useDocumentTabPresentation(path: string, displayPath: string | u
     const previewSourcePath = parseFilePreviewTab(path)?.path;
     const previewSourceDisplayPath = useSessionViewStore((state) =>
         documentScope && previewSourcePath && isExternalEditorTabPath(previewSourcePath)
-            ? state.documents[documentScope]?.[previewSourcePath]?.displayPath
+            ? readSessionDocument(state.documents, documentScope, previewSourcePath)?.displayPath
             : undefined,
     );
     /**
@@ -71,7 +75,7 @@ export function useDocumentTabPresentation(path: string, displayPath: string | u
     const untitledName = useSessionViewStore((state) => {
         const content =
             documentScope && isUntitled
-                ? state.documents[documentScope]?.[path]?.content
+                ? readSessionDocument(state.documents, documentScope, path)?.content
                 : undefined;
         return content === undefined ? undefined : untitledFirstLineName(content);
     });

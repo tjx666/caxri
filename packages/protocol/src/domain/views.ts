@@ -449,8 +449,7 @@ const sourceControlProviderModelSchema = sourceControlProviderModelFieldsSchema.
         (provider.descriptionBadge !== undefined &&
             provider.actions.some(({ id }) => id === provider.descriptionBadgeActionId)),
     {
-        message:
-            'descriptionBadgeActionId must name one of the provider actions and needs a descriptionBadge',
+        error: 'descriptionBadgeActionId must name one of the provider actions and needs a descriptionBadge',
         path: ['descriptionBadgeActionId'],
     },
 );
@@ -495,7 +494,7 @@ const sourceControlHistoryItemSchema = z.object({
         .url()
         .max(8_192)
         .refine((url) => url.startsWith('https://avatars.githubusercontent.com/'), {
-            message: 'Avatar URLs must come from avatars.githubusercontent.com',
+            error: 'Avatar URLs must come from avatars.githubusercontent.com',
         })
         .optional(),
     decorations: z.array(z.string().max(1_024)).max(50),

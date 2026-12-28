@@ -66,7 +66,7 @@ export const planItemSchema = z
         expected: z.string().min(1),
         fixturePreflight: z.literal('terminal').optional(),
         id: z.string().min(1).refine(isAcceptanceCaseId, {
-            message: 'Acceptance case id must use ASCII letters, numbers, and hyphens',
+            error: 'Acceptance case id must use ASCII letters, numbers, and hyphens',
         }),
         method: z.string().min(1),
         mobileDevice: mobileDeviceSchema.optional(),

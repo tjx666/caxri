@@ -146,7 +146,7 @@ const storedDelegationSchema = z
             .optional(),
     })
     .refine(isRetryScheduleConsistent, {
-        message: 'A scheduled retry needs its claim, and a retry outcome excludes one',
+        error: 'A scheduled retry needs its claim, and a retry outcome excludes one',
     });
 
 export type StoredAgentDelegation = z.infer<typeof storedDelegationSchema>;

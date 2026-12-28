@@ -24,7 +24,11 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('../../../lib/caxri', () => ({ caxri: mocks }));
 
-import { getSessionDocuments, useSessionViewStore } from '../../../stores/session-view';
+import {
+    getSessionDocuments,
+    readSessionDocument,
+    useSessionViewStore,
+} from '../../../stores/session-view';
 import { dismissToast, getToasts } from '../../../stores/toasts';
 import { useWorkbenchStore } from '../../../stores/workbench';
 import { useFileOperationStore } from '../../view-containers/resource-explorer/file-operation-state';
@@ -134,9 +138,11 @@ describe('subscribeExternalDocumentSync', () => {
 
         expect(mocks.request).not.toHaveBeenCalled();
         expect(
-            useSessionViewStore.getState().documents[`session-1\0${worktreeProjectId}`]?.[
-                worktreePath
-            ],
+            readSessionDocument(
+                useSessionViewStore.getState().documents,
+                `session-1\0${worktreeProjectId}`,
+                worktreePath,
+            ),
         ).toMatchObject({ content: 'retained draft', dirty: true });
         unsubscribe();
     });
