@@ -69,8 +69,8 @@ function BrowserAuthCard({ card }: { card: BrowserAuthHudCard }) {
 }
 
 /**
- * Floating, non-activating, click-through bottom-right panel rendering stacked cards for background browser opens
- * (OAuth device logins, approval pages, and external links).
+ * Floating, non-activating, click-through bottom-left panel rendering stacked cards for background browser opens (OAuth
+ * device logins, approval pages, and external links).
  */
 export function BrowserAuthHudRoot() {
     const [state, setState] = useState<BrowserAuthHudState>({ cards: [], isCursorNear: false });

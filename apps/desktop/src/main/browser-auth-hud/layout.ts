@@ -37,7 +37,7 @@ function isActionableHudCard(card: BrowserAuthHudCard): boolean {
 }
 
 /**
- * Computes the transparent panel bounds anchored at the bottom-right of `workArea`, with outer padding reserved for CSS
+ * Computes the transparent panel bounds anchored at the bottom-left of `workArea`, with outer padding reserved for CSS
  * drop shadows so shadows stay unclipped and additional cards grow upward without shifting the bottom card.
  */
 export function computeBrowserAuthHudBounds(workArea: Rectangle, cardCount: number): Rectangle {
@@ -62,9 +62,7 @@ export function computeBrowserAuthHudBounds(workArea: Rectangle, cardCount: numb
                 workArea.x + workArea.width - width,
                 Math.round(
                     workArea.x +
-                        workArea.width -
-                        BROWSER_AUTH_HUD_LAYOUT.rightOffset -
-                        BROWSER_AUTH_HUD_LAYOUT.cardWidth -
+                        BROWSER_AUTH_HUD_LAYOUT.leftOffset -
                         BROWSER_AUTH_HUD_LAYOUT.shadowPaddingX,
                 ),
             ),
@@ -107,7 +105,7 @@ export function isCursorNearHudCards(
 
 /**
  * Selects the cards that should appear in the floating HUD right now, sorted oldest-first so existing cards stay
- * anchored at the bottom-right slot when another concurrent request arrives.
+ * anchored at the bottom-left slot when another concurrent request arrives.
  */
 export function selectVisibleHudCards(
     signals: SessionSignals | undefined,

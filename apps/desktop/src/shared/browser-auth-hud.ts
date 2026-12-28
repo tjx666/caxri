@@ -9,7 +9,7 @@ export const BROWSER_AUTH_HUD_LAYOUT = {
     cardWidth: 528,
     cardHeight: 114,
     cardGap: 10,
-    rightOffset: 20,
+    leftOffset: 20,
     bottomOffset: 24,
     shadowPaddingX: 20,
     shadowPaddingTop: 12,
