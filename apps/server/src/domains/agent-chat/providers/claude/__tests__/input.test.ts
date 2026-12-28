@@ -82,9 +82,25 @@ describe('ClaudeCommandList', () => {
         ).toEqual([{ name: 'goal', description: 'Set a goal', goal: true }]);
     });
 
-    it('leaves a custom /goal unmarked, running like any other command', () => {
+    it('leaves a custom /goal unmarked as native goal and marks it steerable', () => {
         expect(
             published([{ name: 'goal', description: 'My goal skill', argumentHint: '' }]),
-        ).toEqual([{ name: 'goal', description: 'My goal skill' }]);
+        ).toEqual([{ name: 'goal', description: 'My goal skill', steerable: true }]);
+    });
+
+    it('marks non-builtin skills steerable while keeping builtin commands and compact turn-exclusive', () => {
+        expect(
+            published([
+                { name: 'compact', description: 'Compact', argumentHint: '' },
+                { name: 'review', description: 'Review', argumentHint: '', builtin: true },
+                { name: 'review-pr', description: 'Review PR', argumentHint: '' },
+                { name: 'plugin:skill', description: 'Plugin skill', argumentHint: '' },
+            ]),
+        ).toEqual([
+            { name: 'compact', description: 'Compact' },
+            { name: 'review', description: 'Review' },
+            { name: 'review-pr', description: 'Review PR', steerable: true },
+            { name: 'plugin:skill', description: 'Plugin skill', steerable: true },
+        ]);
     });
 });

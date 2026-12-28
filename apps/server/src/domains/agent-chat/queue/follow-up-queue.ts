@@ -97,21 +97,32 @@ type QueuedMessage = Extract<QueuedInput, { kind: 'message' }>;
  */
 const MERGED_MESSAGE_SEPARATOR = '\n\n';
 
+const LEADING_SLASH_INVOCATION = /^\/[A-Za-z][\w:.-]*(?=\s|$)/u;
+
+/**
+ * Whether a queued message begins with a slash invocation such as `/review-pr`. Such messages dispatch alone so merging
+ * adjacent queued text cannot keep the provider from expanding a leading slash command or fold another message into its
+ * arguments.
+ */
+function isSlashInvocationMessage(entry: QueuedMessage): boolean {
+    return LEADING_SLASH_INVOCATION.test(entry.message.text.trimStart());
+}
+
 /**
  * The entries the next dispatch sends as one input: the run of messages at the head of the queue, as far as one message
- * may carry (text length, image count, combined image size), or the command at the head on its own. Messages the user
- * queued back to back answer the same turn, so they go out together instead of one turn each; a command cannot join a
- * message and keeps its own turn.
+ * may carry (text length, image count, combined image size), or the command or slash invocation at the head on its own.
+ * Messages the user queued back to back answer the same turn, so they go out together instead of one turn each; a
+ * command or slash invocation cannot join a message and keeps its own turn.
  */
 function dispatchBatch(entries: readonly QueuedInput[]): QueuedInput[] {
     const [first] = entries;
-    if (first.kind === 'command') return [first];
+    if (first.kind === 'command' || isSlashInvocationMessage(first)) return [first];
     const batch: QueuedMessage[] = [first];
     let textLength = first.message.text.length;
     let imageCount = first.message.images?.length ?? 0;
     let imageLength = first.message.images?.reduce((sum, image) => sum + image.data.length, 0) ?? 0;
     for (const entry of entries.slice(1)) {
-        if (entry.kind !== 'message') break;
+        if (entry.kind !== 'message' || isSlashInvocationMessage(entry)) break;
         const images = entry.message.images ?? [];
         const nextTextLength =
             textLength + MERGED_MESSAGE_SEPARATOR.length + entry.message.text.length;

@@ -27,6 +27,12 @@ export const agentChatCommandSchema = z.strictObject({
      * mark and runs like any other command.
      */
     goal: z.literal(true).optional(),
+    /**
+     * Marks a skill reported alongside provider commands (such as Antigravity workflow skills or non-builtin Claude
+     * Code skills). It stays in the composer menu under `Skills` for `/` completion, but submits as an ordinary message
+     * so it can steer a running turn instead of queuing behind turn-exclusive control commands.
+     */
+    steerable: z.literal(true).optional(),
 });
 
 export type AgentChatCommand = z.infer<typeof agentChatCommandSchema>;
@@ -46,8 +52,8 @@ export function agentChatSlashQuery(draft: string): string | undefined {
 }
 
 /**
- * The command a submitted draft runs: `/name` or `/name arguments` where `name` is listed. Any other draft, including
- * an unknown `/word`, is sent as an ordinary message.
+ * The command a submitted draft runs: `/name` or `/name arguments` where `name` is listed and not marked `steerable`.
+ * Any other draft, including an unknown `/word` or a steerable skill, is sent as an ordinary message.
  *
  * A draft with images attached is sent as an ordinary message too, still reading `/name ...`: a command carries only
  * its text, so running it would drop the images. The provider still runs the command from the message, as Claude Code
@@ -60,7 +66,9 @@ export function parseAgentChatCommand(
 ): { name: string; arguments?: string } | undefined {
     if (hasImages) return undefined;
     const match = /^\/([\w:.-]+)(?:\s([\s\S]*))?$/u.exec(draft.trim());
-    if (!match || !commands?.some((command) => command.name === match[1])) return undefined;
+    if (!match) return undefined;
+    const command = commands?.find((candidate) => candidate.name === match[1]);
+    if (!command || command.steerable) return undefined;
     const arguments_ = match.at(2)?.trim();
     return { name: match[1], ...(arguments_ && { arguments: arguments_ }) };
 }
@@ -71,10 +79,10 @@ export function parseAgentChatCommand(
 const MAX_AGENT_CHAT_MENU_SUGGESTIONS = 50;
 
 /**
- * What a Chat composer menu offers: the provider's runnable Chat commands, then the skills Agent action discovery
- * (`agentActions.list`, or `mobile.agent.actions` on the phone) finds for this Terminal. Discovered commands are left
- * out because a Chat runs only what its provider reported, and a skill the provider already lists as a command keeps
- * the runnable command row.
+ * What a Chat composer menu offers: the provider's reported Chat entries (control commands plus `steerable` skills),
+ * then the skills Agent action discovery (`agentActions.list`, or `mobile.agent.actions` on the phone) finds for this
+ * Terminal. Discovered commands are left out because a Chat runs only what its provider reported, and a skill the
+ * provider already lists keeps the provider-reported row.
  */
 export function agentChatMenuActions(
     commands: readonly AgentChatCommand[] | undefined,
@@ -82,7 +90,7 @@ export function agentChatMenuActions(
 ): AgentAction[] {
     const runnable = (commands ?? []).map((command): AgentAction => ({
         invocation: `/${command.name}`,
-        kind: 'command',
+        kind: command.steerable ? 'skill' : 'command',
         ...(command.description && { description: command.description }),
         ...(command.argumentHint && { argumentHint: command.argumentHint }),
         requiresArguments: Boolean(command.argumentHint),

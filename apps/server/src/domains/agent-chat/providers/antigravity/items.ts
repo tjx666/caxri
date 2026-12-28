@@ -130,9 +130,17 @@ export function antigravityConfigState(
 const NATIVE_GOAL_DESCRIPTION = /^run until the specified goal is completely finished\.?$/iu;
 
 /**
+ * Control commands `agy acp` owns as turn-exclusive actions rather than steerable skills. `agy acp` sends only `{ name,
+ * description }` in `available_commands_update` with no skill flag, so everything else is treated as a workflow skill
+ * that can steer a running turn.
+ */
+const ANTIGRAVITY_CONTROL_COMMANDS = new Set(['compact', 'goal', 'usage', 'clear', 'reset']);
+
+/**
  * Filters and tags Antigravity's `available_commands_update`: withholds `/logout` so a Chat command cannot wipe the
- * shared machine-wide sign-in, and tags `/goal` as native only when unambiguous (a single `goal` command matching
- * Antigravity's built-in description). Precedent: Orca `antigravity-dialect.ts`.
+ * shared machine-wide sign-in, tags `/goal` as native only when unambiguous (a single `goal` command matching
+ * Antigravity's built-in description), and marks non-control entries as `steerable`. Precedent: Orca
+ * `antigravity-dialect.ts`.
  */
 export function antigravityCommands(available: unknown): AgentChatCommand[] {
     const rawEntries = Array.isArray(available) ? available : [];
@@ -144,14 +152,16 @@ export function antigravityCommands(available: unknown): AgentChatCommand[] {
     return acpCommands(available)
         .filter((command) => command.name !== 'logout')
         .map((command) => {
-            if (
+            const isNativeGoal =
                 goalCount === 1 &&
                 command.name === 'goal' &&
-                (!command.description || NATIVE_GOAL_DESCRIPTION.test(command.description.trim()))
-            ) {
-                return { ...command, goal: true as const };
-            }
-            return command;
+                (!command.description || NATIVE_GOAL_DESCRIPTION.test(command.description.trim()));
+            const isSteerable = !ANTIGRAVITY_CONTROL_COMMANDS.has(command.name);
+            return {
+                ...command,
+                ...(isNativeGoal && { goal: true as const }),
+                ...(isSteerable && { steerable: true as const }),
+            };
         });
 }
 

@@ -7,6 +7,7 @@ type EmitUpdate = (payload: Record<string, unknown>, isRecorded?: boolean) => vo
 const FAKE_ANTIGRAVITY_COMMANDS = [
     { name: 'logout', description: 'Sign out of Antigravity', input: null },
     { name: 'compact', description: 'Compact conversation', input: null },
+    { name: 'review-pr', description: 'Review the open pull request', input: null },
     {
         name: 'goal',
         description: 'Run until the specified goal is completely finished',

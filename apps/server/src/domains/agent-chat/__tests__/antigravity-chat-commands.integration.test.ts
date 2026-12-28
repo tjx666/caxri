@@ -305,7 +305,7 @@ describe('Antigravity ACP commands, in-band errors, and stale model recovery', (
             expect(recycleCalls[0]?.[2]?.fields).toMatchObject({
                 provider: 'antigravity',
                 reason: 'missing_compact',
-                commandCount: 1,
+                commandCount: 2,
             });
         } finally {
             rmSync(flagDirectory, { recursive: true, force: true });
@@ -355,7 +355,7 @@ describe('Antigravity ACP commands, in-band errors, and stale model recovery', (
             expect(recycleCalls[0]?.[2]?.fields).toMatchObject({
                 provider: 'antigravity',
                 reason: 'missing_compact',
-                commandCount: 1,
+                commandCount: 2,
             });
         } finally {
             rmSync(flagDirectory, { recursive: true, force: true });
@@ -463,5 +463,47 @@ describe('Antigravity ACP commands, in-band errors, and stale model recovery', (
                 (item) => item.type === 'notice' && item.kind === 'compacted',
             ),
         ).toBe(false);
+    });
+
+    it('marks non-control commands steerable so /review-pr steers inline while /compact stays queued', async () => {
+        const { service, terminal, until } = await fixture({ provider: 'antigravity' });
+        const ready = await until(
+            (snapshot) =>
+                snapshot.status === 'ready' &&
+                Boolean(snapshot.commands?.some((command) => command.name === 'review-pr')),
+        );
+        expect(ready.commands?.find((command) => command.name === 'review-pr')).toMatchObject({
+            name: 'review-pr',
+            steerable: true,
+        });
+        expect(
+            ready.commands?.find((command) => command.name === 'compact')?.steerable,
+        ).toBeUndefined();
+        expect(
+            ready.commands?.find((command) => command.name === 'goal')?.steerable,
+        ).toBeUndefined();
+
+        await service.send(terminal.id, { text: 'slow please' });
+        await until((snapshot) => snapshot.activeTurnId !== undefined);
+        await service.send(terminal.id, { text: '/review-pr check the diff' }, 'steer');
+        const steered = await until(
+            (snapshot) => snapshot.turns.length === 1 && !snapshot.activeTurnId,
+        );
+        expect(steered.queue ?? []).toEqual([]);
+        expect(steered.items.filter((item) => item.type === 'userMessage')).toMatchObject([
+            { text: 'slow please' },
+            { text: '/review-pr check the diff', delivery: 'steered' },
+        ]);
+
+        await service.send(terminal.id, { text: 'slow again' });
+        await until(
+            (snapshot) => snapshot.turns.length === 2 && snapshot.activeTurnId !== undefined,
+        );
+        await service.runCommand(terminal.id, 'compact');
+        expect(service.read(terminal.id).queue).toMatchObject([
+            { text: '/compact', command: { name: 'compact' } },
+        ]);
+        await service.send(terminal.id, { text: 'finish' }, 'steer');
+        await until((snapshot) => snapshot.turns.length === 3 && !snapshot.activeTurnId);
     });
 });

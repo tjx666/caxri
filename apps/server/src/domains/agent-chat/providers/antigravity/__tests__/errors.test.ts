@@ -39,6 +39,26 @@ describe('Antigravity ACP commands and error classification', () => {
         ).toEqual([
             { name: 'goal', description: 'Run until the specified goal is completely finished.' },
         ]);
+
+        // Workflow skills are marked steerable while control commands stay turn-exclusive.
+        expect(
+            antigravityCommands([
+                { name: 'logout', description: 'Sign out' },
+                { name: 'compact', description: 'Compact' },
+                { name: 'usage', description: 'Usage' },
+                { name: 'clear', description: 'Clear' },
+                { name: 'reset', description: 'Reset' },
+                { name: 'review-pr', description: 'Review the open pull request' },
+                { name: 'audit-usage', description: 'Audit usage report' },
+            ]),
+        ).toEqual([
+            { name: 'compact', description: 'Compact' },
+            { name: 'usage', description: 'Usage' },
+            { name: 'clear', description: 'Clear' },
+            { name: 'reset', description: 'Reset' },
+            { name: 'review-pr', description: 'Review the open pull request', steerable: true },
+            { name: 'audit-usage', description: 'Audit usage report', steerable: true },
+        ]);
     });
 
     it('ignores retry notices, ignores backtick-quoted warnings, and detects no-op compaction', () => {

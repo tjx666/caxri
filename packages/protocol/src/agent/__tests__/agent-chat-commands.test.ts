@@ -52,6 +52,19 @@ describe('Agent Chat commands', () => {
             parseAgentChatCommand('/compact [Image #1]', commands, { hasImages: true }),
         ).toBeUndefined();
     });
+
+    it('sends a steerable skill as a message so it can steer a running turn', () => {
+        const mixed = [
+            ...commands,
+            { name: 'review-pr', description: 'Review a pull request', steerable: true as const },
+        ];
+        expect(
+            parseAgentChatCommand('/review-pr check the diff', mixed, { hasImages: false }),
+        ).toBeUndefined();
+        expect(parseAgentChatCommand('/compact', mixed, { hasImages: false })).toEqual({
+            name: 'compact',
+        });
+    });
 });
 
 describe('Agent Chat composer menu', () => {
@@ -156,5 +169,41 @@ describe('Agent Chat composer menu', () => {
             '/security-review',
         ]);
         expect(completeAgentChatAction(skill('$commit'))).toBe('$commit ');
+    });
+
+    it('groups steerable provider skills under Skills and leaves room for arguments', () => {
+        const actions = agentChatMenuActions(
+            [
+                { name: 'compact' },
+                { name: 'review-pr', description: 'Review a PR', steerable: true },
+            ],
+            [skill('/review-pr', 'Duplicate discovered skill'), skill('$commit', 'Commit work')],
+        );
+        expect(actions).toEqual([
+            {
+                invocation: '/compact',
+                kind: 'command',
+                requiresArguments: false,
+                source: 'builtIn',
+            },
+            {
+                invocation: '/review-pr',
+                kind: 'skill',
+                description: 'Review a PR',
+                requiresArguments: false,
+                source: 'builtIn',
+            },
+            skill('$commit', 'Commit work'),
+        ]);
+        const slashMatches = agentChatDraftMatches(actions, '/');
+        expect(
+            slashMatches.map((_, index) => agentChatMenuGroupHeading(slashMatches, index)),
+        ).toEqual(['Commands', 'Skills', undefined]);
+        expect(agentChatDraftMatches(actions, '$').map((action) => action.invocation)).toEqual([
+            '/review-pr',
+            '$commit',
+            '/compact',
+        ]);
+        expect(completeAgentChatAction(actions[1])).toBe('/review-pr ');
     });
 });

@@ -37,12 +37,15 @@ function claudeChatCommands(commands: unknown, hidden: ReadonlySet<string>): Age
         seen.add(name);
         const description = stringField(command.description);
         const argumentHint = stringField(command.argumentHint);
+        const isBuiltin = command.builtin === true;
+        // Guard `compact` by name as well so older CLIs or fixtures omitting `builtin` keep it turn-exclusive.
+        const isSteerable = !isBuiltin && name !== 'compact';
         result.push({
             name,
             ...(description && { description: clip(description, 500) }),
             ...(argumentHint && { argumentHint: clip(argumentHint, 200) }),
-            ...(command.builtin === true &&
-                name === AGENT_CHAT_GOAL_COMMAND && { goal: true as const }),
+            ...(isBuiltin && name === AGENT_CHAT_GOAL_COMMAND && { goal: true as const }),
+            ...(isSteerable && { steerable: true as const }),
         });
         if (result.length >= MAX_AGENT_CHAT_COMMANDS) break;
     }

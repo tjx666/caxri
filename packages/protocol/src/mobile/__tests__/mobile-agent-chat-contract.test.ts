@@ -317,8 +317,14 @@ describe('mobile Agent Chat projection', () => {
         );
         expect(clipped.at(-1)).toEqual({ name: 'review' });
         expect(
-            clipAgentChatCommandsForMobile([{ name: 'compact', description: 'Compact' }]),
-        ).toEqual([{ name: 'compact', description: 'Compact' }]);
+            clipAgentChatCommandsForMobile([
+                { name: 'compact', description: 'Compact' },
+                { name: 'review-pr', description: 'Review', steerable: true },
+            ]),
+        ).toEqual([
+            { name: 'compact', description: 'Compact' },
+            { name: 'review-pr', description: 'Review', steerable: true },
+        ]);
 
         const windowed = windowAgentChatSnapshotForMobile({
             ...snapshot([message('m-1', 'hello')]),

@@ -1608,10 +1608,12 @@ after this turn`, or `Queue paused · sends nothing until you resume` with Resum
   invocation and the phone is connected and in the foreground; Server Core ranks the Terminal's
   whole action list with the same search before keeping its top 40, so a skill past the first page
   is still found. The menu shows `Loading skills…` until the first answer, and a quiet note when the
-  Agent is not running (`UNAVAILABLE`). A skill the provider already lists as a command keeps its
-  command row. A command without `argumentHint` runs when tapped; one with arguments, and every
+  Agent is not running (`UNAVAILABLE`). A skill the provider already lists keeps its
+  provider-reported row (`Skills` when marked `steerable: true`, `Commands` otherwise). A command
+  without `argumentHint` runs when tapped; one with arguments, and every
   skill, fills the draft with the invocation and a space for the user to finish. The phone's copy of
-  `commands` keeps every name but cuts descriptions to 120 and argument hints to 60 characters
+  `commands` keeps every name and its `steerable` mark but cuts descriptions to 120 and argument
+  hints to 60 characters
   (`clipAgentChatCommandsForMobile`), so Claude Code's full skill list does not crowd the transcript
   out of the 48 KiB window. Submitting a draft that names a listed command calls
   `mobile.agentChat.runCommand`, which forwards `agentChat.runCommand` after the same checks as
@@ -1749,15 +1751,22 @@ skill`, and `Skill`), so a request such as "open a Session for this" needs no pr
   `/goal` (see [Goals](#goals)).
   Claude Code reports its own list (built-in commands, skills, and custom commands) from the SDK's
   `initialize` response and `commands_changed`, minus the `terminal_slash_commands` that only make
-  sense in its terminal UI; the command runs as prompt text, as in Claude Code itself.
+  sense in its terminal UI. Entries that are neither `builtin: true` nor `compact` are marked
+  `steerable: true`: they stay in the composer menu under `Skills` for `/` completion, but submit as
+  ordinary messages through `agentChat.send` so they can steer a running turn instead of queuing as
+  turn-exclusive control commands. Antigravity marks non-control entries in
+  `available_commands_update` the same way (keeping `compact`, `goal`, `usage`, `clear`, and `reset`
+  as control commands). The follow-up queue dispatches a message with a leading `/name` invocation
+  on its own turn rather than merging it with adjacent queued messages.
 - **`/new-session`.** Caxri adds its own `/new-session [next task]` row first for every provider; it
   hands the next task to a new Session and runs as a message, not through `agentChat.runCommand`. See
   [Hand off with /new-session](agent-delegation.md#hand-off-with-new-session).
 - **Skills.** A leading `/` or `$` also lists the skills the
   [Agent Commands & Skills](agent-actions.md) picker discovers for this Terminal (`agentActions.list`,
   after the user's Settings overrides), ranked by the picker's search. Picker-only commands are
-  left out because a Chat runs only what its provider reported, and a skill Claude Code already
-  lists keeps its command row. Enter on a skill sends its invocation as the message; Tab inserts it
+  left out because a Chat runs only what its provider reported, and a skill the provider already
+  lists keeps its provider-reported row (shown under `Skills` when marked `steerable: true`, and
+  under `Commands` otherwise). Enter on a skill sends its invocation as the message; Tab inserts it
   and a space so a request can follow. In a running Codex Chat the list of skills is
   the answer to a `{"method":"skills/list"}` request, so enabled plugin skills appear and disabled ones do not; without a running
   process or when the call fails it falls back to the scan. A Codex `$skill` travels as ordinary text, which Codex
