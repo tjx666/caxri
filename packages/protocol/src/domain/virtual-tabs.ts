@@ -9,6 +9,7 @@ import { isUntitledEditorTabPath } from './editor/untitled.js';
 import { isExternalEditorTabPath } from './external-editor-tab.js';
 import { isFilePreviewTabPath } from './file-preview.js';
 import { isGitDiffTabPath } from './git-diff.js';
+import { isSessionUsageTabPath } from './usage/session-usage-tab.js';
 import { isUsageTabPath } from './usage-tab.js';
 
 const ENVIRONMENT_TAB_PATH = 'caxri-environment://workbench';
@@ -43,6 +44,7 @@ const virtualEditorTabMatchers = {
     filePreview: isFilePreviewTabPath,
     untitled: isUntitledEditorTabPath,
     usage: isUsageTabPath,
+    sessionUsage: isSessionUsageTabPath,
 } as const satisfies Record<string, (path: string) => boolean>;
 
 /**

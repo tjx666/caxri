@@ -98,25 +98,45 @@ export class SessionRowSync {
 
     /**
      * Checks the rows of a Session and the Sessions it delegated to that no pass has checked within
-     * {@link LEDGER_READ_MIN_INTERVAL_MS}, waiting briefly. Returns whether the sync was still running after the wait; a
-     * Session whose rows are fresh costs one indexed query and returns false.
+     * {@link LEDGER_READ_MIN_INTERVAL_MS}, waiting briefly. When `extraBoundKeys` is supplied (`provider:agentSessionId`
+     * strings bound to Terminals of `sessionId`), resumed conversations owned by another Session are included too. When
+     * `force` is true, every matched row is re-checked immediately regardless of the freshness interval. Returns
+     * whether the sync was still running after the wait; a Session whose rows are fresh costs one indexed query and
+     * returns false.
      */
-    async syncTree(sessionId: string): Promise<boolean> {
+    async syncTree(
+        sessionId: string,
+        options: { force?: boolean; extraBoundKeys?: Iterable<string> } = {},
+    ): Promise<boolean> {
         const { database, now } = this.dependencies;
         const ledger = database.agentSessionUsage;
         const { branchOf } = delegatedDescendants(database, sessionId);
         const sessionIds = [sessionId, ...branchOf.keys()];
         const current = now();
         ledger.recordBindings(undefined, current);
-        const stale = ledger.listForSessions(sessionIds).filter((row) => {
-            const syncedAt = this.syncedAt.get(ledgerReference(row));
-            // A clock that moved backward counts as expired.
-            return (
-                syncedAt === undefined ||
-                syncedAt > current ||
-                current - syncedAt >= LEDGER_READ_MIN_INTERVAL_MS
-            );
-        });
+        const rowsByKey = new Map<string, AgentSessionUsageRow>();
+        for (const row of ledger.listForSessions(sessionIds))
+            rowsByKey.set(`${row.provider}:${row.agentSessionId}`, row);
+        const extraKeys = options.extraBoundKeys ? new Set(options.extraBoundKeys) : undefined;
+        if (extraKeys && extraKeys.size > 0) {
+            for (const row of ledger.list()) {
+                const key = `${row.provider}:${row.agentSessionId}`;
+                if (extraKeys.has(key) && !rowsByKey.has(key)) rowsByKey.set(key, row);
+            }
+        }
+        const stale = rowsByKey
+            .values()
+            .filter((row) => {
+                if (options.force) return true;
+                const syncedAt = this.syncedAt.get(ledgerReference(row));
+                // A clock that moved backward counts as expired.
+                return (
+                    syncedAt === undefined ||
+                    syncedAt > current ||
+                    current - syncedAt >= LEDGER_READ_MIN_INTERVAL_MS
+                );
+            })
+            .toArray();
         if (stale.length === 0) return false;
         const key = stale
             .map((row) => ledgerReference(row))

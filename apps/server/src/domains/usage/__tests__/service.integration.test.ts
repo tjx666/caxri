@@ -104,16 +104,21 @@ describe('UsageService', () => {
         await Promise.all(
             ids.map((id, index) => writeOutsideTranscript(id, claudeLine(`m${index}`, 10))),
         );
+        const outsideRows = (
+            service as unknown as {
+                outsideRows: { pendingScans: number; sync(): Promise<void> };
+            }
+        ).outsideRows;
         const pending: number[] = [];
         let value = 0;
-        Object.defineProperty(service, 'outsidePendingScans', {
+        Object.defineProperty(outsideRows, 'pendingScans', {
             get: () => value,
             set: (next: number) => {
                 value = next;
                 pending.push(next);
             },
         });
-        const sync = () => (service as unknown as { syncOutside(): Promise<void> }).syncOutside();
+        const sync = () => outsideRows.sync();
 
         await sync();
         expect(Math.max(...pending)).toBe(3);
@@ -372,5 +377,80 @@ describe('UsageService', () => {
                 days: [{ date: '2026-12-23', usedPercent: 12 }],
             }),
         ]);
+    });
+
+    it('builds a dedicated single-Session report with cache breaks, tools, and plan limits', async () => {
+        const { service, writeTranscript, bind, clock } = await setup();
+        const agentSessionId = '9b6a1f8e-2c3d-4e5f-8a9b-1c2d3e4f5a6b';
+        const line1 = JSON.stringify({
+            type: 'assistant',
+            timestamp: new Date(T0).toISOString(),
+            requestId: 'req-1',
+            message: {
+                id: 'm1',
+                model: 'claude-sonnet-4-5',
+                usage: {
+                    input_tokens: 100,
+                    output_tokens: 40,
+                    cache_creation_input_tokens: 10_000,
+                    cache_read_input_tokens: 0,
+                },
+                content: [
+                    {
+                        type: 'tool_use',
+                        id: 'tool-1',
+                        name: 'Skill',
+                        input: { skill: 'unit-testing' },
+                    },
+                ],
+            },
+        });
+        const line2 = JSON.stringify({
+            type: 'user',
+            timestamp: new Date(T0 + 5_000).toISOString(),
+            message: {
+                role: 'user',
+                content: [
+                    {
+                        type: 'tool_result',
+                        tool_use_id: 'tool-1',
+                        content: 'x'.repeat(17_000),
+                        is_error: false,
+                    },
+                ],
+            },
+        });
+        await writeTranscript(agentSessionId, `${line1}\n${line2}\n`);
+        const sessionId = bind(agentSessionId);
+        (
+            service as unknown as {
+                live: { observeLimits: (limits: unknown[]) => void };
+            }
+        ).live.observeLimits([
+            {
+                provider: 'claude',
+                observedAt: clock.now,
+                planType: 'max',
+                windows: [
+                    {
+                        windowMinutes: 10_080,
+                        usedPercent: 30,
+                        resetsAt: clock.now + 7 * 86_400_000,
+                        scope: 'weekly',
+                    },
+                ],
+            },
+        ]);
+
+        const report = await service.sessionReport({
+            sessionId,
+            timeZone: 'UTC',
+            forceRefresh: true,
+        });
+        expect(report.session.id).toBe(sessionId);
+        expect(report.tools.skills).toEqual([{ name: 'unit-testing', count: 1 }]);
+        expect(report.tools.largeOutputCalls).toBe(1);
+        expect(report.tools.totalOutputBytes).toBe(17_000);
+        expect(report.limits.map((limit) => limit.provider)).toEqual(['claude']);
     });
 });

@@ -18,15 +18,6 @@ export function limitBarTone(usedPercent: number): 'chart' | 'warning' {
 }
 
 /**
- * Whether the report shows the Burn rate card. It averages spend over 7 and 30 days and projects a month from that,
- * which is a fiction for one Session: a six-minute conversation read as "$0.11 a day" and "about $3 a month". A
- * Session-scoped report keeps its real total in the cost tile instead.
- */
-export function shouldShowUsageBurnRate(report: Pick<UsageReport, 'sessionId'>): boolean {
-    return report.sessionId === undefined;
-}
-
-/**
  * What the Agents and Projects share bars are drawn from. Cost is the page's headline figure, so it wins whenever every
  * model in the range has a price; with any unpriced usage a cost share would draw an unpriced row as a zero-width bar
  * beside real tokens, so the bars fall back to tokens, which every row has.
@@ -69,18 +60,6 @@ export function usageShareLabel(t: Translate, share: number, basis: UsageShareBa
     return t(basis === 'cost' ? 'usage.share.percentCost' : 'usage.share.percentTokens', {
         percent: formatPercent(share),
     });
-}
-
-/**
- * Whether a Most expensive Sessions row offers to narrow the page to its Session: only a Caxri Session can be a filter
- * (the report's Session filter takes a Caxri Session ID), and a report already narrowed to one Session has nothing left
- * to narrow.
- */
-export function canFilterUsageToSession(
-    report: Pick<UsageReport, 'sessionId'>,
-    row: Pick<UsageSessionRow, 'isOutsideCaxri'>,
-): boolean {
-    return report.sessionId === undefined && !row.isOutsideCaxri;
 }
 
 /**
@@ -138,33 +117,4 @@ export function usageSessionTitle(
     if (row.isOutsideCaxri) return row.title;
     if (row.isDeleted) return t('usage.sessions.deletedTitle');
     return sessionTitleForDisplay(row.title, t);
-}
-
-/**
- * The title the Usage page's Session filter chip shows. The live Workbench Session wins; once it is gone the report's
- * own row for the filtered Session is used, and the raw Session ID is the last resort. Titles are translated exactly as
- * the PrimarySidebar and the Most expensive Sessions table translate them, so an unnamed Session reads the same
- * everywhere; the Session ID is an identifier and stays as written.
- */
-export function usageSessionFilterTitle(
-    t: Translate,
-    {
-        liveTitle,
-        reportRow,
-        sessionId,
-    }: {
-        /**
-         * The `title` of the Session in the Workbench, when it still exists there.
-         */
-        liveTitle: string | undefined;
-        /**
-         * The report's row for the filtered Session, when the report has loaded.
-         */
-        reportRow: Pick<UsageSessionRow, 'isDeleted' | 'isOutsideCaxri' | 'title'> | undefined;
-        sessionId: string;
-    },
-): string {
-    if (liveTitle !== undefined) return sessionTitleForDisplay(liveTitle, t);
-    if (reportRow) return usageSessionTitle(t, reportRow);
-    return sessionId;
 }

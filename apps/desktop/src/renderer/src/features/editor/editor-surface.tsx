@@ -22,6 +22,7 @@ import {
     parseAgentTurnReviewTab,
     parseFilePreviewTab,
     parseGitDiffTab,
+    parseSessionUsageTab,
     virtualEditorTabScheme,
 } from '@caxri/protocol';
 import { editorModelPath } from '@desktop-shared/editor-state';
@@ -111,6 +112,11 @@ const PreviewSurface = lazy(async () => {
 const UsageWorkbenchPage = lazy(async () => {
     const module = await import('../usage/usage-workbench-page');
     return { default: module.UsageWorkbenchPage };
+});
+
+const SessionUsagePage = lazy(async () => {
+    const module = await import('../usage/session/session-usage-page');
+    return { default: module.SessionUsagePage };
 });
 
 const EnvironmentWorkbenchPage = lazy(async () => {
@@ -322,6 +328,10 @@ const VIRTUAL_TAB_SURFACES: Record<
         return tab && <PreviewSurface key={tab.path} paneId={paneId} tab={tab} />;
     },
     usage: () => <UsageWorkbenchPage />,
+    sessionUsage: ({ path }) => {
+        const tab = parseSessionUsageTab(path);
+        return tab && <SessionUsagePage key={tab.sessionId} sessionId={tab.sessionId} />;
+    },
 };
 
 function EditorSurfaceContent({ paneId, path }: { paneId: string; path: string }) {

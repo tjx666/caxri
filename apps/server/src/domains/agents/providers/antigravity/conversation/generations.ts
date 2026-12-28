@@ -88,7 +88,7 @@ function blob(value: unknown): Uint8Array | undefined {
  * Normalizes `ChatModelMetadata.model_display_name` (for example `"Gemini Neon (High)"` or `"Claude Opus 5.5 (High)"`)
  * to a slug used only when `response_model` (field 19) is absent.
  */
-function normalizeModelDisplayName(raw: string): string {
+export function normalizeModelDisplayName(raw: string): string {
     const withoutLevel = raw
         .trim()
         .replace(/\s*\([^()]*\)\s*$/u, '')

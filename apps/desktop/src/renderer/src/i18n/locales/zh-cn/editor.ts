@@ -69,6 +69,7 @@ export const editor: TranslatedNamespace<typeof source> = {
     'editor.load.loadingAgentSideChat': '正在加载旁路对话…',
     'editor.load.loadingAgentDelegation': '正在加载委派任务…',
     'editor.load.loadingUsage': '正在加载用量…',
+    'editor.load.loadingSessionUsage': '正在加载会话用量…',
     'editor.load.loadingEnvironment': '正在加载环境信息…',
 
     'editor.transcript.loadFailed': '无法加载对话记录',
@@ -127,6 +128,8 @@ export const editor: TranslatedNamespace<typeof source> = {
     'editor.untitled.savedButNotReopened':
         '已保存到 {{path}}，但文件过大，无法在此重新打开。未命名缓冲区保持打开。',
     'editor.tab.usage': '用量',
+    'editor.tab.sessionUsage': '会话用量',
+    'editor.tab.sessionUsageNamed': '用量：{{title}}',
     'editor.tab.environment': '环境信息',
 
     'editor.pathMenu.openSource': '打开源文件',

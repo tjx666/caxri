@@ -67,6 +67,8 @@ export * from './terminal-title.js';
 export * from './tree-item.js';
 export * from './update-state.js';
 export * from './update-version.js';
+export * from './usage/session-usage-contract.js';
+export * from './usage/session-usage-tab.js';
 export * from './usage/weekly-limit-activity.js';
 export * from './usage-contract.js';
 export * from './usage-format.js';

@@ -1,13 +1,22 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+import type { BootstrapState } from '@caxri/protocol';
+import Database from 'better-sqlite3';
 
 import { writeCodexUsageRollout } from './support/codex-usage-rollout.ts';
 import type { Locator, Page } from './support/fixtures.ts';
 import { expect, test } from './support/fixtures.ts';
-import { createProjectSession, launchCaxri, VISIBLE_SESSION } from './support/helpers.ts';
+import {
+    createProjectSession,
+    launchCaxri,
+    pageRequest,
+    VISIBLE_SESSION,
+} from './support/helpers.ts';
 
 const CODEX_THREAD_ID = '01a1169a-d6bd-7b81-9ad9-6a6b432c3892';
+const CODEX_SESSION_THREAD_ID = '01a1169a-d6bd-7b81-9ad9-6a6b432c3893';
 
 /**
  * A content-free Codex rollout as if run in a plain terminal outside any Project.
@@ -185,6 +194,185 @@ test('Usage fades the hidden edge of its tables and Activity chart in a narrow p
         });
         await expect(models).not.toHaveAttribute('data-scroll-fade-start');
         await expect(activity).not.toHaveAttribute('data-scroll-fade-start');
+    } finally {
+        await running.app.close();
+        await rm(testDirectory, { recursive: true, force: true });
+    }
+});
+
+/**
+ * A content-free Codex rollout carrying one loop, a skill read, a >16 KiB tool output, and a compaction break.
+ */
+async function writeRichCodexSessionRollout(
+    userDataDirectory: string,
+    options: { cwd: string; threadId: string },
+): Promise<void> {
+    const created = new Date(
+        Number.parseInt(options.threadId.replaceAll('-', '').slice(0, 12), 16),
+    );
+    const pad = (value: number) => String(value).padStart(2, '0');
+    const dayDirectory = join(
+        userDataDirectory,
+        'e2e-agents',
+        'codex',
+        'sessions',
+        String(created.getFullYear()),
+        pad(created.getMonth() + 1),
+        pad(created.getDate()),
+    );
+    await mkdir(dayDirectory, { recursive: true });
+    const clock = `${created.getFullYear()}-${pad(created.getMonth() + 1)}-${pad(created.getDate())}T${pad(created.getHours())}-${pad(created.getMinutes())}-${pad(created.getSeconds())}`;
+    const baseMs = Date.now() - 30_000;
+    const at = (offsetMs: number) => new Date(baseMs + offsetMs).toISOString();
+    const records = [
+        {
+            timestamp: at(0),
+            type: 'session_meta',
+            payload: { id: options.threadId, cwd: options.cwd },
+        },
+        { timestamp: at(100), type: 'turn_context', payload: { model: 'gpt-5' } },
+        { timestamp: at(200), type: 'event_msg', payload: { type: 'task_started' } },
+        {
+            timestamp: at(500),
+            type: 'response_item',
+            payload: {
+                type: 'function_call',
+                call_id: 'call-skill-read',
+                namespace: 'functions',
+                name: 'read_file',
+                arguments: JSON.stringify({ path: '/repo/.agents/skills/unit-testing/SKILL.md' }),
+            },
+        },
+        {
+            timestamp: at(1_000),
+            type: 'response_item',
+            payload: {
+                type: 'function_call_output',
+                call_id: 'call-skill-read',
+                output: 'a'.repeat(18_000),
+            },
+        },
+        {
+            timestamp: at(2_000),
+            type: 'event_msg',
+            payload: {
+                type: 'token_count',
+                info: {
+                    total_token_usage: {
+                        input_tokens: 12_000,
+                        cached_input_tokens: 8_000,
+                        output_tokens: 400,
+                    },
+                    last_token_usage: {
+                        input_tokens: 12_000,
+                        cached_input_tokens: 8_000,
+                        output_tokens: 400,
+                    },
+                },
+            },
+        },
+        { timestamp: at(3_000), type: 'compacted', payload: {} },
+        {
+            timestamp: at(4_000),
+            type: 'event_msg',
+            payload: {
+                type: 'token_count',
+                info: {
+                    total_token_usage: {
+                        input_tokens: 32_000,
+                        cached_input_tokens: 9_000,
+                        output_tokens: 500,
+                    },
+                    last_token_usage: {
+                        input_tokens: 20_000,
+                        cached_input_tokens: 1_000,
+                        output_tokens: 500,
+                    },
+                },
+            },
+        },
+        { timestamp: at(5_000), type: 'event_msg', payload: { type: 'task_complete' } },
+    ];
+    await writeFile(
+        join(dayDirectory, `rollout-${clock}-${options.threadId}.jsonl`),
+        `${records.map((record) => JSON.stringify(record)).join('\n')}\n`,
+    );
+}
+
+test('Opening a Session row launches the dedicated single-Session Usage page without global filters', async () => {
+    const testDirectory = await mkdtemp(join(tmpdir(), 'caxri-session-usage-e2e-'));
+    const root = join(testDirectory, 'project');
+    const userDataDirectory = join(testDirectory, 'user-data');
+    await mkdir(root, { recursive: true });
+    await writeRichCodexSessionRollout(userDataDirectory, {
+        cwd: root,
+        threadId: CODEX_SESSION_THREAD_ID,
+    });
+
+    const launchOptions = { userDataDir: userDataDirectory, testRootPath: root };
+    let running = await launchCaxri(launchOptions);
+    try {
+        const sessionId = await createProjectSession(running.page, 'shell');
+        const bootstrap = await pageRequest<BootstrapState>(running.page, 'app.bootstrap');
+        const session = bootstrap.sessions.find((entry) => entry.id === sessionId)!;
+        const terminal = bootstrap.terminals.find((entry) => entry.sessionId === sessionId)!;
+        await running.app.close();
+
+        const database = new Database(join(userDataDirectory, 'caxri.db'));
+        try {
+            database
+                .prepare(
+                    'INSERT INTO agent_session_usage (provider, agent_session_id, session_id, project_id, terminal_id, cwd, bound_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                )
+                .run(
+                    'codex',
+                    CODEX_SESSION_THREAD_ID,
+                    sessionId,
+                    session.projectId,
+                    terminal.id,
+                    root,
+                    Date.now() - 30_000,
+                );
+        } finally {
+            database.close();
+        }
+
+        running = await launchCaxri(launchOptions);
+        await runOpenUsage(running.page);
+        const usage = running.page.locator(`${VISIBLE_SESSION} [data-usage-page]`);
+        const openSessionButton = usage.getByRole('button', {
+            name: /^Open usage analysis for /u,
+        });
+        await expect(openSessionButton).toBeVisible();
+        await openSessionButton.click();
+
+        const sessionUsage = running.page.locator(`${VISIBLE_SESSION} [data-session-usage-page]`);
+        await expect(sessionUsage.getByText('Single-Session analysis')).toBeVisible();
+        await expect(sessionUsage.getByRole('button', { name: 'Caxri', exact: true })).toHaveCount(
+            0,
+        );
+        await expect(
+            sessionUsage.getByRole('button', { name: 'This Mac', exact: true }),
+        ).toHaveCount(0);
+        await expect(sessionUsage.getByRole('button', { name: '7D', exact: true })).toHaveCount(0);
+
+        await expect(
+            sessionUsage.getByRole('heading', { name: 'Where the money went' }),
+        ).toBeVisible();
+        await expect(sessionUsage.getByRole('heading', { name: 'Models & speed' })).toBeVisible();
+        await expect(
+            sessionUsage.getByRole('heading', { name: 'Context cache & breaks' }),
+        ).toBeVisible();
+        await expect(sessionUsage.getByText('Compaction').first()).toBeVisible();
+        await expect(
+            sessionUsage.getByRole('heading', { name: 'Execution & loops' }),
+        ).toBeVisible();
+        await expect(sessionUsage.getByRole('heading', { name: 'Tools & skills' })).toBeVisible();
+        await expect(sessionUsage.getByText('unit-testing').first()).toBeVisible();
+        await expect(sessionUsage.getByText('>16 KiB: 1')).toBeVisible();
+
+        await sessionUsage.getByRole('button', { name: 'All Usage', exact: true }).click();
+        await expect(usage.getByRole('heading', { name: 'Usage' })).toBeVisible();
     } finally {
         await running.app.close();
         await rm(testDirectory, { recursive: true, force: true });

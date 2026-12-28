@@ -11,6 +11,7 @@ import {
     externalEditorTabPath,
     filePreviewTabPath,
     gitFileDiffTabPath,
+    sessionUsageTabPath,
     untitledEditorTabPath,
     usageTabPath,
     virtualEditorTabScheme,
@@ -37,6 +38,7 @@ const samplePaths: Record<VirtualEditorTabScheme, string> = {
     external: externalEditorTabPath('document-1', 'notes.md'),
     filePreview: filePreviewTabPath('/project/a.md'),
     usage: usageTabPath(),
+    sessionUsage: sessionUsageTabPath('session-1'),
     untitled: untitledEditorTabPath(1),
 };
 

@@ -8,11 +8,12 @@ import {
     parseAgentStatusTab,
     parseAgentTranscriptTab,
     parseFilePreviewTab,
+    parseSessionUsageTab,
 } from '@caxri/protocol';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useTranslation } from '../../../i18n';
-import { useTerminal } from '../../../stores/selectors';
+import { useSessionById, useTerminal } from '../../../stores/selectors';
 import {
     readSessionDocument,
     sessionViewScope,
@@ -48,6 +49,7 @@ export function useDocumentTabPresentation(path: string, displayPath: string | u
         )?.terminalId ?? '',
     );
     const task = useCachedAgentChatTask(path);
+    const usageSession = useSessionById(parseSessionUsageTab(path)?.sessionId ?? '');
     const previewSourcePath = parseFilePreviewTab(path)?.path;
     const previewSourceDisplayPath = useSessionViewStore((state) =>
         documentScope && previewSourcePath && isExternalEditorTabPath(previewSourcePath)
@@ -94,6 +96,7 @@ export function useDocumentTabPresentation(path: string, displayPath: string | u
             displayPath,
             externalDisplayPaths,
             previewSourceDisplayPath,
+            sessionTitle: usageSession?.title,
             transcriptTitle: transcriptTerminal?.title,
             task,
             untitledLanguageExtension,

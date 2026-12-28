@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 
 import type {
+    AgentProvider,
     AppSettings,
     ArchivedTerminal,
     BootstrapState,
@@ -270,6 +271,25 @@ export function useSessionTerminals(): TerminalRecord[] {
 export function useTerminal(terminalId: string): TerminalRecord | undefined {
     return useWorkbenchStore((state) =>
         state.bootstrap?.terminals.find((terminal) => terminal.id === terminalId),
+    );
+}
+
+/**
+ * First active Agent Terminal id for `sessionId` and `provider`. Returns a primitive string so callers ignore unrelated
+ * terminal ticks and activity updates.
+ */
+export function useSessionAgentTerminalId(
+    sessionId: string,
+    provider: AgentProvider,
+): string | undefined {
+    return useWorkbenchStore(
+        (state) =>
+            state.bootstrap?.terminals.find(
+                (terminal) =>
+                    terminal.sessionId === sessionId &&
+                    terminal.kind !== 'shell' &&
+                    (terminal.provider ?? terminal.kind) === provider,
+            )?.id,
     );
 }
 

@@ -1,0 +1,224 @@
+import type {
+    AgentProvider,
+    SessionUsageCacheBreak,
+    SessionUsageCacheBreakKind,
+    SessionUsageCachePoint,
+    SessionUsageContextBucket,
+    SessionUsageContextBucketId,
+} from '@caxri/protocol';
+import { sessionUsageContextBucketIds } from '@caxri/protocol';
+
+import { cacheWritePrice, ratesFor } from '../pricing';
+import type { ModelPriceLookup } from '../summary';
+import type { ConversationRequestSample } from './types';
+
+/**
+ * Matches Claude Code's own status-line rule and `analyzeContextCache` in Desktop Agent Context: a request misses when
+ * it reads markedly less of the previous prompt than that prompt held.
+ */
+const MISS_MIN_SHARE = 0.05;
+const MISS_MIN_TOKENS = 2_000;
+const MAX_TIMELINE_POINTS = 300;
+const MAX_BREAKS = 50;
+
+export function contextBucketFor(promptTokens: number): SessionUsageContextBucketId {
+    if (promptTokens < 32_000) return 'lt_32k';
+    if (promptTokens < 64_000) return '32k_64k';
+    if (promptTokens < 128_000) return '64k_128k';
+    if (promptTokens < 192_000) return '128k_192k';
+    return 'gte_192k';
+}
+
+function promptTokensOf(request: ConversationRequestSample): number {
+    return request.input + request.cacheRead + request.cacheWrite;
+}
+
+function serviceTierMultiplier(
+    price: ReturnType<ModelPriceLookup>,
+    tier: ConversationRequestSample['serviceTier'],
+): number {
+    if (!tier || price?.length !== 6) return 1;
+    return price[5].serviceTiers?.[tier] ?? 1;
+}
+
+function estimateRewriteUsd(
+    request: ConversationRequestSample,
+    lostTokens: number,
+    ttlMinutes: number | undefined,
+    priceOf: ModelPriceLookup,
+): { rewritten: number; rewriteUsd: number | undefined } {
+    const cleanModel = request.model.replace(/\[[^\]]*\]$/u, '');
+    const price = priceOf(cleanModel);
+    if (request.cacheWrite > 0) {
+        const rewritten = request.cacheWrite;
+        const rate = price ? cacheWritePrice(price, ttlMinutes ?? 5) : undefined;
+        return {
+            rewritten,
+            rewriteUsd:
+                rate === undefined
+                    ? undefined
+                    : rewritten * rate * serviceTierMultiplier(price, request.serviceTier),
+        };
+    }
+    // Providers such as Antigravity and Codex often report cache drops as uncached `input` rather than `cacheWrite`.
+    const rewritten = Math.min(Math.max(0, lostTokens), request.input);
+    const inputRate = price ? ratesFor(price, request.contextFloorK ?? 0)[0] : undefined;
+    return {
+        rewritten,
+        rewriteUsd:
+            inputRate === undefined
+                ? undefined
+                : rewritten * inputRate * serviceTierMultiplier(price, request.serviceTier),
+    };
+}
+
+export interface SessionCacheBreakResult {
+    points: SessionUsageCachePoint[];
+    breaks: SessionUsageCacheBreak[];
+    readTokens: number;
+    writeTokens: number;
+    inputTokens: number;
+    misses: number;
+    compactions: number;
+    missTokens: number;
+    missUsd: number;
+    ttlMinutes?: number;
+    isHistoryTruncated: boolean;
+    peakContextTokens: number;
+    gte180kCalls: number;
+    gte200kCalls: number;
+    contextBuckets: SessionUsageContextBucket[];
+}
+
+export function createEmptyContextBuckets(): Map<
+    SessionUsageContextBucketId,
+    SessionUsageContextBucket
+> {
+    return new Map(
+        sessionUsageContextBucketIds.map((bucket) => [
+            bucket,
+            { bucket, calls: 0, inputTokens: 0 },
+        ]),
+    );
+}
+
+/**
+ * Replays one conversation's ordered per-request usage samples to locate prompt-cache breaks, classify their causes,
+ * estimate rewrite weight, and populate request-level context-size distribution buckets. Running per conversation
+ * avoids inventing false breaks at the boundary between two unrelated conversations in one Session.
+ */
+export function analyzeSessionCacheBreaks(
+    provider: AgentProvider,
+    requests: readonly ConversationRequestSample[],
+    priceOf: ModelPriceLookup,
+    loopIndexOffset = 0,
+): SessionCacheBreakResult {
+    const allPoints: SessionUsageCachePoint[] = [];
+    const allBreaks: SessionUsageCacheBreak[] = [];
+    const buckets = createEmptyContextBuckets();
+    let readTokens = 0;
+    let writeTokens = 0;
+    let inputTokens = 0;
+    let compactions = 0;
+    let peakContextTokens = 0;
+    let gte180kCalls = 0;
+    let gte200kCalls = 0;
+    let ttlMinutes: number | undefined;
+
+    for (const [index, request] of requests.entries()) {
+        const prompt = promptTokensOf(request);
+        const loopIndex =
+            request.loopLocalIndex === undefined
+                ? undefined
+                : loopIndexOffset + request.loopLocalIndex + 1;
+        readTokens += request.cacheRead;
+        writeTokens += request.cacheWrite;
+        inputTokens += request.input;
+        peakContextTokens = Math.max(peakContextTokens, prompt);
+        if (prompt >= 180_000) gte180kCalls += 1;
+        if (prompt >= 200_000) gte200kCalls += 1;
+        const bucket = buckets.get(contextBucketFor(prompt))!;
+        bucket.calls += 1;
+        bucket.inputTokens += prompt;
+
+        if (request.cacheTtlMinutes !== undefined) ttlMinutes = request.cacheTtlMinutes;
+        let breakKind: SessionUsageCacheBreakKind | undefined;
+        if (index > 0) {
+            const previous = requests[index - 1];
+            const expected = promptTokensOf(previous);
+            const lost = expected - request.cacheRead;
+            if (lost >= MISS_MIN_TOKENS && lost > expected * MISS_MIN_SHARE) {
+                const idleMs = Math.max(0, request.at - previous.at);
+                const isModelSwitch = Boolean(
+                    request.model && previous.model && request.model !== previous.model,
+                );
+                const effectiveTtl = request.cacheTtlMinutes ?? ttlMinutes;
+                breakKind = request.afterCompaction
+                    ? 'compaction'
+                    : isModelSwitch
+                      ? 'model'
+                      : effectiveTtl !== undefined && idleMs > effectiveTtl * 60_000
+                        ? 'ttl'
+                        : 'prefix';
+                if (breakKind === 'compaction') compactions += 1;
+                const { rewritten, rewriteUsd } = estimateRewriteUsd(
+                    request,
+                    lost,
+                    effectiveTtl,
+                    priceOf,
+                );
+                allBreaks.push({
+                    index,
+                    at: request.at,
+                    kind: breakKind,
+                    expected,
+                    kept: request.cacheRead,
+                    rewritten,
+                    ...(rewriteUsd !== undefined && { rewriteUsd }),
+                    idleMs,
+                    ...(effectiveTtl !== undefined && { ttlMinutes: effectiveTtl }),
+                    ...(isModelSwitch && { fromModel: previous.model, toModel: request.model }),
+                    provider,
+                    ...(loopIndex !== undefined && { loopIndex }),
+                });
+            }
+        }
+        allPoints.push({
+            at: request.at,
+            read: request.cacheRead,
+            write: request.cacheWrite,
+            input: request.input,
+            output: request.output,
+            ...(request.model && { model: request.model }),
+            provider,
+            ...(breakKind && { breakKind }),
+            ...(loopIndex !== undefined && { loopIndex }),
+        });
+    }
+
+    const misses = allBreaks.filter((item) => item.kind !== 'compaction');
+    const sliceStart = Math.max(0, allPoints.length - MAX_TIMELINE_POINTS);
+    const points = sliceStart > 0 ? allPoints.slice(sliceStart) : allPoints;
+    const breaks = allBreaks
+        .filter((item) => item.index >= sliceStart)
+        .map((item) => ({ ...item, index: item.index - sliceStart }))
+        .slice(-MAX_BREAKS);
+
+    return {
+        points,
+        breaks,
+        readTokens,
+        writeTokens,
+        inputTokens,
+        misses: misses.length,
+        compactions,
+        missTokens: misses.reduce((sum, item) => sum + item.rewritten, 0),
+        missUsd: misses.reduce((sum, item) => sum + (item.rewriteUsd ?? 0), 0),
+        ...(ttlMinutes !== undefined && { ttlMinutes }),
+        isHistoryTruncated: sliceStart > 0 || allBreaks.length > breaks.length,
+        peakContextTokens,
+        gte180kCalls,
+        gte200kCalls,
+        contextBuckets: sessionUsageContextBucketIds.map((id) => buckets.get(id)!),
+    };
+}

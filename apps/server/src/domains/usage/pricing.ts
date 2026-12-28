@@ -303,21 +303,43 @@ export interface UsagePriceClass {
     serviceTier?: ServiceTier;
 }
 
-export function costOf(
+export interface CostComponents {
+    uncachedInputUsd: number;
+    cacheReadUsd: number;
+    cacheWriteUsd: number;
+    outputUsd: number;
+}
+
+/**
+ * Splits a priced request or bucket into uncached input, cache read, cache write, and output USD components using the
+ * same long-context tier and service-tier multiplier rules as {@link costOf}.
+ */
+export function costComponentsOf(
     tokens: UsageTokens,
     price: ModelPrice,
     { contextFloorK = 0, serviceTier }: UsagePriceClass = {},
-): number {
+): CostComponents {
     const [input, output, cacheRead, cacheWrite, cacheWrite1h] = ratesFor(price, contextFloorK);
     const write5m = Math.max(0, tokens.cacheWrite - tokens.cacheWrite1h);
-    return (
-        (tokens.input * input +
-            tokens.output * output +
-            tokens.cacheRead * (cacheRead ?? input) +
-            write5m * (cacheWrite ?? input) +
-            tokens.cacheWrite1h * (cacheWrite1h ?? cacheWrite ?? input)) *
-        serviceTierMultiplier(price, serviceTier)
-    );
+    const multiplier = serviceTierMultiplier(price, serviceTier);
+    return {
+        uncachedInputUsd: tokens.input * input * multiplier,
+        cacheReadUsd: tokens.cacheRead * (cacheRead ?? input) * multiplier,
+        cacheWriteUsd:
+            (write5m * (cacheWrite ?? input) +
+                tokens.cacheWrite1h * (cacheWrite1h ?? cacheWrite ?? input)) *
+            multiplier,
+        outputUsd: tokens.output * output * multiplier,
+    };
+}
+
+export function costOf(
+    tokens: UsageTokens,
+    price: ModelPrice,
+    priceClass: UsagePriceClass = {},
+): number {
+    const parts = costComponentsOf(tokens, price, priceClass);
+    return parts.uncachedInputUsd + parts.cacheReadUsd + parts.cacheWriteUsd + parts.outputUsd;
 }
 
 /**

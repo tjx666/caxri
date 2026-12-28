@@ -22,6 +22,10 @@ export interface VirtualTabPresentationOptions {
      */
     agentName?: string;
     /**
+     * Title of a Caxri Session a `sessionUsageTabPath` tab analyzes, once the Session is known.
+     */
+    sessionTitle?: string;
+    /**
      * Title of the Terminal an `agentStatusTabPath` or `agentContextTabPath` tab describes. Two such tabs for the same
      * Agent share a label, so the tooltip names the Terminal to tell them apart.
      */
@@ -274,6 +278,16 @@ export const virtualTabDescriptors: Record<VirtualEditorTabScheme, VirtualTabDes
     usage: {
         present: (_path, _options, t) => glyphPresentation(t('editor.tab.usage'), 'usage'),
         loading: { labelKey: 'editor.load.loadingUsage', variant: 'page' },
+        statusBar: 'hidden',
+    },
+    sessionUsage: {
+        present: (_path, options, t) => {
+            const label = options.sessionTitle
+                ? t('editor.tab.sessionUsageNamed', { title: options.sessionTitle })
+                : t('editor.tab.sessionUsage');
+            return glyphPresentation(label, 'usage');
+        },
+        loading: { labelKey: 'editor.load.loadingSessionUsage', variant: 'page' },
         statusBar: 'hidden',
     },
 };
