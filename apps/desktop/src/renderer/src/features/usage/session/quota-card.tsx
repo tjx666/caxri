@@ -55,7 +55,7 @@ function QuotaWindowRow({
 
     let weeklyChart = null;
     if (showWeeklyChart) {
-        const { days, isEstimated } = dailyWeeklyLimitSeries({
+        const days = dailyWeeklyLimitSeries({
             weeklyLimitActivity,
             provider,
             window,
@@ -66,10 +66,6 @@ function QuotaWindowRow({
         const dailyTargetLabel = formatWeeklyDailyTargetPercent(dailyTarget);
         const todayUsed = days.at(-1)?.usedPercent ?? 0;
         const todayLabel = formatWeeklyTodayPercent(todayUsed, dailyTarget);
-        const qualifiers = [
-            ...(todayUsed > 100 ? [t('statusBar.usage.dailyWeeklyLimitIncludesReset')] : []),
-            ...(isEstimated ? [t('statusBar.usage.dailyWeeklyLimitEstimated')] : []),
-        ];
         weeklyChart = (
             <div className="pt-1 text-[11px]">
                 <StatusBars
@@ -98,10 +94,10 @@ function QuotaWindowRow({
                             today: todayLabel,
                             daily: dailyTargetLabel,
                         });
-                        return qualifiers.length > 0
+                        return todayUsed > 100
                             ? t('statusBar.usage.dailyWeeklyLimitCaptionWithNotes', {
                                   caption: base,
-                                  notes: qualifiers.join(t('statusBar.usage.listSeparator')),
+                                  notes: t('statusBar.usage.dailyWeeklyLimitIncludesReset'),
                               })
                             : base;
                     }}
