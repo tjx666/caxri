@@ -117,7 +117,9 @@ test('a finished Codex turn shows its edited files with Undo and the pull reques
                             .caxriOpenedLinks ?? [],
                 ),
             )
-            .toContain('https://app.lobehub.com/acceptance/00000000-0000-4000-8000-000000000042');
+            .toContain(
+                'https://app.lobehub.com/acceptance/00000000-0000-4000-8000-000000000042?turn=1',
+            );
 
         await changes.getByRole('button', { name: 'Undo' }).click();
         await expect(changes.getByText('Undone')).toBeVisible();
