@@ -121,9 +121,9 @@ describe('agent usage chip label', () => {
         expect(label).toBe('1.2M');
     });
 
-    it('marks a cost that leaves some unpriced models out as a lower bound', () => {
+    it('shows the priced cost without a >= prefix when some models are unpriced', () => {
         const partial = readout({ models: ['gpt-5.5', 'mystery'], unpricedModels: ['mystery'] });
-        expect(agentUsageLabel(partial, NOW, DEFAULT_WINDOWS, translate)).toBe('1.2M · ≥$3.40');
+        expect(agentUsageLabel(partial, NOW, DEFAULT_WINDOWS, translate)).toBe('1.2M · $3.40');
     });
 
     describe('limit windows Setting', () => {

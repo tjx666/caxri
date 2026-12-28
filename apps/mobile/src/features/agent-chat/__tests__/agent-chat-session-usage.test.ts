@@ -86,14 +86,14 @@ describe('agentChatSessionUsageView', () => {
         ]);
     });
 
-    it('marks a partial cost as a lower bound and an unpriced one as unknown', () => {
+    it('shows a partial cost without a >= prefix while keeping the unpriced-model detail, and marks an all-unpriced one as unknown', () => {
         const partial = agentChatSessionUsageView(
             undefined,
             readout({ models: ['a', 'b'], unpricedModels: ['b'] }),
             NOW,
         ).conversation.find((row) => row.key === 'cost');
         expect(partial).toMatchObject({
-            value: '≥$3.40',
+            value: '$3.40',
             detail: 'A lower bound: no price for b.',
         });
         const unpriced = agentChatSessionUsageView(

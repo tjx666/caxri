@@ -170,7 +170,7 @@ describe('isPlanPaceDismissed', () => {
 });
 
 describe('agentUsageCostLabel', () => {
-    it('marks a cost that leaves some unpriced models out as a lower bound, and omits an all-unpriced one', () => {
+    it('shows the priced cost without a >= prefix when some models are unpriced, and omits an all-unpriced one', () => {
         const priced = { costUsd: 3.4, models: ['gpt-5.5'], unpricedModels: [] };
         expect(agentUsageCostLabel(priced)).toBe('$3.40');
         expect(
@@ -179,7 +179,7 @@ describe('agentUsageCostLabel', () => {
                 models: ['gpt-5.5', 'mystery'],
                 unpricedModels: ['mystery'],
             }),
-        ).toBe('≥$3.40');
+        ).toBe('$3.40');
         expect(agentUsageCostLabel({ ...priced, unpricedModels: ['gpt-5.5'] })).toBeUndefined();
     });
 });

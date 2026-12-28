@@ -50,15 +50,14 @@ export function isAgentChatWorkflowMemberQuiet(
 }
 
 /**
- * The run's spend as the sum of what each member's transcript billed, priced like the status bar. A member with an
- * unpriced model makes the total a lower bound (`≥$1.20`); no readout at all leaves it unknown.
+ * The run's spend as the sum of what each member's transcript billed, priced like the status bar. Once any member used
+ * a priced model the total is shown without a `≥` prefix; no priced member or no readout at all leaves it unknown.
  */
 export function agentChatWorkflowBilled(
     readouts: Iterable<AgentUsageReadout | null | undefined>,
 ): { totalTokens: number; cost: string | undefined } | undefined {
     let totalTokens = 0;
     let costUsd = 0;
-    let isPartial = false;
     let hasPriced = false;
     let hasAny = false;
     for (const readout of readouts) {
@@ -66,11 +65,10 @@ export function agentChatWorkflowBilled(
         hasAny = true;
         totalTokens += readout.tokens.total;
         costUsd += readout.costUsd;
-        if (readout.unpricedModels.length > 0) isPartial = true;
         if (readout.unpricedModels.length < readout.models.length) hasPriced = true;
     }
     if (!hasAny) return undefined;
-    const cost = hasPriced ? `${isPartial ? '≥' : ''}${formatUsd(costUsd)}` : undefined;
+    const cost = hasPriced ? formatUsd(costUsd) : undefined;
     return { totalTokens, cost };
 }
 
