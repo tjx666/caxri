@@ -152,5 +152,15 @@ describe('agentChatCommandChoice', () => {
             kind: 'complete',
             draft: '$todo-sweep ',
         });
+        const steerable = menu(
+            '/review-pr',
+            [{ name: 'review-pr', description: 'Review a PR', steerable: true }],
+            undefined,
+        )?.[0];
+        expect(steerable?.kind).toBe('skill');
+        expect(agentChatCommandChoice(steerable!)).toEqual({
+            kind: 'complete',
+            draft: '/review-pr ',
+        });
     });
 });

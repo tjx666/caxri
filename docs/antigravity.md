@@ -213,7 +213,10 @@ names an older release, which has no ACP server to answer it.
   `ready`. Each idle recycle logs `agent_chat.process_recycled` with `reason` (`empty_models`,
   `missing_compact`, or `stale_model`).
 - `/logout` is withheld from `available_commands_update` so a Chat command cannot wipe the shared
-  machine-wide login. `/goal` is marked as Antigravity's native goal command (`goal: true`) only
+  machine-wide login. Control commands (`compact`, `goal`, `usage`, `clear`, and `reset`) stay
+  turn-exclusive; every other entry is marked `steerable: true` so it appears under `Skills`, submits
+  through `agentChat.send`, and can steer a running turn. `/goal` is marked as Antigravity's native
+  goal command (`goal: true`) only
   when `agy acp` advertises a single unambiguous built-in `goal` command. Starting `/goal
 <objective>` tracks `snapshot.goal` (`pausable: false`) for that turn and clears it when the turn
   ends; `/goal clear` interrupts and clears it.

@@ -162,6 +162,33 @@ describe('ChatFollowUpQueue dispatch', () => {
         ]);
     });
 
+    it('dispatches a queued slash skill invocation on its own turn without merging file paths', async () => {
+        const { endTurn, hold, queue, queuedTexts, sent } = queueFixture();
+        hold();
+        queue.add(message('before'));
+        queue.add(message('/usr/bin/env check'));
+        queue.add(message('  /review-pr check the diff'));
+        queue.add(message('/plugin:skill'));
+        queue.add(message('after'));
+        await endTurn();
+        expect(sent).toEqual([
+            { kind: 'message', text: 'before\n\n/usr/bin/env check', imageCount: 0 },
+        ]);
+        expect(queuedTexts()).toEqual(['  /review-pr check the diff', '/plugin:skill', 'after']);
+
+        hold();
+        await endTurn();
+        hold();
+        await endTurn();
+        hold();
+        await endTurn();
+        expect(sent.slice(1)).toEqual([
+            { kind: 'message', text: '  /review-pr check the diff', imageCount: 0 },
+            { kind: 'message', text: '/plugin:skill', imageCount: 0 },
+            { kind: 'message', text: 'after', imageCount: 0 },
+        ]);
+    });
+
     it('stops joining where one message could not carry the next', async () => {
         const { endTurn, hold, queue, queuedTexts, sent } = queueFixture();
         hold();

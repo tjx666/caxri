@@ -79,6 +79,7 @@ export function clipAgentChatCommandsForMobile(commands: AgentChatCommands): Age
                 MOBILE_AGENT_CHAT_COMMAND_ARGUMENT_HINT_MAX_LENGTH,
             ),
         }),
+        ...(command.steerable && { steerable: true as const }),
     }));
 }
 

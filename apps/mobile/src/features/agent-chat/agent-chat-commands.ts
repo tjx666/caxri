@@ -19,10 +19,10 @@ export const MOBILE_AGENT_CHAT_COMMAND_ROWS = 6;
 /**
  * The menu rows for a draft, as on Desktop: Caxri's own commands (`builtIn`, see `mobileAgentChatBuiltInActions`), the
  * provider's commands, then the skills discovered for the Agent's Terminal, ranked by name and description
- * (`agentChatDraftMatches`) and led by the group the typed sigil names. A skill the provider already lists as a command
- * keeps its runnable command row. `undefined` when no menu should show: the draft is not a bare invocation, or there is
- * no command or skill to offer. An empty list keeps the menu open on Desktop's `No matching command or skill`, so a
- * typo reads as a miss instead of the menu silently vanishing.
+ * (`agentChatDraftMatches`) and led by the group the typed sigil names. A skill the provider already lists keeps its
+ * provider-reported row (under Skills when marked steerable, Commands otherwise). `undefined` when no menu should show:
+ * the draft is not a bare invocation, or there is no command or skill to offer. An empty list keeps the menu open on
+ * Desktop's `No matching command or skill`, so a typo reads as a miss instead of the menu silently vanishing.
  */
 export function agentChatMenuMatches(
     draft: string,

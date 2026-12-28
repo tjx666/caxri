@@ -129,8 +129,9 @@ export const FAKE_CLAUDE_COMMANDS = [
         name: 'compact',
         description: 'Clear conversation history but keep a summary in context',
         argumentHint: '<optional custom summarization instructions>',
+        builtin: true,
     },
-    { name: 'review', description: 'Review a pull request', argumentHint: '' },
+    { name: 'review', description: 'Review a pull request', argumentHint: '', builtin: true },
     {
         name: 'goal',
         description: 'Set a goal and keep working until the condition is met',
