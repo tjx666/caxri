@@ -35,15 +35,20 @@ function usageLimitWaitStagger(random: number): number {
  */
 export function planUsageLimitWait(input: {
     attempt: number;
+    guardWindow?: 'session' | 'weekly';
     isUsageGuarded: boolean;
     now: number;
     random?: () => number;
     resetsAt: number | undefined;
     source: 'usageGuard' | 'usageLimit';
 }): AgentChatAutoContinue {
-    const skip = (reason: AgentChatAutoContinueSkipReason): AgentChatAutoContinue => ({
+    const skip = (
+        reason: AgentChatAutoContinueSkipReason,
+        guardWindow?: 'session' | 'weekly',
+    ): AgentChatAutoContinue => ({
         status: 'skipped',
         reason,
+        ...(guardWindow && { guardWindow }),
     });
     if (input.attempt > AGENT_CHAT_AUTO_CONTINUE_MAX_ATTEMPTS) return skip('attemptsUsed');
     // A reset already past, or none at all, is not a time to continue at: the provider's figure is wrong or stale.
@@ -51,7 +56,8 @@ export function planUsageLimitWait(input: {
     if (input.resetsAt - input.now > AGENT_CHAT_AUTO_CONTINUE_HORIZON_MS)
         return skip('resetTooFar');
     // A used-up 5-hour window resets without lifting the guard; a guard-stopped turn waits for the guard itself.
-    if (input.source === 'usageLimit' && input.isUsageGuarded) return skip('usageGuard');
+    if (input.source === 'usageLimit' && input.isUsageGuarded)
+        return skip('usageGuard', input.guardWindow);
     return {
         status: 'waiting',
         at: input.resetsAt + usageLimitWaitStagger(input.random?.() ?? Math.random()),

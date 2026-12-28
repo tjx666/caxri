@@ -17,7 +17,12 @@ import { BROWSER_AUTH_HUD_CHANNELS } from '../../shared/browser-auth-hud';
 import { createAuxiliaryWindow } from '../auxiliary-window/auxiliary-window';
 import { mainLocale } from '../locale';
 import { resolveRendererEntryUrl } from '../renderer-entry';
-import { computeBrowserAuthHudBounds, isCursorNearHudCards, selectVisibleHudCards } from './layout';
+import {
+    computeBrowserAuthHudBounds,
+    isCursorNearHudCards,
+    maxVisibleHudCardsForWorkArea,
+    selectVisibleHudCards,
+} from './layout';
 
 const IDLE_DESTROY_DELAY_MS = 5_000;
 const FOCUS_BLUR_DEBOUNCE_MS = 50;
@@ -71,6 +76,32 @@ export function createBrowserAuthHudController(
     let blurTimer: ReturnType<typeof setTimeout> | undefined;
     let cursorTimer: ReturnType<typeof setInterval> | undefined;
     let isIpcInstalled = false;
+    let isScreenSubscribed = false;
+
+    const currentDisplay = () =>
+        isShown && lastBounds
+            ? screen.getDisplayMatching(lastBounds)
+            : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+
+    const displayChangeHandler: { current: (() => void) | undefined } = { current: undefined };
+
+    const handleDisplayChange = (): void => {
+        displayChangeHandler.current?.();
+    };
+
+    const subscribeScreen = (): void => {
+        if (isScreenSubscribed) return;
+        isScreenSubscribed = true;
+        screen.on('display-metrics-changed', handleDisplayChange);
+        screen.on('display-removed', handleDisplayChange);
+    };
+
+    const unsubscribeScreen = (): void => {
+        if (!isScreenSubscribed) return;
+        isScreenSubscribed = false;
+        screen.removeListener('display-metrics-changed', handleDisplayChange);
+        screen.removeListener('display-removed', handleDisplayChange);
+    };
 
     const assertTrustedSender = (sender: unknown): void => {
         if (!window || window.isDestroyed() || sender !== window.webContents)
@@ -192,10 +223,7 @@ export function createBrowserAuthHudController(
     const applyBoundsAndShow = (target: BrowserWindow, cardCount: number): void => {
         if (target.isDestroyed()) return;
         const cursor = screen.getCursorScreenPoint();
-        const display =
-            isShown && lastBounds
-                ? screen.getDisplayMatching(lastBounds)
-                : screen.getDisplayNearestPoint(cursor);
+        const display = currentDisplay();
         const bounds = computeBrowserAuthHudBounds(display.workArea, cardCount);
         lastBounds = bounds;
         lastCardCount = cardCount;
@@ -295,12 +323,14 @@ export function createBrowserAuthHudController(
         created.on('closed', () => {
             if (window !== created) return;
             stopCursorTimer();
+            unsubscribeScreen();
             window = undefined;
             isWindowReady = false;
             isShown = false;
             lastBounds = undefined;
             lastCardCount = 0;
         });
+        subscribeScreen();
         window = created;
         return created;
     };
@@ -312,6 +342,7 @@ export function createBrowserAuthHudController(
             if (!window || currentState.cards.length > 0 || window.isDestroyed()) return;
             const target = window;
             stopCursorTimer();
+            unsubscribeScreen();
             window = undefined;
             isWindowReady = false;
             isShown = false;
@@ -321,13 +352,14 @@ export function createBrowserAuthHudController(
         }, IDLE_DESTROY_DELAY_MS);
     };
 
-    const sync = (): void => {
+    const sync = (isDisplayChange = false): void => {
         if (isDisposed) return;
         clearExpiryTimer();
         const selection = selectVisibleHudCards(lastSignals, {
             now: Date.now(),
             isAppFocused,
             isSessionShown: options.isSessionShown,
+            maxVisibleCards: maxVisibleHudCardsForWorkArea(currentDisplay().workArea),
         });
         const isEmpty = selection.cards.length === 0;
         const nextCursorNear = isEmpty ? false : (currentState.isCursorNear ?? false);
@@ -353,7 +385,7 @@ export function createBrowserAuthHudController(
         clearDestroyTimer();
         const target = ensureWindow();
         if (isWindowReady) {
-            if (!isShown || lastCardCount !== currentState.cards.length) {
+            if (isDisplayChange || !isShown || lastCardCount !== currentState.cards.length) {
                 if (isChanged)
                     target.webContents.send(BROWSER_AUTH_HUD_CHANNELS.stateChanged, currentState);
                 applyBoundsAndShow(target, currentState.cards.length);
@@ -367,6 +399,11 @@ export function createBrowserAuthHudController(
                 sync();
             }, selection.nextExpiryMs + 25);
         }
+    };
+
+    displayChangeHandler.current = (): void => {
+        if (isDisposed || !window || window.isDestroyed()) return;
+        sync(true);
     };
 
     const handleWindowFocus = (): void => {
@@ -428,6 +465,7 @@ export function createBrowserAuthHudController(
             clearDestroyTimer();
             clearBlurTimer();
             stopCursorTimer();
+            unsubscribeScreen();
             app.removeListener('browser-window-focus', handleWindowFocus);
             app.removeListener('browser-window-blur', handleWindowBlur);
             nativeTheme.removeListener('updated', handleSystemThemeUpdated);

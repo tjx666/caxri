@@ -1,19 +1,14 @@
 /* eslint-disable no-use-before-define, @typescript-eslint/no-use-before-define -- React Native styles stay after the component they describe. */
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { Gauge, Info, Square } from 'lucide-react-native';
 
 import { Button } from '../../components/button';
 import { Card, CARD_BORDER_WIDTH } from '../../components/card';
+import { Chip } from '../../components/chip';
 import { Meter } from '../../components/meter';
 import { useTranslation } from '../../i18n';
-import {
-    chipHitSlop,
-    mobileRadius,
-    mobileSpace,
-    mobileType,
-    PRESSED_OPACITY,
-} from '../../theme/scale';
+import { mobileRadius, mobileSpace, mobileType } from '../../theme/scale';
 import type { MobileTheme } from '../../theme/tokens';
 import type { RttStats } from './chart-geometry';
 import { formatBytes, formatLatency, formatMbps, formatRate } from './chart-geometry';
@@ -45,30 +40,18 @@ export const LatencyCard = ({
                 <Text style={[styles.cardTitle, { color: theme.text }]}>
                     {t('connectionStatus.latency.title')}
                 </Text>
-                <Pressable
-                    accessibilityRole="button"
+                <Chip
                     disabled={!isConnected || isProbing}
-                    hitSlop={chipHitSlop}
+                    label={t(
+                        isProbing
+                            ? 'connectionStatus.latency.probing'
+                            : 'connectionStatus.latency.probe',
+                    )}
                     onPress={onProbe}
-                    style={({ pressed }) => [
-                        styles.chipButton,
-                        {
-                            backgroundColor: theme.elevated,
-                            borderColor: theme.border,
-                            opacity:
-                                !isConnected || isProbing ? 0.45 : pressed ? PRESSED_OPACITY : 1,
-                        },
-                    ]}
                     testID="connection-probe-button"
-                >
-                    <Text style={[styles.chipButtonText, { color: theme.primary }]}>
-                        {t(
-                            isProbing
-                                ? 'connectionStatus.latency.probing'
-                                : 'connectionStatus.latency.probe',
-                        )}
-                    </Text>
-                </Pressable>
+                    theme={theme}
+                    tint={theme.primary}
+                />
             </View>
 
             <View style={styles.statRow}>
@@ -238,7 +221,7 @@ export const SpeedCard = ({
                     />
                 )}
 
-                {speedTest.phase === 'cancelled' ? (
+                {isConnected && speedTest.phase === 'cancelled' ? (
                     <Text style={[styles.hintText, { color: theme.muted }]}>
                         {t('connectionStatus.speed.phase.cancelled')}
                     </Text>
@@ -246,7 +229,9 @@ export const SpeedCard = ({
                 {speedTest.phase === 'error' ? (
                     <Text style={[styles.hintText, { color: theme.danger }]}>
                         {t('connectionStatus.speed.phase.error', {
-                            error: speedTest.error ?? 'Unknown error',
+                            error: t(
+                                `connectionStatus.speed.error.${speedTest.errorCode ?? 'failed'}`,
+                            ),
                         })}
                     </Text>
                 ) : null}
@@ -359,13 +344,6 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
     },
     cardTitle: { ...mobileType.bodyStrong },
-    chipButton: {
-        borderRadius: mobileRadius.pill,
-        borderWidth: CARD_BORDER_WIDTH,
-        paddingHorizontal: mobileSpace.md,
-        paddingVertical: 6,
-    },
-    chipButtonText: { ...mobileType.caption, fontWeight: '600' },
     divider: { height: CARD_BORDER_WIDTH, width: '100%' },
     hintText: { ...mobileType.caption, fontVariant: ['tabular-nums'] },
     liveRateBox: { flex: 1, gap: 2 },

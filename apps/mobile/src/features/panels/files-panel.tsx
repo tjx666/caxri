@@ -32,6 +32,8 @@ import { panelsStyles as styles } from './panels-styles';
 import { PendingPanelState } from './pending-panel-state';
 import { useFilesList } from './use-panels';
 
+const EMPTY_LIST_CONTENT = { flexGrow: 1 } as const;
+
 const isDirectory = (entry: FileEntry): boolean =>
     entry.kind === 'directory' || (entry.kind === 'symlink' && entry.linkKind === 'directory');
 
@@ -221,6 +223,9 @@ export const FilesPanel = ({
                 />
             )}
             <FlatList
+                contentContainerStyle={
+                    (listing.data?.entries.length ?? 0) === 0 ? EMPTY_LIST_CONTENT : undefined
+                }
                 data={listing.data?.entries ?? []}
                 keyExtractor={(entry) => entry.path}
                 ListEmptyComponent={

@@ -555,4 +555,40 @@ describe('AntigravityTasks background shells', () => {
         expect(harness.snapshot.tasks).toHaveLength(1);
         expect(harness.snapshot.tasks?.[0]?.id).toBe(`${rootId}/task-32`);
     });
+
+    it('records a structured non-zero exitCode when a background shell fails', async () => {
+        const harness = await createShellHarness();
+        harnesses.push(harness);
+        const rootId = 'root-shell-fail';
+        harness.tasks.start(rootId, false);
+        await writeTranscriptLines(harness.brainDirectory, rootId, [
+            {
+                step_index: 1,
+                type: 'PLANNER_RESPONSE',
+                tool_calls: [{ name: 'run_command', args: { CommandLine: '"false"' } }],
+            },
+            {
+                step_index: 2,
+                type: 'GENERIC',
+                status: 'RUNNING',
+                content: [
+                    `Tool is running as a background task with task id: ${rootId}/task-2`,
+                    'Task Description: false',
+                    `Task logs are available at: file:///Users/me/.gemini/antigravity-cli/brain/${rootId}/.system_generated/tasks/task-2.log`,
+                ].join('\n'),
+            },
+            {
+                step_index: 3,
+                type: 'SYSTEM_MESSAGE',
+                content: `[Message] sender=${rootId}/task-2 content=Task id "${rootId}/task-2" finished with result:\nCommand exited with code 2.`,
+            },
+        ]);
+        await harness.tasks.pollNow();
+        expect(harness.snapshot.tasks?.[0]).toMatchObject({
+            id: `${rootId}/task-2`,
+            status: 'failed',
+            exitCode: 2,
+        });
+        expect(harness.snapshot.tasks?.[0]?.summary).toBeUndefined();
+    });
 });

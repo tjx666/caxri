@@ -9,7 +9,7 @@ import { computeRttStats } from './chart-geometry';
 import { buildStabilitySegments, diagnoseConnection } from './diagnosis';
 import { probeRelayHealth } from './relay-health-probe';
 import type { SpeedTestProgress } from './speed-test';
-import { runConnectionSpeedTest } from './speed-test';
+import { classifySpeedTestError, runConnectionSpeedTest } from './speed-test';
 
 const LIVE_POLL_INTERVAL_MS = 3_000;
 const TRAFFIC_WINDOW_SECONDS = 60;
@@ -93,9 +93,11 @@ const useSpeedTestController = (
 ) => {
     const [speedTest, setSpeedTest] = useState<SpeedTestProgress>(initialSpeedTestProgress);
     const speedAbort = useRef<AbortController | null>(null);
+    const abortedByDisconnect = useRef(false);
 
     useEffect(() => {
         if (isConnected || !speedAbort.current) return;
+        abortedByDisconnect.current = true;
         speedAbort.current.abort();
         speedAbort.current = null;
     }, [isConnected]);
@@ -111,6 +113,7 @@ const useSpeedTestController = (
     const startSpeedTest = useCallback(() => {
         if (!isConnected || speedAbort.current) return;
         const controller = new AbortController();
+        abortedByDisconnect.current = false;
         speedAbort.current = controller;
         setSpeedTest({ ...initialSpeedTestProgress, phase: 'ping' });
         void runConnectionSpeedTest({
@@ -122,12 +125,20 @@ const useSpeedTestController = (
         })
             .catch((error: unknown) => {
                 if (speedAbort.current !== null && speedAbort.current !== controller) return;
-                if (controller.signal.aborted) {
-                    setSpeedTest((current) => ({ ...current, phase: 'cancelled' }));
+                const errorCode = classifySpeedTestError(error, controller.signal);
+                if (errorCode === 'cancelled' && abortedByDisconnect.current) {
+                    setSpeedTest((current) => ({
+                        ...current,
+                        phase: 'idle',
+                        errorCode: undefined,
+                    }));
                     return;
                 }
-                const message = error instanceof Error ? error.message : 'Speed test failed';
-                setSpeedTest((current) => ({ ...current, phase: 'error', error: message }));
+                if (errorCode === 'cancelled') {
+                    setSpeedTest((current) => ({ ...current, phase: 'cancelled', errorCode }));
+                    return;
+                }
+                setSpeedTest((current) => ({ ...current, phase: 'error', errorCode }));
             })
             .finally(() => {
                 if (speedAbort.current === controller) speedAbort.current = null;
@@ -135,12 +146,19 @@ const useSpeedTestController = (
     }, [isConnected, request]);
 
     const stopSpeedTest = useCallback(() => {
+        abortedByDisconnect.current = false;
         speedAbort.current?.abort();
     }, []);
 
+    const visibleSpeedTest =
+        !isConnected &&
+        (speedTest.phase === 'cancelled' || runningSpeedTestPhases.has(speedTest.phase))
+            ? { ...speedTest, phase: 'idle' as const, errorCode: undefined }
+            : speedTest;
+
     return {
-        isRunningSpeedTest: runningSpeedTestPhases.has(speedTest.phase),
-        speedTest,
+        isRunningSpeedTest: runningSpeedTestPhases.has(visibleSpeedTest.phase),
+        speedTest: visibleSpeedTest,
         startSpeedTest,
         stopSpeedTest,
     };
@@ -178,8 +196,25 @@ export const useConnectionStatus = () => {
     const isActive = isFocused && isForeground;
     const [nowTick, setNowTick] = useState(() => Date.now());
     const [isProbing, setIsProbing] = useState(false);
+    const [isReconnecting, setIsReconnecting] = useState(false);
+    const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const networkKey = useNetworkTypeKey();
     const isConnected = status === 'connected';
+    useEffect(
+        () => () => {
+            if (reconnectTimer.current !== null) clearTimeout(reconnectTimer.current);
+        },
+        [],
+    );
+    const handleReconnect = useCallback(() => {
+        setIsReconnecting(true);
+        if (reconnectTimer.current !== null) clearTimeout(reconnectTimer.current);
+        reconnectTimer.current = setTimeout(() => {
+            reconnectTimer.current = null;
+            setIsReconnecting(false);
+        }, 1_200);
+        retryConnection();
+    }, [retryConnection]);
     const { isRunningSpeedTest, speedTest, startSpeedTest, stopSpeedTest } = useSpeedTestController(
         isConnected,
         request,
@@ -330,8 +365,12 @@ export const useConnectionStatus = () => {
         downSeries,
         endpoint: resolveEndpointLabel(snapshot.activeEndpoint, relayUrl),
         events: snapshot.events,
+        handleReconnect,
         isConnected,
+        isDiagnosticsError: diagnosticsQuery.isError,
+        isHealthError: healthQuery.isError,
         isProbing,
+        isReconnecting,
         networkKey,
         phoneRelayRttMs: relayHealth?.kind === 'ok' ? relayHealth.rttMs : null,
         reconnectCount: snapshot.reconnectCount,

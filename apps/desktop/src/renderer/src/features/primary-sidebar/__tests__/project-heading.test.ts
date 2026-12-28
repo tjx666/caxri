@@ -96,6 +96,15 @@ describe('describePinnedHeading', () => {
             'Pinned, 2 Sessions',
         );
     });
+
+    it('announces when the collapsed heading holds the open Session', () => {
+        expect(describePinnedHeading(2, { attention: 1, running: 0 }, translate, true)).toBe(
+            'Pinned, 2 Sessions, contains the open Session, 1 needs attention',
+        );
+        expect(describePinnedHeading(1, undefined, translate, true)).toBe(
+            'Pinned, 1 Session, contains the open Session',
+        );
+    });
 });
 
 describe('summarizeGroupHeadingStatuses', () => {
@@ -158,6 +167,23 @@ describe('summarizeGroupHeadingStatuses', () => {
         ).toEqual({
             attention: 2,
             running: 1,
+        });
+    });
+
+    it('counts nested Sessions with a pending approval request in collapsed heading attention', () => {
+        const pinnedHost = sessionRecord('pinned-host', { agentActivityState: 'idle' });
+        const nestedApproval = sessionRecord('nested-approval', { agentActivityState: 'idle' });
+        expect(
+            summarizeGroupHeadingStatuses(
+                [pinnedHost, nestedApproval],
+                [pinnedHost],
+                [],
+                translate,
+                new Set(['nested-approval']),
+            ),
+        ).toEqual({
+            attention: 1,
+            running: 0,
         });
     });
 });

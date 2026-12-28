@@ -1,5 +1,6 @@
 import { rankPathMatches } from '@caxri/utils';
 
+import type { Translate } from '../../../i18n';
 import type { SuggestionOption } from '../../../lib/suggestion-options';
 import type { SessionReferenceCandidate } from '../../session/session-reference';
 import { agentChatSessionSuggestion } from './agent-chat-suggestions';
@@ -102,10 +103,13 @@ export function agentChatMentionRows(
 /**
  * How a row of the merged `@` list is drawn.
  */
-export function agentChatMentionRowSuggestion(row: AgentChatMentionRow): SuggestionOption {
+export function agentChatMentionRowSuggestion(
+    row: AgentChatMentionRow,
+    t?: Translate,
+): SuggestionOption {
     return row.kind === 'file'
         ? agentChatFileSuggestion(row.path)
-        : agentChatSessionSuggestion(row.candidate);
+        : agentChatSessionSuggestion(row.candidate, t);
 }
 
 /**

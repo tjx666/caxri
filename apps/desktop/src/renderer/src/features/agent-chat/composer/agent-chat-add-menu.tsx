@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 
 import { ShortcutBadge } from '../../../components/shortcut-badge';
-import { Button } from '../../../components/ui/button';
+import { Button, FOCUS_RING_CLASS_NAME } from '../../../components/ui/button';
 import {
     Menu,
     MenuCheckboxItem,
@@ -26,6 +26,7 @@ import { Tooltip } from '../../../components/ui/tooltip';
 import { useTranslation } from '../../../i18n';
 import { AgentIdentityIcon } from '../../../icons/agents/agent-identity-icon';
 import { useCommandShortcut } from '../../../lib/keybindings';
+import { cn } from '../../../lib/utilities';
 import type { SessionReferenceCandidate } from '../../session/session-reference';
 import { sessionTitleForDisplay } from '../../session/session-title';
 import { agentChatAttachLabel } from '../transcript/agent-chat-presentation';
@@ -126,7 +127,10 @@ export function AgentChatAddMenu({
                 <Tooltip content={t('agentChat.add.tooltip')}>
                     <MenuTrigger
                         aria-label={t('agentChat.add.tooltip')}
-                        className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted transition-colors hover:bg-elevated hover:text-foreground focus-visible:outline focus-visible:outline-accent data-popup-open:bg-elevated data-popup-open:text-foreground"
+                        className={cn(
+                            'flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted transition-colors hover:bg-elevated hover:text-foreground data-popup-open:bg-elevated data-popup-open:text-foreground',
+                            FOCUS_RING_CLASS_NAME,
+                        )}
                     >
                         {isBusy ? <Spinner className="size-3.5" /> : <Plus className="size-4" />}
                     </MenuTrigger>
@@ -223,7 +227,7 @@ export function AgentChatAddMenu({
                                         {sessionTitleForDisplay(candidate.title, t)}
                                     </span>
                                     {candidate.projectTitle && (
-                                        <span className="shrink-0 text-muted">
+                                        <span className="max-w-[40%] shrink-0 truncate text-[11px] text-muted">
                                             {candidate.projectTitle}
                                         </span>
                                     )}

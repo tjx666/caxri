@@ -234,10 +234,10 @@ describe('agentChatSendTooltip', () => {
             'Chat stopped. Retry above',
         );
         expect(agentChatSendTooltip(action, { ...ready, block: 'usageGuard' }, translate)).toBe(
-            'Weekly limit nearly reached. Hand off below',
+            'Weekly limit nearly reached. Use the usage notice to hand off',
         );
         expect(agentChatSendTooltip(action, { ...ready, block: 'sessionGuard' }, translate)).toBe(
-            '5-hour limit nearly reached. Continue below',
+            '5-hour limit nearly reached. Use the usage notice to continue',
         );
         expect(
             agentChatSendTooltip(

@@ -19,6 +19,13 @@ describe('agentChatUsageLimitHeadline', () => {
         expect(agentChatUsageLimitHeadline({ window: 'weekly' }, 'Codex', translate)).toBe(
             'Codex used up its weekly limit',
         );
+        expect(
+            agentChatUsageLimitHeadline(
+                { window: 'session', group: 'Gemini' },
+                'Antigravity',
+                translate,
+            ),
+        ).toBe('Gemini models used up their 5-hour limit');
         expect(agentChatUsageLimitHeadline({ window: 'unknown' }, 'Codex', translate)).toBe(
             'Codex used up its usage limit',
         );
@@ -61,7 +68,7 @@ describe('agentChatUsageGuardDetailKey', () => {
 describe('agentChatUsageLimitReset', () => {
     it('reads the time to the reset, and nothing without one', () => {
         expect(agentChatUsageLimitReset({ resetsAt: NOW + 3 * HOUR }, NOW, translate)).toBe(
-            'Resets in 3h 0m',
+            'Resets\u{A0}in\u{A0}3h\u{A0}0m',
         );
         expect(agentChatUsageLimitReset({}, NOW, translate)).toBeUndefined();
         expect(agentChatUsageLimitReset({ resetsAt: NOW }, NOW, translate)).toBeUndefined();
@@ -109,5 +116,14 @@ describe('agentChatAutoContinueLabel', () => {
         expect(agentChatAutoContinueLabel(skipped, NOW, 'en', translate, 'session')).toBe(
             "Won't continue automatically while 5-hour usage is at the guard",
         );
+        expect(
+            agentChatAutoContinueLabel(
+                { status: 'skipped', reason: 'usageGuard', guardWindow: 'session' },
+                NOW,
+                'en',
+                translate,
+                'weekly',
+            ),
+        ).toBe("Won't continue automatically while 5-hour usage is at the guard");
     });
 });

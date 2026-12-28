@@ -271,3 +271,16 @@ export function agentChatBackgroundRows(
     const live = current.filter((item) => !item.requiresUser);
     return [...attention, ...(isEarlierShown ? earlier : []), ...live];
 }
+
+/**
+ * Picks the one item the collapsed Background work header names so folding never hides what needs attention or runs:
+ * the first item requiring the user, or otherwise the newest running item (ignoring settled unreported rows).
+ */
+export function agentChatBackgroundSummaryItem(
+    current: readonly AgentChatBackgroundItem[],
+): AgentChatBackgroundItem | undefined {
+    return (
+        current.find((item) => item.requiresUser) ??
+        current.findLast((item) => !item.requiresUser && !item.isSettled)
+    );
+}

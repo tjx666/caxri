@@ -86,7 +86,15 @@ export const agentChatAutoContinueSchema = z.discriminatedUnion('status', [
     z.strictObject({ status: z.literal('waiting'), at: z.number().int().positive() }),
     z.strictObject({ status: z.literal('continued'), at: z.number().int().positive() }),
     z.strictObject({ status: z.literal('missed') }),
-    z.strictObject({ status: z.literal('skipped'), reason: agentChatAutoContinueSkipReasonSchema }),
+    z.strictObject({
+        status: z.literal('skipped'),
+        reason: agentChatAutoContinueSkipReasonSchema,
+        /**
+         * The usage guard window active when the wait was skipped for `usageGuard`, so later guard changes never reword
+         * the skip line.
+         */
+        guardWindow: z.enum(['session', 'weekly']).optional(),
+    }),
 ]);
 export type AgentChatAutoContinue = z.infer<typeof agentChatAutoContinueSchema>;
 
@@ -97,6 +105,10 @@ export type AgentChatAutoContinue = z.infer<typeof agentChatAutoContinueSchema>;
  */
 export const agentChatUsageLimitSchema = z.strictObject({
     window: agentUsageLimitWindowSchema,
+    /**
+     * The model group whose quota ran out when reported (for example Antigravity's `Gemini` or `Claude & GPT`).
+     */
+    group: z.string().min(1).max(80).optional(),
     /**
      * When the provider says the window resets, in epoch milliseconds.
      */
@@ -128,6 +140,17 @@ export const agentChatUsageLimitSchema = z.strictObject({
     superseded: z.literal(true).optional(),
 });
 export type AgentChatUsageLimit = z.infer<typeof agentChatUsageLimitSchema>;
+
+/**
+ * In-flight background model switch driven by `agentChat.continueWithModel`, synced across Desktop and Mobile.
+ */
+export const agentChatModelSwitchStateSchema = z.strictObject({
+    targetModel: z.string().min(1).max(200),
+    targetModelLabel: z.string().min(1).max(200).optional(),
+    phase: z.enum(['compacting', 'switching']),
+    startedAt: z.number().int().nonnegative(),
+});
+export type AgentChatModelSwitchState = z.infer<typeof agentChatModelSwitchStateSchema>;
 
 /**
  * State of the account-wide hand-off budget kept back by the usage guard: `available` until one Chat generates a

@@ -68,7 +68,7 @@ export interface UsePointerDragResizeOptions {
 }
 
 export interface PointerDragResizeHandlers {
-    onPointerDown: (event: PointerEvent<HTMLElement>) => void;
+    onPointerDown: (event: PointerEvent<HTMLElement>) => boolean;
     onPointerMove: (event: PointerEvent<HTMLElement>) => void;
     onPointerUp: (event: PointerEvent<HTMLElement>) => void;
     onPointerCancel: (event: PointerEvent<HTMLElement>) => void;
@@ -106,6 +106,7 @@ export function usePointerDragResize(
 
     return {
         onPointerDown: (event) => {
+            if (event.button !== 0 || drag.current !== null) return false;
             // Prevent Chromium from starting text selection or a native drag on a nearby draggable row (which would
             // fire `pointercancel` with `(0, 0)` coordinates right after `pointerdown`).
             event.preventDefault();
@@ -118,6 +119,7 @@ export function usePointerDragResize(
                 startValue: options.value,
                 lastValue: startValue,
             };
+            return true;
         },
         onPointerMove: (event) => {
             const start = drag.current;

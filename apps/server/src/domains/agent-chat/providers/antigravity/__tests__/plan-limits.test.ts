@@ -82,10 +82,12 @@ describe('antigravityUsageLimit', () => {
     it("names the used-up window of the conversation model's group", () => {
         expect(antigravityUsageLimit(limit, 'gemini-3.8-flash')).toEqual({
             window: 'session',
+            group: 'Gemini',
             resetsAt: now + 10,
         });
         expect(antigravityUsageLimit(limit, 'claude-sonnet-4-6')).toEqual({
             window: 'weekly',
+            group: 'Claude & GPT',
             resetsAt: now + 99,
         });
     });
@@ -93,6 +95,7 @@ describe('antigravityUsageLimit', () => {
     it('falls back to any used-up window, and to unknown without one', () => {
         expect(antigravityUsageLimit(limit, 'other-model')).toEqual({
             window: 'weekly',
+            group: 'Claude & GPT',
             resetsAt: now + 99,
         });
         expect(antigravityUsageLimit(undefined, 'gemini-3.8-flash')).toEqual({

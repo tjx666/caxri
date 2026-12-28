@@ -122,8 +122,8 @@ describe('agentChatQueueHeader', () => {
         ).toEqual({
             tone: 'paused',
             text: 'Queue paused · weekly limit nearly reached',
-            resumeLabel: 'Resume',
         });
+        expect(agentChatNextQueuedId([{ id: 'q1', text: 'hi' }], false, true)).toBeUndefined();
         expect(
             agentChatQueueHeader(
                 {

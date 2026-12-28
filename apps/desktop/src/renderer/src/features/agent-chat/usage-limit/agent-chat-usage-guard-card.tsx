@@ -1,6 +1,11 @@
 import { useId, useState } from 'react';
 
-import type { AgentChatHandoff, AgentChatUsageGuard } from '@caxri/protocol';
+import type {
+    AgentChatActivity,
+    AgentChatHandoff,
+    AgentChatModelSwitchState,
+    AgentChatUsageGuard,
+} from '@caxri/protocol';
 import { agentChatUsageGuardOffer, agentProviderCatalog } from '@caxri/protocol';
 import { ChevronRight, FileText, Gauge } from 'lucide-react';
 
@@ -9,7 +14,7 @@ import { useClockTick } from '@/hooks/use-clock-tick';
 import { writeToClipboardWithFeedback } from '../../../components/copy-feedback';
 import { DisclosureMotion } from '../../../components/disclosure-motion';
 import { CopyIconButton } from '../../../components/markdown/copy-icon-button';
-import { Button } from '../../../components/ui/button';
+import { Button, FOCUS_RING_CLASS_NAME } from '../../../components/ui/button';
 import { Spinner } from '../../../components/ui/spinner';
 import { Tooltip } from '../../../components/ui/tooltip';
 import { useTranslation } from '../../../i18n';
@@ -121,10 +126,14 @@ function switchModelVia(
  * hand-off.
  */
 export function AgentChatUsageGuardCard({
+    activityKind,
     guard,
+    modelSwitch,
     terminalId,
 }: {
+    activityKind?: AgentChatActivity['kind'];
     guard: AgentChatUsageGuard;
+    modelSwitch?: AgentChatModelSwitchState;
     terminalId: string;
 }) {
     const { t } = useTranslation();
@@ -146,8 +155,9 @@ export function AgentChatUsageGuardCard({
         setClaiming(true);
         void generateAgentChatHandoff(terminalId).finally(() => setClaiming(false));
     };
+    const isModelSwitching = modelSwitch !== undefined;
     const continueAnyway = (): void => {
-        if (isBypassing) return;
+        if (isBypassing || isModelSwitching) return;
         setBypassing(true);
         void bypassAgentChatUsageGuard(terminalId).finally(() => setBypassing(false));
     };
@@ -165,7 +175,10 @@ export function AgentChatUsageGuardCard({
             <button
                 aria-controls={bodyId}
                 aria-expanded={!isCollapsed}
-                className="flex min-w-0 cursor-pointer items-start gap-2 rounded border-0 bg-transparent p-0 text-left focus-visible:outline focus-visible:outline-accent"
+                className={cn(
+                    'flex min-w-0 cursor-pointer items-start gap-2 rounded border-0 bg-transparent p-0 text-left',
+                    FOCUS_RING_CLASS_NAME,
+                )}
                 data-agent-chat-usage-guard-fold=""
                 type="button"
                 onClick={toggle}
@@ -209,6 +222,8 @@ export function AgentChatUsageGuardCard({
             <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1.5 pl-5.5">
                 {via && guard.switchModel && (
                     <AgentChatContinueWithModel
+                        hideCompactingLabel={activityKind === 'compacting'}
+                        modelSwitch={modelSwitch}
                         switchModel={guard.switchModel}
                         terminalId={terminalId}
                         via={via}
@@ -247,7 +262,7 @@ export function AgentChatUsageGuardCard({
                 />
                 <Tooltip content={copy.continueAnywayTooltip}>
                     <Button
-                        aria-disabled={isBypassing || undefined}
+                        aria-disabled={isBypassing || isModelSwitching || undefined}
                         className="min-h-6 gap-1.5 px-2 text-[12px]"
                         data-agent-chat-usage-guard-bypass=""
                         size="sm"

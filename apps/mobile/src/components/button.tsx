@@ -58,6 +58,7 @@ export const Button = ({
     isBusy = false,
     isDisabled = false,
     label,
+    maxLines = 1,
     navigates = false,
     onDisabledPress,
     onPress,
@@ -75,6 +76,10 @@ export const Button = ({
     isBusy?: boolean;
     isDisabled?: boolean;
     label: string;
+    /**
+     * Allows long labels (such as model-switch actions) to wrap instead of truncating on narrow phones.
+     */
+    maxLines?: number;
     /**
      * Shows a trailing chevron. Only a button that opens another screen gets one; an action in place does not.
      */
@@ -97,8 +102,12 @@ export const Button = ({
     theme: MobileTheme;
     variant: ButtonVariant;
 }) => {
-    const { background, border, foreground } = colors(theme, variant);
+    const isMutedDisabled = isDisabled && !isBusy && variant === 'primary';
+    const { background, border, foreground } = isMutedDisabled
+        ? { background: theme.elevated, border: theme.border, foreground: theme.muted }
+        : colors(theme, variant);
     const isInert = isBusy || isDisabled;
+    const isMultiline = maxLines > 1;
     return (
         <Pressable
             accessibilityHint={accessibilityHint}
@@ -109,6 +118,7 @@ export const Button = ({
             onPress={isDisabled ? onDisabledPress : onPress}
             style={({ pressed }) => [
                 styles.button,
+                isMultiline && styles.multilineButton,
                 {
                     backgroundColor:
                         variant === 'outline' && pressed && !isInert ? theme.elevated : background,
@@ -116,7 +126,7 @@ export const Button = ({
                     justifyContent: navigates ? 'space-between' : 'center',
                     minHeight: size === 'primary' ? mobileControl.primary : mobileControl.row,
                     opacity:
-                        isDisabled && !isBusy
+                        isDisabled && !isBusy && !isMutedDisabled
                             ? 0.4
                             : pressed && variant !== 'outline'
                               ? PRESSED_OPACITY
@@ -131,7 +141,10 @@ export const Button = ({
             ) : Icon ? (
                 <Icon color={foreground} size={18} />
             ) : null}
-            <Text numberOfLines={1} style={[styles.label, { color: foreground }]}>
+            <Text
+                numberOfLines={maxLines}
+                style={[styles.label, isMultiline && styles.multilineLabel, { color: foreground }]}
+            >
                 {label}
             </Text>
             {navigates ? <ChevronRight color={foreground} size={20} /> : null}
@@ -149,6 +162,8 @@ const styles = StyleSheet.create({
         paddingHorizontal: mobileSpace.lg,
     },
     label: { ...mobileType.bodyStrong, flexShrink: 1 },
+    multilineButton: { paddingVertical: mobileSpace.sm },
+    multilineLabel: { textAlign: 'center' },
 });
 
 /* eslint-enable no-use-before-define, @typescript-eslint/no-use-before-define */

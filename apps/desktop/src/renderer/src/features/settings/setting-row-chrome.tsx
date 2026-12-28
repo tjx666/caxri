@@ -30,6 +30,11 @@ interface SettingRowChromeProperties {
      */
     status?: ReactNode;
     /**
+     * Places `status` ahead of `description` when an unavailable notice must lead (for example unsupported provider
+     * capabilities).
+     */
+    isStatusFirst?: boolean;
+    /**
      * A full-width row's own on/off switch, kept at the row's right end like every other toggle in Settings while its
      * expanded fields stay below. Without this the switch fell under the description and left-aligned, so one screen
      * showed the same control in two places.
@@ -56,6 +61,7 @@ export function SettingRowChrome({
     onReset,
     control,
     status,
+    isStatusFirst,
     toggle,
     fullWidth,
     labelFor,
@@ -142,10 +148,11 @@ export function SettingRowChrome({
                     </Popover>
                 )}
             </span>
+            {isStatusFirst && status}
             {row.description && (
                 <FieldDescription className="max-w-xl">{row.description}</FieldDescription>
             )}
-            {status}
+            {!isStatusFirst && status}
         </FieldContent>
     );
     return (

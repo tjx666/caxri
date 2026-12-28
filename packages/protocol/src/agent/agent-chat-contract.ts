@@ -10,7 +10,6 @@ import {
     MAX_AGENT_CHAT_FILE_CHANGES,
     MAX_AGENT_CHAT_IMAGES,
     MAX_AGENT_CHAT_ITEMS,
-    MAX_AGENT_CHAT_MESSAGE_LENGTH,
     MAX_AGENT_CHAT_MODELS,
     MAX_AGENT_CHAT_OUTPUT_LENGTH,
     MAX_AGENT_CHAT_PLAN_STEPS,
@@ -21,6 +20,7 @@ import {
 import { agentChatMcpServerSchema, MAX_AGENT_CHAT_MCP_SERVERS } from './agent-chat-mcp.js';
 import { agentChatEffortSchema, agentChatModelSchema } from './agent-chat-models.js';
 import { agentChatPermissionModeSchema } from './agent-chat-permissions.js';
+import { agentChatQueuedMessageSchema } from './agent-chat-queue.js';
 import { agentChatRequestSchema, MAX_AGENT_CHAT_QUESTIONS } from './agent-chat-requests.js';
 import {
     agentChatAwayRecapSchema,
@@ -31,6 +31,7 @@ import {
     agentChatUsageSchema,
 } from './agent-chat-usage.js';
 import {
+    agentChatModelSwitchStateSchema,
     agentChatUsageGuardSchema,
     agentChatUsageLimitSchema,
 } from './agent-usage-continuation.js';
@@ -353,6 +354,11 @@ export const agentChatTaskSchema = z.strictObject({
      * The provider's one-line progress or final summary.
      */
     summary: z.string().max(2_000).optional(),
+    /**
+     * Numeric process exit code for a settled background shell, so Clients localize the failure line instead of showing
+     * a hard-coded English summary string.
+     */
+    exitCode: z.number().int().optional(),
     usage: z
         .strictObject({
             totalTokens: z.number().int().nonnegative().optional(),
@@ -370,25 +376,6 @@ export const agentChatTaskSchema = z.strictObject({
      * last reported them.
      */
     workflow: agentChatWorkflowSchema.optional(),
-});
-
-/**
- * A follow-up message held by Server Core until the running turn ends. Image data stays on Server Core; the Client sees
- * the count.
- */
-export const agentChatQueuedMessageSchema = z.strictObject({
-    id: z.string().min(1).max(200),
-    text: z.string().max(MAX_AGENT_CHAT_MESSAGE_LENGTH),
-    imageCount: z.number().int().min(1).max(MAX_AGENT_CHAT_IMAGES).optional(),
-    /**
-     * Set when the queued input runs a slash command rather than sending a message.
-     */
-    command: z
-        .strictObject({
-            name: agentChatCommandSchema.shape.name,
-            arguments: z.string().max(MAX_AGENT_CHAT_MESSAGE_LENGTH).optional(),
-        })
-        .optional(),
 });
 
 export const agentChatTurnSchema = z.strictObject({
@@ -417,7 +404,7 @@ const agentChatPlanSchema = z.strictObject({
         .array(
             z.strictObject({
                 step: z.string().max(1_000),
-                status: z.enum(['pending', 'inProgress', 'completed']),
+                status: z.enum(['pending', 'inProgress', 'completed', 'skipped', 'failed']),
             }),
         )
         .max(MAX_AGENT_CHAT_PLAN_STEPS),
@@ -544,6 +531,11 @@ export const agentChatSnapshotSchema = z.strictObject({
      * Cleared together with `operation`.
      */
     operationStartedAt: z.number().int().nonnegative().optional(),
+    /**
+     * Set while Server Core compacts and/or switches this Chat to another model (`agentChat.continueWithModel`), so
+     * Desktop and Mobile stay in sync across reconnects and avoid duplicate submissions.
+     */
+    modelSwitch: agentChatModelSwitchStateSchema.optional(),
     tasks: z.array(agentChatTaskSchema).max(MAX_AGENT_CHAT_TASKS).optional(),
     queue: z.array(agentChatQueuedMessageSchema).max(MAX_AGENT_CHAT_QUEUE).optional(),
     /**
@@ -590,7 +582,6 @@ export const agentChatSnapshotSchema = z.strictObject({
 
 export type AgentChatItem = z.infer<typeof agentChatItemSchema>;
 export type AgentChatTask = z.infer<typeof agentChatTaskSchema>;
-export type AgentChatQueuedMessage = z.infer<typeof agentChatQueuedMessageSchema>;
 export type AgentChatItemStatus = z.infer<typeof agentChatItemStatusSchema>;
 export type AgentChatTurn = z.infer<typeof agentChatTurnSchema>;
 export type AgentChatPlan = z.infer<typeof agentChatPlanSchema>;

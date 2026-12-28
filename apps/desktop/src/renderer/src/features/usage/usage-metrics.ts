@@ -231,7 +231,7 @@ export function buildHeatmap(
             const date = shiftLocalDate(start, offset);
             return { date, value: byDate.get(date) ?? 0, level: 0, isFuture: date > today };
         });
-        const firstOfMonth = cells.find((cell) => cell.date.endsWith('-01'));
+        const firstOfMonth = cells.find((cell) => !cell.isFuture && cell.date.endsWith('-01'));
         weeks.push({
             start,
             cells,

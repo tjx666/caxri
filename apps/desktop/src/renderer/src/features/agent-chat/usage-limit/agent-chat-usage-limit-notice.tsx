@@ -39,11 +39,16 @@ export function AgentChatUsageLimitNotice({
     const terminalId = useAgentChatTerminal();
     const provider = useTerminal(terminalId ?? '')?.kind;
     const providerName = resolveAgentIcon(provider).label;
-    // Only read from the cache the pane keeps: the window of the guard that may hold the wait back words its skip line.
+    // Only read from the cache the pane keeps: the guard window and any active model switch word and lock the card.
     const guardWindow = useCaxriQuery(
         'agentChat.read',
         { terminalId: terminalId ?? '' },
         { enabled: false, select: (snapshot) => snapshot.usageGuard?.window },
+    ).data;
+    const modelSwitch = useCaxriQuery(
+        'agentChat.read',
+        { terminalId: terminalId ?? '' },
+        { enabled: false, select: (snapshot) => snapshot.modelSwitch },
     ).data;
     // Once the reset passed, "resets now" would stay on the notice for good.
     const reset =
@@ -85,27 +90,49 @@ export function AgentChatUsageLimitNotice({
                     />
                 )}
                 {terminalId && item.turnId && usageLimit.autoContinue?.status !== 'continued' && (
-                    <div className="flex flex-wrap items-center gap-1.5 select-none">
-                        {usageLimit.switchModel && !usageLimit.continuedIn && (
-                            <AgentChatContinueWithModel
-                                switchModel={usageLimit.switchModel}
-                                terminalId={terminalId}
-                                via={{ turnId: item.turnId }}
-                            />
-                        )}
-                        <AgentChatAutoContinueActions
-                            autoContinue={usageLimit.autoContinue}
-                            terminalId={terminalId}
-                            turnId={item.turnId}
-                        />
-                        <AgentChatContinueInAgent
-                            continuedIn={usageLimit.continuedIn}
-                            terminalId={terminalId}
-                            turnId={item.turnId}
-                        />
-                    </div>
+                    <UsageLimitActionRow
+                        modelSwitch={modelSwitch}
+                        terminalId={terminalId}
+                        turnId={item.turnId}
+                        usageLimit={usageLimit}
+                    />
                 )}
             </div>
+        </div>
+    );
+}
+
+function UsageLimitActionRow({
+    modelSwitch,
+    terminalId,
+    turnId,
+    usageLimit,
+}: {
+    modelSwitch: Parameters<typeof AgentChatContinueWithModel>[0]['modelSwitch'] | undefined;
+    terminalId: string;
+    turnId: string;
+    usageLimit: NonNullable<Notice['usageLimit']>;
+}) {
+    return (
+        <div className="flex flex-wrap items-center gap-1.5 select-none">
+            {usageLimit.switchModel && !usageLimit.continuedIn && (
+                <AgentChatContinueWithModel
+                    modelSwitch={modelSwitch}
+                    switchModel={usageLimit.switchModel}
+                    terminalId={terminalId}
+                    via={{ turnId }}
+                />
+            )}
+            <AgentChatAutoContinueActions
+                autoContinue={usageLimit.autoContinue}
+                terminalId={terminalId}
+                turnId={turnId}
+            />
+            <AgentChatContinueInAgent
+                continuedIn={usageLimit.continuedIn}
+                terminalId={terminalId}
+                turnId={turnId}
+            />
         </div>
     );
 }

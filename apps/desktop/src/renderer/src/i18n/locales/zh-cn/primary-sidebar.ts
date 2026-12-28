@@ -95,6 +95,7 @@ export const primarySidebar: TranslatedNamespace<typeof source> = {
     'primarySidebar.pinned.revealAriaLabelOne': '再显示 {{count}} 个置顶会话',
     'primarySidebar.pinned.revealAriaLabelOther': '再显示 {{count}} 个置顶会话',
     'primarySidebar.pinned.pinnedAnnouncement': '已置顶 {{title}}',
+    'primarySidebar.pinned.holdsSelection': '包含当前打开的会话',
     'primarySidebar.session.openElsewhere': '已在其他窗口中打开',
 
     // Session row
@@ -166,7 +167,7 @@ export const primarySidebar: TranslatedNamespace<typeof source> = {
     'primarySidebar.signal.keychain.sentenceUnknown': '正在请求钥匙串访问',
     'primarySidebar.signal.browserAuth.label.login': '浏览器登录',
     'primarySidebar.signal.browserAuth.label.approval': '浏览器审批',
-    'primarySidebar.signal.browserAuth.label.open': '打开网页',
+    'primarySidebar.signal.browserAuth.label.open': '已打开链接',
     'primarySidebar.signal.browserAuth.targetWithCode': '{{host}}（验证码 {{code}}）',
     'primarySidebar.signal.browserAuth.sentence': '{{label}}：{{target}}',
     'primarySidebar.signal.browserAuth.sentenceWithCommand': '{{label}}：{{target}} · {{command}}',

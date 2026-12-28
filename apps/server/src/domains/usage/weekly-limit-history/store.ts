@@ -296,6 +296,7 @@ export class WeeklyLimitHistory {
                 observedAt: item.observedAt,
                 ...(item.resetsAt !== undefined && { resetsAt: item.resetsAt }),
                 usedPercent: item.usedPercent,
+                ...(Number.isFinite(minCrossDayHour) && { isEstimated: true }),
                 days: allocateDeltasToLocalDays({
                     deltas: item.deltas,
                     hourlyWeights,

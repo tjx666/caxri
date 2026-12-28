@@ -33,6 +33,10 @@ const PINNED_DISCLOSURE_ID = 'pinned-sessions-group';
 
 interface PinnedSessionGroupProperties {
     animate: boolean;
+    /**
+     * Nested Sessions whose permission request or escalated question waits on the user.
+     */
+    approvalSessionIds?: ReadonlySet<string>;
     expanded: boolean;
     focusRenameInput: (element: HTMLInputElement | null) => void;
     /**
@@ -114,6 +118,7 @@ interface PinnedSessionGroupProperties {
  */
 export function PinnedSessionGroup({
     animate,
+    approvalSessionIds,
     expanded,
     focusRenameInput,
     hiddenSessionCount,
@@ -159,7 +164,7 @@ export function PinnedSessionGroup({
     const showFewerRowId = primarySidebarShowFewerRowId(PINNED_GROUP_ROW_ID);
     const agentSummary = expanded
         ? undefined
-        : summarizeGroupHeadingStatuses(statusSessions, sessions, terminals, t);
+        : summarizeGroupHeadingStatuses(statusSessions, sessions, terminals, t, approvalSessionIds);
     return (
         <section className="pinned-session-group relative mb-2" data-pinned-group="">
             <div
@@ -205,7 +210,12 @@ export function PinnedSessionGroup({
                     // answer, so the membership reaches assistive technology here instead, where a collapsed group
                     // would otherwise announce nothing about what it holds. When collapsed, the decorative Agent
                     // summary is named here the same way a collapsed Project heading names its own.
-                    aria-label={describePinnedHeading(sessions.length, agentSummary, t)}
+                    aria-label={describePinnedHeading(
+                        sessions.length,
+                        agentSummary,
+                        t,
+                        holdsSelection,
+                    )}
                     data-row-id={PINNED_GROUP_ROW_ID}
                     tabIndex={PINNED_GROUP_ROW_ID === rovingRowId ? 0 : -1}
                     onClick={onToggle}

@@ -10,9 +10,10 @@ import {
     canOpenAgentChatChange,
     projectDisplayPath,
 } from '@caxri/protocol';
+import { pathBasename } from '@caxri/utils';
 import { ChevronRight, FileDiff, Plus } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
+import { Button, FOCUS_RING_CLASS_NAME } from '@/components/ui/button';
 
 import { DiffStat } from '../../../components/diff-stat';
 import { DisclosureMotion } from '../../../components/disclosure-motion';
@@ -20,6 +21,7 @@ import { GitFileStatusLetter } from '../../../components/git-file-status-letter'
 import { Tooltip } from '../../../components/ui/tooltip';
 import { useTranslation } from '../../../i18n';
 import { diffStatLabel } from '../../../lib/diff-stat-label';
+import { parentDirectoryPath } from '../../../lib/file-path';
 import { gitDecorationClassName } from '../../../lib/git-decorations';
 import { cn } from '../../../lib/utilities';
 import { useCaxriQuery } from '../../../queries/client';
@@ -128,7 +130,10 @@ export function AgentChatDiff({
                                                           line: String(line.newLine),
                                                       })
                                             }
-                                            className="flex size-4 cursor-pointer items-center justify-center rounded-sm border-0 bg-accent p-0 text-accent-foreground opacity-0 group-hover/line:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-accent"
+                                            className={cn(
+                                                'flex size-4 cursor-pointer items-center justify-center rounded-sm border-0 bg-accent p-0 text-accent-foreground opacity-0 group-hover/line:opacity-100 focus-visible:opacity-100',
+                                                FOCUS_RING_CLASS_NAME,
+                                            )}
                                             type="button"
                                             onClick={(event) =>
                                                 review.onComment(index, event.shiftKey)
@@ -232,9 +237,17 @@ function FileChangeBlock({
             ? () => didOpenEditorTabForSession(sessionId, diffTabPath)
             : undefined;
     const firstLine = agentChatChangeFirstLine(lines);
+    const directory = parentDirectoryPath(displayPath);
+    const basename = pathBasename(displayPath);
     const pathClassName = cn(
-        'min-w-0 truncate font-mono text-[11px]',
+        'flex min-w-0 items-baseline font-mono text-[11px]',
         gitDecorationClassName(decoration.kind),
+    );
+    const pathContent = (
+        <>
+            {directory && <span className="min-w-0 shrink truncate text-muted">{directory}/</span>}
+            <span className="max-w-[75%] shrink-0 truncate">{basename}</span>
+        </>
     );
     return (
         <div className="overflow-hidden rounded border border-border bg-surface">
@@ -248,7 +261,10 @@ function FileChangeBlock({
                             : 'agentChat.changes.showDiffFor',
                         { path: displayPath },
                     )}
-                    className="flex h-full shrink-0 cursor-pointer items-center gap-1 border-0 bg-transparent pr-0.5 pl-1 text-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent"
+                    className={cn(
+                        'flex h-full shrink-0 cursor-pointer items-center gap-1 rounded-sm border-0 bg-transparent pr-0.5 pl-1 text-muted hover:text-foreground',
+                        FOCUS_RING_CLASS_NAME,
+                    )}
                     type="button"
                     onClick={() => setExpanded((value) => !value)}
                 >
@@ -270,7 +286,8 @@ function FileChangeBlock({
                             })}
                             className={cn(
                                 pathClassName,
-                                'cursor-pointer border-0 bg-transparent p-0 text-left hover:underline focus-visible:outline focus-visible:outline-accent',
+                                'cursor-pointer rounded-sm border-0 bg-transparent p-0 text-left hover:underline',
+                                FOCUS_RING_CLASS_NAME,
                             )}
                             type="button"
                             onClick={() => {
@@ -282,11 +299,11 @@ function FileChangeBlock({
                                 });
                             }}
                         >
-                            {displayPath}
+                            {pathContent}
                         </button>
                     </Tooltip>
                 ) : (
-                    <span className={pathClassName}>{displayPath}</span>
+                    <span className={pathClassName}>{pathContent}</span>
                 )}
                 <span className="sr-only">{diffStatLabel(stat, t)}</span>
                 {/* Also said at the cut, but a long diff's end is a scroll away: the header says it up front. */}
@@ -304,7 +321,10 @@ function FileChangeBlock({
                     <Tooltip content={t('agentChat.changes.openDiff')}>
                         <button
                             aria-label={t('agentChat.changes.openDiffFor', { path: displayPath })}
-                            className="grid size-5 shrink-0 cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted hover:bg-elevated hover:text-foreground focus-visible:outline focus-visible:outline-accent"
+                            className={cn(
+                                'grid size-5 shrink-0 cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted hover:bg-elevated hover:text-foreground',
+                                FOCUS_RING_CLASS_NAME,
+                            )}
                             type="button"
                             onClick={openDiff}
                         >

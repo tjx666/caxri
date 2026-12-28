@@ -160,6 +160,7 @@ export function antigravityUsageLimit(
     if (!latest) return { window: 'unknown' };
     return {
         window: latest.scope ?? 'unknown',
+        ...(latest.group !== undefined && { group: latest.group }),
         ...(latest.resetsAt !== undefined && { resetsAt: latest.resetsAt }),
     };
 }

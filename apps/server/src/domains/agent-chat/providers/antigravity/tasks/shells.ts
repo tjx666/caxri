@@ -93,7 +93,7 @@ export class AntigravityShellTasks {
             isBackground: true,
             canStop: false,
             startedAt: shell.startedAt,
-            ...(shell.exitSummary && { summary: shell.exitSummary }),
+            ...(shell.exitCode !== undefined && { exitCode: shell.exitCode }),
             ...(shell.durationMs !== undefined && { usage: { durationMs: shell.durationMs } }),
         });
     }
@@ -195,7 +195,7 @@ export class AntigravityShellTasks {
         shell.status = status;
         if (details.durationMs !== undefined) shell.durationMs = details.durationMs;
         if (status === 'failed' && details.exitCode !== undefined && details.exitCode !== 0) {
-            shell.exitSummary = `Exited with code ${details.exitCode}`;
+            shell.exitCode = details.exitCode;
         }
         if (shell.diskTaskKey && shell.hasDiskLog) shell.needsFinalDrain = true;
         if (!shell.hasStreamedDiskLog && details.acpOutput) {

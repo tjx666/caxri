@@ -209,7 +209,11 @@ export function agentChatTaskRow(
     const elapsed = formatNoticeableDuration(agentChatTaskElapsedMs(task, now), t) ?? undefined;
     const workflowProgress =
         task.workflow && agentChatWorkflowProgressText(task.workflow, task.status === 'running', t);
-    const summary = workflowProgress ?? agentChatTaskSummary(task, statusLabel);
+    const exitLabel =
+        task.exitCode !== undefined && task.exitCode !== 0
+            ? t('chat.work.exitCode', { code: task.exitCode })
+            : undefined;
+    const summary = workflowProgress ?? agentChatTaskSummary(task, statusLabel) ?? exitLabel;
     return {
         title,
         isCommandTitle: shellTitle?.isCode ?? false,

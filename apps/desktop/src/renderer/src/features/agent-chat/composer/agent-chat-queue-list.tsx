@@ -23,10 +23,10 @@ import { awaitThenCleanup } from '../../../lib/await-then-cleanup';
 import { isImeComposing } from '../../../lib/ime';
 import { cn } from '../../../lib/utilities';
 import {
+    didResumeAgentChatQueue,
     didSaveAgentChatQueuedText,
     editAgentChatQueued,
     removeAgentChatQueued,
-    resumeAgentChatQueue,
     sendAgentChatQueuedNow,
 } from '../agent-chat-commands';
 import { readAgentChatDraft } from '../composer-input/agent-chat-drafts';
@@ -173,12 +173,14 @@ function QueueTextEditor({
  */
 function QueueCard({
     entry,
+    isSendBlocked,
     isTurnRunning,
     onAction,
     onEdit,
     terminalId,
 }: {
     entry: AgentChatQueueEntryView;
+    isSendBlocked: boolean;
     isTurnRunning: boolean;
     onAction: () => void;
     onEdit: (text: string) => void;
@@ -239,7 +241,7 @@ function QueueCard({
                 ) : (
                     <QueueCardAction
                         ariaLabel={labels.sendAriaLabel}
-                        isDisabled={!entry.canSendNow}
+                        isDisabled={!entry.canSendNow || isSendBlocked}
                         label={t(
                             isTurnRunning ? 'agentChat.queue.steer' : 'agentChat.queue.sendNow',
                         )}
@@ -298,6 +300,7 @@ function QueueCard({
  * (`agentChatQueueHeader`).
  */
 export function AgentChatQueueList({
+    isSendBlocked = false,
     isTurnRunning,
     onAction,
     onEdit,
@@ -306,6 +309,10 @@ export function AgentChatQueueList({
     snapshot,
     terminalId,
 }: {
+    /**
+     * True while compaction or a usage guard prevents sending queued items immediately.
+     */
+    isSendBlocked?: boolean;
     isTurnRunning: boolean;
     /**
      * Runs after any queue action. Each one removes the control that was clicked (the card leaves the queue, or the
@@ -348,24 +355,32 @@ export function AgentChatQueueList({
                     <span className={cn('min-w-0 flex-1 truncate', isFailed && 'text-danger')}>
                         {header.text}
                     </span>
-                    <Button
-                        className="min-h-5 shrink-0 gap-1 px-1.5 text-[11px]"
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => {
-                            resumeAgentChatQueue(terminalId);
-                            onAction();
-                        }}
-                    >
-                        {isFailed ? <RotateCw className="size-3" /> : <Play className="size-3" />}
-                        {header.resumeLabel}
-                    </Button>
+                    {header.resumeLabel && (
+                        <Button
+                            className="min-h-5 shrink-0 gap-1 px-1.5 text-[11px]"
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => {
+                                void didResumeAgentChatQueue(terminalId).then((resumed) => {
+                                    if (resumed) onAction();
+                                });
+                            }}
+                        >
+                            {isFailed ? (
+                                <RotateCw className="size-3" />
+                            ) : (
+                                <Play className="size-3" />
+                            )}
+                            {header.resumeLabel}
+                        </Button>
+                    )}
                 </h3>
             )}
             <ol className="m-0 flex max-h-40 list-none flex-col overflow-y-auto p-0">
                 {entries.map((entry) => (
                     <QueueCard
                         entry={entry}
+                        isSendBlocked={isSendBlocked || snapshot?.queuePauseReason === 'usageGuard'}
                         isTurnRunning={isTurnRunning}
                         key={entry.id}
                         terminalId={terminalId}

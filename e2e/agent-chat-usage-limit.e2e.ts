@@ -163,7 +163,7 @@ test('a Claude Chat at 99% of its weekly usage refuses new messages and writes o
 
         const guard = chat.locator('[data-agent-chat-usage-guard]');
         await expect(guard).toContainText('Claude is at 99% of its weekly limit');
-        await expect(guard).toContainText(/Caxri paused new requests, resets in/u);
+        await expect(guard).toContainText(/Caxri paused new requests \(resets in/u);
         await expect(chat.getByRole('button', { name: 'Continue in another Agent' })).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath('usage-guard.png') });
 

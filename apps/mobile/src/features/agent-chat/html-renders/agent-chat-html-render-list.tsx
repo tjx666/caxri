@@ -9,6 +9,7 @@ import { Card } from '../../../components/card';
 import { useTranslation } from '../../../i18n';
 import { mobileType } from '../../../theme/scale';
 import type { MobileTheme } from '../../../theme/tokens';
+import { useMobileClient } from '../../connection/mobile-client-provider';
 import { AgentChatResultRow } from '../agent-chat-result-row';
 import { AgentChatHtmlRenderModal } from './agent-chat-html-render-modal';
 
@@ -26,6 +27,7 @@ export const AgentChatHtmlRenderList = ({
     theme: MobileTheme;
 }) => {
     const { t } = useTranslation();
+    const isConnected = useMobileClient().status === 'connected';
     const [selected, setSelected] = useState<AgentChatHtmlRenderReference | null>(null);
     if (!htmlRenders || htmlRenders.length === 0) return null;
     return (
@@ -45,7 +47,11 @@ export const AgentChatHtmlRenderList = ({
                             {render.title}
                         </Text>
                         <Text numberOfLines={1} style={[styles.subtitle, { color: theme.muted }]}>
-                            {t('chat.htmlRender.tapToView')}
+                            {t(
+                                isConnected
+                                    ? 'chat.htmlRender.tapToView'
+                                    : 'chat.htmlRender.cardOffline',
+                            )}
                         </Text>
                     </AgentChatResultRow>
                 </Card>

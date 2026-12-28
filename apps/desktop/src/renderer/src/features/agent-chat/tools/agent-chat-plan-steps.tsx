@@ -1,5 +1,5 @@
 import type { AgentChatPlan } from '@caxri/protocol';
-import { Check, CircleDashed, CircleDot } from 'lucide-react';
+import { Check, CircleDashed, CircleDot, CircleSlash, CircleX } from 'lucide-react';
 
 import { Spinner } from '../../../components/ui/spinner';
 import type { Translate } from '../../../i18n';
@@ -14,6 +14,12 @@ function planStepGlyph(status: PlanStepStatus, isTurnRunning: boolean, t: Transl
     switch (status) {
         case 'completed': {
             return <Check aria-label={label} className="size-3.5 text-success" role="img" />;
+        }
+        case 'failed': {
+            return <CircleX aria-label={label} className="size-3.5 text-danger" role="img" />;
+        }
+        case 'skipped': {
+            return <CircleSlash aria-label={label} className="size-3.5 text-muted" role="img" />;
         }
         case 'inProgress': {
             return isTurnRunning ? (
@@ -53,7 +59,13 @@ export function AgentChatPlanSteps({
                         <span
                             className={cn(
                                 'wrap-anywhere',
-                                step.status === 'completed' ? 'text-muted' : 'text-foreground',
+                                step.status === 'completed'
+                                    ? 'text-muted'
+                                    : step.status === 'skipped'
+                                      ? 'text-muted line-through'
+                                      : step.status === 'failed'
+                                        ? 'text-danger'
+                                        : 'text-foreground',
                             )}
                         >
                             {step.step}

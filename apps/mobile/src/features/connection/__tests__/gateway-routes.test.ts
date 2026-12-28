@@ -115,7 +115,7 @@ describe('route race', () => {
         relay.open();
         byUrl('192.168.1.5')?.open();
 
-        await expect(opened).resolves.toMatchObject({ route: 'direct' });
+        await expect(opened).resolves.toMatchObject({ route: 'direct', directWaitMs: 0 });
         expect(relay.sent).toEqual([]);
         expect(relay.isClosed).toBe(true);
     });
@@ -145,7 +145,10 @@ describe('route race', () => {
         expect(isSettled).toBe(false);
 
         relay.deliver({ type: 'relay-ready', version: 1 });
-        await expect(opened).resolves.toMatchObject({ route: 'relay' });
+        await expect(opened).resolves.toMatchObject({
+            route: 'relay',
+            directWaitMs: DIRECT_ROUTE_GRACE_MS,
+        });
         expect(byUrl('192.168.1.5')?.isClosed).toBe(true);
     });
 
@@ -165,7 +168,7 @@ describe('route race', () => {
         relay.deliver({ type: 'challenge' });
 
         const result = await opened;
-        expect(result).toMatchObject({ route: 'relay', isHelloSent: true });
+        expect(result).toMatchObject({ route: 'relay', isHelloSent: true, directWaitMs: 0 });
         await expect(result.reader!.next()).resolves.toEqual({ type: 'challenge' });
     });
 

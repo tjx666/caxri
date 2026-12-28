@@ -12,11 +12,7 @@ import { commandPolicy } from '../transport/method-spec.js';
 import { agentChatCommandSchema } from './agent-chat-commands.js';
 import { agentChatContextReportSchema } from './agent-chat-context.js';
 import type { AgentChatSnapshot } from './agent-chat-contract.js';
-import {
-    agentChatQueuedMessageSchema,
-    agentChatSnapshotSchema,
-    agentChatTaskSchema,
-} from './agent-chat-contract.js';
+import { agentChatSnapshotSchema, agentChatTaskSchema } from './agent-chat-contract.js';
 import {
     MAX_AGENT_CHAT_IMAGES,
     MAX_AGENT_CHAT_IMAGES_TOTAL_BYTES,
@@ -25,6 +21,7 @@ import {
 import { agentChatEffortSchema, agentChatModelSchema } from './agent-chat-models.js';
 import { agentChatHistoryPageSchema } from './agent-chat-patch-contract.js';
 import { agentChatDefaultSchema, agentChatPermissionModeSchema } from './agent-chat-permissions.js';
+import { agentChatQueuedMessageSchema } from './agent-chat-queue.js';
 import { agentChatDecisionSchema } from './agent-chat-requests.js';
 import { agentChatVersionMethods } from './agent-chat-rewind.js';
 import { agentChatTaskSnapshotSchema } from './agent-chat-task-contract.js';

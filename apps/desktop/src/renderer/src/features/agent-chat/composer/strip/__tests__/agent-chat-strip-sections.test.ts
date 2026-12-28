@@ -163,25 +163,31 @@ describe('agentChatPlanSection', () => {
         const finished = plan('completed', 'completed');
         expect(agentChatPlanSection({ activity: WORKING, plan: finished })).toEqual({
             plan: finished,
-            progress: { completed: 2, total: 2, current: undefined },
+            progress: { completed: 2, failed: 0, skipped: 0, total: 2, current: undefined },
         });
         expect(
             agentChatPlanSection({
                 activity: { kind: 'waiting', text: 'Waiting for approval' },
                 plan: plan('inProgress'),
             })?.progress,
-        ).toEqual({ completed: 0, total: 1, current: 'Step 1' });
+        ).toEqual({ completed: 0, failed: 0, skipped: 0, total: 1, current: 'Step 1' });
     });
 
-    it('keeps an unfinished plan after the turn and lets a finished one leave with it', () => {
+    it('keeps an unfinished or failed plan after the turn and lets a finished one leave with it', () => {
         expect(
             agentChatPlanSection({
                 activity: undefined,
                 plan: plan('completed', 'inProgress', 'pending'),
             })?.progress,
-        ).toEqual({ completed: 1, total: 3, current: 'Step 2' });
+        ).toEqual({ completed: 1, failed: 0, skipped: 0, total: 3, current: 'Step 2' });
         expect(
-            agentChatPlanSection({ activity: undefined, plan: plan('completed') }),
+            agentChatPlanSection({
+                activity: undefined,
+                plan: plan('failed'),
+            })?.progress,
+        ).toEqual({ completed: 0, failed: 1, skipped: 0, total: 1, current: undefined });
+        expect(
+            agentChatPlanSection({ activity: undefined, plan: plan('completed', 'skipped') }),
         ).toBeUndefined();
     });
 
@@ -243,7 +249,10 @@ describe('agentChatLatestTurnEnd', () => {
 describe('strip section labels', () => {
     it('names the plan step in progress when there is one', () => {
         expect(
-            agentChatPlanProgressLabel({ completed: 1, total: 3, current: 'Build' }, translate),
+            agentChatPlanProgressLabel(
+                { completed: 1, failed: 0, skipped: 0, total: 3, current: 'Build' },
+                translate,
+            ),
         ).toBe(
             translate('agentChat.plan.progressWithCurrent', {
                 completed: 1,
@@ -252,7 +261,10 @@ describe('strip section labels', () => {
             }),
         );
         expect(
-            agentChatPlanProgressLabel({ completed: 3, total: 3, current: undefined }, translate),
+            agentChatPlanProgressLabel(
+                { completed: 3, failed: 0, skipped: 0, total: 3, current: undefined },
+                translate,
+            ),
         ).toBe(translate('agentChat.plan.progress', { completed: 3, total: 3 }));
     });
 

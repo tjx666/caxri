@@ -37,3 +37,31 @@ export const seedSavedPanels = (
     if (queryClient.getQueryData(queryKey) !== undefined) return;
     queryClient.setQueryData(queryKey, saved.value, { updatedAt: saved.savedAt });
 };
+
+/**
+ * What a Project panel view renders from the shared `mobile.panels.list` query.
+ */
+export type ProjectPanelViewState = 'error' | 'missing' | 'pending' | 'ready';
+
+/**
+ * Keeps an already-loaded panel view on screen when a background refresh of `mobile.panels.list` fails (for example,
+ * right after reconnecting): TanStack Query retains the previous panel list while marking `isError`, and replacing the
+ * open Files panel with `panels-error` would discard a working view. Only a panel list that never loaded shows the
+ * error and Retry.
+ */
+export const projectPanelViewState = ({
+    hasData,
+    hasPanel,
+    isError,
+    isPending,
+}: {
+    hasData: boolean;
+    hasPanel: boolean;
+    isError: boolean;
+    isPending: boolean;
+}): ProjectPanelViewState => {
+    if (isPending) return 'pending';
+    if (isError && !hasData) return 'error';
+    if (!hasPanel) return 'missing';
+    return 'ready';
+};

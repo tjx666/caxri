@@ -12,7 +12,7 @@ import { ChevronDown, FileDiff, FileSymlink, MessageSquareDiff } from 'lucide-re
 
 import { DiffStat } from '../../../components/diff-stat';
 import { DisclosureMotion } from '../../../components/disclosure-motion';
-import { Button } from '../../../components/ui/button';
+import { Button, FOCUS_RING_CLASS_NAME } from '../../../components/ui/button';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../../components/ui/hover-card';
 import { Tooltip } from '../../../components/ui/tooltip';
 import { useTranslation } from '../../../i18n';
@@ -88,13 +88,20 @@ function EditedFileRow({
                             : 'agentChat.changes.showFileChanges',
                         { path: displayPath, stat: diffStatLabel(file, t) },
                     )}
-                    className="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-3 border-0 bg-transparent px-3 text-left text-[12px] focus-visible:outline focus-visible:-outline-offset-1 focus-visible:outline-accent"
+                    className={cn(
+                        'flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-3 border-0 bg-transparent px-3 text-left text-[12px]',
+                        FOCUS_RING_CLASS_NAME,
+                    )}
                     type="button"
                     onClick={onToggle}
                 >
-                    <span className="min-w-0 flex-1 truncate">
-                        {directory && <span className="text-muted">{directory}/</span>}
-                        <span className="text-foreground">{pathBasename(displayPath)}</span>
+                    <span className="flex min-w-0 flex-1 items-baseline">
+                        {directory && (
+                            <span className="min-w-0 shrink truncate text-muted">{directory}/</span>
+                        )}
+                        <span className="max-w-[75%] shrink-0 truncate text-foreground">
+                            {pathBasename(displayPath)}
+                        </span>
                     </span>
                     <DiffStat additions={file.additions} deletions={file.deletions} />
                 </button>
@@ -217,7 +224,10 @@ export function AgentChatTurnChanges({
                                             : 'agentChat.changes.viewAllWithStat',
                                         { stat: diffStatLabel(stat, t) },
                                     )}
-                                    className="group/stat flex h-5 cursor-pointer items-center border-0 bg-transparent p-0 text-[12px] text-muted hover:text-foreground focus-visible:outline focus-visible:outline-accent"
+                                    className={cn(
+                                        'group/stat flex h-5 cursor-pointer items-center rounded-sm border-0 bg-transparent p-0 text-[12px] text-muted hover:text-foreground',
+                                        FOCUS_RING_CLASS_NAME,
+                                    )}
                                     type="button"
                                     onClick={toggleAll}
                                 />

@@ -195,6 +195,14 @@ describe('agentChatTaskRow', () => {
         });
     });
 
+    it('falls back to a localized exit code when a shell failed without a summary', () => {
+        const row = agentChatTaskRow(
+            task({ id: 'a', status: 'failed', exitCode: 2, summary: undefined }),
+            0,
+        );
+        expect(row.summary).toBe('Exit code 2');
+    });
+
     it("shows a workflow run's progress instead of the provider's summary", () => {
         const row = agentChatTaskRow(
             task({

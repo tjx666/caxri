@@ -19,6 +19,7 @@ import { pullRequestLinkState } from '../../lib/link-summary';
 import { cn } from '../../lib/utilities';
 import { useCaxriQuery } from '../../queries/client';
 import { writeToClipboardWithFeedback } from '../copy-feedback';
+import { FOCUS_RING_CLASS_NAME } from '../ui/button';
 import { SharedHoverCard } from '../ui/hover-card';
 import { CopyIconButton } from './copy-icon-button';
 import { InlineButton } from './inline-button';
@@ -119,7 +120,10 @@ export function WebLink({
                                 aria-label={t('agentChat.link.mergeAriaLabel', {
                                     number: pullRequest.number,
                                 })}
-                                className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[12px] text-success transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-accent disabled:cursor-default disabled:opacity-60"
+                                className={cn(
+                                    'flex shrink-0 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[12px] text-success transition-colors hover:bg-surface disabled:cursor-default disabled:opacity-60',
+                                    FOCUS_RING_CLASS_NAME,
+                                )}
                                 disabled={isMerging}
                                 type="button"
                                 onClick={() => {
@@ -139,7 +143,10 @@ export function WebLink({
                             </button>
                         )}
                         <button
-                            className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[12px] text-foreground transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-accent"
+                            className={cn(
+                                'flex shrink-0 cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[12px] text-foreground transition-colors hover:bg-surface',
+                                FOCUS_RING_CLASS_NAME,
+                            )}
                             type="button"
                             onClick={() => onOpen(href)}
                         >
@@ -164,7 +171,8 @@ export function WebLink({
             render={
                 <InlineButton
                     className={cn(
-                        'cursor-pointer underline-offset-3 focus-visible:rounded-sm focus-visible:outline focus-visible:outline-accent',
+                        'cursor-pointer rounded-sm underline-offset-3',
+                        FOCUS_RING_CLASS_NAME,
                         className,
                         // Once the state is known the text takes the icon's tone; unknown keeps the caller's color.
                         pullState && PULL_REQUEST_ICONS[pullState].tone,

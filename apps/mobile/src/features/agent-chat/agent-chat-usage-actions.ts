@@ -1,6 +1,10 @@
 import { createContext } from 'react';
 
-import type { AgentChatUsageGuard, AgentChatUsageLimit } from '@caxri/protocol';
+import type {
+    AgentChatModelSwitchState,
+    AgentChatUsageGuard,
+    AgentChatUsageLimit,
+} from '@caxri/protocol';
 
 import type { Translate, TranslationKey } from '../../i18n';
 
@@ -43,6 +47,7 @@ export const AgentChatUsageActionScope = createContext<
     | {
           blockedReason: string | undefined;
           guardWindow?: AgentChatUsageGuard['window'];
+          modelSwitch?: AgentChatModelSwitchState;
           terminalId: string;
       }
     | undefined

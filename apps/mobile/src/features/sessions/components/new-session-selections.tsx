@@ -209,6 +209,8 @@ export const NewSessionSelections = ({
                 {onAddProject ? (
                     <Pressable
                         accessibilityRole="button"
+                        accessibilityState={{ disabled: state.status !== 'connected' }}
+                        disabled={state.status !== 'connected'}
                         onPress={onAddProject}
                         style={({ pressed }) => [
                             styles.choice,
@@ -216,6 +218,7 @@ export const NewSessionSelections = ({
                                 backgroundColor: pressed ? theme.surface : 'transparent',
                                 borderColor: theme.border,
                                 borderStyle: 'dashed',
+                                opacity: state.status === 'connected' ? 1 : 0.4,
                             },
                         ]}
                         testID="new-session-add-project"

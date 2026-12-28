@@ -1,6 +1,8 @@
 /* eslint-disable no-use-before-define, @typescript-eslint/no-use-before-define -- React Native styles stay after the component they describe. */
 import { StyleSheet, Text, View } from 'react-native';
 
+import type { AgentChatModelSwitchState } from '@caxri/protocol';
+
 import { Button } from '../../components/button';
 import { useTranslation } from '../../i18n';
 import { mobileSpace, mobileType } from '../../theme/scale';
@@ -8,13 +10,21 @@ import type { MobileTheme } from '../../theme/tokens';
 import type { AgentChatUsageAction, AgentChatUsageButton } from './agent-chat-usage-actions';
 import { AGENT_CHAT_USAGE_ACTION_IDS } from './agent-chat-usage-actions';
 
+const MODEL_SWITCH_ACTIONS = new Set<AgentChatUsageAction>([
+    'compactAndSwitch',
+    'continueWithModel',
+    'switchModel',
+]);
+
 /**
  * A usage card's buttons, wrapping onto a second line on a narrow phone. While this device cannot act (no reply access,
  * offline) every button is disabled and the reason sits beneath them, so a disabled button never stands unexplained.
+ * While `modelSwitch` runs in the background, the switch button reflects its phase and sibling buttons wait.
  */
 export const AgentChatUsageButtons = ({
     blockedReason,
     buttons,
+    modelSwitch,
     onPress,
     pending,
     provider,
@@ -23,6 +33,7 @@ export const AgentChatUsageButtons = ({
 }: {
     blockedReason: string | undefined;
     buttons: readonly AgentChatUsageButton[];
+    modelSwitch?: AgentChatModelSwitchState;
     onPress: (button: AgentChatUsageButton) => void;
     pending: AgentChatUsageAction | undefined;
     /**
@@ -40,22 +51,37 @@ export const AgentChatUsageButtons = ({
             <View style={styles.row}>
                 {buttons.map((button) => {
                     const parameters = { group: provider, provider, ...button.params };
-                    const isBusy = pending === button.action;
+                    const isSwitchAction = MODEL_SWITCH_ACTIONS.has(button.action);
+                    const isBusy =
+                        pending === button.action || (isSwitchAction && modelSwitch !== undefined);
+                    const switchModel = modelSwitch?.targetModelLabel ?? parameters.model;
+                    let label = t(button.label, parameters);
+                    if (isSwitchAction && modelSwitch && switchModel) {
+                        label = t(
+                            modelSwitch.phase === 'switching'
+                                ? 'chat.usageGuard.switchingTo'
+                                : 'chat.usageGuard.waitingToSwitch',
+                            { model: switchModel },
+                        );
+                    } else if (isBusy && button.busyLabel) {
+                        label = t(button.busyLabel);
+                    }
                     return (
                         <Button
                             accessibilityHint={button.hint ? t(button.hint, parameters) : undefined}
                             isBusy={isBusy}
                             isDisabled={
                                 blockedReason !== undefined ||
-                                (pending !== undefined && pending !== button.action)
+                                (pending !== undefined && pending !== button.action) ||
+                                (modelSwitch !== undefined && !isSwitchAction)
                             }
                             key={button.action}
-                            label={
-                                isBusy && button.busyLabel
-                                    ? t(button.busyLabel)
-                                    : t(button.label, parameters)
-                            }
+                            label={label}
+                            maxLines={isSwitchAction ? 2 : 1}
                             onPress={() => onPress(button)}
+                            style={
+                                isSwitchAction && buttons.length > 1 ? styles.fullWidth : undefined
+                            }
                             testID={`${testID}-${AGENT_CHAT_USAGE_ACTION_IDS[button.action]}`}
                             theme={theme}
                             variant={button.isPrimary ? 'primary' : 'outline'}
@@ -75,6 +101,7 @@ export const AgentChatUsageButtons = ({
 const styles = StyleSheet.create({
     root: { gap: mobileSpace.xs },
     row: { flexDirection: 'row', flexWrap: 'wrap', gap: mobileSpace.sm },
+    fullWidth: { width: '100%' },
     reason: mobileType.caption,
 });
 /* eslint-enable no-use-before-define, @typescript-eslint/no-use-before-define */

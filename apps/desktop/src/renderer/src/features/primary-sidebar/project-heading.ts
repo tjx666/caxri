@@ -23,6 +23,7 @@ export function summarizeGroupHeadingStatuses(
     ownSessions: readonly SessionRecord[],
     terminals: readonly TerminalRecord[],
     t: Translate,
+    approvalSessionIds?: ReadonlySet<string>,
 ): SessionStatusSummary {
     const terminalIndex = sessionTerminalIndex(terminals);
     return summarizeSessionStatuses(
@@ -30,6 +31,7 @@ export function summarizeGroupHeadingStatuses(
         (session) => indexedSessionAgentTerminal(session, terminalIndex),
         t,
         ownSessions,
+        approvalSessionIds,
     );
 }
 
@@ -66,6 +68,7 @@ export function describePinnedHeading(
     sessionCount: number,
     agentSummary: SessionStatusSummary | undefined,
     t: Translate,
+    isHoldingSelection = false,
 ): string {
     const name = t(
         sessionCount === 1
@@ -74,8 +77,15 @@ export function describePinnedHeading(
         { count: sessionCount },
     );
     const agentStatus = agentSummary && describeProjectAgentStatus(agentSummary, t);
-    return agentStatus
-        ? t('primarySidebar.projectHeading.withStatus', { name, status: agentStatus })
+    const details = [
+        isHoldingSelection && t('primarySidebar.pinned.holdsSelection'),
+        agentStatus,
+    ].filter(Boolean);
+    return details.length > 0
+        ? t('primarySidebar.projectHeading.withStatus', {
+              name,
+              status: details.join(t('primarySidebar.projectHeading.separator')),
+          })
         : name;
 }
 

@@ -34,6 +34,7 @@ export type AgentChatComposerKeyAction =
 export function agentChatComposerKeyAction(
     key: AgentChatComposerKey,
     state: {
+        canStop?: boolean;
         isBusy: boolean;
         isEditing: boolean;
         isTurnRunning: boolean;
@@ -45,7 +46,10 @@ export function agentChatComposerKeyAction(
         nextQueuedId?: string;
     },
 ): AgentChatComposerKeyAction | undefined {
-    const escape = agentChatEscapeAction(key, state);
+    const escape = agentChatEscapeAction(key, {
+        isEditing: state.isEditing,
+        isTurnRunning: state.canStop ?? state.isTurnRunning,
+    });
     if (escape) return { kind: escape };
     const delivery = agentChatSubmitDelivery(key, state);
     if (!delivery) return undefined;

@@ -244,6 +244,22 @@ describe('Agent Chat reducer', () => {
         expect('awayRecap' in snapshot).toBe(false);
     });
 
+    it('tracks and clears modelSwitch state patches', () => {
+        const modelSwitch = {
+            targetModel: 'claude-opus-5-5',
+            targetModelLabel: 'Claude Opus 5.5',
+            phase: 'compacting' as const,
+            startedAt: 42,
+        };
+        let snapshot = applyAgentChatOperation(empty(), { op: 'state', state: { modelSwitch } });
+        expect(snapshot.modelSwitch).toEqual(modelSwitch);
+        snapshot = applyAgentChatOperation(snapshot, {
+            op: 'state',
+            state: { modelSwitch: null },
+        });
+        expect('modelSwitch' in snapshot).toBe(false);
+    });
+
     it("drops the goal's spend with the goal", () => {
         const goal = {
             objective: 'ship it',

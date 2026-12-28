@@ -324,9 +324,11 @@ export function agentChatActivity(
 
 export interface AgentChatPlanProgress {
     completed: number;
+    failed: number;
+    skipped: number;
     total: number;
     /**
-     * The step the Agent is on: the one in progress, else the first still pending; absent once every step is done.
+     * The step the Agent is on: the one in progress, else the first still pending; absent once every step is settled.
      */
     current: string | undefined;
 }
@@ -340,6 +342,8 @@ export function agentChatPlanProgress(plan: Pick<AgentChatPlan, 'steps'>): Agent
         plan.steps.find((step) => step.status === 'pending');
     return {
         completed: plan.steps.filter((step) => step.status === 'completed').length,
+        failed: plan.steps.filter((step) => step.status === 'failed').length,
+        skipped: plan.steps.filter((step) => step.status === 'skipped').length,
         total: plan.steps.length,
         current: current?.step,
     };

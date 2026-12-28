@@ -5,6 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { mobileSpace, mobileType } from '../theme/scale';
 import type { MobileTheme } from '../theme/tokens';
 import { Button } from './button';
+import { Spinner } from './spinner';
 
 const styles = StyleSheet.create({
     banner: {
@@ -73,6 +74,7 @@ export const NoticeBanner = ({
         style={[styles.banner, { borderColor: theme.border }]}
         testID={testID}
     >
+        {isBusy && !actionLabel ? <Spinner color={theme[tone]} /> : null}
         <Text style={[styles.text, { color: theme[tone] }]}>{message}</Text>
         {secondaryActionLabel && onSecondaryAction ? (
             <Button

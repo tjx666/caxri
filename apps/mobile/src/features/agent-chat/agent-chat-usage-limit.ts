@@ -14,7 +14,7 @@ const HOUR_MS = 3_600_000;
  * guard stopped, which window the guard protects (the weekly window, or a model group's 5-hour window, issue #4339).
  */
 export const agentChatUsageLimitHeadline = (
-    limit: Pick<AgentChatUsageLimit, 'trigger' | 'window'>,
+    limit: Pick<AgentChatUsageLimit, 'group' | 'trigger' | 'window'>,
     providerName: string,
     t: Translate,
 ): string => {
@@ -25,6 +25,8 @@ export const agentChatUsageLimitHeadline = (
                 : 'chat.usageLimit.guardStopped',
             { provider: providerName },
         );
+    if (limit.window === 'session' && limit.group)
+        return t('chat.usageLimit.sessionGroup', { group: limit.group });
     return t(`chat.usageLimit.${limit.window}`, { provider: providerName });
 };
 
@@ -96,7 +98,8 @@ export const agentChatAutoContinueLabel = (
             return t('chat.usageLimit.auto.missed');
         }
         case 'skipped': {
-            if (guardWindow === 'session' && autoContinue.reason === 'usageGuard')
+            const effectiveGuardWindow = autoContinue.guardWindow ?? guardWindow;
+            if (effectiveGuardWindow === 'session' && autoContinue.reason === 'usageGuard')
                 return t('chat.usageLimit.auto.sessionGuard');
             return t(`chat.usageLimit.auto.${autoContinue.reason}`, {
                 count: AGENT_CHAT_AUTO_CONTINUE_MAX_ATTEMPTS,

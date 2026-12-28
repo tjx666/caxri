@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { computeRttStats } from '../chart-geometry';
-import { buildStabilitySegments, diagnoseConnection } from '../diagnosis';
+import { buildStabilitySegments, connectionEventTag, diagnoseConnection } from '../diagnosis';
 
 const healthyStats = computeRttStats([{ rttMs: 40 }, { rttMs: 45 }, { rttMs: 50 }]);
 
@@ -260,6 +260,49 @@ describe('diagnoseConnection', () => {
                 speedTestResult: null,
             }).code,
         ).toBe('direct-healthy');
+
+        expect(
+            diagnoseConnection({
+                status: 'connected',
+                route: 'direct',
+                relayConfigured: true,
+                relayFailure: null,
+                relayHealth: {
+                    kind: 'ok',
+                    rttMs: 40,
+                    sampledAt: 1,
+                    protocolVersion: 1,
+                    hosts: 4,
+                    connections: 12,
+                    standbys: 2,
+                    pending: 25,
+                    bufferedBytes: 10_000_000,
+                    maxBufferedBytes: 67_108_864,
+                },
+                diagnostics: null,
+                rttStats: healthyStats,
+                events: [],
+                reconnectCount: 0,
+                speedTestResult: null,
+            }).code,
+        ).toBe('direct-healthy');
+    });
+
+    it('maps known event reasons and routes to i18n keys and preserves unknown reasons', () => {
+        expect(connectionEventTag({ reason: 'heartbeat-timeout', route: 'relay' })).toEqual({
+            key: 'connectionStatus.events.reason.heartbeatTimeout',
+        });
+        expect(connectionEventTag({ reason: 'network-reconnect' })).toEqual({
+            key: 'connectionStatus.events.reason.networkReconnect',
+        });
+        expect(connectionEventTag({ reason: 'custom-code' })).toEqual({ raw: 'custom-code' });
+        expect(connectionEventTag({ route: 'direct' })).toEqual({
+            key: 'connectionStatus.route.direct',
+        });
+        expect(connectionEventTag({ route: 'relay' })).toEqual({
+            key: 'connectionStatus.route.relay',
+        });
+        expect(connectionEventTag({})).toBeNull();
     });
 
     it('projects connection events onto trailing stability segments', () => {

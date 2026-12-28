@@ -24,7 +24,7 @@ describe('agentChatPlanLimitRows', () => {
                 label: '5-hour limit',
                 left: '62% left',
                 leftPercent: 62,
-                reset: 'Resets in 3h 20m',
+                reset: 'Resets\u{A0}in\u{A0}3h\u{A0}20m',
                 resetsAt: NOW + 3 * HOUR + 20 * 60_000,
                 isWarning: false,
             },
@@ -33,11 +33,23 @@ describe('agentChatPlanLimitRows', () => {
                 label: 'Weekly limit',
                 left: '28% left',
                 leftPercent: 28,
-                reset: 'Resets in 4d 2h',
+                reset: 'Resets\u{A0}in\u{A0}4d\u{A0}2h',
                 resetsAt: NOW + 98 * HOUR,
                 isWarning: false,
             },
         ]);
+    });
+
+    it('formats resets 24 hours or more away in days', () => {
+        const rows = agentChatPlanLimitRows(
+            {
+                provider: 'codex',
+                observedAt: NOW,
+                windows: [{ windowMinutes: 10_080, usedPercent: 50, resetsAt: NOW + 25 * HOUR }],
+            },
+            NOW,
+        );
+        expect(rows[0]?.reset).toBe('Resets\u{A0}in\u{A0}1d\u{A0}1h');
     });
 
     it('warns near the limit, drops a reset window, and has no rows without a reading', () => {

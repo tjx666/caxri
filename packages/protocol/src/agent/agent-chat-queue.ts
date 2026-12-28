@@ -1,5 +1,28 @@
-import type { AgentChatQueuedMessage } from './agent-chat-contract.js';
+import { z } from 'zod';
+
+import { agentChatCommandSchema } from './agent-chat-commands.js';
+import { MAX_AGENT_CHAT_IMAGES, MAX_AGENT_CHAT_MESSAGE_LENGTH } from './agent-chat-limits.js';
 import { agentChatPathReferencePreview } from './agent-chat-path-references.js';
+
+/**
+ * A follow-up message held by Server Core until the running turn ends. Image data stays on Server Core; the Client sees
+ * the count.
+ */
+export const agentChatQueuedMessageSchema = z.strictObject({
+    id: z.string().min(1).max(200),
+    text: z.string().max(MAX_AGENT_CHAT_MESSAGE_LENGTH),
+    imageCount: z.number().int().min(1).max(MAX_AGENT_CHAT_IMAGES).optional(),
+    /**
+     * Set when the queued input runs a slash command rather than sending a message.
+     */
+    command: z
+        .strictObject({
+            name: agentChatCommandSchema.shape.name,
+            arguments: z.string().max(MAX_AGENT_CHAT_MESSAGE_LENGTH).optional(),
+        })
+        .optional(),
+});
+export type AgentChatQueuedMessage = z.infer<typeof agentChatQueuedMessageSchema>;
 
 /**
  * One queued follow-up as the queue card's row names it, on Desktop and on the phone.

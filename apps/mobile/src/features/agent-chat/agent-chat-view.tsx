@@ -1,7 +1,8 @@
 /* eslint-disable no-use-before-define, @typescript-eslint/no-use-before-define -- React Native styles stay after the component they describe. */
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import type { AgentChatModelSwitchState } from '@caxri/protocol';
 import {
     agentChatDockedPlan,
     agentChatFailureMessage,
@@ -12,6 +13,7 @@ import {
 import { Button } from '../../components/button';
 import { NoticeBanner } from '../../components/notice-banner';
 import { Spinner } from '../../components/spinner';
+import { showToast } from '../../components/toast-store';
 import { useTranslation } from '../../i18n';
 import { mobileSpace, mobileType } from '../../theme/scale';
 import type { MobileTheme } from '../../theme/tokens';
@@ -237,12 +239,13 @@ const AgentChatBody = ({
     );
     const usageBlockedReason = agentChatUsageActionBlockedReason({ canSend, isConnected }, t);
     const guardWindow = snapshot?.usageGuard?.window;
+    const modelSwitch = snapshot?.modelSwitch;
     const usageScope = useMemo(
         () =>
             terminalId === undefined
                 ? undefined
-                : { blockedReason: usageBlockedReason, guardWindow, terminalId },
-        [guardWindow, terminalId, usageBlockedReason],
+                : { blockedReason: usageBlockedReason, guardWindow, modelSwitch, terminalId },
+        [guardWindow, modelSwitch, terminalId, usageBlockedReason],
     );
     if (entries.length > 0)
         return (
@@ -390,6 +393,41 @@ export const AgentChatView = ({
     const [isRestarting, setRestarting] = useState(false);
     const [restartError, setRestartError] = useState<string | null>(null);
     const { snapshot } = chat;
+    // Direct model switches toast in useAgentChatUsageAction when their request resolves. Only async compact-and-switch
+    // transitions (which start in phase 'compacting') toast here once snapshot.modelSwitch clears on the target model.
+    const lastModelSwitch = useRef<{
+        state: AgentChatModelSwitchState | undefined;
+        terminalId: string | undefined;
+        wasCompact: boolean;
+    }>({ state: undefined, terminalId: undefined, wasCompact: false });
+    useEffect(() => {
+        const previous = lastModelSwitch.current;
+        const currentTerminalId = snapshot?.terminalId;
+        const currentSwitch = snapshot?.modelSwitch;
+        if (
+            currentSwitch === undefined &&
+            previous.wasCompact &&
+            previous.state !== undefined &&
+            previous.terminalId === currentTerminalId &&
+            snapshot?.model === previous.state.targetModel
+        ) {
+            showToast(
+                'success',
+                t('chat.usageLimit.switchedTo', {
+                    model: previous.state.targetModelLabel ?? previous.state.targetModel,
+                }),
+            );
+        }
+        const wasCompact =
+            currentSwitch !== undefined &&
+            (currentSwitch.phase === 'compacting' ||
+                (previous.terminalId === currentTerminalId && previous.wasCompact));
+        lastModelSwitch.current = {
+            state: currentSwitch,
+            terminalId: currentTerminalId,
+            wasCompact,
+        };
+    }, [snapshot?.model, snapshot?.modelSwitch, snapshot?.terminalId, t]);
     const dockedPlan = agentChatDockedPlan(snapshot);
     /**
      * Reply access is the bar for both retrying a failed provider and sending a message, matching
@@ -472,6 +510,7 @@ export const AgentChatView = ({
                     <AgentChatUsageGuardCard
                         blockedReason={usageBlockedReason}
                         guard={snapshot.usageGuard}
+                        modelSwitch={snapshot.modelSwitch}
                         provider={provider}
                         terminalId={snapshot.terminalId}
                         theme={theme}

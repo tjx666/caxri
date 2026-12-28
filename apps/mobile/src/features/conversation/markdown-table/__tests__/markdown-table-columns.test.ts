@@ -34,8 +34,8 @@ describe('a reply table on a phone', () => {
         expect(source).toBe(
             Math.ceil('projectSettings'.length * 0.6 * 13) + MARKDOWN_TABLE_CELL_GAP,
         );
-        // The header is the widest cell of a short numeric column.
-        expect(uses).toBe(Math.ceil('uses'.length * 0.6 * 13) + MARKDOWN_TABLE_CELL_GAP);
+        // The header is the widest cell of a short numeric column; the last column drops trailing gap.
+        expect(uses).toBe(Math.ceil('uses'.length * 0.6 * 13));
     });
 
     it('counts a wide character at the full size and caps a long column so it wraps', () => {

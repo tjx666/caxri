@@ -43,7 +43,7 @@ export interface TrackedShell {
     status: AgentChatTask['status'];
     startedAt: number;
     durationMs?: number;
-    exitSummary?: string;
+    exitCode?: number;
     /**
      * Whether `agy` explicitly confirmed this command runs asynchronously (either `IsDaemon`, the ACP background task
      * notice, or a `transcript.jsonl` `task-<N>` record). Unconfirmed ACP-only promotions settle if their turn is
@@ -104,7 +104,7 @@ export function shellTitleAndCommand(
     }
     if (trimmedSummary) return { title: clip(trimmedSummary, 1_000) };
     const unwrapped = unwrapShellCommand(trimmedCommand);
-    return { title: clip(unwrapped || trimmedCommand || 'Background command', 1_000) };
+    return { title: clip(unwrapped || trimmedCommand, 1_000) };
 }
 
 export function shellItemStatus(status: AgentChatTask['status']): AgentChatItemStatus {

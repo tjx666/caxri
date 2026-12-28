@@ -258,11 +258,17 @@ export function summarizeSessionStatuses<Session extends SessionStatusSource & {
      * and counts by its nested row's projection; when omitted, none is.
      */
     ownSessions?: readonly Session[],
+    /**
+     * Nested Sessions whose permission request or escalated question waits on the user
+     * (`DelegationFeed.approvalSessionIds`).
+     */
+    approvalSessionIds?: ReadonlySet<string>,
 ): SessionStatusSummary {
     const summary: SessionStatusSummary = { attention: 0, running: 0 };
     const ownSessionIds = ownSessions && new Set(ownSessions.map(({ id }) => id));
     for (const session of sessions) {
         const { kind } = sessionStatus(session, terminalFor(session) ?? {}, t, {
+            approvalPending: approvalSessionIds?.has(session.id) === true,
             nested: ownSessionIds !== undefined && !ownSessionIds.has(session.id),
         });
         if (kind === 'attention') summary.attention += 1;

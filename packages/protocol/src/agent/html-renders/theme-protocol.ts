@@ -65,18 +65,23 @@ export type HtmlRenderParentMessage =
           type: 'measure';
       };
 
-export interface HtmlRenderHeightMessage {
-    type: 'height';
-    height: number;
-}
+export type HtmlRenderChildMessage =
+    { type: 'ready' } | { type: 'height'; height: number } | { type: 'escape' };
 
-const childHeightMessageSchema = z.strictObject({
+const childBaseSchema = z.strictObject({
     channel: z.literal(HTML_RENDER_MESSAGE_CHANNEL),
     version: z.literal(HTML_RENDER_MESSAGE_VERSION),
     instanceId: z.string().min(1).max(200),
-    type: z.literal('height'),
-    height: z.number().positive().max(100_000),
 });
+
+const childMessageSchema = z.discriminatedUnion('type', [
+    childBaseSchema.extend({ type: z.literal('ready') }),
+    childBaseSchema.extend({
+        type: z.literal('height'),
+        height: z.number().positive().max(100_000),
+    }),
+    childBaseSchema.extend({ type: z.literal('escape') }),
+]);
 
 function bytesToBase64Url(bytes: Uint8Array): string {
     let binary = '';
@@ -127,10 +132,13 @@ export function decodeHtmlRenderThemeFragment(hash: string): HtmlRenderThemePayl
 export function parseHtmlRenderChildMessage(
     data: unknown,
     expectedInstanceId: string,
-): HtmlRenderHeightMessage | undefined {
-    const parsed = childHeightMessageSchema.safeParse(data);
+): HtmlRenderChildMessage | undefined {
+    const parsed = childMessageSchema.safeParse(data);
     if (!parsed.success || parsed.data.instanceId !== expectedInstanceId) return undefined;
-    return { type: 'height', height: clampHtmlRenderFitHeight(parsed.data.height) };
+    if (parsed.data.type === 'height') {
+        return { type: 'height', height: clampHtmlRenderFitHeight(parsed.data.height) };
+    }
+    return { type: parsed.data.type };
 }
 
 function escapeInlineJson(value: unknown): string {
@@ -170,7 +178,7 @@ function buildHtmlRenderBootstrapAssets(options: HtmlRenderBootstrapOptions): {
         allowedTokens: HTML_RENDER_THEME_VARIABLES,
         initialTheme: options.initialTheme ?? null,
     };
-    const scriptBody = String.raw`(()=>{const c=${escapeInlineJson(config)};const allowed=new Set(c.allowedTokens);function applyTheme(t){if(!t||typeof t!=='object')return;const r=document.documentElement;if(t.mode==='dark'||t.mode==='light'){r.dataset.caxriTheme=t.mode;r.style.colorScheme=t.mode;}const tokens=t.tokens;if(tokens&&typeof tokens==='object'){for(const k of Object.keys(tokens)){const v=tokens[k];if(allowed.has(k)&&typeof v==='string'&&!/[;{}<>\n\r]/.test(v)){r.style.setProperty(k,v);}}}}function readHash(){try{const h=location.hash.startsWith('#')?location.hash.slice(1):location.hash;if(!h.startsWith(c.prefix))return null;let b=h.slice(c.prefix.length).replace(/-/g,'+').replace(/_/g,'/');while(b.length%4!==0)b+='=';const bin=atob(b);const arr=new Uint8Array(bin.length);for(let i=0;i<bin.length;i+=1)arr[i]=bin.charCodeAt(i);return JSON.parse(new TextDecoder().decode(arr));}catch{return null;}}applyTheme(readHash()||c.initialTheme);let lastH=0;let raf=0;function measure(){raf=0;const b=document.body;if(!b)return;const rect=b.getBoundingClientRect();const cs=getComputedStyle(b);const mt=parseFloat(cs.marginTop)||0;const mb=parseFloat(cs.marginBottom)||0;const h=Math.ceil(Math.max(rect.height+mt+mb,b.scrollHeight));if(h>0&&Math.abs(h-lastH)>=2){lastH=h;try{parent.postMessage({channel:c.channel,version:c.version,instanceId:c.instanceId,type:'height',height:h},'*');}catch{}}}function schedule(){if(!raf)raf=requestAnimationFrame(measure);}function start(){schedule();if(typeof ResizeObserver==='function'&&document.body){const ro=new ResizeObserver(schedule);ro.observe(document.body);}}window.addEventListener('message',(e)=>{if(e.source!==parent)return;const d=e.data;if(!d||d.channel!==c.channel||d.version!==c.version||d.instanceId!==c.instanceId)return;if(d.type==='theme'){applyTheme(d.theme);schedule();}else if(d.type==='measure'){lastH=0;schedule();}});if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();window.addEventListener('load',()=>{lastH=0;schedule();});})();`;
+    const scriptBody = String.raw`(()=>{const c=${escapeInlineJson(config)};const allowed=new Set(c.allowedTokens);function post(msg){try{parent.postMessage({channel:c.channel,version:c.version,instanceId:c.instanceId,...msg},'*');}catch{}}function applyTheme(t){if(!t||typeof t!=='object')return;const r=document.documentElement;if(t.mode==='dark'||t.mode==='light'){r.dataset.caxriTheme=t.mode;r.style.colorScheme=t.mode;}const tokens=t.tokens;if(tokens&&typeof tokens==='object'){for(const k of Object.keys(tokens)){const v=tokens[k];if(allowed.has(k)&&typeof v==='string'&&!/[;{}<>\n\r]/.test(v)){r.style.setProperty(k,v);}}}}function readHash(){try{const h=location.hash.startsWith('#')?location.hash.slice(1):location.hash;if(!h.startsWith(c.prefix))return null;let b=h.slice(c.prefix.length).replace(/-/g,'+').replace(/_/g,'/');while(b.length%4!==0)b+='=';const bin=atob(b);const arr=new Uint8Array(bin.length);for(let i=0;i<bin.length;i+=1)arr[i]=bin.charCodeAt(i);return JSON.parse(new TextDecoder().decode(arr));}catch{return null;}}applyTheme(readHash()||c.initialTheme);post({type:'ready'});let lastH=0;let raf=0;function measure(){raf=0;const b=document.body;if(!b)return;const rect=b.getBoundingClientRect();const cs=getComputedStyle(b);const mt=parseFloat(cs.marginTop)||0;const mb=parseFloat(cs.marginBottom)||0;const h=Math.ceil(Math.max(rect.height+mt+mb,b.scrollHeight));if(h>0&&Math.abs(h-lastH)>=2){lastH=h;post({type:'height',height:h});}}function schedule(){if(!raf)raf=requestAnimationFrame(measure);}function start(){schedule();if(typeof ResizeObserver==='function'&&document.body){const ro=new ResizeObserver(schedule);ro.observe(document.body);}}window.addEventListener('message',(e)=>{if(e.source!==parent)return;const d=e.data;if(!d||d.channel!==c.channel||d.version!==c.version||d.instanceId!==c.instanceId)return;if(d.type==='theme'){applyTheme(d.theme);schedule();}else if(d.type==='measure'){lastH=0;schedule();}});window.addEventListener('keydown',(e)=>{if(e.key!=='Escape'||e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;const t=e.target;if(t&&typeof t==='object'&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/i.test(t.tagName||'')))return;post({type:'escape'});});if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();window.addEventListener('load',()=>{lastH=0;schedule();});})();`;
     return {
         cspMeta,
         baseStyle,

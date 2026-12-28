@@ -147,6 +147,9 @@ describe('mobileUpdateBannerView', () => {
             isRequired: false,
             title: 'Update available',
         });
+        expect(mobileUpdateBannerView('available', idle, bundle, undefined, 'relay').detail).toBe(
+            'Version 0.0.75 from GitHub Releases · 42 MB',
+        );
     });
 
     it('hides Later while an optional update is downloading or opening the installer', () => {
@@ -246,7 +249,7 @@ describe('installMobileUpdate', () => {
         });
     });
 
-    it('turns a transport failure into a retryable message', async () => {
+    it('distinguishes prepare, direct download, remote download, and installer failures', async () => {
         const { value } = ports();
         const phases: MobileUpdatePhase[] = [];
 
@@ -254,9 +257,47 @@ describe('installMobileUpdate', () => {
             { ...value, prepare: () => Promise.reject(new Error('socket closed')) },
             (phase) => phases.push(phase),
         );
+        expect(phases.at(-1)).toEqual({
+            kind: 'failed',
+            message: "Couldn't prepare the update. Check your connection, then try again.",
+        });
 
-        expect(phases.at(-1)).toMatchObject({ kind: 'failed' });
-        expect(mobileUpdateStatusLabel(phases.at(-1)!)).toMatch(/try again/u);
+        await installMobileUpdate(
+            { ...value, download: () => Promise.reject(new Error('lan drop')) },
+            (phase) => phases.push(phase),
+        );
+        expect(phases.at(-1)).toEqual({
+            kind: 'failed',
+            message:
+                'Update failed. Check that this phone can reach your computer, then try again.',
+        });
+
+        await installMobileUpdate(
+            {
+                ...value,
+                prepare: () =>
+                    Promise.resolve({
+                        ...prepared,
+                        url: 'https://github.com/owner/example/releases/download/v1/app.apk',
+                    }),
+                download: () => Promise.reject(new Error('https timeout')),
+            },
+            (phase) => phases.push(phase),
+        );
+        expect(phases.at(-1)).toEqual({
+            kind: 'failed',
+            message:
+                "Couldn't download the update from GitHub Releases. Check your network, then try again.",
+        });
+
+        await installMobileUpdate(
+            { ...value, launchInstaller: () => Promise.reject(new Error('installer blocked')) },
+            (phase) => phases.push(phase),
+        );
+        expect(phases.at(-1)).toEqual({
+            kind: 'failed',
+            message: "Couldn't open the Android installer. Try again.",
+        });
     });
 });
 
@@ -387,12 +428,20 @@ describe('startMobileUpdateInstall', () => {
 describe('mobileUpdateNoticeView', () => {
     const idle: MobileUpdatePhase = { kind: 'idle' };
 
-    it('keeps an optional update muted and dismissible', () => {
+    it('keeps an optional update muted and dismissible and marks busy phases', () => {
         expect(mobileUpdateNoticeView('available', idle, bundle)).toMatchObject({
             action: 'install',
             canDismiss: true,
+            isBusy: false,
             testID: 'mobile-update-banner',
             tone: 'muted',
+        });
+        expect(
+            mobileUpdateNoticeView('available', { kind: 'downloading', fraction: 0.4 }, bundle),
+        ).toMatchObject({ action: null, isBusy: true });
+        expect(mobileUpdateNoticeView('checking', idle, undefined)).toMatchObject({
+            action: null,
+            isBusy: true,
         });
     });
 

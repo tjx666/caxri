@@ -391,6 +391,7 @@ export function PrimarySidebarProjectTree() {
                 >
                     <PinnedSessionGroup
                         animate={animatedProjectIds.has(PINNED_GROUP_ROW_ID)}
+                        approvalSessionIds={delegated.feed.approvalSessionIds}
                         expanded={pinnedCollapse.expanded}
                         holdsSelection={shouldHeadingHoldSelection(
                             pinnedCollapse.expanded,
@@ -429,6 +430,7 @@ export function PrimarySidebarProjectTree() {
                     />
                     <ProjectGroupList
                         animatedProjectIds={animatedProjectIds}
+                        approvalSessionIds={delegated.feed.approvalSessionIds}
                         isProjectExpanded={isProjectExpanded}
                         onRevealMoreSessions={revealMoreSessions}
                         onShowFewerSessions={showFewerSessions}

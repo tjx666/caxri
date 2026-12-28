@@ -122,6 +122,12 @@ const TOOL_KINDS: Partial<Record<string, { kind: AgentToolKind; label: string }>
     skill: { kind: 'skill', label: 'Used skill' },
     askuserquestion: { kind: 'question', label: 'Asked' },
     view_image: { kind: 'image', label: 'Viewed image' },
+    imagegeneration: { kind: 'image', label: 'Generated image' },
+    schedule: { kind: 'manage', label: 'Scheduled' },
+    swarm: { kind: 'agent', label: 'Managed swarm' },
+    swarmmessage: { kind: 'manage', label: 'Messaged swarm' },
+    swarmboard: { kind: 'read', label: 'Read swarm board' },
+    swarmwait: { kind: 'wait', label: 'Waited for swarm' },
     /**
      * Agent Chat reasoning, projected as a collapsed row whose detail holds the reasoning text.
      */
@@ -183,7 +189,8 @@ const AGENT_MESSAGE_SUMMARY = /^to (\S+?)(?:: (.+))?$/su;
  * A recipient Claude Code names by its generated agent id (`a9fa29d284b88501c`) rather than a teammate name; the id
  * means nothing to a reader, so the row shows the subagent's title or only the message instead.
  */
-const AGENT_ID_RECIPIENT = /^[\da-f]{12,}$/u;
+const AGENT_ID_RECIPIENT =
+    /^(?:[\da-f]{12,}|[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})$/iu;
 
 export interface AgentMessageSummary {
     /**

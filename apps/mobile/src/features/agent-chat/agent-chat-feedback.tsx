@@ -1,8 +1,8 @@
 /* eslint-disable no-use-before-define, @typescript-eslint/no-use-before-define -- React Native styles stay after the component they describe. */
 import { use } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import type { AgentChatItem } from '@caxri/protocol';
+import type { AgentChatItem, AgentChatModelSwitchState } from '@caxri/protocol';
 import {
     agentChatCommandReportMarkdown,
     agentChatNoticeHeading,
@@ -41,7 +41,11 @@ const UsageLimitActions = ({
     usageLimit,
 }: {
     provider: string;
-    scope: { blockedReason: string | undefined; terminalId: string };
+    scope: {
+        blockedReason: string | undefined;
+        modelSwitch?: AgentChatModelSwitchState;
+        terminalId: string;
+    };
     theme: MobileTheme;
     turnId: string | undefined;
     usageLimit: NonNullable<Notice['usageLimit']>;
@@ -51,8 +55,9 @@ const UsageLimitActions = ({
         <AgentChatUsageButtons
             blockedReason={scope.blockedReason}
             buttons={agentChatUsageLimitButtons(usageLimit, turnId)}
+            modelSwitch={scope.modelSwitch}
             onPress={(button) => {
-                void run(button.action, turnId, button.model);
+                void run(button.action, turnId, button.model, button.params?.model);
             }}
             pending={pending}
             provider={provider}
@@ -151,6 +156,51 @@ const UsageLimitContent = ({
     );
 };
 
+const resolveFeedbackTone = (kind: Notice['kind'], theme: MobileTheme) =>
+    kind === 'error'
+        ? { Icon: CircleAlert, color: theme.danger }
+        : kind === 'warning'
+          ? { Icon: TriangleAlert, color: theme.warning }
+          : { Icon: SquareTerminal, color: theme.muted };
+
+const FeedbackBody = ({
+    color,
+    item,
+    report,
+    theme,
+}: {
+    color: string;
+    item: Notice;
+    report: string | undefined;
+    theme: MobileTheme;
+}) => {
+    if (report) {
+        return (
+            <View testID={`chat-command-report-${item.id}`}>
+                <ConversationMarkdown isCompact text={report} theme={theme} />
+            </View>
+        );
+    }
+    if (item.kind === 'output') {
+        return (
+            <ScrollView
+                nestedScrollEnabled
+                persistentScrollbar
+                showsVerticalScrollIndicator
+                style={styles.outputScroll}
+            >
+                <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator>
+                    <Text selectable style={[styles.output, { color }]}>
+                        {item.message}
+                    </Text>
+                </ScrollView>
+            </ScrollView>
+        );
+    }
+    if (!item.message) return null;
+    return <ConversationMarkdown isCompact text={item.message} theme={theme} />;
+};
+
 /**
  * Explicit provider feedback keeps its source and complete details visible, including after history restoration. An
  * error is the one failure the user may need to act on (`danger` edge); a warning or command output is informative and
@@ -170,13 +220,7 @@ export function AgentChatFeedback({
 }) {
     const { t } = useTranslation();
     // Command output (`/rename` confirming a title) is informative, so it stays neutral like Desktop's.
-    const tone =
-        item.kind === 'error'
-            ? { Icon: CircleAlert, color: theme.danger }
-            : item.kind === 'warning'
-              ? { Icon: TriangleAlert, color: theme.warning }
-              : { Icon: SquareTerminal, color: theme.muted };
-    const { Icon, color } = tone;
+    const { Icon, color } = resolveFeedbackTone(item.kind, theme);
     const report = agentChatCommandReportMarkdown(item);
     return (
         <Card
@@ -201,24 +245,7 @@ export function AgentChatFeedback({
                                 {agentChatNoticeHeading(item.heading, t)}
                             </Text>
                         )}
-                        {/* A report Caxri lays out itself (`/skill-doctor`) renders its terminal table as a real table;
-                        other command output lines its columns up with spaces, which only align in a monospace face.
-                        Both as on Desktop. */}
-                        {report ? (
-                            <View testID={`chat-command-report-${item.id}`}>
-                                <ConversationMarkdown isCompact text={report} theme={theme} />
-                            </View>
-                        ) : (
-                            <Text
-                                selectable
-                                style={[
-                                    item.kind === 'output' ? styles.output : styles.body,
-                                    { color },
-                                ]}
-                            >
-                                {item.message}
-                            </Text>
-                        )}
+                        <FeedbackBody color={color} item={item} report={report} theme={theme} />
                     </View>
                 </>
             )}
@@ -232,6 +259,7 @@ const styles = StyleSheet.create({
     title: { ...mobileType.meta, fontWeight: '600' },
     body: mobileType.meta,
     output: { ...mobileType.caption, fontFamily: MONOSPACE_FONT, lineHeight: 17 },
+    outputScroll: { maxHeight: 280 },
     auto: { alignItems: 'center', flexDirection: 'row', gap: mobileSpace.sm },
     autoText: { flex: 1 },
 });

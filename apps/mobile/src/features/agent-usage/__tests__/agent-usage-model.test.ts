@@ -88,7 +88,7 @@ describe('agentUsageCards', () => {
                 {
                     label: '5-hour limit',
                     left: '62% left',
-                    resetLabel: 'Resets in 2h 30m · 14:30',
+                    resetLabel: 'Resets\u{A0}in\u{A0}2h\u{A0}30m · 14:30',
                 },
             ],
             pace: undefined,

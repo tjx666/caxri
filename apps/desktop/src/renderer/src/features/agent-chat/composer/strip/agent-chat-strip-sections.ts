@@ -98,7 +98,12 @@ export function agentChatPlanSection({
 }): AgentChatPlanSection | undefined {
     if (!plan || plan.steps.length === 0) return undefined;
     const progress = agentChatPlanProgress(plan);
-    if (!activity && progress.completed >= progress.total) return undefined;
+    if (
+        !activity &&
+        progress.failed === 0 &&
+        progress.completed + progress.skipped >= progress.total
+    )
+        return undefined;
     return { plan, progress };
 }
 

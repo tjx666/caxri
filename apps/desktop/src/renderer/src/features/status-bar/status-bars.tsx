@@ -43,6 +43,7 @@ export function StatusBars({
     barWidth = DEFAULT_BAR_WIDTH,
     bars,
     caption,
+    captionPlacement = 'inline',
     referenceLine,
 }: {
     /**
@@ -54,6 +55,11 @@ export function StatusBars({
      * Labels the top of the scale, such as `Max 112 tok/s`.
      */
     caption: (max: number) => string;
+    /**
+     * Places the caption beside the bars (`inline`, default for short rate labels) or on its own row underneath
+     * (`below`, so multi-clause quota captions do not wrap with a leading separator inside a narrow tooltip column).
+     */
+    captionPlacement?: 'below' | 'inline';
     /**
      * Optional horizontal dashed threshold drawn across the bars (for example the 1/7 daily allowance of a weekly
      * quota).
@@ -78,7 +84,13 @@ export function StatusBars({
               );
     const hasAccessibleList = bars.some((bar) => bar.label) || Boolean(referenceLine?.label);
     return (
-        <span className="flex items-end gap-1.5">
+        <span
+            className={
+                captionPlacement === 'below'
+                    ? 'flex flex-col items-start gap-1'
+                    : 'flex items-end gap-1.5'
+            }
+        >
             <svg
                 aria-hidden="true"
                 className="flex-none"
@@ -118,7 +130,7 @@ export function StatusBars({
                             y2={lineY}
                         />
                         <line
-                            className="stroke-warning"
+                            className="stroke-muted"
                             data-reference-line=""
                             strokeDasharray="3 2"
                             strokeWidth={1}

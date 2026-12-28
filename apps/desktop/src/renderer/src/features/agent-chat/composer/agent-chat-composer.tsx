@@ -197,33 +197,46 @@ function composerFrameClassName(isDragOver: boolean): string {
  * and the edit bar above it; sending then rewinds the Chat to before that message and sends the draft in its place, and
  * Escape or Cancel puts the previous draft back.
  */
-export function AgentChatComposer({
-    activeTurnId,
-    activity,
-    canOpenContext,
-    canSaveProjectDefault,
-    commands,
-    dropHandlersReference,
-    edit: editOptions,
-    inputReference,
-    isBusy,
-    isQueuePaused,
-    isShown,
-    onOpenTask,
-    onSent,
-    pendingQueue,
-    promptSuggestion,
-    providerName,
-    queue,
-    sendBlock,
-    snapshot,
-    supportsImages,
-    terminalId,
-}: AgentChatComposerProperties) {
+/**
+ * Picks the first active composer notice in priority order.
+ */
+function resolveComposerNotice(
+    composerNotice: string | undefined,
+    sideChatNotice: string | undefined,
+    stashNotice: string | undefined,
+    confirmSendAsText: string | undefined,
+): string | undefined {
+    return composerNotice ?? sideChatNotice ?? stashNotice ?? confirmSendAsText;
+}
+
+/**
+ * The bottom composer card of an Agent Chat: a strip above the input, the message box, and the actions below.
+ */
+export function AgentChatComposer(properties: AgentChatComposerProperties) {
     const { t } = useTranslation();
+    const {
+        activeTurnId,
+        activity,
+        commands,
+        dropHandlersReference,
+        edit: editOptions,
+        inputReference,
+        isBusy,
+        isQueuePaused,
+        isShown,
+        onOpenTask,
+        onSent,
+        pendingQueue,
+        promptSuggestion,
+        providerName,
+        queue,
+        sendBlock,
+        snapshot,
+        supportsImages,
+        terminalId,
+    } = properties;
     const focusInput = (): void => inputReference.current?.focus();
     const images = useAgentChatAttachments(terminalId);
-    const caxriSkill = caxriSkillToggle(images, focusInput);
     const { clearDraft, draft, restoreQueued, setDraft } = useAgentChatDraft({
         addCards: images.addCards,
         inputReference,
@@ -264,7 +277,9 @@ export function AgentChatComposer({
     // Compaction runs as a turn on Claude and ACP, but cannot take steered input: keep Stop available while routing
     // composer input through the busy/queue path instead of "Steer into this turn".
     const hasActiveTurn = activeTurnId !== undefined;
-    const isTurnRunning = hasActiveTurn && activity?.kind !== 'compacting';
+    const isCompacting = activity?.kind === 'compacting';
+    const canStop = hasActiveTurn || isCompacting;
+    const isTurnRunning = hasActiveTurn && !isCompacting;
     const stash = useAgentChatDraftStash({
         attachments: images.attachments,
         clearAttachments: images.clearSent,
@@ -292,20 +307,7 @@ export function AgentChatComposer({
         supportsImages,
         terminalId,
     });
-    const {
-        choose,
-        compact,
-        complete,
-        edit,
-        goalMode,
-        hasContent,
-        isResume,
-        isSendable,
-        isSending,
-        sideChatNotice,
-        submit,
-        submitForm,
-    } = useAgentChatComposerSend({
+    const send = useAgentChatComposerSend({
         appCommandFor: appCommands.commandFor,
         canSend: sendBlock === undefined,
         clearDraft,
@@ -332,59 +334,68 @@ export function AgentChatComposer({
         terminalId,
     });
     // The turn review's "Back to Chat and Send" sends the message from outside the composer.
-    useAgentChatComposerCommand(terminalId, 'send', isSendable, () => {
-        void submit();
+    useAgentChatComposerCommand(terminalId, 'send', send.isSendable, () => {
+        void send.submit();
     });
     const history = useAgentChatPromptHistory({
         draft,
         hasAttachments: images.attachments.length > 0,
         inputReference,
-        isEditing: edit.isEditing,
+        isEditing: send.edit.isEditing,
         items: snapshot?.items,
         setDraft,
     });
-    const { sendAction } = edit;
-    const nextQueuedId = agentChatNextQueuedId(queue, isTurnRunning);
+    const nextQueuedId = agentChatNextQueuedId(
+        queue,
+        isTurnRunning,
+        isCompacting || snapshot?.queuePauseReason === 'usageGuard',
+    );
     const { offeredSuggestion, placeholder } = agentChatComposerPrompt(
-        { edit, goalMode, isTurnRunning, nextQueuedId, promptSuggestion, stash },
+        {
+            edit: send.edit,
+            goalMode: send.goalMode,
+            isTurnRunning,
+            nextQueuedId,
+            promptSuggestion,
+            stash,
+        },
         t,
     );
     const sendState = {
         block: sendBlock,
-        hasContent,
+        hasContent: send.hasContent,
         isAttaching,
         isPreparingReference: sessionMenu.isPreparing,
-        isResume,
-        isSending,
+        isResume: send.isResume,
+        isSending: send.isSending,
     };
-    const { sendKeys, sendShortcut, sendTooltip } = agentChatSendLabels(sendAction, sendState, t);
     const composerKeys = useAgentChatComposerEnter({
-        cancelEdit: edit.cancel,
+        canStop,
+        cancelEdit: send.edit.cancel,
         clearAttachments: () => images.clearSent(images.attachments),
         hasPendingQueue: pendingQueue.length > 0,
         isBusy,
-        isEditing: edit.isEditing,
-        isSendable,
+        isEditing: send.edit.isEditing,
+        isSendable: send.isSendable,
         isTurnRunning,
         nextQueuedId,
         offeredSuggestion,
         pastePlainText,
-        sendAction,
+        sendAction: send.edit.sendAction,
         sendState,
         stop,
-        submit,
+        submit: send.submit,
         terminalId,
     });
-    const stopAndFocus = (): void => {
-        stop();
-        focusInput();
-    };
+    const notice = resolveComposerNotice(
+        composerKeys.notice,
+        send.sideChatNotice,
+        stash.notice,
+        menu.confirmsSendAsText ? t('agentChat.slash.confirmSendAsText') : undefined,
+    );
     return (
         <div className="mx-auto w-full max-w-3xl px-4 pt-1 pb-3">
             <AgentChatDropOverlay {...fileInput.dropOverlay} supportsImages={supportsImages} />
-            {/*
-             * The suggestion menus anchor to this wrapper rather than the form, so they open above the strip too.
-             */}
             <div className={composerFrameClassName(fileInput.isDragOver)}>
                 <AgentChatComposerStrip
                     activeTurnId={activeTurnId}
@@ -404,94 +415,182 @@ export function AgentChatComposer({
                     <AgentChatComposerNotices
                         activeTurnId={activeTurnId}
                         activity={activity}
-                        edit={edit.bar}
+                        edit={send.edit.bar}
                         isActivityInGoalRow={goalActivity !== undefined}
                         isContinuing={isContinuing}
-                        isEditing={edit.isEditing}
+                        isEditing={send.edit.isEditing}
                         isOnScreen={isShown}
-                        notice={
-                            composerKeys.notice ??
-                            sideChatNotice ??
-                            stash.notice ??
-                            (menu.confirmsSendAsText
-                                ? t('agentChat.slash.confirmSendAsText')
-                                : undefined)
-                        }
+                        notice={notice}
                         snapshot={snapshot}
                         terminalId={terminalId}
-                        onCompact={compact}
+                        onCompact={send.compact}
                         onContinueInNewChat={continueInNewChat}
                     />
                 </AgentChatComposerStrip>
-                <form
-                    className="flex flex-col rounded-lg border border-(--agent-chat-composer-frame) bg-surface transition-[border-color]"
-                    onSubmit={submitForm}
-                >
-                    <AgentChatSuggestionMenu
-                        commandMenu={menu}
-                        historyMenu={history}
-                        sessionMenu={sessionMenu}
-                        onChooseCommand={(index) => {
-                            const action = menu.matches[index];
-                            if (!menu.isUnavailable(action)) choose(action);
-                        }}
-                    />
-                    <AgentChatAttachmentList
-                        attachments={images.attachments}
-                        isGoalMode={goalMode.isOn}
-                        pendingCount={images.readingCount}
-                        preview={placeholders.preview}
-                        onRemove={placeholders.removeAttachment}
-                    />
-                    <AgentChatComposerEditor
-                        composerKeys={composerKeys}
-                        draft={draft}
-                        goalMode={goalMode}
-                        history={history}
-                        imagePlaceholders={placeholders}
-                        inputReference={inputReference}
-                        isEditing={edit.isEditing}
-                        knownInvocations={menu.knownInvocations}
-                        menu={menu}
-                        menuActions={{ choose, complete }}
-                        pathPills={pathPills}
-                        placeholder={placeholder}
-                        sessionMenu={sessionMenu}
-                        setDraft={setDraft}
-                        setInputFocused={setInputFocused}
-                        terminalId={terminalId}
-                        stash={stash}
-                        onPaste={fileInput.onPaste}
-                    />
-                    <AgentChatComposerActions
-                        canAttachImages={supportsImages}
-                        canOpenContext={canOpenContext}
-                        canSaveProjectDefault={canSaveProjectDefault}
-                        caxriSkill={caxriSkill}
-                        isAttaching={isAttaching || sessionMenu.isPreparing}
-                        isQueueing={!edit.isEditing && !isTurnRunning && isBusy}
-                        isResume={isResume}
-                        isSendable={isSendable || isResume}
-                        isStopping={isStopping}
-                        onCompact={compact}
-                        onGoal={goalMode.enter}
-                        onTurnOffGoalMode={goalMode.isOn ? goalMode.exit : undefined}
-                        onReferenceSession={sessionMenu.reference}
-                        onPick={fileInput.pick}
-                        onPickPaths={fileInput.pickPaths}
-                        onPicked={focusInput}
-                        onStop={stopAndFocus}
-                        sendAction={sendAction}
-                        sendKeys={sendKeys}
-                        sendShortcut={sendShortcut}
-                        sendTooltip={sendTooltip}
-                        recentSessions={sessionMenu.recentCandidates(RECENT_SESSION_LIMIT)}
-                        showsStop={hasActiveTurn && !hasContent}
-                        snapshot={snapshot}
-                        terminalId={terminalId}
-                    />
-                </form>
+                <ComposerFormBody
+                    canStop={canStop}
+                    composerKeys={composerKeys}
+                    draft={draft}
+                    fileInput={fileInput}
+                    focusInput={focusInput}
+                    history={history}
+                    images={images}
+                    isAttaching={isAttaching}
+                    isStopping={isStopping}
+                    menu={menu}
+                    pathPills={pathPills}
+                    placeholder={placeholder}
+                    placeholders={placeholders}
+                    properties={properties}
+                    send={send}
+                    sendState={sendState}
+                    sessionMenu={sessionMenu}
+                    setDraft={setDraft}
+                    setInputFocused={setInputFocused}
+                    stash={stash}
+                    stop={stop}
+                    isTurnRunning={isTurnRunning}
+                />
             </div>
         </div>
+    );
+}
+
+function ComposerFormBody({
+    canStop,
+    composerKeys,
+    draft,
+    fileInput,
+    focusInput,
+    history,
+    images,
+    isAttaching,
+    isStopping,
+    isTurnRunning,
+    menu,
+    pathPills,
+    placeholder,
+    placeholders,
+    properties,
+    send,
+    sendState,
+    sessionMenu,
+    setDraft,
+    setInputFocused,
+    stash,
+    stop,
+}: {
+    canStop: boolean;
+    composerKeys: ReturnType<typeof useAgentChatComposerEnter>;
+    draft: string;
+    fileInput: ReturnType<typeof useAgentChatComposerInput>['fileInput'];
+    focusInput: () => void;
+    history: ReturnType<typeof useAgentChatPromptHistory>;
+    images: ReturnType<typeof useAgentChatAttachments>;
+    isAttaching: boolean;
+    isStopping: boolean;
+    isTurnRunning: boolean;
+    menu: ReturnType<typeof useAgentChatCommandMenu>;
+    pathPills: ReturnType<typeof useAgentChatComposerInput>['pathPills'];
+    placeholder: string;
+    placeholders: ReturnType<typeof useAgentChatImagePlaceholders>;
+    properties: AgentChatComposerProperties;
+    send: ReturnType<typeof useAgentChatComposerSend>;
+    sendState: Parameters<typeof agentChatSendLabels>[1];
+    sessionMenu: ReturnType<typeof useAgentChatSessionMenu>;
+    setDraft: (update: (current: string) => string) => void;
+    setInputFocused: (isFocused: boolean) => void;
+    stash: ReturnType<typeof useAgentChatDraftStash>;
+    stop: () => void;
+}) {
+    const { t } = useTranslation();
+    const {
+        canOpenContext,
+        canSaveProjectDefault,
+        inputReference,
+        isBusy,
+        snapshot,
+        supportsImages,
+        terminalId,
+    } = properties;
+    const caxriSkill = caxriSkillToggle(images, focusInput);
+    const { sendKeys, sendShortcut, sendTooltip } = agentChatSendLabels(
+        send.edit.sendAction,
+        sendState,
+        t,
+    );
+    const stopAndFocus = (): void => {
+        stop();
+        focusInput();
+    };
+    return (
+        <form
+            className="flex flex-col rounded-lg border border-(--agent-chat-composer-frame) bg-surface transition-[border-color]"
+            onSubmit={send.submitForm}
+        >
+            <AgentChatSuggestionMenu
+                commandMenu={menu}
+                historyMenu={history}
+                sessionMenu={sessionMenu}
+                onChooseCommand={(index) => {
+                    const action = menu.matches[index];
+                    if (!menu.isUnavailable(action)) send.choose(action);
+                }}
+            />
+            <AgentChatAttachmentList
+                attachments={images.attachments}
+                isGoalMode={send.goalMode.isOn}
+                pendingCount={images.readingCount}
+                preview={placeholders.preview}
+                onRemove={placeholders.removeAttachment}
+            />
+            <AgentChatComposerEditor
+                composerKeys={composerKeys}
+                draft={draft}
+                goalMode={send.goalMode}
+                history={history}
+                imagePlaceholders={placeholders}
+                inputReference={inputReference}
+                isEditing={send.edit.isEditing}
+                knownInvocations={menu.knownInvocations}
+                menu={menu}
+                menuActions={{ choose: send.choose, complete: send.complete }}
+                pathPills={pathPills}
+                placeholder={placeholder}
+                sessionMenu={sessionMenu}
+                setDraft={setDraft}
+                setInputFocused={setInputFocused}
+                stash={stash}
+                terminalId={terminalId}
+                onPaste={fileInput.onPaste}
+            />
+            <AgentChatComposerActions
+                canAttachImages={supportsImages}
+                canOpenContext={canOpenContext}
+                canSaveProjectDefault={canSaveProjectDefault}
+                caxriSkill={caxriSkill}
+                isAttaching={isAttaching || sessionMenu.isPreparing}
+                isQueueing={!send.edit.isEditing && !isTurnRunning && isBusy}
+                isResume={send.isResume}
+                isSendable={send.isSendable || send.isResume}
+                isStopping={isStopping}
+                recentSessions={sessionMenu.recentCandidates(RECENT_SESSION_LIMIT)}
+                sendAction={send.edit.sendAction}
+                sendKeys={sendKeys}
+                sendShortcut={sendShortcut}
+                sendTooltip={sendTooltip}
+                showsStop={canStop && !send.hasContent}
+                snapshot={snapshot}
+                terminalId={terminalId}
+                onCompact={send.compact}
+                onGoal={send.goalMode.enter}
+                onPick={fileInput.pick}
+                onPickPaths={fileInput.pickPaths}
+                onPicked={focusInput}
+                onReferenceSession={sessionMenu.reference}
+                onStop={stopAndFocus}
+                onTurnOffGoalMode={send.goalMode.isOn ? send.goalMode.exit : undefined}
+            />
+        </form>
     );
 }

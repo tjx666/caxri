@@ -223,6 +223,7 @@ describe('Antigravity child calls, update_steps, and background commands', () =>
                     { title: 'Audit', status: 'done' },
                     { title: 'Patch', status: 'in_progress' },
                     { title: 'Optional', status: 'skipped' },
+                    { title: 'Broken', status: 'failed' },
                     { title: 'Verify', status: 'pending' },
                 ],
             },
@@ -236,7 +237,8 @@ describe('Antigravity child calls, update_steps, and background commands', () =>
                         steps: [
                             { step: 'Audit', status: 'completed' },
                             { step: 'Patch', status: 'inProgress' },
-                            { step: 'Optional (skipped)', status: 'completed' },
+                            { step: 'Optional', status: 'skipped' },
+                            { step: 'Broken', status: 'failed' },
                             { step: 'Verify', status: 'pending' },
                         ],
                     },
@@ -367,5 +369,26 @@ describe('Antigravity child calls, update_steps, and background commands', () =>
                 antigravityCommandExitCode(regularFailure),
             ),
         ).toBe(false);
+    });
+
+    it('projects send_message into a bounded single-line summary', () => {
+        const longMessage = `${'alpha '.repeat(25)}\nsecond line should be dropped`;
+        const presentation = mapAcpToolCall(
+            call({
+                name: 'send_message',
+                kind: 'other',
+                status: 'completed',
+                rawInput: { Recipient: 'reviewer-agent', Message: longMessage },
+            }),
+            't1',
+            false,
+            antigravityToolPresentation,
+        );
+        expect(presentation.type).toBe('toolCall');
+        if (presentation.type !== 'toolCall') return;
+        expect(presentation.name).toBe('SendMessage');
+        expect(presentation.summary).toMatch(/^to reviewer-agent: alpha /u);
+        expect(presentation.summary).not.toContain('\n');
+        expect(presentation.summary?.length).toBeLessThanOrEqual(80);
     });
 });

@@ -12,6 +12,10 @@ import { shouldHeadingHoldSelection } from './project-heading';
 interface ProjectGroupListProperties {
     animatedProjectIds: ReadonlySet<string>;
     /**
+     * Nested Sessions whose permission request or escalated question waits on the user.
+     */
+    approvalSessionIds?: ReadonlySet<string>;
+    /**
      * What each host row says about its nested Sessions, keyed by host Session id.
      */
     delegatedSummaries: ReadonlyMap<string, DelegatedHostSummary>;
@@ -47,6 +51,7 @@ interface ProjectGroupListProperties {
  */
 export function ProjectGroupList({
     animatedProjectIds,
+    approvalSessionIds,
     delegatedSummaries,
     isProjectExpanded,
     onRevealMoreSessions,
@@ -80,6 +85,7 @@ export function ProjectGroupList({
                 key={project.id}
                 active={project.id === selectedProjectId}
                 animateProject={animatedProjectIds.has(project.id)}
+                approvalSessionIds={approvalSessionIds}
                 dragged={projectOrder.draggedProjectId === project.id}
                 expanded={isProjectExpanded(project.id)}
                 holdsSelection={shouldHeadingHoldSelection(

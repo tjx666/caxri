@@ -41,7 +41,7 @@ import {
 import type { EstablishedSession, MobileClientHandshakeTiming } from './mobile-gateway-session';
 import { HANDSHAKE_TIMEOUT_MS, receiveSealed, sendSealed } from './mobile-gateway-session';
 import { MobileHeartbeat } from './mobile-heartbeat';
-import { isFastMobileRead } from './mobile-read-timeouts';
+import { classifyMobileRequest } from './mobile-read-timeouts';
 import { connectionClosedError } from './socket-reader';
 import type { MobileConnectionTelemetryObserver } from './telemetry/telemetry-store';
 
@@ -391,8 +391,9 @@ export class MobileGatewayConnection {
         method: M,
         ...arguments_: ParametersArgument<M>
     ): Promise<MethodResult<M>> {
-        const isFastRead = isFastMobileRead(method);
-        if (!isFastRead) this.#outstandingMutations += 1;
+        const requestKind = classifyMobileRequest(method);
+        const isMutation = requestKind === 'mutation';
+        if (isMutation) this.#outstandingMutations += 1;
         try {
             const id = `mobile_${encodeHex(this.#session.runtime.randomBytes(16))}`;
             const readTimeoutMs =
@@ -410,14 +411,14 @@ export class MobileGatewayConnection {
                         params: arguments_[0] ?? {},
                     }),
                 },
-                isFastRead ? readTimeoutMs : REQUEST_TIMEOUT_MS,
-                isFastRead ? 'read' : 'mutation',
+                requestKind === 'fast-read' ? readTimeoutMs : REQUEST_TIMEOUT_MS,
+                isMutation ? 'mutation' : 'read',
             );
             if (!reply.ok)
                 throw new MobileGatewayRequestError(reply.error.code, reply.error.message);
             return parseCaxriResult(method, reply.result);
         } finally {
-            if (!isFastRead) {
+            if (isMutation) {
                 this.#outstandingMutations -= 1;
                 if (!this.hasOutstandingMutation()) {
                     const deferred = this.#deferredMutation ?? this.#deferredLiveness;

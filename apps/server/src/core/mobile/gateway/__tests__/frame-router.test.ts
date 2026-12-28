@@ -1,9 +1,19 @@
 import type { MobileServerPayload } from '@caxri/mobile-transport';
-import type { CommandExecutionContext, Principal } from '@caxri/protocol';
-import { CAXRI_PROTOCOL_VERSION, createCommandDispatcher } from '@caxri/protocol';
+import type {
+    CommandDispatcher,
+    CommandExecutionContext,
+    CommandReplyEnvelope,
+    Principal,
+} from '@caxri/protocol';
+import {
+    CAXRI_PROTOCOL_VERSION,
+    commandReplyEnvelopeSchema,
+    createCommandDispatcher,
+    requestEnvelopeSchema,
+} from '@caxri/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { MobileGatewayFrameRouter } from '../frame-router';
+import { MAXIMUM_ACTIVE_OPERATIONS, MobileGatewayFrameRouter } from '../frame-router';
 
 const principal: Principal = {
     kind: 'paired-device',
@@ -199,6 +209,111 @@ describe('MobileGatewayFrameRouter request timing', () => {
             });
             await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
             expect(reportRequest).toHaveBeenCalledExactlyOnceWith('mobile.agent.submit', 180);
+        } finally {
+            app.close();
+        }
+    });
+});
+
+describe('MobileGatewayFrameRouter active operation limit', () => {
+    it('accepts up to MAXIMUM_ACTIVE_OPERATIONS concurrent requests, rejects overflow with CAPACITY without terminating, and recovers once one finishes', async () => {
+        const replies: CommandReplyEnvelope[] = [];
+        const deferred = new Map<string, (reply: CommandReplyEnvelope) => void>();
+        const terminate = vi.fn();
+        const dispatch: CommandDispatcher = Object.assign(
+            (envelope: unknown) => {
+                const request = requestEnvelopeSchema.parse(envelope);
+                return new Promise<CommandReplyEnvelope>((resolve) => {
+                    deferred.set(request.id, resolve);
+                });
+            },
+            {
+                admit: (envelope: unknown) => {
+                    const request = requestEnvelopeSchema.parse(envelope);
+                    const reply = new Promise<CommandReplyEnvelope>((resolve) => {
+                        deferred.set(request.id, resolve);
+                    });
+                    return Promise.resolve({ reply });
+                },
+            },
+        );
+        const app = new MobileGatewayFrameRouter({
+            authorizeMethod: () => {},
+            authorizeSubscription: () => Promise.resolve(),
+            context: () => ({
+                capabilities: [],
+                principal: { ...principal, role: 'control' },
+                connection: {
+                    serverId: 'a'.repeat(32),
+                    bootId: 'b'.repeat(32),
+                    stateEpoch: 'c'.repeat(32),
+                    clientId: 'mobile:device-1',
+                    connectionId: 'd'.repeat(32),
+                },
+            }),
+            dispatch,
+            isActive: () => true,
+            matchesSubscriptionEvent: () => Promise.resolve(false),
+            now: () => 0,
+            randomSubscriptionId: () => 'subscription-1',
+            send: (payload: MobileServerPayload) => {
+                if (payload.type === 'reply')
+                    replies.push(commandReplyEnvelopeSchema.parse(payload.reply));
+                return Promise.resolve();
+            },
+            terminate,
+        });
+        const sendRequest = (id: string) => {
+            app.accept({
+                type: 'request',
+                request: {
+                    protocolVersion: CAXRI_PROTOCOL_VERSION,
+                    id,
+                    method: 'mobile.dashboard',
+                    params: {},
+                },
+            });
+        };
+        const settleRequest = (id: string) => {
+            const resolve = deferred.get(id);
+            if (!resolve) throw new Error(`Missing deferred request ${id}`);
+            deferred.delete(id);
+            resolve({ protocolVersion: CAXRI_PROTOCOL_VERSION, id, ok: true, result: {} });
+        };
+        const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+        try {
+            expect(MAXIMUM_ACTIVE_OPERATIONS).toBe(32);
+            for (let index = 0; index < MAXIMUM_ACTIVE_OPERATIONS; index += 1)
+                sendRequest(`req-${index}`);
+
+            await flush();
+            expect(deferred.size).toBe(MAXIMUM_ACTIVE_OPERATIONS);
+            expect(replies).toEqual([]);
+
+            sendRequest('req-overflow');
+            await flush();
+            expect(replies).toEqual([
+                {
+                    protocolVersion: CAXRI_PROTOCOL_VERSION,
+                    id: 'req-overflow',
+                    ok: false,
+                    error: { code: 'CAPACITY', message: 'Too many mobile operations' },
+                },
+            ]);
+            expect(terminate).not.toHaveBeenCalled();
+
+            settleRequest('req-0');
+            await flush();
+
+            sendRequest('req-after-release');
+            await flush();
+            expect(deferred.has('req-after-release')).toBe(true);
+
+            for (const id of deferred.keys()) settleRequest(id);
+            await flush();
+
+            expect(replies.filter((reply) => reply.ok)).toHaveLength(MAXIMUM_ACTIVE_OPERATIONS + 1);
+            expect(terminate).not.toHaveBeenCalled();
         } finally {
             app.close();
         }

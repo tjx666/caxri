@@ -180,7 +180,7 @@ test('pinning lifts Sessions from several Projects into one group that survives 
         // Both the membership and the collapsed state are durable.
         await expect(page().locator('[data-row-id="pinned-sessions"]')).toHaveAttribute(
             'aria-label',
-            'Pinned, 2 Sessions',
+            'Pinned, 2 Sessions, contains the open Session',
         );
         await expect.poll(() => pinnedOrder(page())).toEqual([]);
         await page().locator('[data-row-id="pinned-sessions"]').click();
@@ -414,7 +414,9 @@ setInterval(() => {
         await expect(pinnedSummary).toBeVisible();
         await expect(pinnedSummary).toHaveAttribute('data-project-running', '1');
         await expect(pinnedSummary).toHaveAttribute('data-project-attention', '0');
-        await expect(pinnedTreeitem).toHaveAccessibleName('Pinned, 1 Session, 1 running');
+        await expect(pinnedTreeitem).toHaveAccessibleName(
+            'Pinned, 1 Session, contains the open Session, 1 running',
+        );
 
         // Expanding hides the summary and hands the selection fill back to the row.
         await disclosure.click();

@@ -6,6 +6,7 @@ import {
     activeWeeklyLimitWindow,
     dailyWeeklyLimitRowLabel,
     dailyWeeklyLimitSeries,
+    formatWeeklyTodayPercent,
 } from '../agent-usage-label';
 
 const NOW = Date.parse('2026-10-11T12:00:00.000Z');
@@ -65,25 +66,33 @@ describe('weekly limit daily bars helpers', () => {
         ).toBeUndefined();
     });
 
-    it('picks the right row label for cost, ungrouped weekly, and grouped weekly windows', () => {
-        expect(dailyWeeklyLimitRowLabel(undefined, translate)).toBe(
-            'All conversations, last 7 days',
-        );
+    it('picks the right row label for scoped cost, ungrouped weekly, and grouped weekly windows', () => {
+        expect(dailyWeeklyLimitRowLabel(undefined, 'caxri', translate)).toBe('Caxri, last 7 days');
+        expect(dailyWeeklyLimitRowLabel(undefined, 'all', translate)).toBe('This Mac, last 7 days');
         expect(
             dailyWeeklyLimitRowLabel(
                 { windowMinutes: WEEK, usedPercent: 10, scope: 'weekly' },
+                'caxri',
                 translate,
             ),
         ).toBe('Weekly limit, last 7 days');
         expect(
             dailyWeeklyLimitRowLabel(
                 { windowMinutes: WEEK, usedPercent: 10, scope: 'weekly', group: 'Gemini' },
+                'all',
                 translate,
             ),
         ).toBe('Gemini weekly, last 7 days');
     });
 
-    it('merges live deltas, handles window rollovers, ignores account switches, and falls back evenly on cold start', () => {
+    it('keeps one decimal when today usage is close to the daily target', () => {
+        expect(formatWeeklyTodayPercent(14.34, 100 / 7)).toBe('14.3%');
+        expect(formatWeeklyTodayPercent(14.6, 100 / 7)).toBe('14.6%');
+        expect(formatWeeklyTodayPercent(22.4, 100 / 7)).toBe('22%');
+        expect(formatWeeklyTodayPercent(8.34, 100 / 7)).toBe('8.3%');
+    });
+
+    it('merges live deltas, handles window rollovers, ignores account switches, and avoids cold-start spikes', () => {
         const baseWindow = {
             windowMinutes: WEEK,
             usedPercent: 16,
@@ -104,15 +113,26 @@ describe('weekly limit daily bars helpers', () => {
             },
         ];
         // Same window: +6% live delta lands on today.
+        const sameWindow = dailyWeeklyLimitSeries({
+            weeklyLimitActivity: series,
+            provider: 'codex',
+            window: baseWindow,
+            today: '2026-03-02',
+            now: NOW,
+        });
+        expect(sameWindow.isEstimated).toBe(false);
+        expect(sameWindow.days.at(-1)).toEqual({ date: '2026-03-02', usedPercent: 12 });
+
+        // Server-estimated series preserves isEstimated.
         expect(
             dailyWeeklyLimitSeries({
-                weeklyLimitActivity: series,
+                weeklyLimitActivity: [{ ...series[0], isEstimated: true }],
                 provider: 'codex',
                 window: baseWindow,
                 today: '2026-03-02',
                 now: NOW,
-            }).at(-1),
-        ).toEqual({ date: '2026-03-02', usedPercent: 12 });
+            }).isEstimated,
+        ).toBe(true);
 
         // Newer window (reset moved forward >1h): full new usedPercent adds to today.
         expect(
@@ -122,7 +142,7 @@ describe('weekly limit daily bars helpers', () => {
                 window: { ...baseWindow, usedPercent: 5, resetsAt: NOW + 12 * DAY },
                 today: '2026-03-02',
                 now: NOW,
-            }).at(-1),
+            }).days.at(-1),
         ).toEqual({ date: '2026-03-02', usedPercent: 11 });
 
         // Earlier reset (account switch): no bogus delta added.
@@ -133,10 +153,10 @@ describe('weekly limit daily bars helpers', () => {
                 window: { ...baseWindow, usedPercent: 50, resetsAt: NOW + 2 * DAY },
                 today: '2026-03-02',
                 now: NOW,
-            }).at(-1),
+            }).days.at(-1),
         ).toEqual({ date: '2026-03-02', usedPercent: 6 });
 
-        // Cold start without stored series: spreads 20% evenly across 2 elapsed days.
+        // Cold start without stored series: spreads 20% evenly across 2 elapsed days and marks estimated.
         const cold = dailyWeeklyLimitSeries({
             weeklyLimitActivity: undefined,
             provider: 'codex',
@@ -144,10 +164,23 @@ describe('weekly limit daily bars helpers', () => {
             today: '2026-03-02',
             now: NOW,
         });
-        expect(cold.slice(-3)).toEqual([
+        expect(cold.isEstimated).toBe(true);
+        expect(cold.days.slice(-3)).toEqual([
             { date: '2026-02-28', usedPercent: 0 },
             { date: '2026-03-01', usedPercent: 10 },
             { date: '2026-03-02', usedPercent: 10 },
         ]);
+
+        // Missing resetsAt without stored series spreads across the full window instead of spiking today.
+        const noReset = dailyWeeklyLimitSeries({
+            weeklyLimitActivity: undefined,
+            provider: 'codex',
+            window: { windowMinutes: WEEK, usedPercent: 35, scope: 'weekly' },
+            today: '2026-03-02',
+            now: NOW,
+        });
+        expect(noReset.isEstimated).toBe(true);
+        expect(noReset.days).toHaveLength(7);
+        expect(noReset.days.every((day) => day.usedPercent === 5)).toBe(true);
     });
 });

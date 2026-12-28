@@ -42,7 +42,40 @@ describe('html render theme protocol', () => {
         ).toThrow();
     });
 
-    it('validates child height messages against expected instanceId', () => {
+    it('validates ready, height, and escape child messages against expected instanceId', () => {
+        expect(
+            parseHtmlRenderChildMessage(
+                {
+                    channel: HTML_RENDER_MESSAGE_CHANNEL,
+                    version: HTML_RENDER_MESSAGE_VERSION,
+                    instanceId: 'inst-1',
+                    type: 'ready',
+                },
+                'inst-1',
+            ),
+        ).toEqual({ type: 'ready' });
+        expect(
+            parseHtmlRenderChildMessage(
+                {
+                    channel: HTML_RENDER_MESSAGE_CHANNEL,
+                    version: HTML_RENDER_MESSAGE_VERSION,
+                    instanceId: 'inst-1',
+                    type: 'escape',
+                },
+                'inst-1',
+            ),
+        ).toEqual({ type: 'escape' });
+        expect(
+            parseHtmlRenderChildMessage(
+                {
+                    channel: HTML_RENDER_MESSAGE_CHANNEL,
+                    version: HTML_RENDER_MESSAGE_VERSION,
+                    instanceId: 'inst-2',
+                    type: 'escape',
+                },
+                'inst-1',
+            ),
+        ).toBeUndefined();
         expect(
             parseHtmlRenderChildMessage(
                 {
@@ -81,6 +114,9 @@ describe('html render theme protocol', () => {
         });
         expect(injected.startsWith('<!doctype html>')).toBe(true);
         expect(injected).toContain('data-caxri-html-render-bootstrap');
+        expect(injected).toContain("post({type:'ready'})");
+        expect(injected).toContain("post({type:'escape'})");
+        expect(injected).toContain('isContentEditable');
         expect(injected.indexOf('data-caxri-html-render-bootstrap')).toBeLessThan(
             injected.indexOf('<title>Report</title>'),
         );

@@ -131,6 +131,7 @@ export function createAgentChatService({
         logger,
         settings: () => configuration.getSettings().value,
         isUsageGuarded: (terminalId) => usage.isBlocked(terminalId),
+        usageGuardWindow: (terminalId) => usage.view(terminalId)?.window,
         onChange: (terminalId) =>
             send({
                 event: 'state.changed',

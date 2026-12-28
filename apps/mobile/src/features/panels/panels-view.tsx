@@ -6,6 +6,7 @@ import type { MobileTheme } from '../../theme/tokens';
 import { FilesPanel } from './files-panel';
 import { panelsStyles as styles } from './panels-styles';
 import { PendingPanelState } from './pending-panel-state';
+import { projectPanelViewState } from './saved-panels';
 import { TreePanel } from './tree-panel';
 import type { Panel, useSessionPanels } from './use-panels';
 
@@ -82,8 +83,16 @@ export const ProjectPanelView = ({
 }) => {
     const { t } = useTranslation();
     const { query } = panels;
-    if (query.isPending) return <PendingPanelState fetchStatus={query.fetchStatus} theme={theme} />;
-    if (query.isError)
+    const panel = panels.panels?.find((candidate) => candidate.id === panelId);
+    const viewState = projectPanelViewState({
+        hasData: panels.panels !== undefined,
+        hasPanel: panel !== undefined,
+        isError: query.isError,
+        isPending: query.isPending,
+    });
+    if (viewState === 'pending')
+        return <PendingPanelState fetchStatus={query.fetchStatus} theme={theme} />;
+    if (viewState === 'error')
         return (
             <ScreenState
                 actionLabel={t('common.retry')}
@@ -96,8 +105,7 @@ export const ProjectPanelView = ({
                 title={t('panels.loadFailed')}
             />
         );
-    const panel = panels.panels?.find((candidate) => candidate.id === panelId);
-    if (!panel)
+    if (viewState === 'missing' || !panel)
         return (
             <ScreenState
                 kind="empty"

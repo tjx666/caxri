@@ -169,6 +169,33 @@ export const SheetTitle = ({
     </View>
 );
 
+const SheetActionLeading = ({
+    busy,
+    disabled,
+    icon: Icon,
+    leading,
+    theme,
+    tone,
+}: {
+    busy: boolean;
+    disabled: boolean;
+    icon?: ComponentType<LucideProps>;
+    leading?: ReactNode;
+    theme: MobileTheme;
+    tone: 'danger' | 'default';
+}) => {
+    if (busy) return <Spinner color={theme.muted} />;
+    if (leading) return <View style={{ opacity: disabled ? 0.4 : 1 }}>{leading}</View>;
+    if (!Icon) return null;
+    return (
+        <Icon
+            color={tone === 'danger' ? theme.danger : theme.muted}
+            opacity={disabled ? 0.4 : 1}
+            size={20}
+        />
+    );
+};
+
 /**
  * A full-width row in a `BottomSheet` menu.
  */
@@ -177,8 +204,9 @@ export const SheetAction = ({
     detail,
     detailTestID,
     disabled = false,
-    icon: Icon,
+    icon,
     label,
+    leading,
     onPress,
     selected,
     testID,
@@ -193,8 +221,12 @@ export const SheetAction = ({
     detail?: string;
     detailTestID?: string;
     disabled?: boolean;
-    icon: ComponentType<LucideProps>;
+    icon?: ComponentType<LucideProps>;
     label: string;
+    /**
+     * Optional custom leading element (such as `AgentGlyph`), rendered instead of `icon` when not busy.
+     */
+    leading?: ReactNode;
     onPress: () => void;
     /**
      * Set on every row of a single-choice menu: the chosen row gets a trailing check and each row reads as a radio.
@@ -218,15 +250,14 @@ export const SheetAction = ({
         ]}
         testID={testID}
     >
-        {busy ? (
-            <Spinner color={theme.muted} />
-        ) : (
-            <Icon
-                color={tone === 'danger' ? theme.danger : theme.muted}
-                opacity={disabled ? 0.4 : 1}
-                size={20}
-            />
-        )}
+        <SheetActionLeading
+            busy={busy}
+            disabled={disabled}
+            icon={icon}
+            leading={leading}
+            theme={theme}
+            tone={tone}
+        />
         <View style={styles.actionBody}>
             <Text
                 style={[

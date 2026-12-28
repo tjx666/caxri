@@ -36,6 +36,7 @@ export const weeklyLimitActivitySchema = z.object({
     observedAt: z.number().int().nonnegative(),
     resetsAt: z.number().int().nonnegative().optional(),
     usedPercent: z.number().min(0).max(100),
+    isEstimated: z.boolean().optional(),
     days: z.array(weeklyLimitDaySchema).max(14),
 });
 export type WeeklyLimitActivity = z.infer<typeof weeklyLimitActivitySchema>;

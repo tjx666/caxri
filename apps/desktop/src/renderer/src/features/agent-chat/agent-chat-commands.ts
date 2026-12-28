@@ -501,12 +501,15 @@ export async function didImplementAgentChatPlan(
 }
 
 /**
- * Resumes a queue an interrupt paused.
+ * Resumes a queue an interrupt paused. Resolves `true` when Server Core accepted the resume.
  */
-export function resumeAgentChatQueue(terminalId: string): void {
-    void tryCommand(translate('agentChat.commands.resumeQueueFailed'), () =>
-        caxri.request('agentChat.resumeQueue', { terminalId }),
-    );
+export async function didResumeAgentChatQueue(terminalId: string): Promise<boolean> {
+    let isResumed = false;
+    await tryCommand(translate('agentChat.commands.resumeQueueFailed'), async () => {
+        await caxri.request('agentChat.resumeQueue', { terminalId });
+        isResumed = true;
+    });
+    return isResumed;
 }
 
 /**

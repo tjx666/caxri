@@ -4,10 +4,10 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from '../../components/
 import { Tooltip } from '../../components/ui/tooltip';
 
 /**
- * The hover surface behind every status-bar entry. A plain reading uses the shared Tooltip; a card that carries its own
- * links (the Linear chip's other referenced issues) switches to the PreviewCard surface, because a Tooltip closes as
- * soon as the pointer leaves the trigger and its links could never be clicked. The card keeps the Tooltip's compact
- * look and `.tooltip-popup` hook so the two read, and are found by E2E, as one surface.
+ * The hover surface behind every status-bar entry. A plain reading uses the shared Tooltip (which Base UI keeps
+ * hoverable by default unless `disableHoverablePopup` is set); a card that carries its own interactive layout (such as
+ * the Linear chip's referenced issues) switches to HoverCard for its wider width and longer close delay. The card keeps
+ * the Tooltip's compact look and `.tooltip-popup` hook so the two read, and are found by E2E, as one surface.
  */
 export function StatusTooltip({
     children,

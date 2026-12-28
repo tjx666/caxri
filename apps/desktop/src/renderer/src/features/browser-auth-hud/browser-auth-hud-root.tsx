@@ -28,11 +28,13 @@ function BrowserAuthCard({ card }: { card: BrowserAuthHudCard }) {
                     <AgentIdentityIcon identity={card.provider ?? 'shell'} size={22} />
                 </span>
                 <span className="browser-auth-hud-title min-w-0 flex-1 truncate font-semibold">
-                    {card.sessionTitle}
+                    {copy.sessionTitle ?? copy.meta}
                 </span>
-                <span className="browser-auth-hud-meta flex-none truncate text-right font-medium">
-                    {copy.meta}
-                </span>
+                {copy.sessionTitle && (
+                    <span className="browser-auth-hud-meta flex-none truncate text-right font-medium">
+                        {copy.meta}
+                    </span>
+                )}
             </div>
             <div className="browser-auth-hud-body flex min-w-0 items-center">
                 <span
@@ -67,8 +69,8 @@ function BrowserAuthCard({ card }: { card: BrowserAuthHudCard }) {
 }
 
 /**
- * Floating, non-activating, click-through bottom-right HUD rendering stacked attribution cards for background browser
- * opens (OAuth device logins, approval pages, and external links).
+ * Floating, non-activating, click-through bottom-right panel rendering stacked cards for background browser opens
+ * (OAuth device logins, approval pages, and external links).
  */
 export function BrowserAuthHudRoot() {
     const [state, setState] = useState<BrowserAuthHudState>({ cards: [], isCursorNear: false });

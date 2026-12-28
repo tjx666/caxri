@@ -3,6 +3,7 @@ import { CommandGroup, CommandItem } from '../../components/ui/command';
 import { useTranslation } from '../../i18n';
 import { AgentIdentityIcon } from '../../icons/agents/agent-identity-icon';
 import type { SessionReferenceCandidate } from '../session/session-reference';
+import { sessionTitleForDisplay } from '../session/session-title';
 
 /**
  * The picker's `@` group: Sessions whose conversation the Agent can be pointed at. Choosing one inserts a reference to
@@ -29,8 +30,12 @@ export function AgentActionSessionGroup({
                     value={`session:${candidate.sessionId}`}
                     onSelect={() => onSelect(candidate)}
                 >
-                    <AgentIdentityIcon identity={candidate.agentKind ?? 'shell'} />
-                    <span className="min-w-0 flex-1 truncate">{candidate.title}</span>
+                    <span className="flex size-4 shrink-0 items-center justify-center">
+                        <AgentIdentityIcon identity={candidate.agentKind ?? 'shell'} />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">
+                        {sessionTitleForDisplay(candidate.title, t)}
+                    </span>
                     {candidate.projectTitle && (
                         <small className="max-w-[40%] shrink-0 truncate text-[11px] text-muted">
                             {candidate.projectTitle}

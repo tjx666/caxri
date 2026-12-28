@@ -1,3 +1,4 @@
+import { DEFAULT_SESSION_TITLE } from '@caxri/protocol';
 import type { BrowserAuthHudCard } from '@desktop-shared/browser-auth-hud';
 import { describe, expect, it } from 'vitest';
 
@@ -23,11 +24,12 @@ function card(overrides?: Partial<BrowserAuthHudCard>): BrowserAuthHudCard {
 }
 
 describe('formatBrowserAuthCardCopy', () => {
-    it('maps kinds to tones and includes agent + project metadata and code', () => {
+    it('maps kinds to tones, uses basename cwd fallback, and includes metadata and code', () => {
         expect(formatBrowserAuthCardCopy(card(), t)).toEqual({
             badgeLabel: 'browserAuthHud.badge.login',
             badgeTone: 'auth',
             meta: 'Claude · demo',
+            sessionTitle: 'Deploy check',
             targetHost: 'auth.example.com',
             codeLabel: 'browserAuthHud.codeLabel',
             codeValue: 'ABCD-1234',
@@ -42,13 +44,19 @@ describe('formatBrowserAuthCardCopy', () => {
         });
         expect(
             formatBrowserAuthCardCopy(
-                card({ kind: 'open', provider: undefined, projectTitle: '', command: '' }),
+                card({
+                    kind: 'open',
+                    provider: undefined,
+                    projectTitle: '',
+                    command: '',
+                    sessionTitle: DEFAULT_SESSION_TITLE,
+                }),
                 t,
             ),
         ).toEqual({
             badgeLabel: 'browserAuthHud.badge.open',
             badgeTone: 'read',
-            meta: 'browserAuthHud.agent.shell · ~/demo',
+            meta: 'browserAuthHud.agent.shell · demo',
             targetHost: 'auth.example.com',
             codeLabel: 'browserAuthHud.codeLabel',
             codeValue: 'ABCD-1234',

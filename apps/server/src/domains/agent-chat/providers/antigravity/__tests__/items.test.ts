@@ -12,6 +12,7 @@ import {
     antigravityPermission,
     antigravityProposedPlan,
     antigravitySystemPromptMeta,
+    antigravityUsage,
     antigravityUsageLimitError,
     extractAntigravityModelEfforts,
     isAntigravityUnknownModelIdError,
@@ -486,6 +487,21 @@ describe('antigravityConfigState models refresh', () => {
                 displayName: 'Claude Opus 5.5',
                 efforts: ['high'],
             },
+        ]);
+    });
+});
+
+describe('antigravityUsage breakdown', () => {
+    it('omits Output when totalTokens matches prompt tokens only', () => {
+        const usage = antigravityUsage(undefined, { used: 1_000, size: 100_000 }, 123, undefined, {
+            input: 300,
+            cacheRead: 700,
+            cacheWrite: 0,
+            output: 500,
+        });
+        expect(usage?.breakdown).toEqual([
+            { label: 'Cached input', tokens: 700 },
+            { label: 'New input', tokens: 300 },
         ]);
     });
 });

@@ -34,6 +34,7 @@ import {
     usageScanCaption,
 } from './usage-metrics';
 import {
+    clearUsageSessionOverride,
     resolveUsageSessionFilters,
     usageSessionFilterOverrideForRequest,
     useUsagePageRequestStore,
@@ -260,7 +261,7 @@ function useUsageSessionFilter() {
         );
         rememberUsageFilters(nextCustom ? { range: next, custom: nextCustom } : { range: next });
     };
-    const clearSession = () => setOverride((current) => ({ ...current, sessionId: undefined }));
+    const clearSession = () => setOverride(clearUsageSessionOverride());
     const { agent, range, sessionId } = resolveUsageSessionFilters(
         { agent: rememberedAgent, range: rememberedRange },
         override,

@@ -19,7 +19,7 @@ const FEEDBACK_TONES = {
         Icon: CircleAlert,
         color: 'text-danger',
         card: 'border-danger/30 bg-danger/5',
-        size: 'size-3.5',
+        size: 'size-4',
     },
     warning: {
         Icon: TriangleAlert,
@@ -66,7 +66,7 @@ export function AgentChatFeedback({ item }: { item: Extract<AgentChatItem, { typ
                 tone.card,
             )}
         >
-            <Icon className={cn('mt-0.5 shrink-0', tone.size)} />
+            <Icon aria-hidden="true" className={cn('mt-0.5 shrink-0', tone.size)} />
             <div className="min-w-0 flex-1 select-text">
                 {item.heading && (
                     <div className="mb-1 font-medium">
@@ -108,7 +108,7 @@ function CommandReport({ markdown }: { markdown: string }) {
 function FeedbackMarkdown({ text }: { text: string }) {
     const blocks = useMemo(() => parseMarkdownBlocks(text, { breaks: true }), [text]);
     return (
-        <div className="flex flex-col gap-1.5 wrap-anywhere whitespace-pre-line">
+        <div className="flex flex-col gap-1.5 wrap-anywhere">
             <MarkdownBlocks blocks={blocks} variant="transcript" onOpenUrl={openAgentChatLink} />
         </div>
     );
