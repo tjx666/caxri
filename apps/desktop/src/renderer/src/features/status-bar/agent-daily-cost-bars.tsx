@@ -141,6 +141,7 @@ export function AgentDailyCostBars({
                           })
                         : base;
                 }}
+                captionPlacement="below"
                 referenceLine={{
                     label: t('statusBar.usage.dailyWeeklyLimitReference', {
                         daily: dailyTargetLabel,
