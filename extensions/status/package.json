@@ -1,6 +1,6 @@
 {
     "name": "caxri.project-status",
-    "version": "0.0.225",
+    "version": "0.0.226",
     "private": true,
     "type": "module",
     "main": "./dist/extension.js",
@@ -13,7 +13,7 @@
         "caxri": "workspace:*"
     },
     "engines": {
-        "caxri": "^0.0.225"
+        "caxri": "^0.0.226"
     },
     "caxri": {
         "capabilities": [
