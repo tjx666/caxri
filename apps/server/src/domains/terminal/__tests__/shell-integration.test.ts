@@ -1,3 +1,4 @@
+import type { SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -36,7 +37,10 @@ describe('ShellIntegrationService', () => {
             const service = await ShellIntegrationService.create(directory);
             const launch = service.resolve('/bin/zsh', { HOME: directory, PATH: '/usr/bin:/bin' });
             if (!launch) throw new Error('Missing zsh integration');
-            const result = spawnSync('/bin/zsh', ['-i', ...launch.args], {
+            // Interactive zsh opens the controlling /dev/tty and ignores SIGTERM under a PTY-backed shell.
+            // Node's spawn_sync.cc supports `detached: true` to start a new session without a controlling tty,
+            // though `@types/node` omits it on sync options; `SIGKILL` ensures the timeout still ends a wedged shell.
+            const spawnOptions: SpawnSyncOptionsWithStringEncoding & { detached: true } = {
                 cwd: directory,
                 env: {
                     ...launch.environment,
@@ -50,6 +54,8 @@ describe('ShellIntegrationService', () => {
                 },
                 encoding: 'utf8',
                 timeout: 5_000,
+                detached: true,
+                killSignal: 'SIGKILL',
                 input: [
                     '[[ $ZDOTDIR == $HOME ]] && print FIXTURE_DIRECTORY_RESTORED',
                     '[[ -z ${CAXRI_SHELL_INTEGRATION_DIR+x}${CAXRI_USER_ZDOTDIR+x}${__caxri_startup_trap+x} ]] && print FIXTURE_METADATA_CLEAN',
@@ -57,7 +63,8 @@ describe('ShellIntegrationService', () => {
                     'exit 0',
                     '',
                 ].join('\n'),
-            });
+            };
+            const result = spawnSync('/bin/zsh', ['-i', ...launch.args], spawnOptions);
             expect(result.error).toBeUndefined();
             expect(result.status).toBe(0);
             expect(result.stdout).toContain('FIXTURE_DIRECTORY_RESTORED');

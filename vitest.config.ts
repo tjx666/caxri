@@ -39,6 +39,7 @@ export const macosNativeTestFiles = [
     'apps/server/src/terminal-host/__tests__/agent-submit-pty.integration.test.ts',
     'apps/server/src/terminal-host/engine/__tests__/observer-pty.integration.test.ts',
     'apps/server/src/domains/terminal/__tests__/shell-integration.test.ts',
+    'apps/server/src/domains/terminal/browser-auth/__tests__/shim-runtime.integration.test.ts',
     'apps/server/src/domains/terminal/__tests__/terminal-process.integration.test.ts',
     'apps/server/src/domains/files/__tests__/files.integration.test.ts',
     'apps/server/src/domains/files/__tests__/host-trash.integration.test.ts',

@@ -44,15 +44,27 @@ export function contractTestCandidates(
         ...networkEgressContractTestCandidates(files, removedFiles),
         ...agentProviderCapabilityContractTestCandidates(files, removedFiles),
         ...testPlacementContractTestCandidates(files),
+        ...vitestConfigContractTestCandidates(files),
         ...sshHostVocabularyContractTestCandidates(files),
     ];
 }
 
 const TEST_PLACEMENT_CONTRACT_TEST = 'scripts/__tests__/test-placement-contract.test.ts';
+const VITEST_CONFIG_CONTRACT_TEST = 'scripts/__tests__/vitest-config-contract.test.ts';
 
 function testPlacementContractTestCandidates(files: readonly string[]): string[] {
     return files.some((file) => /\.test\.tsx?$/u.test(file.replaceAll('\\', '/')))
         ? [TEST_PLACEMENT_CONTRACT_TEST]
+        : [];
+}
+
+/**
+ * The Vitest config contract scans every tracked `*.test.ts` file to verify darwin-only and runtime `node-pty` suites
+ * stay listed in `macosNativeTestFiles`, so import-based discovery never links it to a new or edited test file.
+ */
+function vitestConfigContractTestCandidates(files: readonly string[]): string[] {
+    return files.some((file) => /\.test\.ts$/u.test(file.replaceAll('\\', '/')))
+        ? [VITEST_CONFIG_CONTRACT_TEST]
         : [];
 }
 

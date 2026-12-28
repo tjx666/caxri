@@ -138,6 +138,28 @@ describe('test placement contract selection', () => {
     });
 });
 
+describe('Vitest config contract selection', () => {
+    const VITEST_CONFIG_CONTRACT = 'scripts/__tests__/vitest-config-contract.test.ts';
+
+    it('selects the Vitest config contract when a .test.ts file changes', () => {
+        expect(contractTestCandidates(['apps/server/src/domains/foo/bar.test.ts'], [])).toContain(
+            VITEST_CONFIG_CONTRACT,
+        );
+    });
+
+    it('skips it for non-test sources, .test.tsx files, and pure deletions', () => {
+        expect(contractTestCandidates(['apps/server/src/domains/foo/bar.ts'], [])).not.toContain(
+            VITEST_CONFIG_CONTRACT,
+        );
+        expect(
+            contractTestCandidates(['apps/desktop/src/renderer/src/foo.test.tsx'], []),
+        ).not.toContain(VITEST_CONFIG_CONTRACT);
+        expect(
+            contractTestCandidates([], ['apps/server/src/domains/foo/bar.test.ts']),
+        ).not.toContain(VITEST_CONFIG_CONTRACT);
+    });
+});
+
 describe('SSH Host vocabulary contract selection', () => {
     const VOCABULARY = 'scripts/__tests__/ssh-host-vocabulary.test.ts';
 
