@@ -5,7 +5,7 @@ import { isPinnedSession } from '@caxri/protocol';
  * Longest creator chain walked when classifying nested `consult` and `delegated` Sessions; matches
  * `delegated-placement.ts` in the Renderer so both sides agree on which Sessions retire with an archived host.
  */
-const MAX_CREATOR_WALK = 16;
+export const MAX_CREATOR_WALK = 16;
 
 type RetiredSessionCandidate = Pick<SessionRecord, 'archivedAt' | 'id'> &
     Partial<
@@ -20,7 +20,7 @@ type RetiredSessionCandidate = Pick<SessionRecord, 'archivedAt' | 'id'> &
         >
     >;
 
-function isWaitingOnUser(session: RetiredSessionCandidate): boolean {
+export function isWaitingOnUser(session: RetiredSessionCandidate): boolean {
     return (
         session.agentActivityState === 'waiting' ||
         (session.hasPendingAttention === true && session.lastAttentionKind === 'waiting')
@@ -69,6 +69,27 @@ export interface SessionSnapshotClassification {
     readonly slimmedSessionIds: ReadonlySet<string>;
 }
 
+function preserveConsultAncestors(
+    session: RetiredSessionCandidate,
+    sessionsById: ReadonlyMap<string, RetiredSessionCandidate>,
+    archivedSessionIds: ReadonlySet<string>,
+    excludedRetiredConsultIds: Set<string>,
+    slimmedSessionIds: Set<string>,
+): void {
+    const seen = new Set([session.id]);
+    let current = session;
+    while (current.createdBySessionId !== undefined && seen.size <= MAX_CREATOR_WALK) {
+        const creatorId = current.createdBySessionId;
+        if (seen.has(creatorId)) return;
+        if (excludedRetiredConsultIds.delete(creatorId)) slimmedSessionIds.add(creatorId);
+        const creator = sessionsById.get(creatorId);
+        if (!creator || creator.archivedAt !== undefined || archivedSessionIds.has(creatorId))
+            return;
+        seen.add(creatorId);
+        current = creator;
+    }
+}
+
 /**
  * Classifies unarchived Sessions for `app.bootstrap` slimming and `listWorkSummaryRows` filtering. Open Sessions are
  * never excluded or slimmed.
@@ -101,6 +122,28 @@ export function classifySessionsForBootstrap(
             hasArchivedCreatorChain(session, sessionsById, archivedSessionIds)
         ) {
             slimmedSessionIds.add(session.id);
+        }
+    }
+    /**
+     * Keep any retired `consult` that another included active Session still points to along its `createdBySessionId`
+     * chain. Dropping that intermediate link breaks the Renderer's `hasArchivedHost` walk and surfaces the descendant
+     * as an ordinary top-level row. Kept links remain slimmed so they carry no full TerminalRecord or SessionState.
+     */
+    if (excludedRetiredConsultIds.size > 0) {
+        for (const session of sessions) {
+            if (
+                session.archivedAt !== undefined ||
+                archivedSessionIds.has(session.id) ||
+                excludedRetiredConsultIds.has(session.id)
+            )
+                continue;
+            preserveConsultAncestors(
+                session,
+                sessionsById,
+                archivedSessionIds,
+                excludedRetiredConsultIds,
+                slimmedSessionIds,
+            );
         }
     }
     return { excludedRetiredConsultIds, slimmedSessionIds };

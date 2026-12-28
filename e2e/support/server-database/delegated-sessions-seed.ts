@@ -24,9 +24,14 @@ export interface DelegatedSessionsSeed {
     hostProjectId: string;
     workerProjectId: string;
     /**
-     * The Session that delegated to `reviewer` and `failed`, started a hand-off and a consult.
+     * The Session that delegated to `sameProjectChild`, `reviewer`, and `failed`, and started a hand-off and a consult.
      */
     host: string;
+    /**
+     * Delegated into the host's own Project, ordered directly below `host` so archiving `host` would fall back onto it
+     * if fallback selection failed to skip delegated children.
+     */
+    sameProjectChild: string;
     /**
      * Delegated into the worker Project; no delegation record survives for it, as after pruning.
      */
@@ -140,6 +145,10 @@ export function run(input: Input): DelegatedSessionsSeed {
         };
 
         const host = create(hostProject.id, 'Coordinator');
+        const sameProjectChild = create(hostProject.id, 'Check host config', {
+            sessionId: host,
+            relation: 'delegated',
+        });
         const delegated = (title: string) =>
             create(workerProject.id, title, { sessionId: host, relation: 'delegated' });
         const reviewer = delegated('Review the retry design');
@@ -157,6 +166,9 @@ export function run(input: Input): DelegatedSessionsSeed {
         record(takenOver, workerProject.id, 'human_intervened');
 
         const fanOutHost = create(hostProject.id, 'Fan-out host');
+        // Place the same-Project child directly below `host` (between `host` and the end) so archiving `host` tests
+        // skipping it rather than naturally picking `fanOutHost` above it.
+        database.reorderSession(sameProjectChild, host, 'after');
         const fanOutChildren = Array.from({ length: input.fanOut }, (_, index) => {
             const child = create(workerProject.id, `Fan-out task ${index + 1}`, {
                 sessionId: fanOutHost,
@@ -170,6 +182,7 @@ export function run(input: Input): DelegatedSessionsSeed {
             hostProjectId: hostProject.id,
             workerProjectId: workerProject.id,
             host,
+            sameProjectChild,
             reviewer,
             failed,
             takenOver,

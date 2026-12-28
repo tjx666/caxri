@@ -1539,6 +1539,13 @@ that decide which Sessions take which place.
   return to their own Project groups. The phone's home list follows the same rule. A pinned
   `delegated` Session keeps a flat Pinned row, and a `handoff`, an `independent`, or an ownerless
   Session keeps an ordinary row. A cycle or an over-long chain leaves the Session ordinary, so no row can vanish.
+  Archive, delete, and Project-hide fallback selection skips nested and archived-host-retired
+  `delegated` Sessions (as it does `consult`s), while pinned, taken-over (`control: "human"`),
+  and archived-host `waiting` ones remain eligible. The Activity view and attention badge also omit
+  `delegated` Sessions retired under an archived host, while keeping active-host `delegated`
+  Sessions and pinned, taken-over, waiting, and selected ones. `app.bootstrap` retains (slimmed,
+  without full Terminal or Session state) any retired `consult` still referenced by an included
+  active Session's `createdBySessionId` chain so the Renderer can still reach the archived host.
 - **Takeover.** A `delegated` Session whose feed entry has `control: "human"` (the user took it over
   and has not handed it back) keeps an ordinary row in its own Project and hosts the Sessions it
   delegates. A hand-back nests it again. The feed's creator set comes from the record-only placement,

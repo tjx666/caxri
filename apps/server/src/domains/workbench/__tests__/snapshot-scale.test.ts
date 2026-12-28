@@ -198,4 +198,66 @@ describe('app.bootstrap scale with archived history', () => {
         }
         expect(restored.sessionStates.some((item) => item.sessionId === hosts[0])).toBe(true);
     }, 60_000);
+
+    it('keeps a retired consult slimmed when an included active Session references it', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'caxri-snapshot-consult-chain-'));
+        const database = new CaxriDatabase(join(directory, 'state.db'));
+        onTestFinished(async () => {
+            database.close();
+            await rm(directory, { recursive: true, force: true });
+        });
+        const project = database.createProject(join(directory, 'project'));
+        const connection = (database as unknown as { db: CaxriDatabaseConnection }).db;
+        const addSession = (
+            title: string,
+            relation?: { createdBySessionId: string; createdByRelation: 'consult' | 'delegated' },
+        ) => {
+            const session = connection.sessions.insert({
+                projectId: project.id,
+                title,
+                ...relation,
+            });
+            const terminal = connection.terminals.insert({
+                sessionId: session.id,
+                kind: 'claude',
+                cwd: directory,
+                title: 'Claude',
+            });
+            connection.sessions.insertInitialState(session.id, terminal.id);
+            return session;
+        };
+
+        const archivedHost = addSession('Archived host');
+        const leafConsult = addSession('Leaf retired consult', {
+            createdBySessionId: archivedHost.id,
+            createdByRelation: 'consult',
+        });
+        const parentConsult = addSession('Parent retired consult', {
+            createdBySessionId: archivedHost.id,
+            createdByRelation: 'consult',
+        });
+        const childDelegated = addSession('Grandchild delegated', {
+            createdBySessionId: parentConsult.id,
+            createdByRelation: 'delegated',
+        });
+        database.archiveSession(archivedHost.id);
+
+        const snapshots = createWorkbenchSnapshots({
+            automaticNamingNotices: () => [],
+            configuration: config,
+            database,
+            liveTerminalRecord: (terminal) => terminal,
+            subagentSummaries: () => new Map(),
+        });
+        const state = snapshots.bootstrap();
+        const sessionIds = new Set(state.sessions.map(({ id }) => id));
+        const slimmedIds = new Set(state.archivedTerminals.map(({ sessionId }) => sessionId));
+        const sessionStateIds = new Set(state.sessionStates.map(({ sessionId }) => sessionId));
+
+        expect(sessionIds.has(leafConsult.id)).toBe(false);
+        expect(sessionIds.has(parentConsult.id)).toBe(true);
+        expect(slimmedIds.has(parentConsult.id)).toBe(true);
+        expect(sessionStateIds.has(parentConsult.id)).toBe(false);
+        expect(sessionIds.has(childDelegated.id)).toBe(true);
+    });
 });

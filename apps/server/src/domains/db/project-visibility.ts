@@ -1,5 +1,5 @@
 import type { ProjectRecord, SessionRecord, TerminalRecord } from '@caxri/protocol';
-import { CaxriError, isTopLevelProject } from '@caxri/protocol';
+import { CaxriError, isPinnedSession, isTopLevelProject } from '@caxri/protocol';
 import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 
 import { caxriBotProjectId } from './bot-rows';
@@ -13,12 +13,14 @@ import {
 import { mapTerminal } from './models/terminals';
 import { reconcileOpenSessions } from './open-sessions';
 import { sessions, terminals } from './schema';
+import { sessionControls } from './visibility/delegation-control';
+import type { FallbackSelectionContext } from './visibility/fallback-selection';
 import {
     firstActiveSession,
     firstSelectableProject,
     selectFallbackAfterDeletion,
-} from './session-policy';
-import { listRetiredWorkSummarySessionIds } from './visibility/retired-sessions';
+} from './visibility/fallback-selection';
+import { listRetiredWorkSummarySessionIds, MAX_CREATOR_WALK } from './visibility/retired-sessions';
 
 /**
  * Hides a top-level Project together with the worktree Projects registered on its behalf, keeping every row they own.
@@ -96,6 +98,70 @@ function listOpenableSessionIds(database: CaxriDatabaseConnection): Set<string> 
     );
 }
 
+function collectDelegatedAncestors(
+    candidate: SessionRecord,
+    lookupSession: (sessionId: string) => SessionRecord | undefined,
+    delegatedIds: Set<string>,
+): void {
+    delegatedIds.add(candidate.id);
+    const seen = new Set([candidate.id]);
+    let current = candidate;
+    while (current.createdBySessionId !== undefined && seen.size <= MAX_CREATOR_WALK) {
+        const creatorId = current.createdBySessionId;
+        if (seen.has(creatorId)) return;
+        const creator = lookupSession(creatorId);
+        if (
+            !creator ||
+            creator.archivedAt !== undefined ||
+            creator.createdBySessionId === undefined
+        )
+            return;
+        if (creator.createdByRelation === 'delegated' && !isPinnedSession(creator))
+            delegatedIds.add(creator.id);
+        else if (creator.createdByRelation !== 'consult') return;
+        seen.add(creatorId);
+        current = creator;
+    }
+}
+
+/**
+ * Builds cross-Project creator lookup and takeover state for fallback selection (`firstActiveSession`,
+ * `adjacentActiveSession`). Returns `undefined` when no unarchived, unpinned `delegated` candidate exists so the common
+ * case pays no extra SQLite queries.
+ */
+export function buildFallbackSelectionContext(
+    database: CaxriDatabaseConnection,
+    candidateSessions: readonly SessionRecord[],
+): FallbackSelectionContext | undefined {
+    const delegatedCandidates = candidateSessions.filter(
+        (session) =>
+            session.archivedAt === undefined &&
+            session.createdByRelation === 'delegated' &&
+            session.createdBySessionId !== undefined &&
+            !isPinnedSession(session),
+    );
+    if (delegatedCandidates.length === 0) return undefined;
+    const excludedProjectIds = new Set(database.projects.listHiddenIds());
+    const botProjectId = caxriBotProjectId(database);
+    if (botProjectId) excludedProjectIds.add(botProjectId);
+    const cache = new Map<string, SessionRecord | undefined>();
+    const lookupSession = (sessionId: string): SessionRecord | undefined => {
+        if (cache.has(sessionId)) return cache.get(sessionId);
+        const found = database.sessions.get(sessionId);
+        const visible = found && !excludedProjectIds.has(found.projectId) ? found : undefined;
+        cache.set(sessionId, visible);
+        return visible;
+    };
+    const delegatedIds = new Set<string>();
+    for (const candidate of delegatedCandidates)
+        collectDelegatedAncestors(candidate, lookupSession, delegatedIds);
+    const controls = sessionControls(database, [...delegatedIds]);
+    const humanControlledSessionIds = new Set<string>();
+    for (const [sessionId, control] of controls)
+        if (control === 'human') humanControlledSessionIds.add(sessionId);
+    return { humanControlledSessionIds, lookupSession };
+}
+
 /**
  * Shared by deletion and hiding: every window that showed a Session of a now-gone Project moves to its neighbor in the
  * strip, else to the first Session of the first selectable Project that remains; when the selected Project is one of
@@ -113,14 +179,41 @@ export function moveSelectionOffProjects(
     projectIds: readonly string[],
 ): void {
     const fallbackProject = firstSelectableProject(listVisibleProjects(database));
+    const fallbackSessions = fallbackProject ? database.sessions.list(fallbackProject.id) : [];
     const fallbackSession = fallbackProject
-        ? firstActiveSession(database.sessions.list(fallbackProject.id))
+        ? firstActiveSession(
+              fallbackSessions,
+              undefined,
+              buildFallbackSelectionContext(database, fallbackSessions),
+          )
         : undefined;
     reconcileOpenSessions(database, listOpenableSessionIds(database), () => fallbackSession?.id);
     const selectedProjectId = database.appState.get('lastSelectedProjectId');
     if (!selectedProjectId || !projectIds.includes(selectedProjectId)) return;
     const selection = selectFallbackAfterDeletion(fallbackSession, fallbackProject?.id ?? null);
     database.appState.set('lastSelectedProjectId', selection.projectId);
+}
+
+/**
+ * Settles every window after a Session deletion: picks the first eligible remaining Session in `projectId` (or across
+ * all visible Projects when none is selected), skipping nested and retired delegated children.
+ */
+export function reconcileWindowsAfterSessionDeletion(
+    database: CaxriDatabaseConnection,
+    projectId: string | null,
+): void {
+    const candidateSessions = projectId
+        ? database.sessions.list(projectId)
+        : listVisibleSessions(database);
+    reconcileWindowsAfterRemoval(
+        database,
+        firstActiveSession(
+            candidateSessions,
+            undefined,
+            buildFallbackSelectionContext(database, candidateSessions),
+        ),
+        projectId,
+    );
 }
 
 /**

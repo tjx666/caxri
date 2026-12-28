@@ -261,6 +261,78 @@ describe('agentActivityGroups', () => {
             'delegated',
         ]);
     });
+
+    it('omits retired delegated Sessions under an archived host while keeping active, taken-over, pinned, waiting, and selected ones', () => {
+        const sessions = [
+            session('archived-host', { archivedAt: NOW }),
+            session('active-host'),
+            pending('active-child', {
+                createdByRelation: 'delegated',
+                createdBySessionId: 'active-host',
+            }),
+            pending('retired-child', {
+                createdByRelation: 'delegated',
+                createdBySessionId: 'archived-host',
+            }),
+            pending('retired-grandchild', {
+                createdByRelation: 'delegated',
+                createdBySessionId: 'retired-child',
+            }),
+            session('retired-running', {
+                agentActivityState: 'running',
+                createdByRelation: 'delegated',
+                createdBySessionId: 'archived-host',
+            }),
+            session('retired-idle', {
+                agentActivityState: 'idle',
+                createdByRelation: 'delegated',
+                createdBySessionId: 'archived-host',
+            }),
+            pending('taken-over', {
+                createdByRelation: 'delegated',
+                createdBySessionId: 'archived-host',
+            }),
+            pending('pinned-retired', {
+                createdByRelation: 'delegated',
+                createdBySessionId: 'archived-host',
+                pinnedAt: NOW,
+            }),
+            session('waiting-retired', {
+                agentActivityState: 'waiting',
+                createdByRelation: 'delegated',
+                createdBySessionId: 'archived-host',
+            }),
+        ];
+        const listed = (selectedSessionId: string | undefined) =>
+            new Set(
+                agentActivityGroups({
+                    humanControlledSessionIds: new Set(['taken-over']),
+                    projects: [project('alpha')],
+                    selectedSessionId,
+                    sessions,
+                    terminals: [],
+                }).flatMap((group) => idsOf(group)),
+            );
+
+        const defaultIds = listed(undefined);
+        expect([...defaultIds].toSorted((left, right) => left.localeCompare(right))).toEqual([
+            'active-child',
+            'active-host',
+            'pinned-retired',
+            'taken-over',
+            'waiting-retired',
+        ]);
+        expect(listed('retired-child').has('retired-child')).toBe(true);
+        expect(
+            agentAttentionCount({
+                humanControlledSessionIds: new Set(['taken-over']),
+                projects: [project('alpha')],
+                selectedSessionId: undefined,
+                sessions,
+                terminals: [],
+            }),
+        ).toBe(3);
+    });
 });
 
 describe('agentActivityHeadingPresentation', () => {

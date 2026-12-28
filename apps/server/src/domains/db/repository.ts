@@ -53,7 +53,7 @@ import {
     listVisibleProjects,
     listVisibleSessions,
     listWorkSummaryRows,
-    reconcileWindowsAfterRemoval,
+    reconcileWindowsAfterSessionDeletion,
 } from './project-visibility';
 import { archiveOneSession, restoreArchivedSessions } from './session-archive';
 import { SessionAttentionMarks } from './session-attention-marks';
@@ -65,7 +65,7 @@ import {
     setSessionPinned,
 } from './session-ordering';
 import type { ShutdownReason } from './session-policy';
-import { firstActiveSession, shutdownOutcome } from './session-policy';
+import { shutdownOutcome } from './session-policy';
 import { renameSessionWithPrimaryAgentTab } from './session-title';
 import {
     listActiveWorktreeBindings,
@@ -438,10 +438,7 @@ export class CaxriDatabase {
             if (!this.db.sessions.remove(sessionId))
                 throw new CaxriError('NOT_FOUND', 'Session not found');
             const projectId = this.db.appState.get('lastSelectedProjectId') ?? null;
-            const sessions = projectId
-                ? this.db.sessions.list(projectId)
-                : listVisibleSessions(this.db);
-            reconcileWindowsAfterRemoval(this.db, firstActiveSession(sessions), projectId);
+            reconcileWindowsAfterSessionDeletion(this.db, projectId);
         });
     }
 
