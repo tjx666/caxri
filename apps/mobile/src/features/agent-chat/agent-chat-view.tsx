@@ -393,16 +393,20 @@ export const AgentChatView = ({
     const [isRestarting, setRestarting] = useState(false);
     const [restartError, setRestartError] = useState<string | null>(null);
     const { snapshot } = chat;
+    // Direct model switches toast in useAgentChatUsageAction when their request resolves. Only async compact-and-switch
+    // transitions (which start in phase 'compacting') toast here once snapshot.modelSwitch clears on the target model.
     const lastModelSwitch = useRef<{
         state: AgentChatModelSwitchState | undefined;
         terminalId: string | undefined;
-    }>({ state: undefined, terminalId: undefined });
+        wasCompact: boolean;
+    }>({ state: undefined, terminalId: undefined, wasCompact: false });
     useEffect(() => {
         const previous = lastModelSwitch.current;
         const currentTerminalId = snapshot?.terminalId;
         const currentSwitch = snapshot?.modelSwitch;
         if (
             currentSwitch === undefined &&
+            previous.wasCompact &&
             previous.state !== undefined &&
             previous.terminalId === currentTerminalId &&
             snapshot?.model === previous.state.targetModel
@@ -414,7 +418,15 @@ export const AgentChatView = ({
                 }),
             );
         }
-        lastModelSwitch.current = { state: currentSwitch, terminalId: currentTerminalId };
+        const wasCompact =
+            currentSwitch !== undefined &&
+            (currentSwitch.phase === 'compacting' ||
+                (previous.terminalId === currentTerminalId && previous.wasCompact));
+        lastModelSwitch.current = {
+            state: currentSwitch,
+            terminalId: currentTerminalId,
+            wasCompact,
+        };
     }, [snapshot?.model, snapshot?.modelSwitch, snapshot?.terminalId, t]);
     const dockedPlan = agentChatDockedPlan(snapshot);
     /**

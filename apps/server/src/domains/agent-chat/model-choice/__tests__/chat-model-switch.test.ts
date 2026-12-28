@@ -25,10 +25,10 @@ function createHarness() {
         return Promise.resolve();
     });
     const continueAfterUsageLimit = vi.fn(() => Promise.resolve());
-    const state = {
+    const makeState = (readSnapshot: () => AgentChatSnapshot) => ({
         projection: {
             get snapshot() {
-                return snapshot;
+                return readSnapshot();
             },
         },
         followUps: {
@@ -37,11 +37,22 @@ function createHarness() {
             mustWait: () => false,
             add: () => {},
         },
-    };
+    });
+    const initialState = makeState(() => snapshot);
+    let activeState = initialState;
+    let restartedSnapshot: AgentChatSnapshot | undefined;
+    let restartedApplyCalls = 0;
     const states = {
-        open: () => state,
-        get: (id: string) => (id === 'terminal-1' ? state : undefined),
+        open: () => activeState,
+        get: (id: string) => (id === 'terminal-1' ? activeState : undefined),
         apply: (_id: string, operations: AgentChatPatchOperation[]) => {
+            if (restartedSnapshot) {
+                restartedApplyCalls += 1;
+                for (const operation of operations) {
+                    restartedSnapshot = applyAgentChatOperation(restartedSnapshot, operation);
+                }
+                return;
+            }
             for (const operation of operations) {
                 snapshot = applyAgentChatOperation(snapshot, operation);
             }
@@ -57,7 +68,7 @@ function createHarness() {
                     continueAfterUsageLimit: typeof continueAfterUsageLimit;
                     runCommand: () => Promise<void>;
                 },
-                current: typeof state,
+                current: typeof activeState,
             ) => Promise<void>,
         ) => {
             await callback(
@@ -76,7 +87,7 @@ function createHarness() {
                         return Promise.resolve();
                     },
                 },
-                state,
+                activeState,
             );
         },
     );
@@ -98,7 +109,20 @@ function createHarness() {
         configure,
         continueAfterUsageLimit,
         phases,
-        getSnapshot: () => snapshot,
+        getSnapshot: () => restartedSnapshot ?? snapshot,
+        getRestartedApplyCalls: () => restartedApplyCalls,
+        restartChat: () => {
+            restartedSnapshot = {
+                ...emptyAgentChatSnapshot('terminal-1'),
+                status: 'ready',
+                model: 'gemini-4-neon',
+                models: [
+                    { id: 'gemini-4-neon', displayName: 'Gemini 4 Neon', efforts: [] },
+                    { id: 'claude-opus-5-5', displayName: 'Claude Opus 5.5', efforts: [] },
+                ],
+            };
+            activeState = makeState(() => restartedSnapshot!);
+        },
         finishCompaction: (turn: AgentChatSnapshot['turns'][number]) => {
             snapshot = {
                 ...snapshot,
@@ -180,5 +204,24 @@ describe('continueChatWithModel', () => {
                 }) as unknown,
             }),
         );
+    });
+
+    it('stops without switching or continuing when the Chat restarts during compaction', async () => {
+        vi.useFakeTimers();
+        const harness = createHarness();
+
+        await continueChatWithModel(harness.host, 'terminal-1', {
+            model: 'claude-opus-5-5',
+            compact: true,
+        });
+        harness.restartChat();
+        await vi.advanceTimersByTimeAsync(300);
+
+        expect(harness.configure).not.toHaveBeenCalled();
+        expect(harness.continueAfterUsageLimit).not.toHaveBeenCalled();
+        expect(harness.getSnapshot().model).toBe('gemini-4-neon');
+        expect(harness.getSnapshot().modelSwitch).toBeUndefined();
+        expect(harness.getSnapshot().items).toEqual([]);
+        expect(harness.getRestartedApplyCalls()).toBe(0);
     });
 });

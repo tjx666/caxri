@@ -51,9 +51,10 @@ function sleep(ms: number): Promise<void> {
 function setModelSwitchState(
     states: ChatStates,
     terminalId: string,
+    ownerState: unknown,
     modelSwitch: AgentChatModelSwitchState | null,
 ): void {
-    if (!states.get(terminalId)) return;
+    if (states.get(terminalId) !== ownerState) return;
     states.apply(terminalId, [{ op: 'state', state: { modelSwitch } }]);
 }
 
@@ -85,8 +86,10 @@ async function compactionOutcome(
  * Takes "Continue with {model}" off the Chat's usage-limit notices once it switched: the offer was for the model group
  * that ran out, which the Chat no longer runs on.
  */
-function dropSwitchOffers(states: ChatStates, terminalId: string): void {
-    const items = states.get(terminalId)?.projection.snapshot.items ?? [];
+function dropSwitchOffers(states: ChatStates, terminalId: string, ownerState: unknown): void {
+    const current = states.get(terminalId);
+    if (current !== ownerState) return;
+    const items = current?.projection.snapshot.items ?? [];
     states.apply(
         terminalId,
         items.flatMap((item) => {
@@ -115,7 +118,11 @@ export async function continueChatWithModel(
 ): Promise<void> {
     const { states, usage } = host;
     const now = host.now ?? Date.now;
-    const snapshot = states.open(terminalId).projection.snapshot;
+    // Capture the Chat state object identity: restarting a Chat replaces the entry under the same terminalId, so async
+    // compaction and switch steps must stop instead of mutating or continuing the restarted session.
+    const ownerState = states.open(terminalId);
+    const isCurrentState = (): boolean => states.get(terminalId) === ownerState;
+    const snapshot = ownerState.projection.snapshot;
     if (snapshot.activeTurnId || snapshot.operation === 'compacting' || snapshot.modelSwitch)
         throw new CaxriError('CONFLICT', 'Wait for the current turn to finish first');
     if (snapshot.model === model)
@@ -157,25 +164,28 @@ export async function continueChatWithModel(
                 },
             },
         );
-    const finishSwitch = async (): Promise<void> => {
-        setModelSwitchState(states, terminalId, {
+    const didFinishSwitch = async (): Promise<boolean> => {
+        if (!isCurrentState()) return false;
+        setModelSwitchState(states, terminalId, ownerState, {
             targetModel: model,
             ...(targetModelLabel && { targetModelLabel }),
             phase: 'switching',
             startedAt,
         });
         await host.configure(terminalId, { model });
-        dropSwitchOffers(states, terminalId);
+        if (!isCurrentState()) return false;
+        dropSwitchOffers(states, terminalId, ownerState);
         if (shouldContinue)
             await host.deliver(terminalId, async (session, state) => {
-                // A message sent meanwhile already continues the Chat.
-                if (state.projection.snapshot.activeTurnId) return;
+                // A restarted Chat or a message sent meanwhile already owns the turn.
+                if (state !== ownerState || state.projection.snapshot.activeTurnId) return;
                 await session.continueAfterUsageLimit?.('modelSwitch');
             });
+        return true;
     };
 
     if (compact) {
-        setModelSwitchState(states, terminalId, {
+        setModelSwitchState(states, terminalId, ownerState, {
             targetModel: model,
             ...(targetModelLabel && { targetModelLabel }),
             phase: 'compacting',
@@ -189,7 +199,7 @@ export async function continueChatWithModel(
                 queueActions.deliverChatCommand(session, state, 'compact', undefined),
             );
         } catch (error) {
-            setModelSwitchState(states, terminalId, null);
+            setModelSwitchState(states, terminalId, ownerState, null);
             log('failed', toWireError(error).code);
             throw error;
         }
@@ -197,20 +207,20 @@ export async function continueChatWithModel(
         void (async () => {
             try {
                 compaction = await compactionOutcome(
-                    () => states.get(terminalId)?.projection.snapshot,
+                    () => (isCurrentState() ? ownerState.projection.snapshot : undefined),
                     now,
                 );
-                if (!states.get(terminalId)) return;
+                if (!isCurrentState()) return;
                 if (compaction === 'interrupted') {
                     log('failed', 'CANCELLED');
                     return;
                 }
-                await finishSwitch();
-                log('switched', null);
+                const didSwitch = await didFinishSwitch();
+                if (didSwitch) log('switched', null);
             } catch (error) {
                 const wireError = toWireError(error);
                 log('failed', wireError.code);
-                if (states.get(terminalId)) {
+                if (isCurrentState()) {
                     states.apply(terminalId, [
                         {
                             op: 'upsertItem',
@@ -224,13 +234,13 @@ export async function continueChatWithModel(
                     ]);
                 }
             } finally {
-                setModelSwitchState(states, terminalId, null);
+                setModelSwitchState(states, terminalId, ownerState, null);
             }
         })();
         return;
     }
 
-    setModelSwitchState(states, terminalId, {
+    setModelSwitchState(states, terminalId, ownerState, {
         targetModel: model,
         ...(targetModelLabel && { targetModelLabel }),
         phase: 'switching',
@@ -240,12 +250,12 @@ export async function continueChatWithModel(
         // The click is the user's input: it ends the Chat's wait for the limit to reset, as a message would.
         states.usageLimitWaits?.cancel(terminalId, 'userInput');
         host.observeHumanInput(terminalId);
-        await finishSwitch();
+        const didSwitch = await didFinishSwitch();
+        if (didSwitch) log('switched', null);
     } catch (error) {
         log('failed', toWireError(error).code);
         throw error;
     } finally {
-        setModelSwitchState(states, terminalId, null);
+        setModelSwitchState(states, terminalId, ownerState, null);
     }
-    log('switched', null);
 }

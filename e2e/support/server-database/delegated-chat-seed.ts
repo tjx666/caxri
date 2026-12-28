@@ -1,6 +1,12 @@
 import { join } from 'node:path';
 
 import type { AgentDelegationReceipt, SessionRelation } from '@caxri/protocol';
+import {
+    agentDelegationCreateSchema,
+    agentDelegationReceiptSchema,
+    agentLaunchSettingsSchema,
+    principalSchema,
+} from '@caxri/protocol';
 import Database from 'better-sqlite3';
 
 import { CaxriDatabase } from '../../../apps/server/src/domains/db';
@@ -81,6 +87,47 @@ export interface AttentionDelegatedChatSeed {
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
 
+function buildDelegationRecord(
+    projectId: string,
+    sessionId: string,
+    delegationId: string,
+    now: number,
+    receipt: {
+        status: 'answer_unavailable' | 'blocked' | 'completed' | 'failed' | 'interrupted';
+        failure?: AgentDelegationReceipt['failure'];
+        failureResetsAt?: number;
+        provider: 'claude' | 'codex';
+        isSettled: boolean;
+        createdAt?: number;
+        settledAt?: number;
+    },
+) {
+    const { isSettled, createdAt = now, settledAt, ...fields } = receipt;
+    const resolvedSettledAt = isSettled ? (settledAt ?? now) : undefined;
+    return {
+        receipt: agentDelegationReceiptSchema.parse({
+            delegationId,
+            projectId,
+            sessionId,
+            ...fields,
+            ...(resolvedSettledAt !== undefined && { settledAt: resolvedSettledAt }),
+            revision: 1,
+            createdAt,
+            updatedAt: resolvedSettledAt ?? createdAt,
+        }),
+        principal: principalSchema.parse({ kind: 'human-cli' as const, id: 'acceptance' }),
+        input: agentDelegationCreateSchema.parse({
+            projectId,
+            sessionId,
+            provider: receipt.provider,
+            prompt: 'Synthetic delegated task',
+        }),
+        fingerprint: 'e2e',
+        promptDigest: '0'.repeat(64),
+        frozenLaunch: agentLaunchSettingsSchema.parse({ executable: receipt.provider, args: [] }),
+    };
+}
+
 /**
  * Seeds the children of an existing host Session in the states the strip words specially. Only a Server-side Agent can
  * create a delegated Session, so a profile is seeded while the app is closed; the children have no Terminal, so nothing
@@ -95,15 +142,40 @@ export function run(
     | InterruptedDelegatedChatSeed
     | null {
     const path = join(input.userData, 'caxri.db');
+    const now = Date.now();
+    if (input.phase === 'blocked') {
+        // The `blocked` phase runs while Server Core is live. Opening CaxriDatabase would invoke markShutdown(...,
+        // 'unclean') and flip the running Chat Terminal to `interrupted`, breaking concurrent `agentActions.list`
+        // calls with UNAVAILABLE. Insert the validated record directly instead.
+        const record = buildDelegationRecord(
+            input.projectId,
+            input.blockedSessionId!,
+            `dispatch-${(101).toString(16).padStart(64, '0')}`,
+            now,
+            {
+                status: 'blocked',
+                failure: 'permission_required',
+                provider: 'codex',
+                isSettled: false,
+            },
+        );
+        const raw = new Database(path);
+        try {
+            raw.pragma('busy_timeout = 5000');
+            raw.prepare(
+                'INSERT INTO agent_delegations (id, session_id, record_json) VALUES (?, ?, ?)',
+            ).run(record.receipt.delegationId, record.receipt.sessionId, JSON.stringify(record));
+        } finally {
+            raw.close();
+        }
+        return null;
+    }
     const database = new CaxriDatabase(path);
     let attentionSeed: AttentionDelegatedChatSeed | undefined;
     try {
-        const now = Date.now();
-        // The blocked and deep phases can run on a database the children phase already filled (the debug skill's
+        // The deep phase can run on a database the children phase already filled (the debug skill's
         // `seed-delegated-chat.ts` runs children then deep), so each phase's IDs start in their own range.
-        let sequence = { attention: 300, blocked: 100, children: 0, deep: 200, interrupted: 400 }[
-            input.phase
-        ];
+        let sequence = { attention: 300, children: 0, deep: 200, interrupted: 400 }[input.phase];
         const create = (
             title: string,
             relation: SessionRelation,
@@ -129,40 +201,10 @@ export function run(
         ) => {
             sequence += 1;
             const delegationId = `dispatch-${sequence.toString(16).padStart(64, '0')}`;
-            const { isSettled, createdAt = now, settledAt, ...fields } = receipt;
-            const resolvedSettledAt = isSettled ? (settledAt ?? now) : undefined;
-            database.agentDelegations.insert({
-                receipt: {
-                    delegationId,
-                    projectId: input.projectId,
-                    sessionId,
-                    ...fields,
-                    ...(resolvedSettledAt !== undefined && { settledAt: resolvedSettledAt }),
-                    revision: 1,
-                    createdAt,
-                    updatedAt: resolvedSettledAt ?? createdAt,
-                },
-                principal: { kind: 'human-cli' as const, id: 'acceptance' },
-                input: {
-                    projectId: input.projectId,
-                    sessionId,
-                    provider: receipt.provider,
-                    prompt: 'Synthetic delegated task',
-                },
-                fingerprint: 'e2e',
-                promptDigest: '0'.repeat(64),
-                frozenLaunch: { executable: receipt.provider, args: [] },
-            });
+            database.agentDelegations.insert(
+                buildDelegationRecord(input.projectId, sessionId, delegationId, now, receipt),
+            );
         };
-        if (input.phase === 'blocked') {
-            record(input.blockedSessionId!, {
-                status: 'blocked',
-                failure: 'permission_required',
-                provider: 'codex',
-                isSettled: false,
-            });
-            return null;
-        }
         if (input.phase === 'deep') {
             const branch = create('Coordinate the migration', 'delegated');
             const leaf = create('Port the billing exports', 'delegated', branch);
