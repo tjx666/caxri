@@ -74,6 +74,7 @@ export const editor = {
     'editor.load.loadingAgentSideChat': 'Loading side chat…',
     'editor.load.loadingAgentDelegation': 'Loading delegated task…',
     'editor.load.loadingUsage': 'Loading Usage…',
+    'editor.load.loadingSessionUsage': 'Loading Session usage…',
     'editor.load.loadingEnvironment': 'Loading Environment…',
 
     // Agent transcript viewer.
@@ -137,6 +138,8 @@ export const editor = {
     'editor.untitled.savedButNotReopened':
         'Saved to {{path}}, but the file is too large to reopen here. The untitled buffer stays open.',
     'editor.tab.usage': 'Usage',
+    'editor.tab.sessionUsage': 'Session Usage',
+    'editor.tab.sessionUsageNamed': 'Usage: {{title}}',
     'editor.tab.environment': 'Environment',
 
     // Editor tab context menu.

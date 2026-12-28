@@ -12,21 +12,45 @@ broken down by Agent (Antigravity, Claude Code, Codex, Grok Build). The scope to
 - **Caxri** (default): only Agent Sessions started in a Caxri Session, archived and deleted Sessions included.
 - **This Mac**: every Agent transcript on the machine, adding conversations run in a plain terminal or another app.
 
-Clicking the status bar's Agent usage chip opens the page narrowed to the active Terminal's Session, over all time, so
-the first screen is that Session's usage; the Session filter in the header clears it. The filter covers every
-conversation the Session owns or currently hosts, so a conversation resumed there from another Session counts and the
-page matches the chip. The report still attributes each conversation to the Session that first hosted it, so such a
-resumed conversation appears under its owner's row in Most expensive Sessions, and unfiltered totals never count it
-twice. A Terminal outside any Session, and **Open Usage** itself, show every Session.
+Clicking the status bar's Agent usage chip opens a dedicated single-Session Usage analysis tab
+(`caxri-session-usage://<sessionId>`, RPC `usage.sessionReport`) for the active Terminal's Session, and each row in
+Most expensive Sessions opens the same view for its Session. A Terminal outside any Session, and **Open Usage** itself,
+open the aggregate Usage page showing every Session.
 
-The range is a preset (today, 7 days, 30 days, 90 days, a year, or all time) or a custom span picked in a calendar:
-the first click sets the start, the second the end in either order, days after today are disabled, and nothing reloads
-until Apply. A custom span may end before today, so the report bounds both ends (`range: 'custom'` with inclusive
-`start` and `end`, echoed as `rangeStart` and `rangeEnd`).
+## Single-Session Usage page
 
-The scope, Agent, and range filters (with the custom span's days) are remembered on this device and restored the next time the page opens; a
-Session-narrowed open still forces all time and all Agents without overwriting the remembered range or Agent. Each row in Most expensive
-Sessions has a filter button that narrows the page to that Session.
+The dedicated single-Session page omits aggregate filters (scope, Agent, date range, streaks, 12-month heatmap, and
+time-of-day bars) and focuses on analyzing one Session:
+
+- **Overview & cost breakdown:** Own and delegated cost, prompt/output tokens, active time, wall span, measured
+  generation time, loop count, tool/skill count, cache read share, stacked cost categories (uncached input, cache read,
+  cache write, output, delegated Sessions), and practical highlights (cache savings, top model, longest loop, largest
+  tool output, cache breaks, neutral direct-wait call count).
+- **Plan limits & weekly pace:** Current account-wide quota windows for each provider used by the Session, trailing
+  7-day weekly quota bars with the even daily-share dashed line (`100 / (windowMinutes / 1440)`), credit balance, and
+  Codex banked reset credits with **Use reset credit** when this Session owns an active Codex Terminal.
+- **Models & speed:** Per-model requests, input/output/cache tokens, weighted TPS (peak on hover), median/average TTFT,
+  and estimated cost. Metrics a provider does not record render honestly as a dash with coverage notes.
+- **Context cache & breaks:** Per-request prompt-cache timeline, request context-size buckets (`<32K`, `32–64K`,
+  `64–128K`, `128–192K`, `≥192K`) with peak context and `≥180K` / `≥200K` counts, compaction counts, and a break
+  locator classifying compaction, model switches, TTL expiry, and prefix changes.
+- **Execution & loops:** Longest and costliest loop spotlights, loop duration bar chart, and a sortable loop table.
+- **Tools & skills:** Detected skills, tool call counts, error counts, UTF-8 output byte totals, `>16 KiB` large
+  outputs (preferring Antigravity's untruncated `transcript_full.jsonl` when present), largest single output, and
+  neutral direct-wait call counts. Codex split `namespace` + `name` tool calls are normalized into `namespace.name`.
+- **Related records:** Delegated child Sessions (linking to each child's own Session Usage page), pull requests in all
+  states (`open`, `merged`, `closed`), and bound/resumed Agent conversations.
+
+Per-Session reads cache parsed transcript analyses in memory keyed by file fingerprint (and Antigravity JSONL transcript
+stamps). Pressing **Refresh** sends `forceRefresh: true` to bypass the freshness throttle for that Session only.
+
+The global Usage page's range is a preset (today, 7 days, 30 days, 90 days, a year, or all time) or a custom span
+picked in a calendar: the first click sets the start, the second the end in either order, days after today are disabled,
+and nothing reloads until Apply. A custom span may end before today, so the report bounds both ends (`range: 'custom'`
+with inclusive `start` and `end`, echoed as `rangeStart` and `rangeEnd`).
+
+The scope, Agent, and range filters (with the custom span's days) are remembered on this device and restored the next
+time the global Usage page opens.
 
 ## What it shows
 
@@ -34,8 +58,7 @@ Sessions has a filter button that narrows the page to that Session.
   requests created and merged with their line counts.
 - An activity heatmap over the trailing 53 weeks, with daily, weekly, and cumulative views, in tokens or cost.
 - Highlights: streaks, busiest day and weekday, peak hour, cache savings, and the burn rate for today, 7 days, and 30
-  days. A report narrowed to one Session leaves the burn rate out, since a daily average and monthly projection mean
-  nothing for a single conversation.
+  days.
 - Breakdowns by Agent, model, Project (linked worktrees roll up into their owning Project), and Session, plus the
   merged pull requests.
 - The latest plan rate-limit windows: Codex's from its transcripts, Claude Code's from a running

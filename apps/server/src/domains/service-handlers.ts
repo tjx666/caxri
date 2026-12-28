@@ -525,6 +525,7 @@ export function createServiceHandlers(services: {
             return result;
         },
         'usage.report': (parameters) => usage.report(parameters),
+        'usage.sessionReport': (parameters) => usage.sessionReport(parameters),
         'usage.sessionCost': ({ sessionId }) => usage.sessionCost(sessionId),
         'usage.delegationSummary': ({ sessionId }) => usage.delegationSummary(sessionId),
         'terminal.agentUsage': ({ terminalId }) => usage.readTerminal(terminalId),

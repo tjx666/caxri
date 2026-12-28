@@ -4,9 +4,33 @@ import { agentProviderIds } from '../agent/agents.js';
 import { commandPolicy, ownerOnlyCommandPolicy } from '../transport/method-spec.js';
 import { identifierSchema } from './identifiers.js';
 import { delegationCostSummarySchema, sessionCostSchema } from './usage/session-cost.js';
+import {
+    sessionUsageReportParametersSchema,
+    sessionUsageReportSchema,
+} from './usage/session-usage-contract.js';
+import type { UsageCredits, UsageLimit } from './usage/usage-primitives.js';
+import {
+    usageAgentProviderSchema,
+    usageCreditsSchema,
+    usageLimitSchema,
+    usageLocalDateSchema,
+    usageNoticeSchema,
+    usagePullRequestRowSchema,
+    usageTokenBreakdownSchema,
+} from './usage/usage-primitives.js';
 import { weeklyLimitActivitySchema } from './usage/weekly-limit-activity.js';
 
 export type { DelegationCostSummary, SessionCost } from './usage/session-cost.js';
+export type {
+    UsageCredits,
+    UsageLimit,
+    UsageNotice,
+    UsagePullRequestRow,
+    UsagePullRequestState,
+    UsageResetCredits,
+    UsageTokenBreakdown,
+} from './usage/usage-primitives.js';
+export { usageCreditsSchema, usageLimitSchema, usageNoticeSchema, usageTokenBreakdownSchema };
 
 /**
  * Selectable report windows. Each preset ends today in the requested time zone (`today` is that day alone, `all` has no
@@ -22,28 +46,10 @@ export type UsageRange = (typeof usageRangeIds)[number];
 export const usageScopeIds = ['caxri', 'all'] as const;
 export type UsageScope = (typeof usageScopeIds)[number];
 
-const usagePullRequestStateSchema = z.enum(['open', 'merged', 'closed', 'missing']);
-export type UsagePullRequestState = z.infer<typeof usagePullRequestStateSchema>;
-
 const count = z.number().int().nonnegative();
 const usd = z.number().nonnegative();
-const localDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const agentProvider = z.enum(agentProviderIds);
-
-/**
- * `input` excludes cache reads and writes (Codex reports cached input inside `input_tokens`; the Server splits it out),
- * `output` includes reasoning, and `reasoning` is informational only. `total` is `input + output + cacheRead +
- * cacheWrite`, the same definition ccusage uses.
- */
-export const usageTokenBreakdownSchema = z.object({
-    input: count,
-    output: count,
-    cacheRead: count,
-    cacheWrite: count,
-    reasoning: count,
-    total: count,
-});
-export type UsageTokenBreakdown = z.infer<typeof usageTokenBreakdownSchema>;
+const localDate = usageLocalDateSchema;
+const agentProvider = usageAgentProviderSchema;
 
 export const usageReportParametersSchema = z
     .object({
@@ -62,13 +68,6 @@ export const usageReportParametersSchema = z
          * Defaults to `caxri`.
          */
         scope: z.enum(usageScopeIds).optional(),
-        /**
-         * Narrows the report to the Agent Sessions one Caxri Session owns or currently hosts: those the ledger
-         * attributes to it (the Session that first hosted each conversation) plus any bound to one of its Terminals
-         * now, such as a conversation resumed there. Included conversations keep their owner in the per-Session rows,
-         * and conversations run outside Caxri are left out whatever the scope.
-         */
-        sessionId: identifierSchema.optional(),
     })
     .refine(
         ({ end, range, start }) =>
@@ -146,55 +145,7 @@ const usageSessionRowSchema = z.object({
 });
 export type UsageSessionRow = z.infer<typeof usageSessionRowSchema>;
 
-const usagePullRequestRowSchema = z.object({
-    url: z.url(),
-    number: z.number().int().positive(),
-    repository: z.string(),
-    title: z.string(),
-    state: usagePullRequestStateSchema,
-    mergedAt: count.optional(),
-    sessionId: identifierSchema.optional(),
-    additions: count,
-    deletions: count,
-});
-export type UsagePullRequestRow = z.infer<typeof usagePullRequestRowSchema>;
-
-const usageLimitWindowSchema = z.object({
-    windowMinutes: count,
-    usedPercent: z.number().min(0).max(100),
-    resetsAt: count.optional(),
-    /**
-     * Which general plan window this is, as the provider names it (Claude Code's `five_hour` and `seven_day`, Codex's
-     * primary and secondary windows of its `codex` limit). Absent for a window the provider did not name, so the usage
-     * guard never mistakes a model-specific window for the account's weekly one by its length alone.
-     */
-    scope: z.enum(['session', 'weekly']).optional(),
-    /**
-     * The models whose shared quota this window measures, as a short display name (Antigravity's `Gemini` and `Claude &
-     * GPT` groups, each with its own windows). Absent for a window that covers the whole account. A used-up group
-     * leaves the others usable, so {@link usageLimitedUntil} judges each group on its own.
-     */
-    group: z.string().min(1).max(80).optional(),
-});
 const modelName = z.string().max(200);
-
-/**
- * Pay-as-you-go credits the account can spend once a plan window is used up, as the provider reports them (Codex's
- * `credits`). `balance` is absent when the account is unlimited or the provider named no amount.
- */
-export const usageCreditsSchema = z.object({
-    unlimited: z.boolean(),
-    balance: z.number().nonnegative().optional(),
-    /**
-     * ISO 4217 code when `balance` is money in major units (Claude Code's extra usage left this month); absent for
-     * Codex's own credits, which are a count.
-     */
-    currency: z
-        .string()
-        .regex(/^[A-Z]{3}$/)
-        .optional(),
-});
-export type UsageCredits = z.infer<typeof usageCreditsSchema>;
 
 /**
  * Whether the account keeps working past its plan windows by spending credits. A reported account without a named
@@ -265,24 +216,6 @@ export function usageLimitedUntil(
 }
 
 /**
- * The plan notices a user can dismiss (`usage.dismissNotice`): the pace reminder, which warns that a window runs out
- * before it resets, and the credits notice, shown while the weekly window is at the usage guard but the account keeps
- * working on credits.
- */
-export const usageNoticeSchema = z.enum(['planPace', 'credits']);
-export type UsageNotice = z.infer<typeof usageNoticeSchema>;
-
-/**
- * Banked rate-limit resets the account holds: a Codex reset credit is a stored, one-time reset of the plan windows that
- * the user spends when they choose. `nextExpiresAt` is absent when no available credit names an expiry.
- */
-const usageResetCreditsSchema = z.object({
-    availableCount: count,
-    nextExpiresAt: count.optional(),
-});
-export type UsageResetCredits = z.infer<typeof usageResetCreditsSchema>;
-
-/**
  * How a request to spend one banked reset ended (`usage.redeemResetCredit`). `reset` and `alreadyRedeemed` both mean
  * the credit was spent and the plan windows were reset; `nothingToReset`, `noCredit`, and `alreadyRedeemed` are Codex's
  * own answers. `notEligible` is Caxri's check, which spends nothing: no credit is held, or no plan window is nearly
@@ -304,42 +237,6 @@ export type UsageResetCreditOutcome = z.infer<typeof usageResetCreditOutcomeSche
 const usageRedeemResetCreditResultSchema = z.strictObject({
     outcome: usageResetCreditOutcomeSchema,
 });
-
-/**
- * Latest provider-reported plan rate-limit windows: Codex writes them into its own transcript, and a running Claude
- * Code Chat answers them when asked (its `/usage`). Account-wide, not limited to Caxri Sessions.
- */
-export const usageLimitSchema = z.object({
-    provider: agentProvider,
-    observedAt: count,
-    planType: z.string().max(64).optional(),
-    /**
-     * Claude Code's account rate-limit tier, e.g. `default_claude_max_5x`, which tells Max 5x from Max 20x where
-     * `planType` only says `max`. Read from Claude Code's own account config; absent for Codex or when unknown.
-     */
-    rateLimitTier: z.string().max(64).optional(),
-    windows: z.array(usageLimitWindowSchema).max(4),
-    /**
-     * Absent when the provider does not report credits, or reports an account without any.
-     */
-    credits: usageCreditsSchema.optional(),
-    /**
-     * Banked resets the account holds, asked of a running Codex Chat (its transcript records none). Absent when none
-     * are held or the count is not known yet.
-     */
-    resetCredits: usageResetCreditsSchema.optional(),
-    /**
-     * When the user last dismissed this provider's pace reminder (`usage.dismissNotice`), from any Client. Clients hide
-     * the reminder while it falls on their current local day (`isPlanPaceDismissed`).
-     */
-    paceDismissedAt: count.optional(),
-    /**
-     * When the user last dismissed this provider's credits notice (`usage.dismissNotice`), from any Client. Clients
-     * hide the notice for a day after it (`weeklyCreditsNotice`).
-     */
-    creditsNoticeDismissedAt: count.optional(),
-});
-export type UsageLimit = z.infer<typeof usageLimitSchema>;
 
 /**
  * Running totals of the conversation bound to one Agent Terminal, for the status bar. Priced by the same rules as the
@@ -364,10 +261,6 @@ export const usageReportSchema = z.object({
     range: z.enum(usageRangeIds),
     provider: agentProvider.optional(),
     scope: z.enum(usageScopeIds),
-    /**
-     * Echoes the Session filter the report was narrowed to.
-     */
-    sessionId: identifierSchema.optional(),
     today: localDate,
     /**
      * First local day of the selected range; absent for `all`.
@@ -471,6 +364,14 @@ export const usageMethods = {
         ...commandPolicy('server', 'read'),
         params: usageReportParametersSchema,
         result: usageReportSchema,
+    },
+    /**
+     * Dedicated single-Session usage analysis report backing the `caxri-session-usage://<sessionId>` tab.
+     */
+    'usage.sessionReport': {
+        ...commandPolicy('server', 'read'),
+        params: sessionUsageReportParametersSchema,
+        result: sessionUsageReportSchema,
     },
     /**
      * Everything one Session's Agent conversations have cost so far, attributed the way the Usage page's Session rows

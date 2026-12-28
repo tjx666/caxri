@@ -3,6 +3,8 @@ import type {
     AgentUsageReadout,
     DelegationCostSummary,
     SessionCost,
+    SessionUsageReport,
+    SessionUsageReportParameters,
     UsageLimit,
     UsageNotice,
     UsageReport,
@@ -13,18 +15,14 @@ import { agentProviderIds, logEventCatalog } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 import { SingleFlight } from '@caxri/system';
 
-import type { AgentEnvironment, DiscoveredTranscript } from '../agents';
-import {
-    discoverTranscripts,
-    readAntigravityConversationSummary,
-    readTranscriptCwd,
-} from '../agents';
-import type { AgentSessionUsageRow, CaxriDatabase, ExternalAgentUsageRow } from '../db';
+import type { AgentEnvironment } from '../agents';
+import type { AgentSessionUsageRow, CaxriDatabase } from '../db';
 import type { ExternalStatusRunner } from '../external-status';
 import { delegatedCost, sessionCostWithDelegated } from './delegated-cost';
 import { outsideReference, UsageKeyIndex } from './key-index';
 import { LedgerReadThrottle, scanLogLevel } from './ledger-read-throttle';
 import { DormantRows } from './ledger-sync/dormant-rows';
+import { OutsideSync } from './ledger-sync/outside-sync';
 import { ledgerReference, MAX_SYNC_PASSES, SessionRowSync } from './ledger-sync/session-row-sync';
 import { LiveAgentUsage } from './live-usage';
 import { PlanLimitRefresh } from './plan-limit-refresh';
@@ -35,13 +33,10 @@ import { parseUsageRecord } from './record';
 import type { OutsideUsageEntry, UsageLedgerEntry, UsageReportInput } from './report';
 import { buildUsageReport } from './report';
 import { ResetCreditRedeemer } from './reset-credits/reset-credit-redeemer';
-import {
-    describeOutsideTranscripts,
-    reportedPendingScans,
-    SCAN_CONCURRENCY,
-} from './scan-progress';
-import type { ClaudeTranscriptMisses, UsageScanOptions, UsageTranscriptFiles } from './scanner';
-import { compressedFailureCounter, scanUsage, UsageTranscriptLocator } from './scanner';
+import { reportedPendingScans, SCAN_CONCURRENCY } from './scan-progress';
+import type { ClaudeTranscriptMisses } from './scanner';
+import { scanUsage, UsageTranscriptLocator } from './scanner';
+import { collectSessionUsageReport } from './session-report/collect-session-report';
 import { UsageNoticeDismissals } from './usage-notice-dismissals';
 import { waitBriefly } from './wait-briefly';
 
@@ -90,16 +85,13 @@ export class UsageService {
     private readonly syncs = new SingleFlight<'ledger' | 'outside', void>();
     private readonly pullRequestPass: PullRequestPass;
     /**
-     * Transcripts the running outside-Caxri scan has not reached yet.
-     */
-    private outsidePendingScans = 0;
-    /**
      * Ledger rows the running ledger scan has not reached yet.
      */
     private ledgerPendingScans = 0;
     private hasSyncedLedger = false;
     private readonly ledgerReads: LedgerReadThrottle;
     private readonly sessionRows: SessionRowSync;
+    private readonly outsideRows: OutsideSync;
     private readonly claudeMisses: ClaudeTranscriptMisses = new Map();
     private readonly dormantRows = new DormantRows(() => this.now());
     private keyIndex?: UsageKeyIndex;
@@ -107,7 +99,6 @@ export class UsageService {
      * Rows invalidated by {@link UsageKeyIndex.store} that the running sync still has to rescan.
      */
     private readonly staleLedgerRows = new Set<string>();
-    private readonly staleOutsideRows = new Set<string>();
     private readonly live: LiveAgentUsage;
     private readonly planLimits: PlanLimitRefresh;
     private readonly noticeDismissals: UsageNoticeDismissals;
@@ -129,6 +120,16 @@ export class UsageService {
                 ),
             syncRow: (row, locator) => this.syncRow(row, locator),
             staleRows: this.staleLedgerRows,
+        });
+        this.outsideRows = new OutsideSync({
+            database: options.database,
+            environment: options.environment,
+            logger: options.logger,
+            claudeMisses: this.claudeMisses,
+            usageKeys: () => this.usageKeys(),
+            indexScan: (reference, record, scannedSince) =>
+                this.indexScan(reference, record, scannedSince),
+            now: () => this.now(),
         });
         this.pricing = new ModelPricing({
             userDataPath: options.userDataPath,
@@ -215,7 +216,7 @@ export class UsageService {
                 this.staleLedgerRows.add(stale);
             } else {
                 agentSessionUsage.invalidateExternalScan(provider as AgentProvider, id);
-                this.staleOutsideRows.add(stale);
+                this.outsideRows.markStale(stale);
             }
         }
     }
@@ -313,160 +314,20 @@ export class UsageService {
     }
 
     /**
-     * Brings the cache of transcripts outside the ledger up to date, newest file first so recent days are accurate
-     * soonest. Every finished file is stored immediately, so a report built mid-scan already includes it.
-     */
-    private async syncOutside(): Promise<void> {
-        const startedAt = performance.now();
-        const { database, environment, logger } = this.options;
-        const hosted = new Set(
-            database.agentSessionUsage.list().map((row) => `${row.provider}:${row.agentSessionId}`),
-        );
-        const listCached = () =>
-            new Map(
-                database.agentSessionUsage
-                    .listExternal()
-                    .map((row) => [`${row.provider}:${row.transcriptId}`, row]),
-            );
-        let cached = listCached();
-        const discovered = await discoverTranscripts(environment, { includeCompressed: true });
-        const queue = discovered.filter(
-            (transcript) => !hosted.has(`${transcript.provider}:${transcript.agentSessionId}`),
-        );
-        const cachedRow = (transcript: DiscoveredTranscript) =>
-            cached.get(`${transcript.provider}:${transcript.transcriptId}`);
-        /**
-         * Only transcripts that will actually be parsed count as pending. A resync finds nearly every file unchanged in
-         * a couple of seconds, and counting those flashed "Reading 8,000 more transcripts" on every refresh. Until the
-         * files are described, a transcript without a stored aggregate is the best estimate.
-         */
-        this.outsidePendingScans = queue.filter((transcript) => !cachedRow(transcript)).length;
-        const shouldScan = ({
-            transcript,
-            files,
-        }: {
-            transcript: DiscoveredTranscript;
-            files?: UsageTranscriptFiles;
-        }) => files !== undefined && files.fingerprint !== cachedRow(transcript)?.sourceFingerprint;
-        const locator = new UsageTranscriptLocator(environment, this.claudeMisses, () =>
-            this.now(),
-        );
-        const outcomes: Record<ScanOutcome, number> = {
-            scanned: 0,
-            unchanged: 0,
-            unavailable: 0,
-            failed: 0,
-        };
-        const { counts: unreadableCompressed, onFailure } = compressedFailureCounter();
-        const described = await describeOutsideTranscripts(queue, (provider, main) =>
-            locator.describe(provider, main),
-        );
-        const mtime = (fingerprint: string | undefined) =>
-            Number(fingerprint?.split('|', 2)[1]?.split(':', 2)[1] ?? 0);
-        const sorted = described.toSorted(
-            (a, b) => mtime(b.files?.fingerprint) - mtime(a.files?.fingerprint),
-        );
-        let work = [...sorted];
-        let rescans = 0;
-        this.outsidePendingScans = work.filter(shouldScan).length;
-        try {
-            for (let pass = 0; pass < MAX_SYNC_PASSES && work.length > 0; pass++) {
-                this.staleOutsideRows.clear();
-                const worker = async () => {
-                    for (let item = work.shift(); item; item = work.shift()) {
-                        const previous = cachedRow(item.transcript);
-                        const isPending = shouldScan(item);
-                        // eslint-disable-next-line no-await-in-loop -- each worker parses one transcript at a time
-                        const outcome = await this.syncOutsideTranscript(
-                            item.transcript,
-                            item.files,
-                            previous,
-                            onFailure,
-                        );
-                        outcomes[outcome] += 1;
-                        if (isPending)
-                            this.outsidePendingScans = Math.max(0, this.outsidePendingScans - 1);
-                    }
-                };
-                // eslint-disable-next-line no-await-in-loop -- the next pass rescans what this one invalidated
-                await Promise.all(Array.from({ length: SCAN_CONCURRENCY }, worker));
-                cached = listCached();
-                work = sorted.filter(({ transcript }) =>
-                    this.staleOutsideRows.has(outsideReference(transcript)),
-                );
-                rescans += work.length;
-                this.outsidePendingScans = work.filter(shouldScan).length;
-            }
-        } finally {
-            this.outsidePendingScans = 0;
-        }
-        logger.write(outcomes.failed > 0 ? 'warn' : 'debug', logEventCatalog.usage.externalScan, {
-            durationMs: performance.now() - startedAt,
-            fields: {
-                discovered: discovered.length,
-                hosted: discovered.length - queue.length,
-                ...outcomes,
-                ...unreadableCompressed,
-                rescans,
-                skippedSearches: locator.skippedSearches,
-            },
-        });
-    }
-
-    private async syncOutsideTranscript(
-        transcript: DiscoveredTranscript,
-        files: UsageTranscriptFiles | undefined,
-        previous: ExternalAgentUsageRow | undefined,
-        onFailure?: UsageScanOptions['onFailure'],
-    ): Promise<ScanOutcome> {
-        try {
-            if (!files) return 'unavailable';
-            if (files.fingerprint === previous?.sourceFingerprint) return 'unchanged';
-            const reference = outsideReference(transcript);
-            const scannedSince = this.usageKeys().version;
-            const record = await scanUsage(transcript.provider, files, {
-                isContinuation: transcript.isContinuation,
-                isCountedElsewhere: this.usageKeys().countedElsewhere(reference, files.bornAt),
-                ...(onFailure && { onFailure }),
-            });
-            this.options.database.agentSessionUsage.saveExternalScan({
-                provider: transcript.provider,
-                transcriptId: transcript.transcriptId,
-                agentSessionId: transcript.agentSessionId,
-                path: transcript.main.path,
-                cwd:
-                    transcript.cwd ??
-                    previous?.cwd ??
-                    (transcript.provider === 'antigravity'
-                        ? readAntigravityConversationSummary(
-                              this.options.environment,
-                              transcript.agentSessionId,
-                          )?.cwd
-                        : await readTranscriptCwd(transcript.main)) ??
-                    null,
-                sourceFingerprint: files.fingerprint,
-                scannedAt: this.now(),
-                usageJson: JSON.stringify(record),
-            });
-            this.indexScan(reference, record, scannedSince);
-            return 'scanned';
-        } catch {
-            return 'failed';
-        }
-    }
-
-    /**
      * Waits briefly for the outside-Caxri scan; a first scan keeps running in the background and the report says how
      * many transcripts it has not read yet.
      */
     private async loadOutside(): Promise<NonNullable<UsageReportInput['outside']>> {
-        await waitBriefly(this.syncs.run('outside', () => this.syncOutside()));
+        await waitBriefly(this.syncs.run('outside', () => this.outsideRows.sync()));
         const entries: OutsideUsageEntry[] = this.options.database.agentSessionUsage
             .listExternal()
             .map((row) => ({ row, record: parseUsageRecord(row.usageJson) }));
         return {
             entries,
-            pendingScans: reportedPendingScans(this.syncs.has('outside'), this.outsidePendingScans),
+            pendingScans: reportedPendingScans(
+                this.syncs.has('outside'),
+                this.outsideRows.pendingScans,
+            ),
         };
     }
 
@@ -555,6 +416,28 @@ export class UsageService {
     }
 
     /**
+     * Builds the dedicated single-Session Usage analysis report for `sessionId`.
+     */
+    sessionReport(parameters: SessionUsageReportParameters): Promise<SessionUsageReport> {
+        return collectSessionUsageReport(
+            {
+                database: this.options.database,
+                environment: this.options.environment,
+                claudeMisses: this.claudeMisses,
+                sessionRows: this.sessionRows,
+                pricing: this.pricing,
+                live: this.live,
+                planLimits: this.planLimits,
+                noticeDismissals: this.noticeDismissals,
+                pullRequestPass: this.pullRequestPass,
+                loadPricing: () => this.loadPricing(),
+                now: () => this.now(),
+            },
+            parameters,
+        );
+    }
+
+    /**
      * Answers within about a second: a ledger scan still running after that (a first open over hundreds of transcripts)
      * continues in the background, and the report says how many rows it has not read yet.
      */
@@ -581,12 +464,6 @@ export class UsageService {
             priceOf: (model) => this.pricing.priceOf(model),
             pricing: { source: this.pricing.source, updatedAt: this.pricing.updatedAt },
             pendingScans: reportedPendingScans(this.syncs.has('ledger'), this.ledgerPendingScans),
-            boundAgentSessions: (sessionId) =>
-                database
-                    .listTerminals(sessionId)
-                    .flatMap(({ provider, agentSessionId }) =>
-                        provider && agentSessionId ? [`${provider}:${agentSessionId}`] : [],
-                    ),
         });
         // Plan limits are account-wide: the status bar's live reading should never trail what this page just saw.
         this.live.observeLimits(report.limits);

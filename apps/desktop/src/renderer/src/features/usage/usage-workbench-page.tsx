@@ -1,14 +1,6 @@
-import { useEffect, useState } from 'react';
-
-import type {
-    AgentProvider,
-    UsageRange,
-    UsageReport,
-    UsageScope,
-    UsageSessionRow,
-} from '@caxri/protocol';
+import type { AgentProvider, UsageRange, UsageReport, UsageScope } from '@caxri/protocol';
 import { agentProviderCatalog, agentProviderIds } from '@caxri/protocol';
-import { ChartColumn, RefreshCw, X } from 'lucide-react';
+import { ChartColumn, RefreshCw } from 'lucide-react';
 
 import { LoadingSkeleton } from '../../components/loading-skeleton';
 import { Button } from '../../components/ui/button';
@@ -20,7 +12,6 @@ import type { Translate, TranslationKey } from '../../i18n';
 import { useTranslation } from '../../i18n';
 import { AgentIdentityIcon } from '../../icons/agents/agent-identity-icon';
 import { cn } from '../../lib/utilities';
-import { useSessionById } from '../../stores/selectors';
 import type { UsageCustomRange } from './usage-custom-range';
 import { LOCAL_TIME_ZONE } from './usage-custom-range';
 import type { UsageAgentFilter } from './usage-filter-store';
@@ -33,13 +24,6 @@ import {
     usageRangeLabel,
     usageScanCaption,
 } from './usage-metrics';
-import {
-    clearUsageSessionOverride,
-    resolveUsageSessionFilters,
-    usageSessionFilterOverrideForRequest,
-    useUsagePageRequestStore,
-} from './usage-page-request';
-import { usageSessionFilterTitle } from './usage-presentation';
 import { UsageRangePicker } from './usage-range-picker';
 import { UsageSections } from './usage-sections';
 import { useUsageReport } from './use-usage-report';
@@ -131,56 +115,18 @@ function UsageBody({
 }
 
 /**
- * The Session the report is narrowed to, as a removable filter: clicking it shows every Session again. The title falls
- * back to the report's own Session row once the Session itself is gone from the Workbench.
- */
-function SessionFilterButton({
-    onClear,
-    reportRow,
-    sessionId,
-}: {
-    onClear: () => void;
-    reportRow: UsageSessionRow | undefined;
-    sessionId: string;
-}) {
-    const { t } = useTranslation();
-    const title = usageSessionFilterTitle(t, {
-        liveTitle: useSessionById(sessionId)?.title,
-        reportRow,
-        sessionId,
-    });
-    return (
-        <Tooltip content={t('usage.filter.showAllSessions')}>
-            <Button
-                aria-label={t('usage.filter.sessionClear', { title })}
-                className="max-w-80"
-                data-usage-session-filter
-                size="sm"
-                variant="secondary"
-                onClick={onClear}
-            >
-                <span className="truncate">{t('usage.filter.session', { title })}</span>
-                <X aria-hidden="true" className="flex-none" size={12} />
-            </Button>
-        </Tooltip>
-    );
-}
-
-/**
- * The report request for the page's current selection; an Agent or Session filter is sent only when one is set.
+ * The report request for the page's current selection; an Agent filter is sent only when one is set.
  */
 function usageReportParameters({
     agent,
     custom,
     range,
     scope,
-    sessionId,
 }: {
     agent: UsageAgentFilter;
     custom: UsageCustomRange | undefined;
     range: UsageRange;
     scope: UsageScope;
-    sessionId: string | undefined;
 }) {
     return {
         timeZone: LOCAL_TIME_ZONE,
@@ -188,85 +134,7 @@ function usageReportParameters({
         ...(range === 'custom' && custom && { start: custom.start, end: custom.end }),
         scope,
         ...(agent !== ALL_AGENTS && { provider: agent }),
-        ...(sessionId && { sessionId }),
     };
-}
-
-/**
- * The page title, followed by the removable Session filter while the report is narrowed to one Session.
- */
-function UsageHeading({
-    onClearSession,
-    sessionReportRow,
-    sessionId,
-}: {
-    sessionReportRow: UsageSessionRow | undefined;
-    onClearSession: () => void;
-    sessionId: string | undefined;
-}) {
-    const { t } = useTranslation();
-    return (
-        <div className="flex min-w-0 items-center gap-2">
-            <h1 className="m-0 text-[15px] font-semibold">{t('usage.title')}</h1>
-            {sessionId && (
-                <SessionFilterButton
-                    reportRow={sessionReportRow}
-                    sessionId={sessionId}
-                    onClear={onClearSession}
-                />
-            )}
-        </div>
-    );
-}
-
-/**
- * The page's Agent, range, and Session filter, seeded from and kept in step with requests the status bar usage chip
- * leaves in `useUsagePageRequestStore`.
- */
-function useUsageSessionFilter() {
-    const pendingRequest = useUsagePageRequestStore((state) => state.pending);
-    const consumeRequest = useUsagePageRequestStore((state) => state.consumeUsagePageRequest);
-    /**
-     * A Session filter opens on all time and all Agents: the status bar chip it comes from totals the whole
-     * conversation, so a shorter remembered window or a different remembered Agent filter would greet the user with
-     * smaller or empty figures. The initializer reads the pending request so the first report already carries the
-     * override instead of loading the unfiltered page first. Without a Session request the page opens on the filters
-     * the user last picked; the Session's temporary overrides are not remembered.
-     */
-    const rememberedAgent = useUsageFilterStore((state) => state.agent);
-    const rememberedRange = useUsageFilterStore((state) => state.range);
-    const custom = useUsageFilterStore((state) => state.custom);
-    const [override, setOverride] = useState(() =>
-        usageSessionFilterOverrideForRequest(pendingRequest),
-    );
-    // A request arriving while the page is open is applied during render, React's pattern for state derived from a
-    // changed input; the effect below only empties the store so a later mount does not apply it again.
-    const [appliedRequest, setAppliedRequest] = useState(pendingRequest);
-    if (pendingRequest && pendingRequest !== appliedRequest) {
-        setAppliedRequest(pendingRequest);
-        setOverride(usageSessionFilterOverrideForRequest(pendingRequest));
-    }
-    useEffect(() => {
-        if (pendingRequest) consumeRequest();
-    }, [consumeRequest, pendingRequest]);
-    const setAgent = (next: UsageAgentFilter) => {
-        setOverride((current) =>
-            current.agent === undefined ? current : { ...current, agent: undefined },
-        );
-        rememberUsageFilters({ agent: next });
-    };
-    const setRange = (next: UsageRange, nextCustom?: UsageCustomRange) => {
-        setOverride((current) =>
-            current.range === undefined ? current : { ...current, range: undefined },
-        );
-        rememberUsageFilters(nextCustom ? { range: next, custom: nextCustom } : { range: next });
-    };
-    const clearSession = () => setOverride(clearUsageSessionOverride());
-    const { agent, range, sessionId } = resolveUsageSessionFilters(
-        { agent: rememberedAgent, range: rememberedRange },
-        override,
-    );
-    return { agent, clearSession, custom, range, sessionId, setAgent, setRange };
 }
 
 /**
@@ -278,10 +146,14 @@ function useUsageSessionFilter() {
 export function UsageWorkbenchPage() {
     const { t } = useTranslation();
     const scope = useUsageFilterStore((state) => state.scope);
+    const agent = useUsageFilterStore((state) => state.agent);
+    const range = useUsageFilterStore((state) => state.range);
+    const custom = useUsageFilterStore((state) => state.custom);
     const setScope = (next: UsageScope) => rememberUsageFilters({ scope: next });
-    const { agent, clearSession, custom, range, sessionId, setAgent, setRange } =
-        useUsageSessionFilter();
-    const query = useUsageReport(usageReportParameters({ agent, custom, range, scope, sessionId }));
+    const setAgent = (next: UsageAgentFilter) => rememberUsageFilters({ agent: next });
+    const setRange = (next: UsageRange, nextCustom?: UsageCustomRange) =>
+        rememberUsageFilters(nextCustom ? { range: next, custom: nextCustom } : { range: next });
+    const query = useUsageReport(usageReportParameters({ agent, custom, range, scope }));
     const report = query.data;
     /**
      * `keepPreviousData` keeps the last report on screen while a newly picked range, scope, or Agent loads, so the
@@ -300,13 +172,7 @@ export function UsageWorkbenchPage() {
         >
             <div className="flex flex-wrap items-end justify-between gap-3 bg-surface pt-4 pr-4 pb-3 pl-4">
                 <div className="min-w-0">
-                    <UsageHeading
-                        sessionId={sessionId}
-                        sessionReportRow={report?.sessions.find(
-                            (row) => row.sessionId === sessionId,
-                        )}
-                        onClearSession={clearSession}
-                    />
+                    <h1 className="m-0 text-[15px] font-semibold">{t('usage.title')}</h1>
                     <p className="mt-1 mb-0 text-[11px] leading-[1.45] text-muted">
                         {isShowingPreviousSelection ? (
                             <span className="inline-flex items-center gap-1.5">
@@ -392,9 +258,7 @@ export function UsageWorkbenchPage() {
                         agent={agent === ALL_AGENTS ? undefined : agent}
                         report={report}
                         onShowAllAgents={() => setAgent(ALL_AGENTS)}
-                        onShowThisMac={
-                            scope === 'caxri' && !sessionId ? () => setScope('all') : undefined
-                        }
+                        onShowThisMac={scope === 'caxri' ? () => setScope('all') : undefined}
                     />
                 ) : query.isError ? (
                     <Empty className="h-full">

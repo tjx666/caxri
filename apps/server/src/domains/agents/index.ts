@@ -52,6 +52,15 @@ export {
     readAntigravityUserImageCounts,
 } from './providers/antigravity/conversation/images';
 export {
+    ANTIGRAVITY_STEP_STATUS_DONE,
+    ANTIGRAVITY_STEP_TYPE_CHECKPOINT,
+    ANTIGRAVITY_STEP_TYPE_USER_INPUT,
+    type AntigravityAnalysisGeneration,
+    type AntigravityAnalysisStep,
+    type AntigravityConversationAnalysisData,
+    readAntigravityConversationAnalysisData,
+} from './providers/antigravity/conversation/session-analysis';
+export {
     type AntigravityBackgroundTaskSettled,
     type AntigravityBackgroundTaskStart,
     type AntigravitySystemMessageEnvelope,
@@ -82,6 +91,7 @@ export {
 export {
     antigravityConversationPath,
     antigravityStateDirectory,
+    locateAntigravityTranscript,
 } from './providers/antigravity/paths';
 export type { AntigravityUsageAnswer } from './providers/antigravity/usage-command';
 export {
@@ -100,11 +110,13 @@ export {
     resolveClaudeConfigDirectory,
 } from './providers/claude/paths';
 export { readClaudeRateLimitTier } from './providers/claude/rate-limit-tier';
+export { createClaudeThroughputScanner } from './providers/claude/throughput';
 export { callCodexAppServer } from './providers/codex/app-server-call';
 export { hasForeverCodexCache, readCodexAuthMode } from './providers/codex/cache-auth';
 export { probeOpenCodexSessionIds } from './providers/codex/open-sessions';
 export { resolveCodexHome } from './providers/codex/paths';
 export { parseCodexRolloutName } from './providers/codex/rollouts';
+export { createCodexThroughputScanner } from './providers/codex/throughput';
 export { locateEarlierCodexRollouts } from './providers/codex/transcript';
 export type { GrokFolderTrustOutcome } from './providers/grok/folder-trust';
 export { grantGrokFolderTrust } from './providers/grok/folder-trust';

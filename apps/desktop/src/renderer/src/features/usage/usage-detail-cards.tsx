@@ -28,9 +28,8 @@ import {
     usageSessionCount,
 } from './usage-metrics';
 import { UsageModelName } from './usage-model-name';
-import { openUsagePage } from './usage-page-request';
+import { openSessionUsagePage } from './usage-page-request';
 import {
-    canFilterUsageToSession,
     usageRowStatusLabel,
     usageSessionTitle,
     usageShare,
@@ -285,7 +284,7 @@ function SessionsCard({ report }: { report: UsageReport }) {
                                                     {row.pullRequestsMerged}
                                                 </span>
                                             )}
-                                            {canFilterUsageToSession(report, row) && (
+                                            {!row.isOutsideCaxri && (
                                                 <Tooltip content={t('usage.sessions.filter')}>
                                                     <Button
                                                         aria-label={t(
@@ -297,7 +296,9 @@ function SessionsCard({ report }: { report: UsageReport }) {
                                                         className="ml-auto size-5 flex-none rounded-md text-muted hover:text-foreground"
                                                         size="icon"
                                                         variant="ghost"
-                                                        onClick={() => openUsagePage(row.sessionId)}
+                                                        onClick={() =>
+                                                            openSessionUsagePage(row.sessionId)
+                                                        }
                                                     >
                                                         <ListFilter aria-hidden="true" size={12} />
                                                     </Button>
