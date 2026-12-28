@@ -543,6 +543,33 @@ describe('collectAgentChatTrackers', () => {
         ]);
     });
 
+    it('clears stale round and check count when a later acceptance ingest omits them', () => {
+        const id = '76b1c38d-b4bd-43b6-9a30-bc7b009c1bc1';
+        const firstOutput = JSON.stringify({
+            acceptanceUrl: `https://app.lobehub.com/acceptance/${id}`,
+            cases: 4,
+            roundIndex: 1,
+        });
+        const items = [
+            command(
+                'c1',
+                'lh acceptance run ingest r1 --requirement "Show cards" --json',
+                firstOutput,
+            ),
+            command('c2', `lh acceptance run ingest r2 --acceptance ${id}`, `/acceptance/${id}\n`),
+        ];
+        expect(collectAgentChatTrackers(items)).toEqual([
+            {
+                provider: 'lobehub',
+                kind: 'acceptance',
+                action: 'created',
+                url: `https://app.lobehub.com/acceptance/${id}`,
+                reference: id.slice(0, 8),
+                title: 'Show cards',
+            },
+        ]);
+    });
+
     it('names an acceptance round and check count in English for the phone', () => {
         const artifact = {
             provider: 'lobehub',

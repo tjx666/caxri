@@ -391,6 +391,27 @@ function trackerDeduplicationKey(artifact: AgentChatTrackerArtifact): string {
 }
 
 /**
+ * Merges a later tracker artifact for the same key onto the earlier one: preserves `created` when the turn also created
+ * the item, overwrites with newer fields, and clears stale round metadata if a later acceptance ingest omits `round` so
+ * the card label stays aligned with its queryless report URL.
+ */
+function mergeTrackerArtifact(
+    previous: AgentChatTrackerArtifact,
+    artifact: AgentChatTrackerArtifact,
+): AgentChatTrackerArtifact {
+    const merged: AgentChatTrackerArtifact = {
+        ...previous,
+        ...artifact,
+        action: previous.action === 'created' ? 'created' : artifact.action,
+    };
+    if (artifact.kind === 'acceptance' && artifact.round === undefined) {
+        delete merged.round;
+        if (artifact.checks === undefined) delete merged.checks;
+    }
+    return merged;
+}
+
+/**
  * Every issue, pull request, and acceptance report the items created or edited, once each in the order first touched. A
  * later edit keeps `created` when the same turn also created it, and fills in a newer title, body, round, and
  * corresponding `?turn=<round>` URL for acceptance reports.
@@ -411,16 +432,7 @@ export function collectAgentChatTrackers(
         if (!artifact) continue;
         const key = trackerDeduplicationKey(artifact);
         const previous = byKey.get(key);
-        byKey.set(
-            key,
-            previous
-                ? {
-                      ...previous,
-                      ...artifact,
-                      action: previous.action === 'created' ? 'created' : artifact.action,
-                  }
-                : artifact,
-        );
+        byKey.set(key, previous ? mergeTrackerArtifact(previous, artifact) : artifact);
     }
     return Array.from(byKey.values());
 }
