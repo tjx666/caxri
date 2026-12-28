@@ -29,6 +29,18 @@ interface BrowserOpenOwner {
     sessionId: string;
 }
 
+type UnattributedReason = 'unknownSession' | 'unownedProcess';
+
+function hasLiveSessionOwner(
+    owners: ReadonlyMap<number, BrowserOpenOwner>,
+    sessionId: string,
+): boolean {
+    for (const owner of owners.values()) {
+        if (owner.sessionId === sessionId) return true;
+    }
+    return false;
+}
+
 export interface BrowserOpenServerOptions {
     hasSession: (sessionId: string) => boolean;
     logger: StructuredLogger;
@@ -138,29 +150,59 @@ export class BrowserOpenServer {
         const classified = classifyBrowserOpenUrl(rawUrl);
         if (!classified) return;
         const pid = parsePositivePid(parameters.get('pid'));
+        const parentPid = parsePositivePid(parameters.get('parentPid'));
         const claimedSessionId = parameters.get('sessionId')?.trim() ?? '';
         const rawProvider = parameters.get('provider')?.trim();
         const claimedProvider =
             rawProvider !== undefined && rawProvider.length > 0 ? rawProvider : undefined;
-        let sessionId =
-            claimedSessionId && this.options.hasSession(claimedSessionId)
-                ? claimedSessionId
-                : undefined;
-        let provider = claimedProvider;
-        if (!sessionId && pid > 1) {
-            let table: ProcessTable | undefined;
+        const owners = this.options.owners();
+        let table: ProcessTable | undefined;
+        if (pid > 1 || parentPid > 1) {
             try {
-                table = await (
-                    this.options.sampleProcessTable ??
-                    (() => sampleProcessTable({ includeCommand: true }))
-                )();
+                table = await (this.options.sampleProcessTable ?? (() => sampleProcessTable()))();
             } catch {
                 table = undefined;
             }
-            const owner = table ? findOwningRoot(pid, table, this.options.owners()) : undefined;
+        }
+        let sessionId: string | undefined;
+        let provider: string | undefined;
+        let trackedPid = 0;
+        let unattributedReason: UnattributedReason = 'unknownSession';
+        if (table && pid > 1 && table.get(pid) !== undefined) {
+            const owner = findOwningRoot(pid, table, owners);
             if (owner && this.options.hasSession(owner.sessionId)) {
                 sessionId = owner.sessionId;
-                provider ??= owner.provider;
+                provider =
+                    claimedSessionId === owner.sessionId
+                        ? (claimedProvider ?? owner.provider)
+                        : owner.provider;
+                // If `open` was called directly by a long-lived Session root shell/provider, pass pid 0 so the marker
+                // uses the short post-exit hold rather than waiting for the Session itself to stop.
+                trackedPid = owners.has(pid) ? 0 : pid;
+            } else {
+                unattributedReason = owner ? 'unknownSession' : 'unownedProcess';
+            }
+        } else if (table && parentPid > 1 && table.get(parentPid) !== undefined) {
+            const owner = findOwningRoot(parentPid, table, owners);
+            if (owner && this.options.hasSession(owner.sessionId)) {
+                sessionId = owner.sessionId;
+                provider =
+                    claimedSessionId === owner.sessionId
+                        ? (claimedProvider ?? owner.provider)
+                        : owner.provider;
+                trackedPid = 0;
+            } else {
+                unattributedReason = owner ? 'unknownSession' : 'unownedProcess';
+            }
+        } else if (claimedSessionId && this.options.hasSession(claimedSessionId)) {
+            const isLaunchdChild = parentPid === 1 && !owners.has(pid);
+            const hasOwner = hasLiveSessionOwner(owners, claimedSessionId);
+            if (!isLaunchdChild && (table === undefined || hasOwner)) {
+                sessionId = claimedSessionId;
+                provider = claimedProvider;
+                trackedPid = table === undefined && pid > 1 && !owners.has(pid) ? pid : 0;
+            } else {
+                unattributedReason = 'unownedProcess';
             }
         }
         if (!sessionId) {
@@ -170,13 +212,11 @@ export class BrowserOpenServer {
                     hasUserCode: Boolean(classified.userCode),
                     kind: classified.kind,
                     provider: null,
+                    reason: unattributedReason,
                 },
             });
             return;
         }
-        // If `open` was called directly by a long-lived Session root shell/provider, pass pid 0 so the marker uses
-        // the short post-exit hold rather than waiting for the Session itself to stop.
-        const trackedPid = pid > 1 && this.options.owners().has(pid) ? 0 : pid;
         this.options.tracker.record({
             sessionId,
             kind: classified.kind,
