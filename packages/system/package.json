@@ -23,12 +23,12 @@
     "dependencies": {
         "@caxri/protocol": "workspace:*",
         "@caxri/utils": "workspace:*",
-        "es-toolkit": "^1.52.0",
+        "es-toolkit": "^1.54.0",
         "jsonc-parser": "^3.3.1",
         "zod": "catalog:"
     },
     "devDependencies": {
-        "@types/node": "^24.19.2"
+        "@types/node": "^24.19.5"
     },
     "engines": {
         "node": ">=24.0.0"

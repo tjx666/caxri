@@ -16,23 +16,17 @@ Copyright (c) 2020 Hossein Mohammadi. Licensed under the MIT License. The licens
 
 ## Patched dependencies
 
-### app-builder-lib 26.15.3
+### app-builder-lib 26.18.0
 
 Caxri applies `patches/app-builder-lib.patch` to the published `app-builder-lib` package. The patch removes pnpm's unsupported `--loglevel=error` argument from the production dependency collector while retaining its remaining arguments.
 
-The upstream patch base is [`electron-builder@26.15.3`](https://github.com/electron-userland/electron-builder/tree/electron-builder%4026.15.3/packages/app-builder-lib). Licensed under the MIT License. The complete license text is in `licenses/APP_BUILDER_LIB_LICENSE.txt`.
+The upstream patch base is [`electron-builder@26.18.0`](https://github.com/electron-userland/electron-builder/tree/electron-builder%4026.18.0/packages/app-builder-lib). Licensed under the MIT License. The complete license text is in `licenses/APP_BUILDER_LIB_LICENSE.txt`.
 
 ### braces 3.0.3
 
 Caxri applies `patches/braces@3.0.3.patch` to the published `braces` package. The patch is the exact fix from [upstream PR #72](https://github.com/micromatch/braces/pull/72): it limits recursive parsing, compilation, expansion, and stringification depth, and detects cycles while walking parent queues.
 
 The upstream patch base is [`braces` 3.0.3](https://github.com/micromatch/braces/tree/3.0.3). Copyright (c) 2014-present, Jon Schlinkert. Licensed under the MIT License. The complete license text is in `licenses/BRACES_LICENSE.txt`.
-
-### node-forge 1.4.0
-
-Caxri applies `patches/node-forge@1.4.0.patch` to the published `node-forge` package. The patch rejects extra children inside an RSA PKCS#1 v1.5 `DigestAlgorithm` sequence instead of validating only the outer `DigestInfo` element count.
-
-The upstream patch base is [`node-forge` v1.4.0](https://github.com/digitalbazaar/forge/tree/v1.4.0). Caxri elects the BSD 3-Clause option offered by node-forge's dual license. Copyright (c) 2010, Digital Bazaar, Inc. The selected complete license text is in `licenses/NODE_FORGE_BSD_3_CLAUSE_LICENSE.txt`.
 
 ### node-pty 1.1.0
 
@@ -52,11 +46,11 @@ Caxri applies `patches/sonner.patch` to the published `sonner` package's distrib
 
 The upstream patch base is the package's published commit [`ecce1841`](https://github.com/emilkowalski/sonner/tree/ecce1841c55e4a72dfe139a8992b56498660125e). Copyright (c) 2023 Emil Kowalski. Licensed under the MIT License. The complete license text is in `licenses/SONNER_LICENSE.txt`.
 
-### @xterm/addon-serialize 0.15.0-beta.301
+### @xterm/addon-serialize 0.15.0-beta.334
 
 Caxri applies `patches/xterm-addon-serialize.patch` to the published `@xterm/addon-serialize` package's TypeScript source and distributed JavaScript. The patch bounds serialization to visible terminal columns and restores an absolute cursor column correctly after xterm's pending-wrap state.
 
-The upstream patch base is the package's published commit [`c58ea363`](https://github.com/xtermjs/xterm.js/tree/c58ea3637f3968e0e6e79cd92cf9aace7ef89ee2/addons/addon-serialize). Licensed under the MIT License. The complete license text is in `licenses/XTERM_ADDON_SERIALIZE_LICENSE.txt`.
+The upstream patch base is the package's published commit [`196f7bca`](https://github.com/xtermjs/xterm.js/tree/196f7bca6f8c60137c8ee7dbfdbb7859c5b2fe7b/addons/addon-serialize). Licensed under the MIT License. The complete license text is in `licenses/XTERM_ADDON_SERIALIZE_LICENSE.txt`.
 
 ## xterm.js
 
