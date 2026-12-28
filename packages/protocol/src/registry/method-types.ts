@@ -231,6 +231,7 @@ export const effectfulCommandRecovery = {
     'mobile.desktopUpdate.download': 'memory',
     'mobile.desktopUpdate.install': 'memory',
     'mobile.diagnostics.reportExit': 'memory',
+    'mobile.diagnostics.reportHomeNotice': 'memory',
     /**
      * A retried request must not open the link or run the command a second time, and the reply carries command output.
      */

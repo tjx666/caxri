@@ -222,6 +222,7 @@ const expectedLanes: Record<string, ControlLane> = {
     'mobile.desktopUpdate.download': 'ordered',
     'mobile.desktopUpdate.install': 'ordered',
     'mobile.diagnostics.reportExit': 'ordered',
+    'mobile.diagnostics.reportHomeNotice': 'ordered',
     'mobile.device.revoke': 'ordered',
     'mobile.device.revoke.apply': 'ordered',
     'mobile.files.write': 'ordered',

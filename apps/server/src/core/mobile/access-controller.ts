@@ -31,7 +31,7 @@ import { invokeMobileDashboardRequest } from './dashboard-requests';
 import { invokeMobileDesktopUpdateRequest } from './desktop-update-requests';
 import { invokeMobileDeviceActionRequest } from './device-action-requests';
 import { MobileDeviceRegistry } from './device-registry';
-import { createMobileExitReports } from './exit-report';
+import { createMobileDiagnosticsReports } from './diagnostics-reports';
 import { invokeMobileFileRequest } from './file-requests';
 import { MobileGateway } from './gateway';
 import { createMobileHostStatusReader } from './host-status';
@@ -106,7 +106,7 @@ export const openMobileAccessController = (options: {
         registry,
     });
     const readHostStatus = createMobileHostStatusReader(options.logger);
-    const reportExit = createMobileExitReports(options.logger);
+    const diagnosticsReports = createMobileDiagnosticsReports(options.logger);
     let isClosed = false;
     let applyRelaySetting: (() => void) | undefined;
     let followAllProjects: (() => void) | undefined;
@@ -550,9 +550,10 @@ export const openMobileAccessController = (options: {
                         activeGateway,
                         (method) => currentPairedPrincipal(context.principal, method),
                     );
-                case 'mobile.diagnostics.reportExit': {
+                case 'mobile.diagnostics.reportExit':
+                case 'mobile.diagnostics.reportHomeNotice': {
                     const principal = currentPairedPrincipal(context.principal, request.method);
-                    return reportExit(principal.deviceId, request.params);
+                    return diagnosticsReports.invoke(principal.deviceId, request);
                 }
                 case 'mobile.panels.list':
                 case 'mobile.tree.children':

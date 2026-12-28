@@ -1,3 +1,5 @@
+import type { RefObject } from 'react';
+import type { HostInstance, LayoutChangeEvent } from 'react-native';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { mobileSpace, mobileType } from '../theme/scale';
@@ -26,9 +28,11 @@ const styles = StyleSheet.create({
 export const NoticeBanner = ({
     actionLabel,
     actionTestID,
+    bannerRef,
     isBusy,
     message,
     onAction,
+    onLayout,
     onSecondaryAction,
     secondaryActionLabel,
     secondaryActionTestID,
@@ -41,9 +45,17 @@ export const NoticeBanner = ({
      * Overrides the action's default `${testID}-action`, for a button whose id outlived a renamed banner.
      */
     actionTestID?: string;
+    /**
+     * Optional ref forwarded directly to the banner root view for window-bounds diagnostics.
+     */
+    bannerRef?: RefObject<HostInstance | null>;
     isBusy?: boolean;
     message: string;
     onAction?: () => void;
+    /**
+     * Optional layout observer forwarded directly to the banner root view.
+     */
+    onLayout?: (event: LayoutChangeEvent) => void;
     /**
      * A quieter companion to the action, such as `Later` beside `Update`. Drawn before the main action.
      */
@@ -56,6 +68,8 @@ export const NoticeBanner = ({
 }) => (
     <View
         accessibilityRole={tone === 'muted' ? undefined : 'alert'}
+        onLayout={onLayout}
+        ref={bannerRef}
         style={[styles.banner, { borderColor: theme.border }]}
         testID={testID}
     >

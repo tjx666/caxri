@@ -133,6 +133,7 @@ export type MobileControlRequest = Extract<
             | 'mobile.update.check'
             | 'mobile.update.prepare'
             | 'mobile.diagnostics.reportExit'
+            | 'mobile.diagnostics.reportHomeNotice'
             | 'mobile.deviceAction.targets'
             | 'mobile.deviceAction.openUrl'
             | 'mobile.deviceAction.exec'

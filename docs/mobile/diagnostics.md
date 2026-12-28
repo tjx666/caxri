@@ -50,3 +50,31 @@ reported fields. Find a phone's crashes with the Server log query, filtered by t
 
 Every role may call `mobile.diagnostics.reportExit`, since it reads no Desktop data; see
 [authorization.md](authorization.md).
+
+## Update banner transitions
+
+When an optional `update-available` banner appears on Session home, Caxri Mobile records one
+bounded cold-start episode per app process and sends each transition to Desktop with
+`mobile.diagnostics.reportHomeNotice`. It stays silent and sends nothing when no optional update is
+shown.
+
+Recorded events cover `shown`, `layout` (changes of at least 4 dp in height or vertical position),
+`layout-collapsed` (height dropping from positive to zero), `dismiss-pressed`, `hidden`,
+`banner-unmounted`, `notice-unmounted`, and a one-shot `settled` check carrying native
+`measureInWindow` bounds. Each episode is bounded to 16 events within 30 seconds of first display,
+and the queue drops further retries permanently if the Server responds with `METHOD_NOT_FOUND`,
+`FORBIDDEN`, or `INVALID_PARAMS`.
+
+Every report is content-free: it contains only `bootedAt`, `seq`, event and notice closed enums,
+connection/update status enums and booleans, integer elapsed/window counters, integer dp layout and
+window bounds, `noticeMountCount`, `appVersion`, `buildNumber`, and optional `androidApiLevel`. It
+never carries Project or Session names, paths, URLs, or UI text.
+
+The Server deduplicates reports by `(bootedAt, seq)` per device (resetting `seq` when a newer
+`bootedAt` arrives), caps logging at 128 records per device per Server lifetime, and writes
+`mobile_gateway.home_notice` at `info` for healthy transitions or `warn` for collapses, unexpected
+hides without dismissal, unmounts while `update-available` is active, or collapsed/unmounted
+`settled` checks.
+
+Every role may call `mobile.diagnostics.reportHomeNotice`, since it reads no Desktop data; see
+[authorization.md](authorization.md).
