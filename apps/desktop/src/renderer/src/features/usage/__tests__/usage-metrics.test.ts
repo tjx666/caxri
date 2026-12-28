@@ -408,12 +408,12 @@ describe('plan limit windows', () => {
 });
 
 describe('unpriced usage', () => {
-    it('shows No price instead of $0 and marks a partly priced figure', () => {
+    it('shows No price instead of $0 and keeps a partly priced figure plain', () => {
         expect(usageCostDisplay({ costUsd: 0, hasTokens: true, hasUnpriced: true })).toEqual({
             kind: 'unpriced',
         });
         expect(usageCostDisplay({ costUsd: 4.2, hasTokens: true, hasUnpriced: true })).toEqual({
-            kind: 'partial',
+            kind: 'priced',
             label: '$4.20',
         });
         expect(usageCostDisplay({ costUsd: 4.2, hasTokens: true, hasUnpriced: false })).toEqual({

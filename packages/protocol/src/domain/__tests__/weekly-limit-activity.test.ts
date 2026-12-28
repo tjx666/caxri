@@ -71,17 +71,6 @@ describe('weekly-limit-activity', () => {
             ],
         });
         expect(parsed.days).toHaveLength(2);
-        expect(parsed.isEstimated).toBeUndefined();
-        expect(
-            weeklyLimitActivitySchema.parse({
-                provider: 'codex',
-                windowMinutes: 10_080,
-                observedAt: 1_700_000_000_000,
-                usedPercent: 10,
-                isEstimated: true,
-                days: [{ date: '2026-12-23', usedPercent: 10 }],
-            }).isEstimated,
-        ).toBe(true);
         expect(() =>
             weeklyLimitActivitySchema.parse({
                 provider: 'codex',

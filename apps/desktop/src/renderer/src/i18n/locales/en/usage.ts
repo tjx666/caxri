@@ -107,7 +107,6 @@ export const usage = {
     'usage.tokens': 'Tokens',
     'usage.cost.title': 'Cost',
     'usage.cost.noPrice': 'No price',
-    'usage.cost.partial': 'partial',
     'usage.cost.unpricedModels': '{{models}} without a known price',
     'usage.cost.partialModels': 'Partial: {{models}} unpriced',
     'usage.cost.cacheSavings': '{{savings}} cache savings',

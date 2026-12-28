@@ -5,7 +5,6 @@ import {
     currentResetCredits,
     defaultAppSettings,
     formatTokens,
-    formatUsd,
     isPlanPaceDismissed,
     isResetCreditRedeemable,
 } from '@caxri/protocol';
@@ -134,13 +133,7 @@ export function AgentUsageStatus({ terminalId }: { terminalId: string }) {
                         { label: t('statusBar.usage.tokens'), value: describeTokens(tokens, t) },
                         {
                             label: t('statusBar.usage.estimatedCost'),
-                            value: cost
-                                ? readout.unpricedModels.length > 0
-                                    ? t('statusBar.usage.partialCost', {
-                                          cost: formatUsd(readout.costUsd),
-                                      })
-                                    : formatUsd(readout.costUsd)
-                                : t('statusBar.usage.noPrice'),
+                            value: cost ?? t('statusBar.usage.noPrice'),
                         },
                         ...(cost && readout.unpricedModels.length > 0
                             ? [

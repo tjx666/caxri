@@ -106,7 +106,6 @@ export const usage: TranslatedNamespace<typeof source> = {
     'usage.tokens': 'Token',
     'usage.cost.title': '费用',
     'usage.cost.noPrice': '无价格',
-    'usage.cost.partial': '部分',
     'usage.cost.unpricedModels': '{{models}}没有已知价格',
     'usage.cost.partialModels': '不完整：{{models}}未计价',
     'usage.cost.cacheSavings': '缓存节省 {{savings}}',

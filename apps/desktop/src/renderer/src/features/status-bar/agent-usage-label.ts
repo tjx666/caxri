@@ -460,11 +460,6 @@ interface DailyWeeklyLimit {
     usedPercent: number;
 }
 
-export interface DailyWeeklyLimitSeriesResult {
-    days: DailyWeeklyLimit[];
-    isEstimated: boolean;
-}
-
 /**
  * The trailing {@link DAILY_COST_DAYS} local days of weekly quota consumption ending `today`, oldest first. Merges any
  * live `terminal.agentUsage` delta since the report's stored cursor onto today, and falls back to spreading the live
@@ -483,7 +478,7 @@ export function dailyWeeklyLimitSeries({
     window: UsageLimit['windows'][number];
     today: string;
     now: number;
-}): DailyWeeklyLimitSeriesResult {
+}): DailyWeeklyLimit[] {
     const series = weeklyLimitActivity?.find(
         (item) => item.provider === provider && item.group === window.group,
     );
@@ -513,10 +508,7 @@ export function dailyWeeklyLimitSeries({
             const elapsedDates = dates.slice(-elapsedDays);
             for (const date of elapsedDates) byDate.set(date, share);
         }
-        return {
-            days: dates.map((date) => ({ date, usedPercent: byDate.get(date) ?? 0 })),
-            isEstimated: true,
-        };
+        return dates.map((date) => ({ date, usedPercent: byDate.get(date) ?? 0 }));
     }
 
     const byDate = new Map(series.days.map((day) => [day.date, day.usedPercent]));
@@ -531,8 +523,5 @@ export function dailyWeeklyLimitSeries({
         liveDelta = Math.max(0, window.usedPercent - series.usedPercent);
     }
     if (liveDelta > 0) byDate.set(today, (byDate.get(today) ?? 0) + liveDelta);
-    return {
-        days: dates.map((date) => ({ date, usedPercent: byDate.get(date) ?? 0 })),
-        isEstimated: Boolean(series.isEstimated),
-    };
+    return dates.map((date) => ({ date, usedPercent: byDate.get(date) ?? 0 }));
 }

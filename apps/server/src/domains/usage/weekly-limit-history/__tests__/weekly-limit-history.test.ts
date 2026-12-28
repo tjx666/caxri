@@ -75,7 +75,6 @@ describe('WeeklyLimitHistory', () => {
             entries: [{ provider: 'codex', record }],
             priceOf: () => PRICED,
         });
-        expect(activity[0]?.isEstimated).toBe(true);
         expect(activity[0]?.days).toEqual([
             { date: '2026-12-22', usedPercent: 7.5 },
             { date: '2026-12-23', usedPercent: 22.5 },
@@ -313,7 +312,7 @@ describe('WeeklyLimitHistory', () => {
             ],
         });
         const extra = vi.fn(() => []);
-        const activity = history.buildActivity({
+        history.buildActivity({
             today: '2026-12-23',
             timeZone: 'UTC',
             entries: [],
@@ -321,6 +320,5 @@ describe('WeeklyLimitHistory', () => {
             priceOf: () => {},
         });
         expect(extra).not.toHaveBeenCalled();
-        expect(activity[0]?.isEstimated).toBeUndefined();
     });
 });
