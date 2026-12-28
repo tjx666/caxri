@@ -196,4 +196,26 @@ describe('focused CI checks', () => {
         );
         expect(focusedRegressionPaths('affected', [testFile], [])).not.toContain(placement);
     });
+
+    it('runs the Vitest config contract for existing .test.ts files outside docs and e2e scopes', () => {
+        const vitestContract = 'scripts/__tests__/vitest-config-contract.test.ts';
+        const testFile = 'apps/desktop/src/main/foo.test.ts';
+        const tsxTest = 'apps/desktop/src/renderer/src/foo.test.tsx';
+        expect(focusedRegressionPaths('affected', [testFile], [testFile])).toContain(
+            vitestContract,
+        );
+        expect(focusedRegressionPaths('focused-source', [testFile], [testFile])).toContain(
+            vitestContract,
+        );
+        expect(focusedRegressionPaths('affected', [tsxTest], [tsxTest])).not.toContain(
+            vitestContract,
+        );
+        expect(focusedRegressionPaths('focused-docs', [testFile], [testFile])).not.toContain(
+            vitestContract,
+        );
+        expect(focusedRegressionPaths('focused-e2e', [testFile], [testFile])).not.toContain(
+            vitestContract,
+        );
+        expect(focusedRegressionPaths('affected', [testFile], [])).not.toContain(vitestContract);
+    });
 });

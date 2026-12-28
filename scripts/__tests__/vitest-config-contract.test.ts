@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -135,9 +136,13 @@ describe('Vitest project partition', () => {
     });
 
     it('keeps every darwin-only and runtime node-pty test in macosNativeTestFiles', async () => {
-        const { stdout } = await execFileAsync('git', ['ls-files', '-z', '--', '*.test.ts'], {
-            cwd: repoRoot,
-        });
+        const { stdout } = await execFileAsync(
+            'git',
+            ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', '*.test.ts'],
+            {
+                cwd: repoRoot,
+            },
+        );
         const excluded = new Set([
             'scripts/__tests__/vitest-config-contract.test.ts',
             'scripts/__tests__/workspace-contract.test.ts',
@@ -145,7 +150,12 @@ describe('Vitest project partition', () => {
         const macosSet = new Set(macosNativeTestFiles);
         const testFiles = stdout
             .split('\0')
-            .filter((file) => file.endsWith('.test.ts') && !excluded.has(file));
+            .filter(
+                (file) =>
+                    file.endsWith('.test.ts') &&
+                    !excluded.has(file) &&
+                    existsSync(join(repoRoot, file)),
+            );
         const unguarded: string[] = [];
         const checks = await Promise.all(
             testFiles.map(async (file) => ({

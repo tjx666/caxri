@@ -66,6 +66,7 @@ export function shouldRunSkillRegressions(scope: CIChecksScope): boolean {
 const SKILL_INVOCATION_CONTRACT_TEST = 'scripts/__tests__/skill-invocation.test.ts';
 const PROJECT_HOOK_CONTRACT_TEST = '.agents/skills/acceptance/scripts/project-hook.test.ts';
 const TEST_PLACEMENT_CONTRACT_TEST = 'scripts/__tests__/test-placement-contract.test.ts';
+const VITEST_CONFIG_CONTRACT_TEST = 'scripts/__tests__/vitest-config-contract.test.ts';
 const SKILL_CONTRACT_ROOT_PATHS = new Set([
     'AGENTS.md',
     'CLAUDE.md',
@@ -112,6 +113,13 @@ export function focusedRegressionPaths(
         currentFiles.some((path) => /\.test\.tsx?$/u.test(path))
     ) {
         paths.add(TEST_PLACEMENT_CONTRACT_TEST);
+    }
+    if (
+        scope !== 'focused-docs' &&
+        scope !== 'focused-e2e' &&
+        currentFiles.some((path) => /\.test\.ts$/u.test(path))
+    ) {
+        paths.add(VITEST_CONFIG_CONTRACT_TEST);
     }
     if (deletedFiles.some(isSkillContractPath)) {
         paths.add(SKILL_INVOCATION_CONTRACT_TEST);
