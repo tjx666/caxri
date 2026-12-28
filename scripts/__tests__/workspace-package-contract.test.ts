@@ -399,7 +399,7 @@ describe('workspace package manifests', () => {
         const manifestText = await readFile(join(process.cwd(), 'package.json'), 'utf8');
         const manifest = JSON.parse(manifestText) as {
             knip: {
-                workspaces: Record<string, { ignoreDependencies?: string[] }>;
+                workspaces: Partial<Record<string, { ignoreDependencies?: string[] }>>;
             };
             scripts: Record<string, string>;
         };

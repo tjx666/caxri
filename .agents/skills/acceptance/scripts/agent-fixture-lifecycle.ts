@@ -75,7 +75,7 @@ const agentFixtureReceiptSchema = z
             receipt.launches.every(({ availableProviders }) =>
                 areAvailableProvidersValidForFixture(receipt.fixtureId, availableProviders),
             ),
-        { message: 'Agent fixture providers must match its fixed identity' },
+        { error: 'Agent fixture providers must match its fixed identity' },
     );
 
 type AgentFixtureReceipt = z.infer<typeof agentFixtureReceiptSchema>;

@@ -85,6 +85,20 @@ function readScopedDocuments(
 }
 
 /**
+ * Reads one cached document, surfacing `undefined` when either the Session scope or path is absent. `SessionDocuments`
+ * uses plain `Record` maps, so TypeScript does not model missing keys; `Object.hasOwn` recovers both missing-key cases
+ * explicitly without relying on index accesses the type system treats as always defined.
+ */
+export function readSessionDocument(
+    documents: SessionDocuments,
+    scope: string,
+    path: string,
+): EditorDocument | undefined {
+    const scoped = readScopedDocuments(documents, scope);
+    return scoped && Object.hasOwn(scoped, path) ? scoped[path] : undefined;
+}
+
+/**
  * Drops the least recently used reloadable documents once a Session exceeds the cache cap. Dirty buffers cannot be
  * discarded without data loss, while ephemeral external documents cannot be re-read after Main closes their one-shot
  * authority. Admission checks below bound those non-evictable exceptions instead.
@@ -379,7 +393,11 @@ export function useDocument(
 ): EditorDocument | undefined {
     return useSessionViewStore((state) =>
         sessionId && path
-            ? state.documents[sessionViewScope(sessionId, workbenchRootProjectId)]?.[path]
+            ? readSessionDocument(
+                  state.documents,
+                  sessionViewScope(sessionId, workbenchRootProjectId),
+                  path,
+              )
             : undefined,
     );
 }

@@ -23,7 +23,7 @@ export function isLongPasteWithinLimit(content: string): boolean {
 export const terminalLongPasteParametersSchema = z.object({
     terminalId: identifierSchema,
     content: z.string().min(1).max(MAX_LONG_PASTE_BYTES).refine(isLongPasteWithinLimit, {
-        message: 'Pasted text exceeds the local file safety limit',
+        error: 'Pasted text exceeds the local file safety limit',
     }),
 });
 

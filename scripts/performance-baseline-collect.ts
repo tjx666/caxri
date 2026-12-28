@@ -47,7 +47,7 @@ function applyCollectFlag(options: CliOptions, flag: string, value: string | und
             break;
         }
         case '--env': {
-            if (!value || !value.includes('=')) throw new Error('--env requires KEY=VALUE');
+            if (!value?.includes('=')) throw new Error('--env requires KEY=VALUE');
             const [key, ...rest] = value.split('=');
             options.env[key] = rest.join('=');
             break;

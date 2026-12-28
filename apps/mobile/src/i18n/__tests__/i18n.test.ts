@@ -37,7 +37,9 @@ describe('mobile locale resources', () => {
     });
 
     it('starts each attachment tile accessible name with its visible caption', () => {
-        for (const resources of [enResources, zhCNResources] as Array<Record<string, string>>) {
+        for (const resources of [enResources, zhCNResources] as Array<
+            Partial<Record<string, string>>
+        >) {
             const tiles = Object.keys(resources).filter((key) =>
                 key.startsWith('sessions.image.tile'),
             );

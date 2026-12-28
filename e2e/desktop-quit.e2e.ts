@@ -155,7 +155,7 @@ async function waitForOwnedProcesses(userDataDirectory: string): Promise<OwnedPr
             );
             if (
                 observationProcessOwners.some(
-                    (owner) => manifests[owner]?.state !== 'ready' || !manifests[owner]?.pid,
+                    (owner) => manifests[owner]?.state !== 'ready' || !manifests[owner].pid,
                 )
             )
                 return 'pending';

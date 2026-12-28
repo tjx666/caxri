@@ -2,7 +2,11 @@ import { useTranslation } from '../../i18n';
 import { useCaxriQuery } from '../../queries/client';
 import { useGitDecoration } from '../../stores/git-decorations';
 import { useProjectById, useSessionState } from '../../stores/selectors';
-import { sessionViewScope, useSessionViewStore } from '../../stores/session-view';
+import {
+    readSessionDocument,
+    sessionViewScope,
+    useSessionViewStore,
+} from '../../stores/session-view';
 import { closeDocumentTabs, pinDocumentTab } from '../editor/document-commands';
 import {
     documentTabPathMenuState,
@@ -48,7 +52,11 @@ export function DocumentPaneTab({
     );
     const document = useSessionViewStore((state) =>
         session
-            ? state.documents[sessionViewScope(session.id, session.workbenchRootProjectId)]?.[path]
+            ? readSessionDocument(
+                  state.documents,
+                  sessionViewScope(session.id, session.workbenchRootProjectId),
+                  path,
+              )
             : undefined,
     );
     const resolution = resolveDocumentTabPath(path, {

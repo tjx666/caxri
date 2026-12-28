@@ -20,7 +20,7 @@ export const editorNavigationTargetSchema = z
         }),
     ])
     .refine((target) => target.mode === 'caret' || target.endLine >= target.startLine, {
-        message: 'Editor line range must not be reversed',
+        error: 'Editor line range must not be reversed',
         path: ['endLine'],
     });
 

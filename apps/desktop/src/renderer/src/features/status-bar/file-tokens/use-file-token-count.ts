@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { sessionViewScope, useSessionViewStore } from '../../../stores/session-view';
+import {
+    readSessionDocument,
+    sessionViewScope,
+    useSessionViewStore,
+} from '../../../stores/session-view';
 import { editorStatusKey, useEditorStatusStore } from '../../editor/editor-status';
 import {
     peekCachedFileTokenCounts,
@@ -156,7 +160,7 @@ export function useFileTokenCount(
     const scope = sessionViewScope(sessionId, workbenchRootProjectId);
     const documentKey = editorStatusKey(scope, path);
     const content = useSessionViewStore(
-        (state): string | undefined => state.documents[scope]?.[path]?.content,
+        (state): string | undefined => readSessionDocument(state.documents, scope, path)?.content,
     );
     const selectionRange = useEditorStatusStore((state) => {
         const status = state.statuses[documentKey];

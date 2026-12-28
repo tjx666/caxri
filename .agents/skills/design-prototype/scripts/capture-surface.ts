@@ -120,9 +120,9 @@ if (import.meta.main) {
         const page = pages.find((candidate) => !candidate.url().startsWith('devtools://'));
         if (!page) throw new Error(`no Caxri window at ${endpoint}`);
         const options = { selector: values.selector, keepText: values['keep-text'] };
-        const markup = (await page.evaluate(
+        const markup = await page.evaluate<string>(
             `(${captureInPage.toString()})(${maskText.toString()}, ${JSON.stringify(options)})`,
-        )) as string;
+        );
         const outputDirectory = path.resolve(directory);
         await mkdir(outputDirectory, { recursive: true });
         const output = path.join(outputDirectory, 'surface.html');

@@ -27,7 +27,7 @@ describe('SessionPullRequestService.resolve', () => {
             { event: 'sessionPullRequests.changed', payload: { sessionIds: ['session-1'] } },
         ]);
         // The sidebar reads the same projection, so its snapshot needs no lookup of its own.
-        expect(service.snapshot().pullRequests['session-1']?.number).toBe(19_024);
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({ number: 19_024 });
         expect(viewCalls(runner)).toHaveLength(1);
     });
 

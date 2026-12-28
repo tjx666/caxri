@@ -112,7 +112,7 @@ export const mobileAgentChatMethods = {
             })
             .refine(
                 (message) => message.text.length > 0 || (message.attachments?.length ?? 0) > 0,
-                { message: 'A message needs text or an image' },
+                { error: 'A message needs text or an image' },
             ),
         result: z.null(),
     },

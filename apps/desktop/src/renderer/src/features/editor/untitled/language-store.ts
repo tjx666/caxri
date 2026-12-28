@@ -6,7 +6,7 @@ interface UntitledLanguageState {
      * extension (`py`, `ts`); the editor uses the first one Monaco has a language for. A buffer without an entry is
      * Plain Text.
      */
-    candidates: Record<string, readonly string[]>;
+    candidates: Partial<Record<string, readonly string[]>>;
     setCandidates(key: string, candidates: readonly string[]): void;
     clear(key: string): void;
 }
@@ -28,7 +28,7 @@ export const useUntitledLanguageStore = createStore<UntitledLanguageState>(
         candidates: {},
         setCandidates(key, candidates) {
             set((state) => {
-                const current = state.candidates[key] as readonly string[] | undefined;
+                const current = state.candidates[key];
                 if (
                     current?.length === candidates.length &&
                     current.every((value, index) => value === candidates[index])

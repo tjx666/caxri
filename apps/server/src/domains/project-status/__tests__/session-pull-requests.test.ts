@@ -146,7 +146,7 @@ describe('SessionPullRequestService', () => {
         isUnavailable = false;
         now += 61_000;
         await service.refresh();
-        expect(service.snapshot().pullRequests['session-1']?.number).toBe(42);
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({ number: 42 });
         expect(service.snapshot().unavailable).toBeUndefined();
     });
 
@@ -174,11 +174,11 @@ describe('SessionPullRequestService', () => {
             },
         });
         await service.refresh();
-        expect(service.snapshot().pullRequests['session-1']?.number).toBe(42);
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({ number: 42 });
         sessions[0] = session({ rootPath: '/other-project', workbenchRootProjectId: 'project-2' });
         expect(service.snapshot().pullRequests['session-1']).toBeUndefined();
         await service.refresh();
-        expect(service.snapshot().pullRequests['session-1']?.number).toBe(43);
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({ number: 43 });
     });
 
     it('discards an in-flight lookup when its Workbench Root changes', async () => {
@@ -223,7 +223,7 @@ describe('SessionPullRequestService', () => {
         sessions[0] = session({ primaryAgentTerminalId: 'terminal-1' });
         service.snapshot();
         await service.refresh();
-        expect(service.snapshot().pullRequests['session-1']?.source).toBe('agent');
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({ source: 'agent' });
     });
 
     it('refreshes a changed Session that already settled while another Session is still pending', async () => {
@@ -267,7 +267,7 @@ describe('SessionPullRequestService', () => {
         expect(service.snapshot().pullRequests['session-1']).toBeUndefined();
         releaseSecond.resolve();
         await pending;
-        expect(service.snapshot().pullRequests['session-1']?.number).toBe(43);
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({ number: 43 });
     });
 
     it.each(['agentSessionId', 'agentCwd'] as const)(
@@ -444,11 +444,15 @@ describe('SessionPullRequestService', () => {
 
         const reported = await harness({ gh, settings: settings([]) });
         await reported.service.refresh();
-        expect(reported.service.snapshot().pullRequests['session-1']?.checks).toBe('failure');
+        expect(reported.service.snapshot().pullRequests['session-1']).toMatchObject({
+            checks: 'failure',
+        });
 
         const ignored = await harness({ gh, settings: settings(['flaky']) });
         await ignored.service.refresh();
-        expect(ignored.service.snapshot().pullRequests['session-1']?.checks).toBe('success');
+        expect(ignored.service.snapshot().pullRequests['session-1']).toMatchObject({
+            checks: 'success',
+        });
     });
 
     it('re-sweeps the badge when the ignored checks change, instead of waiting out the TTL', async () => {
@@ -475,13 +479,15 @@ describe('SessionPullRequestService', () => {
             }),
         });
         await service.refresh();
-        expect(service.snapshot().pullRequests['session-1']?.checks).toBe('failure');
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({ checks: 'failure' });
 
         ignoredChecks = ['flaky'];
         // `snapshot` notices the superseded rules and expires the projection, which starts the re-sweep it awaits.
         service.snapshot();
         await service.refresh();
-        expect(service.snapshot().pullRequests['session-1']?.checks).toBeUndefined();
+        const pullRequest = service.snapshot().pullRequests['session-1'];
+        expect(pullRequest).toBeDefined();
+        expect(pullRequest.checks).toBeUndefined();
     });
 
     it('reads origin from the shared Git cache on every sweep instead of spawning git', async () => {
@@ -516,7 +522,7 @@ describe('SessionPullRequestService', () => {
         const { service, setTranscript } = await harness({ gh, now: () => now });
         await setTranscript(createdPullRequestLines);
         await service.refresh();
-        expect(service.snapshot().pullRequests['session-1']?.state).toBe('open');
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({ state: 'open' });
 
         shouldFail = true;
         // Past both this service's own TTL and the shared record's, so the sweep really does re-spawn `gh` and hit
@@ -524,7 +530,7 @@ describe('SessionPullRequestService', () => {
         now += 91_000;
         await service.refresh();
         expect(gh).toHaveBeenCalledTimes(2);
-        expect(service.snapshot().pullRequests['session-1']?.state).toBe('open');
+        expect(service.snapshot().pullRequests['session-1']).toMatchObject({ state: 'open' });
         expect(service.snapshot().unavailable?.['session-1']).toMatchObject({
             reason: 'rate-limited',
         });

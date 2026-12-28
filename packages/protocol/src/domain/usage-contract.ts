@@ -75,7 +75,7 @@ export const usageReportParametersSchema = z
             range === 'custom'
                 ? start !== undefined && end !== undefined && start <= end
                 : start === undefined && end === undefined,
-        { message: 'A custom range needs start <= end; other ranges take neither' },
+        { error: 'A custom range needs start <= end; other ranges take neither' },
     );
 export type UsageReportParameters = z.infer<typeof usageReportParametersSchema>;
 

@@ -70,7 +70,7 @@ const preflightResultSchema = z.strictObject({
 
 const terminalFixturePreflightReceiptSchema = z.strictObject({
     caseId: z.string().refine(isAcceptanceCaseId, {
-        message: 'Acceptance case id must use ASCII letters, numbers, and hyphens',
+        error: 'Acceptance case id must use ASCII letters, numbers, and hyphens',
     }),
     fixture: terminalFixtureSummarySchema,
     kind: z.literal('terminal-fixture-preflight'),

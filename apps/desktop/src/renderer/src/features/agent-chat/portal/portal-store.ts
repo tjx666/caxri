@@ -28,7 +28,7 @@ import {
  * "Open in Split" turns an item into an ordinary pane tab, which the layout persists like any other.
  */
 interface PortalState {
-    bySession: Readonly<Record<string, PortalItems>>;
+    bySession: Readonly<Partial<Record<string, PortalItems>>>;
     /**
      * The machine that owns each Session in `bySession` (`storageScopeOf`), recorded when its items are first written.
      */

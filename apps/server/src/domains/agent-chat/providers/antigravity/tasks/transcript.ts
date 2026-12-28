@@ -205,7 +205,7 @@ function parseGoDurationMs(text: string): number | undefined {
     for (const part of line.matchAll(GO_DURATION_PART_PATTERN)) {
         const amount = Number(part[1]);
         if (!Number.isFinite(amount) || amount < 0) continue;
-        const unit = part[2]?.toLowerCase();
+        const unit = part.at(2)?.toLowerCase();
         isMatched = true;
         totalMs += amount * durationUnitMs(unit);
     }

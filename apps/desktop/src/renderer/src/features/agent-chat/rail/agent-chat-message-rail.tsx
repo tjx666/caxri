@@ -164,7 +164,8 @@ export function AgentChatMessageRail({
         const next = agentChatRailFocusStep(tabStop, marks.length, event.key);
         if (next === undefined) return;
         event.preventDefault();
-        event.currentTarget.querySelectorAll<HTMLButtonElement>('button')[next]?.focus();
+        const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('button');
+        if (next >= 0 && next < buttons.length) buttons[next].focus();
     };
     return (
         <nav

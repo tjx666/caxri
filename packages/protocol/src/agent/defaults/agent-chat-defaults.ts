@@ -85,7 +85,7 @@ export const agentChatDefaultsMethods = {
                     change.model !== undefined ||
                     change.effort !== undefined ||
                     change.ultracode !== undefined,
-                { message: 'Choose a model, an effort, or ultracode' },
+                { error: 'Choose a model, an effort, or ultracode' },
             ),
         result: agentChatDefaultsSchema,
     },

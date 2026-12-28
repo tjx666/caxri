@@ -220,7 +220,7 @@ test('Caxri Bot switches to Claude in place, with its workspace already trusted'
 
         const workspace = await realpath(join(userData, 'caxri-bot'));
         const config = JSON.parse(await readFile(claudeConfig, 'utf8')) as {
-            projects: Record<string, { hasTrustDialogAccepted?: boolean }>;
+            projects: Partial<Record<string, { hasTrustDialogAccepted?: boolean }>>;
         };
         expect(config.projects[workspace]?.hasTrustDialogAccepted).toBe(true);
         await testInfo.attach('bot-on-claude', {

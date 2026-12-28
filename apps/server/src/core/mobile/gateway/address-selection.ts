@@ -51,16 +51,16 @@ function readMacBridgeMembers(): Record<string, string[]> {
             timeout: 2000,
         });
         const result: Record<string, string[]> = {};
-        let current: string | undefined;
+        let currentMembers: string[] | undefined;
         for (const line of output.split('\n')) {
             const header = /^(bridge\d+):/u.exec(line);
             if (header) {
-                current = header[1];
-                result[current] = [];
-            } else if (/^\S/u.test(line)) current = undefined;
-            else if (current) {
+                currentMembers = [];
+                result[header[1]] = currentMembers;
+            } else if (/^\S/u.test(line)) currentMembers = undefined;
+            else if (currentMembers) {
                 const member = /^\s+member: (\S+)/u.exec(line);
-                if (member) result[current]?.push(member[1]);
+                if (member) currentMembers.push(member[1]);
             }
         }
         return result;

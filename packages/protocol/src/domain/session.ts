@@ -27,7 +27,7 @@ export const sessionRenameTitleSchema = z
     .min(1)
     .max(200)
     .refine((value) => !hasLineBreakOrControl(value), {
-        message: 'Session name must be a single line without control characters',
+        error: 'Session name must be a single line without control characters',
     });
 
 /**

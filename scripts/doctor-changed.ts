@@ -1,8 +1,18 @@
+import type { SpawnOptions } from 'node:child_process';
 import process from 'node:process';
 
 import { runChildProcess } from './exec';
 
 const ZERO_SHA = /^0+$/;
+
+/**
+ * `react-doctor`'s `shouldUseTui` checks `process.stdin.isTTY` regardless of `--yes`, so keeping `stdin` non-TTY
+ * suppresses both interactive project-selection prompts and blocking Ink TUI landing screens in local PTY terminals
+ * without faking `CI=1`.
+ */
+export const DOCTOR_SPAWN_OPTIONS: SpawnOptions = {
+    stdio: ['ignore', 'inherit', 'inherit'],
+};
 
 export function createDoctorCommand(environment: NodeJS.ProcessEnv): string[] {
     const requestedBase = environment.CAXRI_REACT_DOCTOR_BASE?.trim();
@@ -24,12 +34,9 @@ export function createDoctorCommand(environment: NodeJS.ProcessEnv): string[] {
 }
 
 async function runDoctor(): Promise<number> {
-    return runChildProcess(
-        'bun',
-        createDoctorCommand(process.env),
-        { stdio: 'inherit' },
-        { nullExitCode: 1 },
-    );
+    return runChildProcess('bun', createDoctorCommand(process.env), DOCTOR_SPAWN_OPTIONS, {
+        nullExitCode: 1,
+    });
 }
 
 if (import.meta.main) process.exitCode = await runDoctor();

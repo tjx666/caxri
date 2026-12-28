@@ -39,7 +39,7 @@ export const terminalReferenceLinkRuleSchema = z.strictObject({
         .min(1)
         .max(MAX_TERMINAL_REFERENCE_URL_LENGTH)
         .refine(isValidTerminalReferenceUrlTemplate, {
-            message: 'Expected an HTTP(S) URL containing <num> and no credentials',
+            error: 'Expected an HTTP(S) URL containing <num> and no credentials',
         }),
 });
 

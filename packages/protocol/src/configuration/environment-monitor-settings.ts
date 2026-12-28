@@ -76,7 +76,7 @@ const canonicalEnvironmentMonitorDomainSchema = z
     .min(1)
     .max(MAX_ENVIRONMENT_MONITOR_DOMAIN_LENGTH)
     .refine((value) => normalizeEnvironmentMonitorDomain(value) === value, {
-        message: 'Expected a canonical exact domain name',
+        error: 'Expected a canonical exact domain name',
     });
 
 const canonicalMihomoControllerEndpointSchema = z
@@ -84,7 +84,7 @@ const canonicalMihomoControllerEndpointSchema = z
     .min(1)
     .max(4_096)
     .refine((value) => normalizeMihomoControllerEndpoint(value) === value, {
-        message: 'Expected a canonical loopback HTTP endpoint or absolute Unix socket',
+        error: 'Expected a canonical loopback HTTP endpoint or absolute Unix socket',
     });
 
 const environmentMonitorRouteAssertionSchema = z.strictObject({
@@ -202,7 +202,7 @@ export const expectedEnvironmentTimeZoneSchema = z
     .min(1)
     .max(100)
     .refine((value) => normalizeEnvironmentMonitorTimeZone(value) === value, {
-        message: 'Expected a canonical IANA time zone',
+        error: 'Expected a canonical IANA time zone',
     })
     .nullable()
     .default(null);

@@ -33,7 +33,7 @@ export const terminalColorsSchema = z
 const environmentSchema = z
     .record(z.string().min(1).max(256), z.string().max(64 * 1024))
     .refine((environment) => Object.keys(environment).length <= 512, {
-        message: 'Terminal launch environment exceeds 512 entries',
+        error: 'Terminal launch environment exceeds 512 entries',
     });
 const terminalArgumentsSchema = z.array(z.string().max(16_384)).max(256);
 

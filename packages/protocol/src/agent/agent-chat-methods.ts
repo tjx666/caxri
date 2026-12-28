@@ -67,7 +67,7 @@ const messageContent = {
             (images) =>
                 images.reduce((total, image) => total + image.data.length, 0) <=
                 MAX_AGENT_CHAT_IMAGES_TOTAL_BASE64_LENGTH,
-            { message: 'Images in one message exceed the combined size limit' },
+            { error: 'Images in one message exceed the combined size limit' },
         )
         .optional(),
 };
@@ -85,7 +85,7 @@ const agentChatSendParametersSchema = z
          */
         delivery: z.enum(['queue', 'steer']).optional(),
     })
-    .refine(hasMessageContent, { message: 'A message needs text or an image' });
+    .refine(hasMessageContent, { error: 'A message needs text or an image' });
 
 /**
  * `agentChat.read` as a named type. The Chat snapshot embeds every item shape, so inlining it in the method registry's
@@ -188,8 +188,7 @@ export const agentChatMethods = {
                     change.planMode !== undefined ||
                     change.resetChoice !== undefined,
                 {
-                    message:
-                        'Choose a model, an effort, ultracode, Fast mode, a permission level, plan mode, or a reset',
+                    error: 'Choose a model, an effort, ultracode, Fast mode, a permission level, plan mode, or a reset',
                 },
             )
             .refine(
@@ -199,7 +198,7 @@ export const agentChatMethods = {
                         change.effort === undefined &&
                         change.ultracode === undefined &&
                         change.fast === undefined),
-                { message: 'Reset the model choice on its own, without a model or effort switch' },
+                { error: 'Reset the model choice on its own, without a model or effort switch' },
             ),
         result: z.null(),
     },
@@ -220,7 +219,7 @@ export const agentChatMethods = {
                 restoreFiles: z.boolean(),
                 ...messageContent,
             })
-            .refine(hasMessageContent, { message: 'A message needs text or an image' }),
+            .refine(hasMessageContent, { error: 'A message needs text or an image' }),
         result: z.null(),
     },
     ...agentChatVersionMethods,
@@ -448,7 +447,7 @@ export const agentChatMethods = {
         params: z.strictObject({
             ...terminalTarget,
             content: z.string().min(1).max(MAX_LONG_PASTE_BYTES).refine(isLongPasteWithinLimit, {
-                message: 'Pasted text exceeds the local file safety limit',
+                error: 'Pasted text exceeds the local file safety limit',
             }),
         }),
         result: savedLongPasteSchema,
