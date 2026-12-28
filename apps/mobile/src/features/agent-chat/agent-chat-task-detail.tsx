@@ -131,6 +131,19 @@ const TaskStatusRow = ({
  * `mobile.agentChat.readTask` and kept current while it runs (`useAgentChatTaskDetail`). The Background work sheet and
  * a background command's detail show the same body.
  */
+const taskDetailCommand = (task: AgentChatTask, isCommandShown: boolean): string | undefined =>
+    isCommandShown
+        ? undefined
+        : (task.command ?? (isAgentChatTaskTitleCommand(task) ? task.title : undefined));
+
+const taskDetailExitLabel = (
+    task: AgentChatTask,
+    t: ReturnType<typeof useTranslation>['t'],
+): string | undefined =>
+    task.exitCode !== undefined && task.exitCode !== 0
+        ? t('chat.work.exitCode', { code: task.exitCode })
+        : undefined;
+
 export const AgentChatTaskDetailBody = ({
     canControl,
     isCommandShown = false,
@@ -157,13 +170,8 @@ export const AgentChatTaskDetailBody = ({
     const workflow = agentChatTaskWorkflow(task, detail);
     const content = detail && !workflow ? agentChatTaskDetailContent(task, detail, t) : undefined;
     const stopError = stopper.errorFor(task);
-    const command = isCommandShown
-        ? undefined
-        : (task.command ?? (isAgentChatTaskTitleCommand(task) ? task.title : undefined));
-    const exitLabel =
-        task.exitCode !== undefined && task.exitCode !== 0
-            ? t('chat.work.exitCode', { code: task.exitCode })
-            : undefined;
+    const command = taskDetailCommand(task, isCommandShown);
+    const exitLabel = taskDetailExitLabel(task, t);
     const facts = [
         task.kind === 'agent' ? agentChatTaskIdentity(task) : undefined,
         exitLabel,

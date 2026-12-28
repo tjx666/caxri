@@ -455,7 +455,7 @@ export function formatWeeklyTodayPercent(percent: number, dailyTarget: number): 
 /**
  * One charted day of a weekly quota window's consumed share.
  */
-export interface DailyWeeklyLimit {
+interface DailyWeeklyLimit {
     date: string;
     usedPercent: number;
 }

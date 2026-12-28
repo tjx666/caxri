@@ -57,6 +57,61 @@ const WINDOW_OPENED_AT = performance.timeOrigin;
  * strip's height cap scrolls them. A polite live region announces what the delegated rows need (the strip announces the
  * task counts). Leaves the strip once nothing runs, nothing needs the user, and no earlier interruption is left.
  */
+function resolveBackgroundSummaryTitle(
+    summaryItem: AgentChatBackgroundItem | undefined,
+    summarySessionTitle: string | undefined,
+    t: ReturnType<typeof useTranslation>['t'],
+): string | undefined {
+    if (!summaryItem) return undefined;
+    if (summaryItem.kind === 'delegated')
+        return summarySessionTitle !== undefined
+            ? sessionTitleForDisplay(summarySessionTitle, t)
+            : t('delegation.strip.unavailable');
+    return agentChatTaskTitle(summaryItem.task, t);
+}
+
+function BackgroundStatusSummary({
+    isNeedsYouOnlyAsking,
+    needsYouCount,
+    runningCount,
+}: {
+    isNeedsYouOnlyAsking: boolean;
+    needsYouCount: number;
+    runningCount: number;
+}) {
+    const { t } = useTranslation();
+    if (needsYouCount === 0 && runningCount === 0) return null;
+    return (
+        <>
+            {needsYouCount > 0 && (
+                <span
+                    className={cn(
+                        'shrink-0 whitespace-nowrap',
+                        isNeedsYouOnlyAsking ? 'text-warning' : 'text-danger',
+                    )}
+                >
+                    {t(
+                        needsYouCount === 1
+                            ? 'agentChat.tasks.needsYouOne'
+                            : 'agentChat.tasks.needsYouOther',
+                        { count: needsYouCount },
+                    )}
+                </span>
+            )}
+            {needsYouCount > 0 && runningCount > 0 && (
+                <span aria-hidden="true" className="shrink-0">
+                    ·
+                </span>
+            )}
+            {runningCount > 0 && (
+                <span className="shrink-0 whitespace-nowrap">
+                    {t('agentChat.tasks.runningCount', { count: runningCount })}
+                </span>
+            )}
+        </>
+    );
+}
+
 function BackgroundList({
     delegated,
     renderDelegated,
@@ -94,14 +149,7 @@ function BackgroundList({
     // Adjusting state during render: once the earlier rows are all dismissed, the next ones start hidden again.
     if (isEarlierShown && earlier.length === 0) setEarlierShown(false);
     if (items.length === 0) return null;
-    const summaryTitle =
-        summaryItem?.kind === 'delegated'
-            ? summarySession
-                ? sessionTitleForDisplay(summarySession.title, t)
-                : t('delegation.strip.unavailable')
-            : summaryItem
-              ? agentChatTaskTitle(summaryItem.task, t)
-              : undefined;
+    const summaryTitle = resolveBackgroundSummaryTitle(summaryItem, summarySession?.title, t);
     const delegatedEntries = current.flatMap((item) =>
         item.kind === 'delegated' ? [item.entry] : [],
     );
@@ -117,7 +165,6 @@ function BackgroundList({
     };
     const dismissibleTaskIds = (work?.failed ?? []).map(({ id }) => id);
     const stoppableTaskIds = (work?.running ?? []).filter(canStopAgentChatTask).map(({ id }) => id);
-    const hasStatus = needsYouCount > 0 || runningCount > 0;
     const rows = agentChatBackgroundRows(current, earlier, isEarlierShown);
     return (
         <AgentChatStripSection
@@ -163,35 +210,11 @@ function BackgroundList({
             }
             section="background"
             status={
-                hasStatus ? (
-                    <>
-                        {needsYouCount > 0 && (
-                            <span
-                                className={cn(
-                                    'shrink-0 whitespace-nowrap',
-                                    isNeedsYouOnlyAsking ? 'text-warning' : 'text-danger',
-                                )}
-                            >
-                                {t(
-                                    needsYouCount === 1
-                                        ? 'agentChat.tasks.needsYouOne'
-                                        : 'agentChat.tasks.needsYouOther',
-                                    { count: needsYouCount },
-                                )}
-                            </span>
-                        )}
-                        {needsYouCount > 0 && runningCount > 0 && (
-                            <span aria-hidden="true" className="shrink-0">
-                                ·
-                            </span>
-                        )}
-                        {runningCount > 0 && (
-                            <span className="shrink-0 whitespace-nowrap">
-                                {t('agentChat.tasks.runningCount', { count: runningCount })}
-                            </span>
-                        )}
-                    </>
-                ) : undefined
+                <BackgroundStatusSummary
+                    isNeedsYouOnlyAsking={isNeedsYouOnlyAsking}
+                    needsYouCount={needsYouCount}
+                    runningCount={runningCount}
+                />
             }
             summary={summaryTitle}
             terminalId={terminalId}

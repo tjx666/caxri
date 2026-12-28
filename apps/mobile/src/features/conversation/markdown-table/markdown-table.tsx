@@ -87,6 +87,9 @@ export const MarkdownTable = ({
     useEffect(() => {
         scroll.current?.flashScrollIndicators();
     }, []);
+    const updateScrollX = (x: number): void => {
+        setScrollX((current) => (Math.abs(current - x) > 1 ? x : current));
+    };
     return (
         <View
             onLayout={(event) => setContainerWidth(event.nativeEvent.layout.width)}
@@ -96,10 +99,10 @@ export const MarkdownTable = ({
                 accessibilityHint={t('conversation.tableScrollHint')}
                 horizontal
                 onContentSizeChange={(width) => setContentWidth(width)}
-                onScroll={(event) => setScrollX(event.nativeEvent.contentOffset.x)}
+                onMomentumScrollEnd={(event) => updateScrollX(event.nativeEvent.contentOffset.x)}
+                onScrollEndDrag={(event) => updateScrollX(event.nativeEvent.contentOffset.x)}
                 persistentScrollbar
                 ref={scroll}
-                scrollEventThrottle={32}
                 showsHorizontalScrollIndicator
                 style={TABLE_STYLE}
                 testID="conversation-table"

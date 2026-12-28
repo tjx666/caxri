@@ -126,7 +126,7 @@ function AgentChatHtmlRenderDialogBody({
 }) {
     const { t } = useTranslation();
     const openKey = useId();
-    const [autoRetryCount, setAutoRetryCount] = useState(0);
+    const autoRetryCountReference = useRef(0);
     const [isUnreadyError, setUnreadyError] = useState(false);
     // Scope the fullscreen query to each dialog open so it never reuses an evicted card URL or remounts the inline card.
     const parameters = {
@@ -147,8 +147,8 @@ function AgentChatHtmlRenderDialogBody({
     });
 
     const handleEvicted = (): void => {
-        if (autoRetryCount < 1) {
-            setAutoRetryCount((count) => count + 1);
+        if (autoRetryCountReference.current < 1) {
+            autoRetryCountReference.current += 1;
             void query.refetch();
             return;
         }
@@ -157,7 +157,7 @@ function AgentChatHtmlRenderDialogBody({
 
     const handleRetry = (): void => {
         setUnreadyError(false);
-        setAutoRetryCount(0);
+        autoRetryCountReference.current = 0;
         void query.refetch();
     };
 

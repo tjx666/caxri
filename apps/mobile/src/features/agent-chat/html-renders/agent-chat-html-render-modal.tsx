@@ -1,5 +1,5 @@
 /* eslint-disable no-use-before-define, @typescript-eslint/no-use-before-define -- React Native styles stay after the component they describe. */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
@@ -36,6 +36,29 @@ const sha256Hex = async (bytes: Uint8Array): Promise<string> => {
 
 const isAllowedFrameUrl = (url: string): boolean =>
     url === 'about:blank' || url.startsWith('about:srcdoc');
+
+const resolveHtmlRenderStateCopy = (status: 'error' | 'missing' | 'offline') => {
+    if (status === 'offline')
+        return {
+            actionKey: 'sessions.banner.reconnectNow' as const,
+            detailKey: 'chat.htmlRender.offline' as const,
+            kind: 'offline' as const,
+            titleKey: 'chat.htmlRender.offlineTitle' as const,
+        };
+    if (status === 'missing')
+        return {
+            actionKey: undefined,
+            detailKey: 'chat.htmlRender.unavailable' as const,
+            kind: 'empty' as const,
+            titleKey: 'chat.htmlRender.unavailableTitle' as const,
+        };
+    return {
+        actionKey: 'chat.htmlRender.retry' as const,
+        detailKey: 'chat.htmlRender.loadFailed' as const,
+        kind: 'error' as const,
+        titleKey: 'chat.htmlRender.loadFailedTitle' as const,
+    };
+};
 
 const HtmlRenderModalBody = ({
     generation,
@@ -84,48 +107,19 @@ const HtmlRenderModalBody = ({
             </View>
         );
     }
-    const titleKey =
-        state.status === 'offline'
-            ? 'chat.htmlRender.offlineTitle'
-            : state.status === 'missing'
-              ? 'chat.htmlRender.unavailableTitle'
-              : 'chat.htmlRender.loadFailedTitle';
-    const detailKey =
-        state.status === 'offline'
-            ? 'chat.htmlRender.offline'
-            : state.status === 'missing'
-              ? 'chat.htmlRender.unavailable'
-              : 'chat.htmlRender.loadFailed';
+    const copy = resolveHtmlRenderStateCopy(state.status === 'ready' ? 'error' : state.status);
+    const onAction =
+        copy.kind === 'offline' ? onReconnect : copy.kind === 'error' ? onRetry : undefined;
     return (
         <View style={styles.center}>
             <ScreenState
-                actionLabel={
-                    state.status === 'missing'
-                        ? undefined
-                        : t(
-                              state.status === 'offline'
-                                  ? 'sessions.banner.reconnectNow'
-                                  : 'chat.htmlRender.retry',
-                          )
-                }
-                detail={t(detailKey)}
-                kind={
-                    state.status === 'missing'
-                        ? 'empty'
-                        : state.status === 'offline'
-                          ? 'offline'
-                          : 'error'
-                }
-                onAction={
-                    state.status === 'missing'
-                        ? undefined
-                        : state.status === 'offline'
-                          ? onReconnect
-                          : onRetry
-                }
+                actionLabel={copy.actionKey ? t(copy.actionKey) : undefined}
+                detail={t(copy.detailKey)}
+                kind={copy.kind}
+                onAction={onAction}
                 testID="agent-chat-html-render-state"
                 theme={theme}
-                title={t(titleKey)}
+                title={t(copy.titleKey)}
             />
         </View>
     );
@@ -150,7 +144,7 @@ const HtmlRenderModalContent = ({
     const { connectionScopeKey, request, retryConnection, status } = useMobileClient();
     const [attempt, setAttempt] = useState(0);
     const [generation, setGeneration] = useState(0);
-    const [crashCount, setCrashCount] = useState(0);
+    const crashCountReference = useRef(0);
     const [asyncState, setAsyncState] = useState<{ key: string; state: LoadState }>();
 
     const { renderId } = render;
@@ -215,8 +209,8 @@ const HtmlRenderModalContent = ({
     }, [render.title, state, theme]);
 
     const handleRenderProcessGone = (): void => {
-        if (crashCount < MAX_RENDER_PROCESS_RELOADS) {
-            setCrashCount((current) => current + 1);
+        if (crashCountReference.current < MAX_RENDER_PROCESS_RELOADS) {
+            crashCountReference.current += 1;
             setGeneration((current) => current + 1);
             return;
         }
@@ -224,7 +218,7 @@ const HtmlRenderModalContent = ({
     };
 
     const handleRetry = (): void => {
-        setCrashCount(0);
+        crashCountReference.current = 0;
         setGeneration(0);
         setAttempt((current) => current + 1);
     };

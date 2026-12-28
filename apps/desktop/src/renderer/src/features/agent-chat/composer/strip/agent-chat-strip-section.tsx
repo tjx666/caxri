@@ -100,78 +100,22 @@ export function AgentChatStripSection({
             data-agent-chat-composer-strip-row=""
             data-agent-chat-strip-section={section}
         >
-            {/*
-             * Sticky inside the strip's shared scroll cap, so scrolling a long list never carries its header out of view
-             * and leaves rows with nothing naming them. Opaque so rows pass under it. A headerless section has none.
-             */}
             {isHeaderless ? null : (
-                <div className="sticky top-0 z-10 flex h-8 items-center bg-surface px-1 text-[12px] text-muted">
-                    {/* Without a body the fold toggle is disabled, so the header takes no hover tint that reads as clickable. */}
-                    <div
-                        className={cn(
-                            'group flex h-7 min-w-0 flex-1 items-center gap-1 rounded',
-                            hasBody && 'hover:bg-list-hover-background',
-                        )}
-                    >
-                        <button
-                            aria-controls={hasBody ? bodyId : undefined}
-                            aria-expanded={hasBody ? !isCollapsed : undefined}
-                            disabled={!hasBody}
-                            aria-label={ariaLabel}
-                            data-agent-chat-strip-fold=""
-                            className={cn(
-                                'flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded border-0 bg-transparent px-2 text-left text-muted enabled:group-hover:text-foreground disabled:cursor-default',
-                                FOCUS_RING_CLASS_NAME,
-                            )}
-                            ref={toggleReference}
-                            type="button"
-                            onClick={toggle}
-                        >
-                            {glyph}
-                            <span className="shrink-0 text-foreground">{label}</span>
-                            {count !== undefined && (
-                                <span className="shrink-0 tabular-nums">{count}</span>
-                            )}
-                            {status}
-                            {isCollapsed && summary && (
-                                <>
-                                    {status && (
-                                        <span aria-hidden="true" className="shrink-0">
-                                            ·
-                                        </span>
-                                    )}
-                                    <span className="min-w-0 truncate">{summary}</span>
-                                </>
-                            )}
-                            {meta !== undefined && (
-                                <span className="ml-auto shrink-0 pl-1 tabular-nums">{meta}</span>
-                            )}
-                        </button>
-                        {actions}
-                        {hasBody ? (
-                            <button
-                                aria-hidden="true"
-                                className="flex h-full w-7 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-muted group-hover:text-foreground"
-                                tabIndex={-1}
-                                type="button"
-                                onClick={() => {
-                                    toggleReference.current?.focus();
-                                    toggle();
-                                }}
-                            >
-                                <ChevronRight
-                                    className={cn(
-                                        'size-3.5',
-                                        agentChatChevronMotion(!isCollapsed),
-                                        !isCollapsed && 'rotate-90',
-                                    )}
-                                />
-                            </button>
-                        ) : (
-                            <span aria-hidden="true" className="w-7 shrink-0" />
-                        )}
-                    </div>
-                </div>
+                <StripSectionHeader
+                    actions={actions}
+                    ariaLabel={ariaLabel}
+                    bodyId={bodyId}
+                    count={count}
+                    glyph={glyph}
+                    hasBody={hasBody}
+                    isCollapsed={isCollapsed}
+                    label={label}
+                    meta={meta}
+                    status={status}
+                    summary={summary}
+                    toggleReference={toggleReference}
+                    onToggle={toggle}
+                />
             )}
             {liveRegion}
             {isHeaderless ? (
@@ -187,5 +131,107 @@ export function AgentChatStripSection({
                 </DisclosureMotion>
             )}
         </section>
+    );
+}
+
+/**
+ * Sticky inside the strip's shared scroll cap, so scrolling a long list never carries its header out of view and leaves
+ * rows with nothing naming them. Opaque so rows pass under it.
+ */
+function StripSectionHeader({
+    actions,
+    ariaLabel,
+    bodyId,
+    count,
+    glyph,
+    hasBody,
+    isCollapsed,
+    label,
+    meta,
+    onToggle,
+    status,
+    summary,
+    toggleReference,
+}: {
+    actions?: ReactNode;
+    ariaLabel?: string;
+    bodyId: string;
+    count?: number;
+    glyph?: ReactNode;
+    hasBody: boolean;
+    isCollapsed: boolean;
+    label: string;
+    meta?: ReactNode;
+    onToggle: () => void;
+    status?: ReactNode;
+    summary?: ReactNode;
+    toggleReference: React.RefObject<HTMLButtonElement | null>;
+}) {
+    return (
+        <div className="sticky top-0 z-10 flex h-8 items-center bg-surface px-1 text-[12px] text-muted">
+            {/* Without a body the fold toggle is disabled, so the header takes no hover tint that reads as clickable. */}
+            <div
+                className={cn(
+                    'group flex h-7 min-w-0 flex-1 items-center gap-1 rounded',
+                    hasBody && 'hover:bg-list-hover-background',
+                )}
+            >
+                <button
+                    aria-controls={hasBody ? bodyId : undefined}
+                    aria-expanded={hasBody ? !isCollapsed : undefined}
+                    aria-label={ariaLabel}
+                    className={cn(
+                        'flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded border-0 bg-transparent px-2 text-left text-muted enabled:group-hover:text-foreground disabled:cursor-default',
+                        FOCUS_RING_CLASS_NAME,
+                    )}
+                    data-agent-chat-strip-fold=""
+                    disabled={!hasBody}
+                    ref={toggleReference}
+                    type="button"
+                    onClick={onToggle}
+                >
+                    {glyph}
+                    <span className="shrink-0 text-foreground">{label}</span>
+                    {count !== undefined && <span className="shrink-0 tabular-nums">{count}</span>}
+                    {status}
+                    {isCollapsed && summary && (
+                        <>
+                            {status && (
+                                <span aria-hidden="true" className="shrink-0">
+                                    ·
+                                </span>
+                            )}
+                            <span className="min-w-0 truncate">{summary}</span>
+                        </>
+                    )}
+                    {meta !== undefined && (
+                        <span className="ml-auto shrink-0 pl-1 tabular-nums">{meta}</span>
+                    )}
+                </button>
+                {actions}
+                {hasBody ? (
+                    <button
+                        aria-hidden="true"
+                        className="flex h-full w-7 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-muted group-hover:text-foreground"
+                        tabIndex={-1}
+                        type="button"
+                        onClick={() => {
+                            toggleReference.current?.focus();
+                            onToggle();
+                        }}
+                    >
+                        <ChevronRight
+                            className={cn(
+                                'size-3.5',
+                                agentChatChevronMotion(!isCollapsed),
+                                !isCollapsed && 'rotate-90',
+                            )}
+                        />
+                    </button>
+                ) : (
+                    <span aria-hidden="true" className="w-7 shrink-0" />
+                )}
+            </div>
+        </div>
     );
 }

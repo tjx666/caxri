@@ -118,7 +118,7 @@ test("a Session's context menu reopens a closed past conversation", async () => 
         running = await launchCaxri(options);
         const { page } = running;
         await createAdditionalShellSession(page);
-        const menuPath = ['Reopen previous conversation', 'Fix invoice rounding'];
+        const menuPath = ['Reopen Previous Conversation', 'Fix invoice rounding'];
         // Titles come from Session search's index, which the first history read after launch starts filling.
         await expect(async () => {
             await sessionCard(page, sessionId).click({ button: 'right' });

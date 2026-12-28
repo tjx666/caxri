@@ -90,28 +90,49 @@ export function AgentChatUsageLimitNotice({
                     />
                 )}
                 {terminalId && item.turnId && usageLimit.autoContinue?.status !== 'continued' && (
-                    <div className="flex flex-wrap items-center gap-1.5 select-none">
-                        {usageLimit.switchModel && !usageLimit.continuedIn && (
-                            <AgentChatContinueWithModel
-                                modelSwitch={modelSwitch}
-                                switchModel={usageLimit.switchModel}
-                                terminalId={terminalId}
-                                via={{ turnId: item.turnId }}
-                            />
-                        )}
-                        <AgentChatAutoContinueActions
-                            autoContinue={usageLimit.autoContinue}
-                            terminalId={terminalId}
-                            turnId={item.turnId}
-                        />
-                        <AgentChatContinueInAgent
-                            continuedIn={usageLimit.continuedIn}
-                            terminalId={terminalId}
-                            turnId={item.turnId}
-                        />
-                    </div>
+                    <UsageLimitActionRow
+                        modelSwitch={modelSwitch}
+                        terminalId={terminalId}
+                        turnId={item.turnId}
+                        usageLimit={usageLimit}
+                    />
                 )}
             </div>
+        </div>
+    );
+}
+
+function UsageLimitActionRow({
+    modelSwitch,
+    terminalId,
+    turnId,
+    usageLimit,
+}: {
+    modelSwitch: Parameters<typeof AgentChatContinueWithModel>[0]['modelSwitch'] | undefined;
+    terminalId: string;
+    turnId: string;
+    usageLimit: NonNullable<Notice['usageLimit']>;
+}) {
+    return (
+        <div className="flex flex-wrap items-center gap-1.5 select-none">
+            {usageLimit.switchModel && !usageLimit.continuedIn && (
+                <AgentChatContinueWithModel
+                    modelSwitch={modelSwitch}
+                    switchModel={usageLimit.switchModel}
+                    terminalId={terminalId}
+                    via={{ turnId }}
+                />
+            )}
+            <AgentChatAutoContinueActions
+                autoContinue={usageLimit.autoContinue}
+                terminalId={terminalId}
+                turnId={turnId}
+            />
+            <AgentChatContinueInAgent
+                continuedIn={usageLimit.continuedIn}
+                terminalId={terminalId}
+                turnId={turnId}
+            />
         </div>
     );
 }

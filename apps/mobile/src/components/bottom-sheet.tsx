@@ -169,6 +169,33 @@ export const SheetTitle = ({
     </View>
 );
 
+const SheetActionLeading = ({
+    busy,
+    disabled,
+    icon: Icon,
+    leading,
+    theme,
+    tone,
+}: {
+    busy: boolean;
+    disabled: boolean;
+    icon?: ComponentType<LucideProps>;
+    leading?: ReactNode;
+    theme: MobileTheme;
+    tone: 'danger' | 'default';
+}) => {
+    if (busy) return <Spinner color={theme.muted} />;
+    if (leading) return <View style={{ opacity: disabled ? 0.4 : 1 }}>{leading}</View>;
+    if (!Icon) return null;
+    return (
+        <Icon
+            color={tone === 'danger' ? theme.danger : theme.muted}
+            opacity={disabled ? 0.4 : 1}
+            size={20}
+        />
+    );
+};
+
 /**
  * A full-width row in a `BottomSheet` menu.
  */
@@ -177,7 +204,7 @@ export const SheetAction = ({
     detail,
     detailTestID,
     disabled = false,
-    icon: Icon,
+    icon,
     label,
     leading,
     onPress,
@@ -223,17 +250,14 @@ export const SheetAction = ({
         ]}
         testID={testID}
     >
-        {busy ? (
-            <Spinner color={theme.muted} />
-        ) : leading ? (
-            <View style={{ opacity: disabled ? 0.4 : 1 }}>{leading}</View>
-        ) : Icon ? (
-            <Icon
-                color={tone === 'danger' ? theme.danger : theme.muted}
-                opacity={disabled ? 0.4 : 1}
-                size={20}
-            />
-        ) : null}
+        <SheetActionLeading
+            busy={busy}
+            disabled={disabled}
+            icon={icon}
+            leading={leading}
+            theme={theme}
+            tone={tone}
+        />
         <View style={styles.actionBody}>
             <Text
                 style={[

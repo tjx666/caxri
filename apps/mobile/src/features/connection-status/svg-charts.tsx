@@ -447,78 +447,7 @@ export const StabilityStrip = ({
     );
 };
 
-export const TwoLegBar = ({
-    macRelayRttMs,
-    phoneRelayRttMs,
-    theme,
-}: {
-    macRelayRttMs: number | null;
-    phoneRelayRttMs: number | null;
-    theme: MobileTheme;
-}) => {
-    const { t } = useTranslation();
-    const phone = Math.max(0, phoneRelayRttMs ?? 0);
-    const mac = Math.max(0, macRelayRttMs ?? 0);
-    const total = phone + mac;
-    const hasSamples = phoneRelayRttMs !== null || macRelayRttMs !== null;
-    const phoneShare = total > 0 ? Math.max(12, Math.round((phone / total) * 100)) : 50;
-    const macShare = total > 0 ? Math.max(12, 100 - phoneShare) : 50;
-    const isPhoneSlow = phoneRelayRttMs !== null && phoneRelayRttMs >= 200;
-    const isMacSlow = macRelayRttMs !== null && macRelayRttMs >= 200;
-    const phoneColor = isPhoneSlow ? theme.warning : theme.primary;
-    const macColor = isMacSlow ? theme.warning : theme.success;
-    const slowSuffix = ` · ${t('connectionStatus.relay.slow')}`;
-    const phoneLabel =
-        phoneRelayRttMs !== null
-            ? `${t('connectionStatus.relay.legPhone')} · ${formatLatency(phoneRelayRttMs)}${isPhoneSlow ? slowSuffix : ''}`
-            : t('connectionStatus.relay.legPhone');
-    const macLabel =
-        macRelayRttMs !== null
-            ? `${t('connectionStatus.relay.legMac')} · ${formatLatency(macRelayRttMs)}${isMacSlow ? slowSuffix : ''}`
-            : t('connectionStatus.relay.legMac');
-    const a11yLabel = hasSamples
-        ? `${phoneRelayRttMs !== null ? phoneLabel : t('connectionStatus.relay.topologyLegUnavailable', { leg: t('connectionStatus.relay.legPhone') })}; ${macRelayRttMs !== null ? macLabel : t('connectionStatus.relay.topologyLegUnavailable', { leg: t('connectionStatus.relay.legMac') })}`
-        : t('connectionStatus.chart.a11y.twoLegEmpty');
-
-    return (
-        <View accessibilityLabel={a11yLabel} accessible style={styles.twoLegWrap}>
-            <View style={[styles.twoLegTrack, { backgroundColor: theme.elevated }]}>
-                {hasSamples ? (
-                    <>
-                        <View
-                            style={[
-                                styles.twoLegFill,
-                                { backgroundColor: phoneColor, flex: phoneShare },
-                            ]}
-                        />
-                        <View
-                            style={[
-                                styles.twoLegFill,
-                                { backgroundColor: macColor, flex: macShare },
-                            ]}
-                        />
-                    </>
-                ) : (
-                    <View style={[styles.twoLegFill, { backgroundColor: theme.border, flex: 1 }]} />
-                )}
-            </View>
-            <View style={styles.stripLabels}>
-                <LegendItem
-                    color={hasSamples ? phoneColor : theme.muted}
-                    label={phoneLabel}
-                    theme={theme}
-                />
-                <LegendItem
-                    color={hasSamples ? macColor : theme.muted}
-                    label={macLabel}
-                    theme={theme}
-                />
-            </View>
-        </View>
-    );
-};
-
-const LegendItem = ({
+export const LegendItem = ({
     color,
     dashed = false,
     label,
@@ -570,16 +499,6 @@ const styles = StyleSheet.create({
     },
     stripRow: { flexDirection: 'row', gap: 3, width: '100%' },
     stripWrap: { gap: mobileSpace.xs },
-    twoLegFill: { height: 8 },
-    twoLegTrack: {
-        borderRadius: 4,
-        flexDirection: 'row',
-        gap: 2,
-        height: 8,
-        overflow: 'hidden',
-        width: '100%',
-    },
-    twoLegWrap: { gap: mobileSpace.xs },
 });
 
 /* eslint-enable no-use-before-define, @typescript-eslint/no-use-before-define */
