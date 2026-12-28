@@ -197,4 +197,162 @@ describe('Session sidebar order', () => {
         database.archiveSession(b.id);
         expect(database.windowOpenSessions.get('main').activeSessionId).toBe(c.id);
     });
+
+    it('skips delegated children of the archived host and of earlier archived hosts', async () => {
+        const { database, directory, project, a, b, c } = await fixture();
+        const child = database.createSession(project.id, null, undefined, {
+            createdBySessionId: c.id,
+            createdByRelation: 'delegated',
+        }).session;
+        database.reorderSession(child.id, b.id, 'before');
+        database.selectSession(c.id, 'main');
+        database.archiveSession(c.id);
+        // Archiving host `c` skips its own delegated child and selects `b`.
+        expect(database.windowOpenSessions.get('main').activeSessionId).toBe(b.id);
+
+        // Archiving `b`, which sits directly above `c`'s retired delegated child, skips the retired child too.
+        database.archiveSession(b.id);
+        expect(database.windowOpenSessions.get('main').activeSessionId).toBe(a.id);
+
+        // Only the retired delegated child remains after `a` is archived: selection becomes null instead of resurrecting it.
+        database.archiveSession(a.id);
+        expect(database.windowOpenSessions.get('main').activeSessionId).toBeNull();
+
+        // Cross-Project grandchild created through an intermediate delegated child is also skipped.
+        const worker = database.createProject(join(directory, 'worker'));
+        const host2 = database.createSession(project.id, null).session;
+        const middle = database.createSession(worker.id, null, undefined, {
+            createdBySessionId: host2.id,
+            createdByRelation: 'delegated',
+        }).session;
+        const grandchild = database.createSession(project.id, null, undefined, {
+            createdBySessionId: middle.id,
+            createdByRelation: 'delegated',
+        }).session;
+        const keeper = database.createSession(project.id, null).session;
+        database.reorderSession(grandchild.id, keeper.id, 'before');
+        database.selectSession(host2.id, 'main');
+        database.archiveSession(host2.id);
+        expect(database.windowOpenSessions.get('main').activeSessionId).toBe(keeper.id);
+    });
+
+    it('allows taken-over and waiting delegated children as fallback and skips them after hand-back', async () => {
+        const { database, project, a, b, c } = await fixture();
+        const taken = database.createSession(project.id, null, undefined, {
+            createdBySessionId: c.id,
+            createdByRelation: 'delegated',
+        }).session;
+        const now = Date.now();
+        const firstTaskId = `dispatch-${'1'.padStart(64, '0')}`;
+        const secondTaskId = `dispatch-${'2'.padStart(64, '0')}`;
+        database.agentDelegations.insert({
+            receipt: {
+                delegationId: firstTaskId,
+                projectId: project.id,
+                sessionId: taken.id,
+                provider: 'codex',
+                status: 'human_intervened',
+                settledAt: now,
+                revision: 1,
+                createdAt: now,
+                updatedAt: now,
+            },
+            principal: { kind: 'human-cli', id: 'test' },
+            input: {
+                projectId: project.id,
+                sessionId: taken.id,
+                provider: 'codex',
+                prompt: 'Synthetic task',
+            },
+            fingerprint: 'test',
+            promptDigest: '0'.repeat(64),
+            frozenLaunch: { executable: 'codex', args: [] },
+            hasHumanIntervention: true,
+            humanInterventionAt: now,
+        });
+        database.reorderSession(taken.id, b.id, 'before');
+        database.selectSession(c.id, 'main');
+        database.archiveSession(c.id);
+        expect(database.windowOpenSessions.get('main').activeSessionId).toBe(taken.id);
+
+        // Once a consumed hand-back runs a follow-up without human intervention, control is delegated again.
+        database.agentDelegations.insert({
+            receipt: {
+                delegationId: secondTaskId,
+                projectId: project.id,
+                sessionId: taken.id,
+                provider: 'codex',
+                status: 'running',
+                revision: 1,
+                createdAt: now + 10,
+                updatedAt: now + 10,
+            },
+            principal: { kind: 'human-cli', id: 'test' },
+            input: {
+                projectId: project.id,
+                sessionId: taken.id,
+                provider: 'codex',
+                prompt: 'Synthetic follow-up',
+            },
+            fingerprint: 'test-2',
+            promptDigest: '1'.repeat(64),
+            frozenLaunch: { executable: 'codex', args: [] },
+        });
+        database.agentDelegations.handBacks.insert({
+            id: 'grant-1',
+            delegationId: firstTaskId,
+            sessionId: taken.id,
+            terminalId: 'term-1',
+            launchId: 'launch-1',
+            providerSessionId: 'prov-1',
+            turnId: 'turn-1',
+            inputEpoch: 0,
+            callerTerminalId: 'caller-term-1',
+            callerLaunchId: 'caller-launch-1',
+            trigger: 'user',
+            createdAt: now + 5,
+        });
+        database.agentDelegations.handBacks.consume('grant-1', secondTaskId, now + 10);
+        database.selectSession(b.id, 'main');
+        database.archiveSession(b.id);
+        expect(database.windowOpenSessions.get('main').activeSessionId).toBe(a.id);
+
+        // A waiting delegated child of an archived host stays eligible.
+        const waitingCreated = database.createSession(project.id, 'claude', undefined, {
+            createdBySessionId: a.id,
+            createdByRelation: 'delegated',
+        });
+        const waiting = waitingCreated.session;
+        database.updateAgentLifecycle({
+            launchId: 'launch-waiting',
+            phase: 'attentionRequested',
+            provider: 'claude',
+            terminalId: waitingCreated.terminal!.id,
+        });
+        expect(database.getSession(waiting.id)?.agentActivityState).toBe('waiting');
+        database.selectSession(a.id, 'main');
+        database.archiveSession(a.id);
+        expect(database.windowOpenSessions.get('main').activeSessionId).toBe(waiting.id);
+    });
+
+    it('skips retired delegated children on deleteSession and hideProject', async () => {
+        const { database, directory, project, a, b, c } = await fixture();
+        const otherProject = database.createProject(join(directory, 'other'));
+        const otherSession = database.createSession(otherProject.id, null, undefined, {
+            windowKey: 'main',
+        }).session;
+        const retiredChild = database.createSession(project.id, null, undefined, {
+            createdBySessionId: c.id,
+            createdByRelation: 'delegated',
+        }).session;
+        database.archiveSession(c.id);
+        database.reorderSession(retiredChild.id, b.id, 'before');
+
+        database.selectSession(otherSession.id, 'main');
+        database.hideProject(otherProject.id);
+        expect(database.windowOpenSessions.get('main').activeSessionId).toBe(b.id);
+
+        database.deleteSession(b.id);
+        expect(database.windowOpenSessions.get('main').activeSessionId).toBe(a.id);
+    });
 });

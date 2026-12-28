@@ -4,6 +4,7 @@ import { useChromeLayoutStore } from '../../stores/chrome-layout';
 import { showConfirm } from '../../stores/confirmations';
 import { getBootstrap } from '../../stores/selectors';
 import { pushToast, tryCommand } from '../../stores/toasts';
+import { cachedHumanControlledSessionIds } from '../delegation/delegation-feed-cache';
 import { topLevelProjects } from '../primary-sidebar/project-visibility';
 import { didSelectSession, markSessionsDone } from '../session/session-commands';
 import {
@@ -21,6 +22,7 @@ function currentAgentActivityGroups() {
     return {
         bootstrap,
         groups: agentActivityGroups({
+            humanControlledSessionIds: cachedHumanControlledSessionIds(),
             projects: topLevelProjects(bootstrap.projects),
             selectedSessionId: bootstrap.selectedSessionId,
             sessions: bootstrap.sessions,

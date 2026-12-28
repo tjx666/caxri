@@ -44,6 +44,7 @@ export { SessionViewsModel } from './models/session-views';
 export { CaxriDatabase } from './repository';
 export type { DelegationHandBackTrigger, DelegationNoticeKind } from './schema';
 export { shutdownOutcome, type ShutdownReason } from './session-policy';
+export { sessionControls, sessionGrants } from './visibility/delegation-control';
 export {
     classifySessionsForBootstrap,
     listRetiredChildSessionIds,

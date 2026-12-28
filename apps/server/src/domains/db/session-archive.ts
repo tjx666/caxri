@@ -2,8 +2,8 @@ import type { SessionRecord, SessionRestorePlacement } from '@caxri/protocol';
 import { CaxriError } from '@caxri/protocol';
 
 import type { CaxriDatabaseConnection } from './database-connection';
-import { reconcileWindowsAfterRemoval } from './project-visibility';
-import { adjacentActiveSession } from './session-policy';
+import { buildFallbackSelectionContext, reconcileWindowsAfterRemoval } from './project-visibility';
+import { adjacentActiveSession } from './visibility/fallback-selection';
 
 /**
  * Archives a Session without touching its Terminal records or PTYs. Every window that showed it moves to its neighbor
@@ -20,7 +20,12 @@ export function archiveOneSession(
         if (!session) throw new CaxriError('NOT_FOUND', 'Session not found');
         if (session.archivedAt === undefined && !database.sessions.setArchived(sessionId, now))
             throw new CaxriError('NOT_FOUND', 'Session not found');
-        const fallback = adjacentActiveSession(database.sessions.list(session.projectId), session);
+        const projectSessions = database.sessions.list(session.projectId);
+        const fallback = adjacentActiveSession(
+            projectSessions,
+            session,
+            buildFallbackSelectionContext(database, projectSessions),
+        );
         reconcileWindowsAfterRemoval(database, fallback, session.projectId);
         return database.sessions.get(sessionId)!;
     });

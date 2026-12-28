@@ -32,16 +32,18 @@ test('delegated Sessions nest under their host with their own Project name, a co
         await expect(group).toBeVisible();
 
         // The delegated Sessions left their own Project and sit one level under the host, in its Project's group.
-        const nested = [fixture.reviewer, fixture.failed];
+        const nested = [fixture.sameProjectChild, fixture.reviewer, fixture.failed];
         await expect.poll(async () => sorted(await sessionIdsIn(group))).toEqual(sorted(nested));
         await expect(sessionCard(page, fixture.host)).toHaveAttribute('aria-level', '2');
         await expect(sessionCard(page, fixture.host)).toHaveAttribute('draggable', 'true');
         for (const sessionId of nested) {
             const row = nestedRow(page, sessionId);
+            const expectedProject =
+                sessionId === fixture.sameProjectChild ? HOST_PROJECT : WORKER_PROJECT;
             // eslint-disable-next-line no-await-in-loop -- one row at a time keeps the failing Session in the message.
             await expect(row).toHaveAttribute('aria-level', '3');
             // eslint-disable-next-line no-await-in-loop -- one row at a time keeps the failing Session in the message.
-            await expect(row).toContainText(WORKER_PROJECT);
+            await expect(row).toContainText(expectedProject);
             // A nested Session follows its creator: it cannot be dragged or reordered.
             // eslint-disable-next-line no-await-in-loop -- one row at a time keeps the failing Session in the message.
             await expect(row).toHaveAttribute('draggable', 'false');
@@ -113,6 +115,7 @@ test('previous and next Session and the palette reach nested Sessions, and a sel
         // and never stops on the consult hidden under its creator.
         const everySession = [
             fixture.host,
+            fixture.sameProjectChild,
             fixture.reviewer,
             fixture.failed,
             fixture.takenOver,
@@ -137,7 +140,7 @@ test('previous and next Session and the palette reach nested Sessions, and a sel
         expect(new Set(visited)).toEqual(new Set(everySession));
         // The host is followed by its own nested Sessions before anything else.
         const hostIndex = visited.indexOf(fixture.host);
-        const hostedIds = [fixture.reviewer, fixture.failed];
+        const hostedIds = [fixture.sameProjectChild, fixture.reviewer, fixture.failed];
         expect(sorted(visited.slice(hostIndex + 1, hostIndex + 1 + hostedIds.length))).toEqual(
             sorted(hostedIds),
         );
@@ -191,7 +194,7 @@ test('more than three settled children fold behind Show more, and Show more adds
             .poll(async () => sorted(await sessionIdsIn(group)))
             .toEqual(sorted(fixture.fanOutChildren));
         // The other host's nested rows are untouched by this host's window.
-        await expect(nestedGroup(page, 'Coordinator').locator('.session-card')).toHaveCount(2);
+        await expect(nestedGroup(page, 'Coordinator').locator('.session-card')).toHaveCount(3);
     } finally {
         await fixture.cleanup();
     }
@@ -202,13 +205,13 @@ test('archiving a nested Session archives only it, and archiving its host puts i
     const { page } = fixture.running;
     try {
         const group = nestedGroup(page, 'Coordinator');
-        await expect(group.locator('.session-card')).toHaveCount(2);
+        await expect(group.locator('.session-card')).toHaveCount(3);
 
         // Delete on a nested row archives that Session, not its host.
         await nestedRow(page, fixture.reviewer).focus();
         await page.keyboard.press('Delete');
         await expect(sessionCard(page, fixture.reviewer)).toHaveCount(0);
-        await expect(group.locator('.session-card')).toHaveCount(1);
+        await expect(group.locator('.session-card')).toHaveCount(2);
         await expect(sessionCard(page, fixture.host)).toBeVisible();
         const afterRow = await pageRequest<BootstrapState>(page, 'app.bootstrap');
         expect(
@@ -218,10 +221,11 @@ test('archiving a nested Session archives only it, and archiving its host puts i
             afterRow.sessions.find((session) => session.id === fixture.host)?.archivedAt,
         ).toBeUndefined();
 
-        // Archiving the host puts its delegated work away with it (issue #4067): the remaining nested Session and the
-        // consult take no row. Only what the user owns returns to its own Project: the Session they took over and the
-        // hand-off.
+        // Archiving the selected host skips its same-Project delegated child and moves selection to the other host
+        // (issue #4471), putting its delegated work away with it (issue #4067). Only what the user owns returns to its
+        // own Project: the Session they took over and the hand-off.
         await pageRequest(page, 'session.archive', { sessionId: fixture.host });
+        await expect.poll(() => selectedSessionId(page)).toBe(fixture.fanOutHost);
         await expect(group).toHaveCount(0);
         const workerSessions = projectSessions(page, WORKER_PROJECT);
         const returned = [fixture.takenOver, fixture.handoff];
@@ -230,6 +234,7 @@ test('archiving a nested Session archives only it, and archiving its host puts i
             .toEqual(sorted(returned));
         await expect(sessionCard(page, fixture.consult)).toHaveCount(0);
         await expect(sessionCard(page, fixture.failed)).toHaveCount(0);
+        await expect(sessionCard(page, fixture.sameProjectChild)).toHaveCount(0);
         await page
             .getByRole('tree')
             .first()
@@ -240,6 +245,26 @@ test('archiving a nested Session archives only it, and archiving its host puts i
         }
         // The other host keeps its three visible nested Sessions.
         await expect(page.locator('[data-nested-session]')).toHaveCount(3);
+
+        // Activity omits the archived host's retired delegated Sessions and consult while keeping the Sessions the user
+        // owns and the active host's work.
+        await page.locator('.primary-sidebar-activity-toggle').click();
+        const activity = page.getByRole('tree', { name: 'Activity' });
+        await expect(activity).toBeVisible();
+        await activity.getByText(/^Show \d+ more$/).click();
+        for (const retiredId of [fixture.sameProjectChild, fixture.failed, fixture.consult]) {
+            // eslint-disable-next-line no-await-in-loop -- one row at a time keeps the failing Session in the message.
+            await expect(activity.locator(`[data-session-id="${retiredId}"]`)).toHaveCount(0);
+        }
+        for (const keptId of [
+            fixture.takenOver,
+            fixture.handoff,
+            fixture.fanOutHost,
+            ...fixture.fanOutChildren,
+        ]) {
+            // eslint-disable-next-line no-await-in-loop -- one row at a time keeps the failing Session in the message.
+            await expect(activity.locator(`[data-session-id="${keptId}"]`)).not.toHaveCount(0);
+        }
     } finally {
         await fixture.cleanup();
     }
@@ -255,7 +280,7 @@ test('a host folds its nested Sessions from its chevron or the arrow keys, count
         const hiddenCount = page.locator(
             `.session-row:has([data-row-id="${fixture.host}"]) .session-children-count`,
         );
-        await expect(group.locator('.session-card')).toHaveCount(2);
+        await expect(group.locator('.session-card')).toHaveCount(3);
         await expect(host).toHaveAttribute('aria-expanded', 'true');
 
         // The chevron folds every nested row away; the host row says how many it hides, with the warning dot because
@@ -269,7 +294,7 @@ test('a host folds its nested Sessions from its chevron or the arrow keys, count
         await expect(group).toHaveCount(0);
         await expect(host).toHaveAttribute('aria-expanded', 'false');
         await expect(host).toBeFocused();
-        await expect(hiddenCount).toHaveText('2');
+        await expect(hiddenCount).toHaveText('3');
         await expect(hiddenCount.locator('.bg-warning')).toHaveCount(1);
         await page
             .getByRole('tree')
@@ -279,7 +304,7 @@ test('a host folds its nested Sessions from its chevron or the arrow keys, count
         // Right unfolds a folded host and Left folds it again, before either key moves focus.
         await page.keyboard.press('ArrowRight');
         await expect(host).toHaveAttribute('aria-expanded', 'true');
-        await expect(group.locator('.session-card')).toHaveCount(2);
+        await expect(group.locator('.session-card')).toHaveCount(3);
         await expect(host).toBeFocused();
         await page.keyboard.press('ArrowLeft');
         await expect(host).toHaveAttribute('aria-expanded', 'false');

@@ -1,4 +1,4 @@
-import type { ProjectRecord, SessionRecord, TerminalRecord } from '@caxri/protocol';
+import type { SessionRecord, TerminalRecord } from '@caxri/protocol';
 import { agentProviderCatalog, agentProviderIds } from '@caxri/protocol';
 import { describe, expect, it } from 'vitest';
 
@@ -8,9 +8,7 @@ import {
     decideAgentMetadataUpdate,
     DEFAULT_SESSION_TITLE,
     defaultTerminalTitle,
-    firstSelectableProject,
     processExitActivityState,
-    selectFallbackAfterDeletion,
     sessionActivityReasonForAgentState,
     shutdownOutcome,
 } from '../session-policy';
@@ -606,63 +604,6 @@ describe('decideAgentMetadataUpdate', () => {
         expect(decision).toMatchObject({
             agentSessionId: 'resumed-session',
             sessionPatch: { agentActivityState: 'running' },
-        });
-    });
-});
-
-describe('firstSelectableProject', () => {
-    function project(overrides: Partial<ProjectRecord> = {}): ProjectRecord {
-        return {
-            id: 'project-1',
-            rootPath: '/repo',
-            title: 'repo',
-            orderIndex: 0,
-            createdAt: 0,
-            lastVisitedAt: 0,
-            ...overrides,
-        };
-    }
-
-    it('skips worktree Projects the PrimarySidebar never renders', () => {
-        const worktree = project({ id: 'project-worktree', ownerProjectId: 'project-owner' });
-        const owner = project({ id: 'project-owner' });
-
-        expect(firstSelectableProject([worktree, owner])).toBe(owner);
-    });
-
-    it('returns nothing when every remaining Project is a hidden worktree', () => {
-        expect(
-            firstSelectableProject([project({ ownerProjectId: 'project-owner' })]),
-        ).toBeUndefined();
-    });
-
-    it('returns the first Project when none is owned', () => {
-        const first = project({ id: 'project-first' });
-
-        expect(firstSelectableProject([first, project({ id: 'project-second' })])).toBe(first);
-    });
-});
-
-describe('selectFallbackAfterDeletion', () => {
-    it('prefers the projectId of the fallback Session over the given fallback Project', () => {
-        const fallbackSession = session({ id: 'session-2', projectId: 'project-2' });
-        expect(selectFallbackAfterDeletion(fallbackSession, 'project-1')).toEqual({
-            projectId: 'project-2',
-            sessionId: 'session-2',
-        });
-    });
-
-    it('falls back to the given Project id when no Session candidate exists', () => {
-        expect(selectFallbackAfterDeletion(undefined, 'project-1')).toEqual({
-            projectId: 'project-1',
-            sessionId: null,
-        });
-    });
-
-    it('clears the selection entirely when nothing remains', () => {
-        expect(selectFallbackAfterDeletion(undefined, null)).toEqual({
-            projectId: null,
-            sessionId: null,
         });
     });
 });

@@ -106,9 +106,15 @@ function groupForSession(
 }
 
 interface AgentActivityInput {
+    /**
+     * Delegated Sessions the user took over and has not handed back (`control: 'human'`). They keep an ordinary row
+     * even when their creator is archived, matching the Project tree.
+     */
+    humanControlledSessionIds?: ReadonlySet<string>;
     projects: readonly ProjectRecord[];
     /**
-     * The selected Session, which stays listed even when it is a consult the queue otherwise hides.
+     * The selected Session, which stays listed even when it is a consult or retired delegated Session the queue
+     * otherwise hides.
      */
     selectedSessionId: string | undefined;
     sessions: readonly SessionRecord[];
@@ -118,31 +124,43 @@ interface AgentActivityInput {
 const isAlwaysListed = (): boolean => true;
 
 /**
- * Whether the queue lists a Session as far as consults go: a `consult` Session is listed only when the Project tree
- * gives it a row (`placeDelegatedSessions`), so a second opinion or review that the tree hides under the Chat that
- * asked for it, or retires with its archived creator, never lands in Needs attention (issue caxri#3881). The asking
- * Chat's Delegated Sessions strip and Side View are its entry; the selected one stays listed so the selection is
- * visible. Other relations are untouched: a `delegated` Session nests in the tree but is the user's work to watch, so
- * the flat queue lists it.
+ * Whether the queue lists a Session as far as creator nesting goes: a `consult` Session is listed only when the Project
+ * tree gives it a row (`placeDelegatedSessions`), so a second opinion or review hidden under its asker or retired with
+ * an archived creator never lands in Needs attention (issue caxri#3881). A `delegated` Session under an active host
+ * stays listed (`kind: 'nested'`), while one retired with an archived host (absent from `byId`) is omitted so archived
+ * work stays out of Needs attention and the attention badge (issue caxri#4471); pinned, taken-over, waiting-on-user,
+ * and selected ones still keep their row.
  *
- * The placement is computed only when an active consult exists, so the common store without one pays nothing.
+ * The placement is computed only when an active consult or delegated Session exists, so the common store without one
+ * pays nothing.
  */
-function consultListing(
+function activityListing(
     projects: readonly ProjectRecord[],
     sessions: readonly SessionRecord[],
     selectedSessionId: string | undefined,
+    humanControlledSessionIds?: ReadonlySet<string>,
 ): (session: SessionRecord) => boolean {
     if (
         sessions.every(
             (session) =>
-                !(session.createdByRelation === 'consult' && session.archivedAt === undefined),
+                !(
+                    session.archivedAt === undefined &&
+                    (session.createdByRelation === 'consult' ||
+                        session.createdByRelation === 'delegated')
+                ),
         )
     ) {
         return isAlwaysListed;
     }
-    const { byId } = placeDelegatedSessions({ projects, selectedSessionId, sessions });
+    const { byId } = placeDelegatedSessions({
+        humanControlledSessionIds,
+        projects,
+        selectedSessionId,
+        sessions,
+    });
     return (session) => {
-        if (session.createdByRelation !== 'consult') return true;
+        if (session.createdByRelation !== 'consult' && session.createdByRelation !== 'delegated')
+            return true;
         const placement = byId.get(session.id);
         return placement !== undefined && placement.kind !== 'hidden';
     };
@@ -153,9 +171,9 @@ function consultListing(
  *
  * Archived Sessions are excluded, and a Session whose Project is not in `projects` is dropped: the PrimarySidebar hides
  * auto-registered worktree Projects, and a row naming a Project the user never added would be unreachable from here.
- * Consults the Project tree hides are dropped too (see `consultListing`). Rows inside a status group follow
- * `compareSessionActivityGroupRows`, shared with the phone. Pinned Sessions also get a leading `pinned` group (see
- * `PINNED_DUPLICATE_SESSION_ACTIVITY_GROUPS` for which ones stay in their status group too).
+ * Hidden consults and retired delegated Sessions are dropped too (see `activityListing`). Rows inside a status group
+ * follow `compareSessionActivityGroupRows`, shared with the phone. Pinned Sessions also get a leading `pinned` group
+ * (see `PINNED_DUPLICATE_SESSION_ACTIVITY_GROUPS` for which ones stay in their status group too).
  *
  * Terminals are grouped by Session once per call, so one projection is linear in Sessions plus Terminals. It has two
  * callers and neither runs while the queue is off screen: `AgentActivityView` exists only while the Primary Side Bar
@@ -164,13 +182,19 @@ function consultListing(
  * queue was never opened (issue caxri#1111).
  */
 export function agentActivityGroups({
+    humanControlledSessionIds,
     projects,
     selectedSessionId,
     sessions,
     terminals,
 }: AgentActivityInput): AgentActivityGroup[] {
     const projectsById = new Map(projects.map((project) => [project.id, project]));
-    const isListed = consultListing(projects, sessions, selectedSessionId);
+    const isListed = activityListing(
+        projects,
+        sessions,
+        selectedSessionId,
+        humanControlledSessionIds,
+    );
     const terminalsBySession = sessionTerminalIndex(terminals);
     const entriesByGroup = new Map<
         AgentActivityStatusGroupId,
@@ -287,6 +311,7 @@ export function agentActivityRenameRow(
  * Terminals are indexed only when some Session is pending, so the common idle store pays nothing for them.
  */
 export function agentAttentionCount({
+    humanControlledSessionIds,
     projects,
     selectedSessionId,
     sessions,
@@ -300,8 +325,11 @@ export function agentAttentionCount({
             projectIds.has(session.projectId),
     );
     if (pending.length === 0) return 0;
-    const isListed = pending.some((session) => session.createdByRelation === 'consult')
-        ? consultListing(projects, sessions, selectedSessionId)
+    const isListed = pending.some(
+        (session) =>
+            session.createdByRelation === 'consult' || session.createdByRelation === 'delegated',
+    )
+        ? activityListing(projects, sessions, selectedSessionId, humanControlledSessionIds)
         : isAlwaysListed;
     const terminalsBySession = sessionTerminalIndex(terminals);
     return pending.filter(

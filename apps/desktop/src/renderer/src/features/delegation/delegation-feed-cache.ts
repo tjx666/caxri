@@ -17,3 +17,29 @@ export function cachedHumanControlledSessionIds(
     });
     return new Set(humanControlledSessionIds(cached.flatMap(([, data]) => data?.sessions ?? [])));
 }
+
+/**
+ * Stable sorted key for {@link cachedHumanControlledSessionIds}, suitable as a `useSyncExternalStore` snapshot so
+ * subscribers re-render only when the set of taken-over delegated Sessions actually changes.
+ */
+export function cachedHumanControlledSessionKey(client: QueryClient = queryClient): string {
+    // `cachedHumanControlledSessionIds` deduplicates while keeping `humanControlledSessionIds`'s code-point sort order.
+    return [...cachedHumanControlledSessionIds(client)].join('\n');
+}
+
+/**
+ * Subscribes to cache updates for `agent.delegation.sessions` queries so consumers outside `useDelegationFeed` (such as
+ * the Activity badge) react when a delegated Session is taken over or handed back.
+ */
+export function subscribeDelegationFeedCache(
+    onStoreChange: () => void,
+    client: QueryClient = queryClient,
+): () => void {
+    return client.getQueryCache().subscribe((event) => {
+        if (
+            (event.type === 'updated' || event.type === 'removed') &&
+            isQueryMethod(event.query.queryKey as readonly unknown[], 'agent.delegation.sessions')
+        )
+            onStoreChange();
+    });
+}

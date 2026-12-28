@@ -2,7 +2,6 @@ import type {
     AgentActivityState,
     AgentSnapshot,
     ProcessState,
-    ProjectRecord,
     SessionActivityReason,
     SessionAttentionKind,
     SessionRecord,
@@ -11,11 +10,7 @@ import type {
 } from '@caxri/protocol';
 import {
     agentProviderCatalog,
-    compareSessionPinnedOrder,
-    compareSessionSidebarOrder,
     DEFAULT_SESSION_TITLE,
-    isPinnedSession,
-    isTopLevelProject,
     normalizeTerminalTitle,
 } from '@caxri/protocol';
 
@@ -480,91 +475,5 @@ export function decideAgentMetadataUpdate(
                   ...(attentionKind && { attentionKind }),
               }
             : undefined,
-    };
-}
-
-export interface FallbackSelection {
-    projectId: string | null;
-    sessionId: string | null;
-}
-
-/**
- * Whether a fallback selection may land on `session`. A `consult` Session (a second opinion, a review) whose creator
- * still exists has no Projects tree row of its own: it is hidden under an active creator and retired under an archived
- * one. The Renderer keeps a row for whatever is selected, so landing on it after archiving its creator made the retired
- * consult reappear (issue #3942). The read model clears `createdBySessionId` when the creator is deleted, and such a
- * consult is an ordinary row again.
- */
-function isFallbackCandidate(session: SessionRecord): boolean {
-    return (
-        session.archivedAt === undefined &&
-        (session.createdByRelation !== 'consult' || session.createdBySessionId === undefined)
-    );
-}
-
-/**
- * Picks the newest Session with a Projects tree row using the same deterministic comparison policy as the Renderer.
- */
-export function firstActiveSession(
-    records: SessionRecord[],
-    excludedSessionId?: string,
-): SessionRecord | undefined {
-    return records
-        .filter((session) => isFallbackCandidate(session) && session.id !== excludedSessionId)
-        .toSorted(compareSessionSidebarOrder)
-        .at(0);
-}
-
-/**
- * Picks the Session a window lands on after `removed` leaves its Project's sidebar list: the row right below it, else
- * the row right above it, else the first remaining Session. Only rows in the same sidebar group count as neighbors,
- * because a pinned Session renders in the Pinned group rather than under its Project, so the next row the user sees
- * after an unpinned Session is never a pinned one. A consult with no row of its own is skipped (see
- * {@link isFallbackCandidate}).
- */
-export function adjacentActiveSession(
-    records: SessionRecord[],
-    removed: SessionRecord,
-): SessionRecord | undefined {
-    const pinned = isPinnedSession(removed);
-    const group = records
-        .filter(
-            (session) =>
-                session.id === removed.id ||
-                (isFallbackCandidate(session) && isPinnedSession(session) === pinned),
-        )
-        .toSorted(pinned ? compareSessionPinnedOrder : compareSessionSidebarOrder);
-    const index = group.findIndex((session) => session.id === removed.id);
-    return (
-        group.at(index + 1) ??
-        (index > 0 ? group.at(index - 1) : undefined) ??
-        firstActiveSession(records, removed.id)
-    );
-}
-
-/**
- * Picks the Project a fallback selection may land on. An auto-registered worktree Project (`ownerProjectId` set) and a
- * hidden Project are deliberately skipped: the PrimarySidebar never renders either, so selecting one would leave the
- * user with no highlighted Project row and no obvious way back.
- */
-export function firstSelectableProject(
-    records: readonly ProjectRecord[],
-): ProjectRecord | undefined {
-    return records.find((project) => isTopLevelProject(project) && project.hiddenAt === undefined);
-}
-
-/**
- * Picks the next Project/Session pair to select after the currently selected target is deleted. Both Project deletion
- * and Session deletion feed their already-scoped fallback candidate through this one rule instead of maintaining two
- * near-identical selection algorithms: a candidate Session (already ordered/scoped by the caller) wins outright;
- * otherwise fall back to `fallbackProjectId`.
- */
-export function selectFallbackAfterDeletion(
-    fallbackSession: SessionRecord | undefined,
-    fallbackProjectId: string | null,
-): FallbackSelection {
-    return {
-        projectId: fallbackSession?.projectId ?? fallbackProjectId,
-        sessionId: fallbackSession?.id ?? null,
     };
 }

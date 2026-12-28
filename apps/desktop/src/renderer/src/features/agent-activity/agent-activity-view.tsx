@@ -16,6 +16,13 @@ import {
     useTerminals,
 } from '../../stores/selectors';
 import { tryCommand } from '../../stores/toasts';
+import {
+    delegationFeedCreatorIdChunks,
+    humanControlledSessionIds,
+} from '../delegation/delegation-feed';
+import { useDelegationFeed } from '../delegation/hooks/use-delegation-feed';
+import { nestedSessions } from '../primary-sidebar/delegated/delegated-placement';
+import { useDelegatedPlacement } from '../primary-sidebar/delegated/hooks/use-delegated-placement';
 import { useSessionPullRequestPoll } from '../primary-sidebar/hooks/use-session-pull-request';
 import { useSessionRename } from '../primary-sidebar/hooks/use-session-rename';
 import { sessionWorktreeProject, topLevelProjects } from '../primary-sidebar/project-visibility';
@@ -85,17 +92,36 @@ export function AgentActivityView() {
     // Owns the cadence only; each row subscribes to its own slice of the snapshot this keeps fresh.
     useSessionPullRequestPoll();
 
+    const projects = useMemo(() => topLevelProjects(allProjects ?? NO_RECORDS), [allProjects]);
+    // Matches `useDelegatedSessionNesting`'s creator-id chunks so toggling from the Project tree reuses the cache.
+    const recordPlacement = useDelegatedPlacement({ projects, selectedSessionId, sessions });
+    const creatorIdChunks = useMemo(
+        () =>
+            delegationFeedCreatorIdChunks([
+                ...nestedSessions(recordPlacement),
+                ...recordPlacement.retired,
+            ]),
+        [recordPlacement],
+    );
+    const feed = useDelegationFeed(creatorIdChunks);
+    const humanControlledKey = humanControlledSessionIds(feed.entries).join('\n');
+    const humanControlled = useMemo(
+        () => (humanControlledKey === '' ? undefined : new Set(humanControlledKey.split('\n'))),
+        [humanControlledKey],
+    );
+
     const groups = useMemo(
         () =>
             agentActivityGroups({
+                humanControlledSessionIds: humanControlled,
                 // Auto-registered worktree Projects are hidden from the PrimarySidebar's top level, so naming one here
                 // would point at a row the user has no other way to reach.
-                projects: topLevelProjects(allProjects ?? NO_RECORDS),
+                projects,
                 selectedSessionId,
                 sessions,
                 terminals,
             }),
-        [allProjects, selectedSessionId, sessions, terminals],
+        [humanControlled, projects, selectedSessionId, sessions, terminals],
     );
     const rows = useMemo(
         () =>
