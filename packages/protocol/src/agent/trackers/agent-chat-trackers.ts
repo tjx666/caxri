@@ -237,20 +237,23 @@ function commandTrackerArtifact(item: CommandItem): AgentChatTrackerArtifact | u
 }
 
 /**
- * A positive integer field of `lh --json` output, or the `?r=<round>` of a printed round URL for `roundIndex`.
+ * A positive integer field of `lh --json` output, or the `?r=<round>` or `?turn=<round>` of a printed round URL for
+ * `roundIndex`.
  */
 function ingestNumber(output: string, key: 'cases' | 'roundIndex'): number | undefined {
     const match =
         new RegExp(String.raw`"${key}"\s*:\s*(\d+)`, 'u').exec(output) ??
-        (key === 'roundIndex' ? /\/acceptance\/[\w-]+\?r=(\d+)/u.exec(output) : null);
+        (key === 'roundIndex' ? /\/acceptance\/[\w-]+\?(?:r|turn)=(\d+)/u.exec(output) : null);
     const value = Number(match?.[1]);
     return Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }
 
 /**
  * `lh acceptance run ingest` that published a round of an acceptance report. The first round creates the report; a
- * round appended with `--acceptance <id>` updates it. The title comes from `--title` or the first round's
- * `--requirement` only when written literally, since a `"$VAR"` value never reaches the transcript expanded.
+ * round appended with `--acceptance <id>` updates it. When a round is parsed, `?turn=<round>` is appended so the viewer
+ * opens directly to that round (matching `acceptanceUrl` in `apps/server/src/domains/acceptance-link.ts`). The title
+ * comes from `--title` or the first round's `--requirement` only when written literally, since a `"$VAR"` value never
+ * reaches the transcript expanded.
  */
 function commandAcceptanceArtifact(item: CommandItem): AgentChatTrackerArtifact | undefined {
     if (item.status !== 'completed') return undefined;
@@ -266,11 +269,12 @@ function commandAcceptanceArtifact(item: CommandItem): AgentChatTrackerArtifact 
     const title = [flagValue(words, '--title'), flagValue(words, '--requirement')].find(
         (value) => value?.trim() && !value.includes('$'),
     );
+    const baseUrl = `${origin}/acceptance/${id}`;
     return {
         provider: 'lobehub',
         kind: 'acceptance',
         action: (round === undefined ? isAppended : round > 1) ? 'updated' : 'created',
-        url: `${origin}/acceptance/${id}`,
+        url: round === undefined ? baseUrl : `${baseUrl}?turn=${round}`,
         reference: id.slice(0, 8),
         ...(round !== undefined && { round }),
         ...(title && { title }),
@@ -377,13 +381,24 @@ function ghApiTrackerArtifact(item: CommandItem): AgentChatTrackerArtifact | und
 }
 
 /**
+ * The identity a turn's tracker cards deduplicate on: acceptance rounds of the same report share one base URL without
+ * the `?turn=<round>` query so consecutive ingests in a turn merge into one card targeting the latest round.
+ */
+function trackerDeduplicationKey(artifact: AgentChatTrackerArtifact): string {
+    if (artifact.kind !== 'acceptance') return artifact.url;
+    const queryIndex = artifact.url.indexOf('?');
+    return queryIndex === -1 ? artifact.url : artifact.url.slice(0, queryIndex);
+}
+
+/**
  * Every issue, pull request, and acceptance report the items created or edited, once each in the order first touched. A
- * later edit keeps `created` when the same turn also created it, and fills in a newer title, body, or round.
+ * later edit keeps `created` when the same turn also created it, and fills in a newer title, body, round, and
+ * corresponding `?turn=<round>` URL for acceptance reports.
  */
 export function collectAgentChatTrackers(
     items: readonly AgentChatItem[],
 ): AgentChatTrackerArtifact[] {
-    const byUrl = new Map<string, AgentChatTrackerArtifact>();
+    const byKey = new Map<string, AgentChatTrackerArtifact>();
     for (const item of items) {
         const artifact =
             item.type === 'command'
@@ -394,9 +409,10 @@ export function collectAgentChatTrackers(
                   ? toolCallTrackerArtifact(item)
                   : undefined;
         if (!artifact) continue;
-        const previous = byUrl.get(artifact.url);
-        byUrl.set(
-            artifact.url,
+        const key = trackerDeduplicationKey(artifact);
+        const previous = byKey.get(key);
+        byKey.set(
+            key,
             previous
                 ? {
                       ...previous,
@@ -406,5 +422,5 @@ export function collectAgentChatTrackers(
                 : artifact,
         );
     }
-    return Array.from(byUrl.values());
+    return Array.from(byKey.values());
 }

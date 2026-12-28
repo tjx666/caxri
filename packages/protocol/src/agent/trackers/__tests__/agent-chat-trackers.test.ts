@@ -395,7 +395,7 @@ describe('collectAgentChatTrackers', () => {
                 provider: 'lobehub',
                 kind: 'acceptance',
                 action: 'created',
-                url: `https://app.lobehub.com/acceptance/${id}`,
+                url: `https://app.lobehub.com/acceptance/${id}?turn=1`,
                 reference: id.slice(0, 8),
                 round: 1,
                 checks: 4,
@@ -417,6 +417,47 @@ describe('collectAgentChatTrackers', () => {
                 url: `https://app.lobehub.com/acceptance/${id}`,
                 reference: '76b1c38d',
                 title: 'Bulk select',
+            },
+        ]);
+        expect(
+            collectAgentChatTrackers([
+                command(
+                    'c3',
+                    `lh acceptance run ingest round-3 --acceptance ${id}`,
+                    `Ingested round\nhttps://app.lobehub.com/acceptance/${id}?r=3\n`,
+                ),
+                command(
+                    'c4',
+                    `lh acceptance run ingest round-4 --acceptance ${id}`,
+                    `Ingested round\nhttps://app.lobehub.com/acceptance/${id}?turn=4\n`,
+                ),
+            ]),
+        ).toEqual([
+            {
+                provider: 'lobehub',
+                kind: 'acceptance',
+                action: 'updated',
+                url: `https://app.lobehub.com/acceptance/${id}?turn=4`,
+                reference: '76b1c38d',
+                round: 4,
+            },
+        ]);
+        expect(
+            collectAgentChatTrackers([
+                command(
+                    'c5',
+                    `lh acceptance run ingest round-3 --acceptance ${id}`,
+                    `Ingested round\nhttps://app.lobehub.com/acceptance/${id}?r=3\n`,
+                ),
+            ]),
+        ).toEqual([
+            {
+                provider: 'lobehub',
+                kind: 'acceptance',
+                action: 'updated',
+                url: `https://app.lobehub.com/acceptance/${id}?turn=3`,
+                reference: '76b1c38d',
+                round: 3,
             },
         ]);
     });
@@ -444,10 +485,59 @@ describe('collectAgentChatTrackers', () => {
                 provider: 'lobehub',
                 kind: 'acceptance',
                 action: 'created',
-                url: `https://app.lobehub.com/acceptance/${id}`,
+                url: `https://app.lobehub.com/acceptance/${id}?turn=2`,
                 reference: id.slice(0, 8),
                 round: 2,
                 title: 'Show cards',
+                checks: 2,
+            },
+        ]);
+    });
+
+    it('merges consecutive acceptance updates and keeps distinct report ids separate', () => {
+        const firstId = '76b1c38d-b4bd-43b6-9a30-bc7b009c1bc1';
+        const secondId = '12345678-b4bd-43b6-9a30-bc7b009c1bc2';
+        const round = (id: string, index: number) =>
+            JSON.stringify({
+                acceptanceUrl: `https://app.lobehub.com/acceptance/${id}`,
+                cases: 2,
+                roundIndex: index,
+            });
+        const items = [
+            command(
+                'c1',
+                `lh acceptance run ingest r2 --acceptance ${firstId} --json`,
+                round(firstId, 2),
+            ),
+            command(
+                'c2',
+                `lh acceptance run ingest r1 --requirement "Second report" --json`,
+                round(secondId, 1),
+            ),
+            command(
+                'c3',
+                `lh acceptance run ingest r3 --acceptance ${firstId} --json`,
+                round(firstId, 3),
+            ),
+        ];
+        expect(collectAgentChatTrackers(items)).toEqual([
+            {
+                provider: 'lobehub',
+                kind: 'acceptance',
+                action: 'updated',
+                url: `https://app.lobehub.com/acceptance/${firstId}?turn=3`,
+                reference: firstId.slice(0, 8),
+                round: 3,
+                checks: 2,
+            },
+            {
+                provider: 'lobehub',
+                kind: 'acceptance',
+                action: 'created',
+                url: `https://app.lobehub.com/acceptance/${secondId}?turn=1`,
+                reference: secondId.slice(0, 8),
+                round: 1,
+                title: 'Second report',
                 checks: 2,
             },
         ]);
