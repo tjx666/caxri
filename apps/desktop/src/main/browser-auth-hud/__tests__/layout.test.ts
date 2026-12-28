@@ -28,14 +28,14 @@ function auth(overrides: Partial<SessionBrowserAuth> & { id: string }): SessionB
 }
 
 describe('computeBrowserAuthHudBounds', () => {
-    it('anchors at bottom-right of workArea and grows upward with a fixed bottom edge', () => {
+    it('anchors at bottom-left of workArea and grows upward with a fixed bottom edge', () => {
         const workArea = { x: 100, y: 30, width: 1440, height: 900 };
         const one = computeBrowserAuthHudBounds(workArea, 1);
         expect(one.width).toBe(
             BROWSER_AUTH_HUD_LAYOUT.cardWidth + BROWSER_AUTH_HUD_LAYOUT.shadowPaddingX * 2,
         );
-        expect(one.x + one.width - BROWSER_AUTH_HUD_LAYOUT.shadowPaddingX).toBe(
-            workArea.x + workArea.width - BROWSER_AUTH_HUD_LAYOUT.rightOffset,
+        expect(one.x + BROWSER_AUTH_HUD_LAYOUT.shadowPaddingX).toBe(
+            workArea.x + BROWSER_AUTH_HUD_LAYOUT.leftOffset,
         );
         expect(one.y + one.height - BROWSER_AUTH_HUD_LAYOUT.shadowPaddingBottom).toBe(
             workArea.y + workArea.height - BROWSER_AUTH_HUD_LAYOUT.bottomOffset,
@@ -47,6 +47,15 @@ describe('computeBrowserAuthHudBounds', () => {
         );
         expect(two.y + two.height).toBe(one.y + one.height);
         expect(two.x).toBe(one.x);
+
+        const leftDisplay = { x: -1440, y: 0, width: 1440, height: 900 };
+        const left = computeBrowserAuthHudBounds(leftDisplay, 1);
+        expect(left.x + BROWSER_AUTH_HUD_LAYOUT.shadowPaddingX).toBe(
+            leftDisplay.x + BROWSER_AUTH_HUD_LAYOUT.leftOffset,
+        );
+        expect(left.y + left.height - BROWSER_AUTH_HUD_LAYOUT.shadowPaddingBottom).toBe(
+            leftDisplay.y + leftDisplay.height - BROWSER_AUTH_HUD_LAYOUT.bottomOffset,
+        );
     });
 
     it('caps stack count at maxVisibleCards and clamps width and height to tiny displays', () => {
