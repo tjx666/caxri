@@ -5,11 +5,13 @@ import process from 'node:process';
 import { createInterface } from 'node:readline';
 
 import type { SessionKeychainPrompt } from '@caxri/protocol';
+import { DEFAULT_SESSION_TITLE } from '@caxri/protocol';
 import type { ProcessTable, StructuredLogger } from '@caxri/system';
 import { logEventCatalog, safeProcessEnvironment, sampleProcessTable } from '@caxri/system';
 
+import { redactDisplayCommand } from './browser-auth/classify';
 import type { KeychainLogEvent, KeychainPromptOutcome } from './keychain-prompt-log';
-import { displayCommand, findOwningRoot, parseKeychainLogLine } from './keychain-prompt-log';
+import { findOwningRoot, parseKeychainLogLine } from './keychain-prompt-log';
 
 /**
  * Only securityd's Keychain ACL category: a handful of lines per dialog, so the stream idles at no measurable CPU.
@@ -42,8 +44,16 @@ interface KeychainPromptOwner {
     sessionId: string;
 }
 
+interface KeychainPromptSessionMetadata {
+    projectTitle: string;
+    provider?: string;
+    sessionTitle: string;
+}
+
 interface PendingPrompt {
     command: string;
+    executable?: string;
+    metadata?: KeychainPromptSessionMetadata;
     owner?: KeychainPromptOwner;
     since: number;
 }
@@ -61,6 +71,7 @@ interface KeychainPromptWatcherOptions {
      * Called with the open dialogs by Session after every change.
      */
     onChange: (prompts: ReadonlyMap<string, SessionKeychainPrompt>) => void;
+    resolveSession?: (sessionId: string) => KeychainPromptSessionMetadata | undefined;
     sampleProcessTable?: () => Promise<ProcessTable>;
     spawnStream?: () => ChildProcess;
 }
@@ -73,6 +84,23 @@ function isProcessAlive(pid: number): boolean {
         // EPERM means the process exists but belongs to someone else.
         return (error as NodeJS.ErrnoException).code === 'EPERM';
     }
+}
+
+function resolveProvider(
+    owner: KeychainPromptOwner | undefined,
+    metadata: KeychainPromptSessionMetadata | undefined,
+): string | undefined {
+    const ownerProvider = owner?.provider?.trim();
+    if (ownerProvider !== undefined && ownerProvider.length > 0) return ownerProvider;
+    const metadataProvider = metadata?.provider?.trim();
+    return metadataProvider !== undefined && metadataProvider.length > 0
+        ? metadataProvider
+        : undefined;
+}
+
+function resolveSessionTitle(metadata: KeychainPromptSessionMetadata | undefined): string {
+    const title = metadata?.sessionTitle.trim();
+    return title !== undefined && title.length > 0 ? title : DEFAULT_SESSION_TITLE;
 }
 
 /**
@@ -119,9 +147,14 @@ export class KeychainPromptWatcher {
             const current = bySession.get(prompt.owner.sessionId);
             // One marker per row: the most recent dialog is the one on screen.
             if (current && current.since > prompt.since) continue;
+            const provider = resolveProvider(prompt.owner, prompt.metadata);
             bySession.set(prompt.owner.sessionId, {
                 command: prompt.command,
+                ...(prompt.executable && { executable: prompt.executable }),
                 pid,
+                projectTitle: prompt.metadata?.projectTitle.trim() ?? '',
+                ...(provider && { provider }),
+                sessionTitle: resolveSessionTitle(prompt.metadata),
                 since: prompt.since,
             });
         }
@@ -204,7 +237,11 @@ export class KeychainPromptWatcher {
         if (this.pending.has(event.pid)) return;
         const since = this.now();
         // Reserve the slot before the async read so a quick answer arriving meanwhile still finds it.
-        this.pending.set(event.pid, { command: '', since });
+        this.pending.set(event.pid, {
+            command: '',
+            ...(event.executable && { executable: event.executable }),
+            since,
+        });
         let table: ProcessTable | undefined;
         try {
             table = await (
@@ -216,14 +253,26 @@ export class KeychainPromptWatcher {
         }
         const prompt = this.pending.get(event.pid);
         if (!prompt || prompt.since !== since) return;
-        const owner = table ? findOwningRoot(event.pid, table, this.options.owners()) : undefined;
-        prompt.owner = owner;
-        prompt.command = displayCommand(
-            table?.get(event.pid)?.command ?? '',
-            this.options.homeDirectory ?? homedir(),
-        );
+        const rawOwner = table
+            ? findOwningRoot(event.pid, table, this.options.owners())
+            : undefined;
+        const metadata = rawOwner
+            ? this.options.resolveSession
+                ? this.options.resolveSession(rawOwner.sessionId)
+                : { projectTitle: '', sessionTitle: DEFAULT_SESSION_TITLE }
+            : undefined;
+        const owner = rawOwner && metadata ? rawOwner : undefined;
+        if (owner && metadata) {
+            prompt.owner = owner;
+            prompt.metadata = metadata;
+            prompt.command = redactDisplayCommand(
+                table?.get(event.pid)?.command ?? '',
+                this.options.homeDirectory ?? homedir(),
+            );
+        }
+        const provider = owner ? resolveProvider(owner, prompt.metadata) : undefined;
         this.options.logger.write('info', logEventCatalog.terminal.keychainPromptShown, {
-            fields: { attributed: owner !== undefined, provider: owner?.provider ?? null },
+            fields: { attributed: owner !== undefined, provider: provider ?? null },
         });
         this.ensureLivenessTimer();
         if (owner) this.publish();

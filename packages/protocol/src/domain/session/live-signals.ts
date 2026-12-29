@@ -34,14 +34,24 @@ export type SessionHeat = z.infer<typeof sessionHeatSchema>;
 /**
  * A macOS Keychain access dialog that a process of this Session raised and the user has not answered yet. Attribution
  * walks the requesting PID's parent chain up to a Terminal or Chat root Caxri started, so a prompt from an Agent's
- * subprocess (a CLI the Agent ran) lands on the Session that ran it.
+ * subprocess (a CLI the Agent ran) lands on the Session that ran it. None of the user-specific display fields
+ * (`command`, `executable`, `sessionTitle`, `projectTitle`) are ever written to logs; they appear in the floating
+ * attribution HUD and sidebar tooltip only.
  */
 const sessionKeychainPromptSchema = z.strictObject({
     /**
-     * The requesting process's command line, shortened for display. Shown in the row's tooltip only; never logged.
+     * The requesting process's command line, redacted and shortened for display. Shown in the HUD and row tooltip only;
+     * never logged.
      */
     command: z.string().max(512),
+    /**
+     * Requester executable basename parsed from securityd's prompt log (for example `bun` or `node`). Never logged.
+     */
+    executable: z.string().max(128).optional(),
     pid: z.number().int().positive(),
+    projectTitle: z.string().max(200),
+    provider: z.string().max(64).optional(),
+    sessionTitle: z.string().max(200),
     /**
      * When securityd displayed the dialog (epoch ms).
      */

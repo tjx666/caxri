@@ -81,17 +81,23 @@ row's hover card restates them as sentences.
   the resource monitor's existing 10-second sample, which keeps sampling while a Session is warming
   or hot.
 - **Keychain** (key in the row's foreground color): a process the Session started is waiting on a
-  macOS Keychain access dialog. The hover card shows the requester's command line with the home
-  directory folded to `~`, so the user knows who is asking before answering.
+  macOS Keychain access dialog. The hover card shows the requester's redacted command line with the
+  home directory folded to `~`, so the user knows who is asking before answering. While Caxri is
+  unfocused on macOS, the same open prompt also appears in the bottom-left non-activating,
+  click-through attribution HUD (alongside external browser login and approval cards), showing the
+  owning Session, Agent, Project, requester executable, and redacted command line.
 
 `KeychainPromptWatcher` (`apps/server/src/domains/terminal/keychain-prompt-watcher.ts`) runs
 `/usr/bin/log stream` filtered to securityd's `kcacl` category, which needs no privileges and idles
 at no measurable CPU. Securityd logs `displaying keychain prompt for <path>(<pid>)` when the dialog
 opens and `user approved ...` or `user did not approve ...` when it closes. The requester stays
 blocked while the dialog is up, so the watcher walks its parent chain to the PTY root or Chat
-process group leader that owns it. A dialog closes as `exited` when its requester dies without an
-answer in the log, and as `expired` after 10 minutes. The watcher restarts a stopped stream with
-backoff, and does not run outside macOS or under `CAXRI_E2E=1`.
+process group leader that owns it, and publishes Session, Agent, Project, executable basename, and
+redacted command display metadata without logging any of them. A dialog closes as `exited` when its
+requester dies without an answer in the log, and as `expired` after 10 minutes. The watcher
+restarts a stopped stream with backoff, and does not run outside macOS or under `CAXRI_E2E=1`.
+Root-only `authd`/`sudo` privilege prompts are not covered because unified logs omit them for
+unprivileged readers.
 
 `SessionSignalsService` publishes both as one snapshot: the `terminal.sessionSignals` read and the
 transient `terminal.sessionSignalsChanged` event, sent only when the snapshot changes. Log events:

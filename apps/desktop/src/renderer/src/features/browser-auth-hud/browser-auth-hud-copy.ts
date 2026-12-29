@@ -15,6 +15,7 @@ export interface BrowserAuthCardCopy {
     targetHost: string;
     codeLabel?: string;
     codeValue?: string;
+    processName?: string;
     footer: string;
 }
 
@@ -23,12 +24,14 @@ const BADGE_BY_KIND: Record<
     {
         labelKey:
             | 'browserAuthHud.badge.approval'
+            | 'browserAuthHud.badge.keychain'
             | 'browserAuthHud.badge.login'
             | 'browserAuthHud.badge.open';
         tone: BrowserAuthBadgeTone;
     }
 > = {
     approval: { labelKey: 'browserAuthHud.badge.approval', tone: 'write' },
+    keychain: { labelKey: 'browserAuthHud.badge.keychain', tone: 'write' },
     login: { labelKey: 'browserAuthHud.badge.login', tone: 'auth' },
     open: { labelKey: 'browserAuthHud.badge.open', tone: 'read' },
 };
@@ -41,9 +44,8 @@ function agentDisplayName(provider: string | undefined, t: Translate): string {
 }
 
 /**
- * Formats one floating browser sign-in card into its four-element layout: agent + project metadata, action badge, host
- *
- * - Optional verification code, and shortened command footer.
+ * Formats one floating attribution card into its four-element layout: agent + project metadata, action badge, target
+ * (host with optional verification code, or macOS Keychain with optional executable), and shortened command footer.
  */
 export function formatBrowserAuthCardCopy(
     card: BrowserAuthHudCard,
@@ -57,16 +59,35 @@ export function formatBrowserAuthCardCopy(
         card.sessionTitle && card.sessionTitle !== DEFAULT_SESSION_TITLE
             ? card.sessionTitle
             : undefined;
+    if (card.kind === 'keychain') {
+        const keychainTarget = t('browserAuthHud.keychainTarget');
+        const trimmedExecutable = card.executable?.trim();
+        const processName =
+            trimmedExecutable !== undefined && trimmedExecutable.length > 0
+                ? trimmedExecutable
+                : undefined;
+        const footer = card.command.length > 0 ? card.command : (processName ?? keychainTarget);
+        return {
+            badgeLabel: t(badge.labelKey),
+            badgeTone: badge.tone,
+            meta,
+            ...(sessionTitle && { sessionTitle }),
+            targetHost: keychainTarget,
+            ...(processName && { processName }),
+            footer,
+        };
+    }
+    const host = card.host ?? '';
     return {
         badgeLabel: t(badge.labelKey),
         badgeTone: badge.tone,
         meta,
         ...(sessionTitle && { sessionTitle }),
-        targetHost: card.host,
+        targetHost: host,
         ...(card.userCode && {
             codeLabel: t('browserAuthHud.codeLabel'),
             codeValue: card.userCode,
         }),
-        footer: card.command || card.cwd || card.host,
+        footer: card.command || card.cwd || host,
     };
 }

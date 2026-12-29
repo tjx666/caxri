@@ -2,19 +2,21 @@ import { ProcessTable } from '@caxri/system';
 import { describe, expect, it } from 'vitest';
 
 import {
-    displayCommand,
     findOwningRoot,
     parseKeychainLogLine,
     parseKeychainLogMessage,
 } from '../keychain-prompt-log';
 
 describe('parseKeychainLogMessage', () => {
-    it('reads the PID of a displayed prompt, even when the path holds parentheses', () => {
+    it('reads the PID and executable basename of a displayed prompt, even when the path holds parentheses', () => {
         expect(
             parseKeychainLogMessage(
                 'displaying keychain prompt for /opt/tools (beta)/bin/node(58105); ACL: <AclValidationContext(action:65538)>',
             ),
-        ).toEqual({ kind: 'shown', pid: 58105 });
+        ).toEqual({ executable: 'node', kind: 'shown', pid: 58105 });
+        expect(
+            parseKeychainLogMessage('displaying keychain prompt for /usr/local/bin/bun(4242)'),
+        ).toEqual({ executable: 'bun', kind: 'shown', pid: 4242 });
     });
 
     it('maps each answer to its outcome', () => {
@@ -81,16 +83,5 @@ describe('findOwningRoot', () => {
             { pid: 11, parentPid: 10, cpuPercent: 0, rssKb: 0 },
         ]);
         expect(findOwningRoot(10, cyclic, new Map([[100, 'x']]))).toBeUndefined();
-    });
-});
-
-describe('displayCommand', () => {
-    it('folds the home directory, collapses whitespace, and shortens a long line', () => {
-        expect(displayCommand('node   /home/dev/app/cli.js  list', '/home/dev')).toBe(
-            'node ~/app/cli.js list',
-        );
-        const long = displayCommand(`node ${'x'.repeat(400)}`, '/home/dev');
-        expect(long).toHaveLength(240);
-        expect(long.endsWith('…')).toBe(true);
     });
 });

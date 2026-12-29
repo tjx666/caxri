@@ -411,4 +411,57 @@ describe('createBrowserAuthHudController', () => {
         harness.emitScreen('display-metrics-changed');
         expect(win.setBounds).not.toHaveBeenCalled();
     });
+
+    it('shows active keychain prompts stacked with browser auth and destroys after idle once resolved', () => {
+        const controller = createBrowserAuthHudController({
+            currentDirectory: '/caxri/out/main',
+            enabled: true,
+            isPackaged: false,
+            isSessionShown: () => false,
+            loadLanguage: () => Promise.resolve(null),
+            loadTheme: () => Promise.resolve({} as never),
+            logger: () => {},
+            rendererUrl: 'http://localhost:5173',
+        });
+
+        controller.observe({
+            event: 'terminal.sessionSignalsChanged',
+            payload: {
+                sessions: {
+                    s1: {
+                        keychainPrompt: {
+                            command: 'bun run cli login',
+                            executable: 'bun',
+                            pid: 456,
+                            projectTitle: 'demo',
+                            provider: 'claude',
+                            sessionTitle: 'Deploy',
+                            since: 8_000,
+                        },
+                        browserAuth: auth('c1', 9_000),
+                    },
+                },
+            },
+        });
+        const win = harness.windows[0];
+        expect(win).toBeDefined();
+        win.emit('ready-to-show');
+        expect(win.showInactive).toHaveBeenCalledTimes(1);
+        const stateCall = win.webContents.send.mock.calls.find(
+            ([channel]) => channel === BROWSER_AUTH_HUD_CHANNELS.stateChanged,
+        );
+        expect(
+            (stateCall?.[1] as { cards: Array<{ kind: string }> }).cards.map((item) => item.kind),
+        ).toEqual(['keychain', 'login']);
+
+        controller.observe({
+            event: 'terminal.sessionSignalsChanged',
+            payload: { sessions: {} },
+        });
+        expect(win.hide).toHaveBeenCalledTimes(1);
+        vi.advanceTimersByTime(5_000);
+        expect(win.destroy).toHaveBeenCalledTimes(1);
+
+        controller.dispose();
+    });
 });

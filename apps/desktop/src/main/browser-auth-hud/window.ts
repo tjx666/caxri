@@ -52,9 +52,10 @@ function areHudStatesEqual(left: BrowserAuthHudState, right: BrowserAuthHudState
 
 /**
  * Owns the non-activating, click-through bottom-left floating HUD shown on macOS when a background Session opens an
- * external browser page (OAuth device login, approval link, or web page). Matches the visual ergonomics of the
- * standalone helper card while avoiding browser top-center prompts, auto-hiding when Caxri gains focus, fading on
- * cursor proximity, and keeping zero idle memory by destroying the BrowserWindow shortly after it hides.
+ * external browser page (OAuth device login, approval link, or web page) or raises a macOS Keychain access dialog.
+ * Matches the visual ergonomics of the standalone helper card while avoiding browser top-center prompts, auto-hiding
+ * when Caxri gains focus, fading on cursor proximity, and keeping zero idle memory by destroying the BrowserWindow
+ * shortly after it hides.
  */
 export function createBrowserAuthHudController(
     options: BrowserAuthHudControllerOptions,
