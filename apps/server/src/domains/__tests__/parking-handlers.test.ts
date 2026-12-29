@@ -16,7 +16,7 @@ describe('terminal.terminateAll', () => {
             terminalSuspension: { terminateAll: () => terminated.promise },
         } as unknown as SessionParkingOptions);
 
-        const terminating = (handlers['terminal.terminateAll'] as () => Promise<null>)();
+        const terminating = handlers['terminal.terminateAll']({});
         // A restart or a switch to Chat that was in flight lands while `terminateAll` waits for it.
         terminals.push({ sessionId: 'session-2' });
         await Promise.resolve();
@@ -29,6 +29,29 @@ describe('terminal.terminateAll', () => {
             'session-2',
         ]);
     });
+
+    it.each([
+        { reason: 'update' as const, closeReason: 'serverStop' as const },
+        { reason: 'serverStop' as const, closeReason: 'serverStop' as const },
+        { reason: 'windowClose' as const, closeReason: 'closed' as const },
+        { reason: undefined, closeReason: 'closed' as const },
+    ])(
+        'closes Chats with $closeReason when terminateAll reason=$reason',
+        async ({ reason, closeReason }) => {
+            const closeSession = vi.fn(() => Promise.resolve());
+            const handlers = createTerminateAllHandler({
+                agentChat: { closeSession },
+                botRestores: { cancelAll: vi.fn() },
+                database: { listTerminals: () => [{ sessionId: 'session-1' }] },
+                terminalRestores: { cancelAll: vi.fn() },
+                terminalSuspension: { terminateAll: () => Promise.resolve([]) },
+            } as unknown as SessionParkingOptions);
+
+            await handlers['terminal.terminateAll'](reason ? { reason } : {});
+
+            expect(closeSession).toHaveBeenCalledWith('session-1', closeReason);
+        },
+    );
 });
 
 describe('session.archive racing session.unarchive', () => {

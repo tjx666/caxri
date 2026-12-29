@@ -297,8 +297,14 @@ export class ChatStates {
      * closed Chat also drops its task revision floors; a restarted one keeps them. The projection's own revision floor
      * is dropped only once the Terminal row is gone (Terminal close, Session or Project delete): an archived Session or
      * a surface switch keeps the row and may open this Chat again, and its Clients still hold the old revision.
+     * Stopping Chats for a Server Core restart (`update` or `serverStop`) passes `preserveUsageLimitWaits` so durable
+     * waits in `app_state` survive until the next startup.
      */
-    forget(terminalId: string, isClosed = false, options?: { dropRevisionFloor?: boolean }): void {
+    forget(
+        terminalId: string,
+        isClosed = false,
+        options?: { dropRevisionFloor?: boolean; preserveUsageLimitWaits?: boolean },
+    ): void {
         this.snapshotCache.cancel(terminalId);
         const state = this.states.get(terminalId);
         if (state) {
@@ -310,7 +316,8 @@ export class ChatStates {
         }
         if (isClosed) {
             this.options.networkRetries?.cancel(terminalId, 'closed');
-            this.options.usageLimitWaits?.cancel(terminalId, 'closed');
+            if (!options?.preserveUsageLimitWaits)
+                this.options.usageLimitWaits?.cancel(terminalId, 'closed');
             forgetTaskRevisions(this.taskRevisionFloors, terminalId);
             // A closed Chat never pages its history again; its parsed transcript would otherwise sit out the TTL.
             forgetParsedTranscript(terminalId);

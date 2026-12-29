@@ -124,6 +124,13 @@ export interface ChatCloseHost {
 }
 
 /**
+ * Why a Session's live/open Chats are closing: an archive/window close (`closed`), a hand-over to another client
+ * (`detached`), or a Server Core stop/update restart (`serverStop`, which keeps persisted usage-limit waits in
+ * `app_state` so the next startup can still resume them).
+ */
+export type ChatCloseSessionReason = 'closed' | 'detached' | 'serverStop';
+
+/**
  * Stops a Chat whose Terminal is being closed, deleted, archived, detached, or switched to a PTY, and forgets its
  * projection. The state retires synchronously, before the stop awaits anything, so input queued behind it rejects.
  */
@@ -131,7 +138,7 @@ export async function closeChatTerminal(
     host: ChatCloseHost,
     terminalId: string,
     reason: 'closed' | 'detached' = 'closed',
-    options?: { dropRevisionFloor?: boolean },
+    options?: { dropRevisionFloor?: boolean; preserveUsageLimitWaits?: boolean },
 ): Promise<void> {
     const state = host.states.get(terminalId);
     if (state) state.retiring = reason;
@@ -141,19 +148,27 @@ export async function closeChatTerminal(
 }
 
 /**
- * Stops a Session's live/open Chats for an archive (`closed`) or a hand-over to another client (`detached`).
+ * Stops a Session's live/open Chats for an archive (`closed`), a hand-over to another client (`detached`), or a Server
+ * Core restart (`serverStop`).
  */
 export async function closeChatSession(
     host: ChatCloseHost,
     sessionId: string,
-    reason: 'closed' | 'detached' = 'closed',
+    reason: ChatCloseSessionReason = 'closed',
 ): Promise<void> {
     const ids = host.database
         .listTerminals(sessionId)
         .filter((terminal) => host.states.has(terminal.id))
         .map((terminal) => terminal.id);
-    if (reason === 'closed') {
-        await Promise.all(ids.map((id) => closeChatTerminal(host, id)));
+    if (reason === 'closed' || reason === 'serverStop') {
+        const shouldPreserveUsageLimitWaits = reason === 'serverStop';
+        await Promise.all(
+            ids.map((id) =>
+                closeChatTerminal(host, id, 'closed', {
+                    preserveUsageLimitWaits: shouldPreserveUsageLimitWaits,
+                }),
+            ),
+        );
         return;
     }
     // Each Chat is marked as soon as it stops: a read between its stop and a sibling's would otherwise relaunch it.

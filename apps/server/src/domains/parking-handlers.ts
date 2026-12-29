@@ -288,13 +288,19 @@ export function createTerminateAllHandler(
 ): Pick<DomainHandlers, 'terminal.terminateAll'> {
     const { agentChat, botRestores, database, terminalRestores, terminalSuspension } = options;
     return {
-        'terminal.terminateAll': async () => {
+        'terminal.terminateAll': async (parameters) => {
             terminalRestores.cancelAll();
             botRestores.cancelAll();
             await terminalSuspension.terminateAll();
             const sessionIds = new Set(database.listTerminals().map(({ sessionId }) => sessionId));
+            // Stopping Server Core for an update or explicit quit exits the host immediately afterward, so durable
+            // usage-limit waits must stay in `app_state` for the next startup to resume.
+            const closeReason =
+                parameters.reason === 'serverStop' || parameters.reason === 'update'
+                    ? 'serverStop'
+                    : 'closed';
             await Promise.all(
-                [...sessionIds].map((sessionId) => agentChat.closeSession(sessionId)),
+                [...sessionIds].map((sessionId) => agentChat.closeSession(sessionId, closeReason)),
             );
             return null;
         },
