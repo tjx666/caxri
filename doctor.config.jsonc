@@ -4,7 +4,7 @@
         // absent from CI checkouts). Findings there are not ours to fix. Negative lint
         // fixtures violate rules on purpose so the toolchain contract tests can prove the
         // rules fire; they must never fail a real gate.
-        "files": ["competitors/**", "scripts/fixtures/**"],
+        "files": [".claude/worktrees/**", "competitors/**", "scripts/fixtures/**"],
         "overrides": [
             {
                 // False positive: every one of these files is only reachable through

@@ -1,5 +1,8 @@
+import path from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
+import { selectedTestCandidates } from '../check';
 import { contractTestCandidates } from '../contract-test-candidates';
 
 const ATOMIC_WRITE_CONTRACT = 'scripts/__tests__/atomic-write-contract.test.ts';
@@ -214,5 +217,53 @@ describe('Mobile runtime browser contract selection', () => {
         expect(
             contractTestCandidates(['apps/mobile/src/features/settings/settings-screen.tsx'], []),
         ).not.toContain(BROWSER_TEST);
+    });
+});
+
+describe('bundled extension localization contract selection', () => {
+    const EXTENSION_L10N = 'scripts/__tests__/extension-l10n-bundles.test.ts';
+
+    it('selects the extension l10n contract for changed or removed Git and Status extension sources and manifests', () => {
+        expect(contractTestCandidates(['extensions/git/src/commands.ts'], [])).toContain(
+            EXTENSION_L10N,
+        );
+        expect(
+            contractTestCandidates(['extensions/status/l10n/bundle.l10n.zh-cn.json'], []),
+        ).toContain(EXTENSION_L10N);
+        expect(contractTestCandidates(['extensions/git/package.nls.zh-cn.json'], [])).toContain(
+            EXTENSION_L10N,
+        );
+        expect(
+            contractTestCandidates([], ['extensions/status/src/status-server-text.ts']),
+        ).toContain(EXTENSION_L10N);
+    });
+
+    it('skips extension unit tests and unrelated paths', () => {
+        expect(
+            contractTestCandidates(
+                [
+                    'extensions/status/src/__tests__/status-tree.test.ts',
+                    'extensions/status/src/status-tree.test.ts',
+                    'apps/server/src/domains/git/index.ts',
+                ],
+                [],
+            ),
+        ).not.toContain(EXTENSION_L10N);
+    });
+});
+
+describe('deleted harness and skill Markdown test selection', () => {
+    it('routes removed harness hooks and nested skill Markdown references to their owning contract suites', async () => {
+        const repoRoot = path.resolve(import.meta.dirname, '../../../../..');
+        const selected = await selectedTestCandidates(
+            repoRoot,
+            [],
+            ['.agents/hooks.json', '.agents/skills/switch-worktree/references/removed.md'],
+        );
+        expect(selected).toContain('.agents/skills/acceptance/scripts/project-hook.test.ts');
+        expect(selected).toContain('scripts/__tests__/skill-invocation.test.ts');
+        expect(selected).toContain(
+            '.agents/skills/switch-worktree/scripts/switch-worktree.test.ts',
+        );
     });
 });

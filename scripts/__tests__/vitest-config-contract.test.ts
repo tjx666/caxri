@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -28,6 +28,8 @@ import {
     utilitiesTestFiles,
     workspaceAliases,
 } from '../../vitest.config';
+import { appBoundaries } from '../architecture-boundaries';
+import { NON_MACOS_NATIVE_SOURCE_PREFIXES } from '../ci-path-policy';
 
 const execFileAsync = promisify(execFile);
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -192,6 +194,80 @@ describe('Vitest project partition', () => {
         ).toEqual(expect.arrayContaining(['apps/server/src/domains/files/__tests__/*.test.ts']));
         expect(resolveVitestPartition({ CAXRI_VITEST_MAX_WORKERS: '1' }).maxWorkers).toBe(1);
         expect(resolveVitestPartition({ CAXRI_VITEST_MAX_WORKERS: '4' }).maxWorkers).toBe(4);
+    });
+
+    it('keeps NON_MACOS_NATIVE_SOURCE_PREFIXES architecturally disjoint from macosNativeTestFiles', async () => {
+        const serverBoundary = appBoundaries.find((boundary) => boundary.id === 'server');
+        expect(serverBoundary?.allowedPackages).not.toContain('markdown');
+        expect(serverBoundary?.testAllowedPackages ?? []).not.toContain('markdown');
+
+        const resolveRelativeModule = (importer: string, specifier: string): string | undefined => {
+            if (!specifier.startsWith('.')) return undefined;
+            const cleanSpecifier = specifier.split('?', 1)[0];
+            const base = posix.normalize(posix.join(dirname(importer), cleanSpecifier));
+            for (const candidate of [
+                base,
+                `${base}.ts`,
+                `${base}.tsx`,
+                `${base}/index.ts`,
+                `${base}/index.tsx`,
+            ]) {
+                if (existsSync(join(repoRoot, candidate)) && /\.(?:ts|tsx)$/u.test(candidate)) {
+                    return candidate;
+                }
+            }
+            return undefined;
+        };
+
+        const seen = new Set<string>();
+        const modules: Array<{ file: string; specifiers: string[] }> = [];
+        const visitLayer = async (layer: readonly string[]): Promise<void> => {
+            const unseen = layer.filter((file) => !seen.has(file));
+            if (unseen.length === 0) return;
+            for (const file of unseen) seen.add(file);
+            const loaded = await Promise.all(
+                unseen.map(async (file) => {
+                    const source = await readFile(join(repoRoot, file), 'utf8');
+                    const specifiers = source
+                        .matchAll(/(?:from|import)\s*\(?['"]([^'"]+)['"]/gu)
+                        .map((match) => match[1])
+                        .toArray();
+                    return { file, specifiers };
+                }),
+            );
+            modules.push(...loaded);
+            const nextLayer = loaded.flatMap(({ file, specifiers }) =>
+                specifiers
+                    .map((specifier) => resolveRelativeModule(file, specifier))
+                    .filter((resolved): resolved is string => resolved !== undefined),
+            );
+            await visitLayer(nextLayer);
+        };
+        await visitLayer(macosNativeTestFiles);
+
+        const forbiddenSpecifierPrefixes = [
+            ...NON_MACOS_NATIVE_SOURCE_PREFIXES,
+            '@caxri/markdown',
+            '@caxri/mobile',
+            '@caxri/cli',
+            '@caxri/relay',
+            '@desktop-shared/',
+            '@/',
+        ];
+        for (const { file, specifiers } of modules) {
+            expect(
+                NON_MACOS_NATIVE_SOURCE_PREFIXES.some((prefix) => file.startsWith(prefix)),
+                file,
+            ).toBe(false);
+            for (const specifier of specifiers) {
+                for (const prefix of forbiddenSpecifierPrefixes) {
+                    expect(
+                        specifier.startsWith(prefix) || specifier.includes(`/${prefix}`),
+                        `${file} must not import ${specifier} (matches ${prefix})`,
+                    ).toBe(false);
+                }
+            }
+        }
     });
 
     it('fails closed for unsupported partition and worker values', () => {

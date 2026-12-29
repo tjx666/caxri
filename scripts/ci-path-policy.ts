@@ -65,6 +65,74 @@ export function isPerformanceRelevantPath(path: string): boolean {
 export const ordinaryE2ESpecPattern = /^e2e\/[a-z0-9][a-z0-9-]*\.e2e\.ts$/u;
 
 /**
+ * Source roots that are architecturally disjoint from every suite in `macosNativeTestFiles` (`vitest.config.ts`).
+ * `caxri/architecture-boundaries` forbids cross-application imports and forbids Server from importing
+ * `@caxri/markdown`, and `scripts/__tests__/vitest-config-contract.test.ts` verifies that no `macos-native` suite lives
+ * in or references these trees.
+ */
+export const NON_MACOS_NATIVE_SOURCE_PREFIXES = [
+    'apps/desktop/src/renderer/',
+    'apps/desktop/src/preload/',
+    'apps/mobile/',
+    'apps/cli/',
+    'apps/relay/',
+    'extensions/',
+    'packages/markdown/',
+] as const;
+
+const NON_CHAT_SWITCH_PERFORMANCE_PREFIXES = [
+    'apps/mobile/',
+    'packages/mobile-transport/',
+    'apps/cli/',
+    'packages/agent-skills/',
+    'apps/relay/',
+    'extensions/',
+    'packages/extension-api/',
+    'skills/',
+    '.agents/',
+    '.claude/',
+    '.codex/',
+    '.githooks/',
+    'docs/',
+] as const;
+
+const NON_CHAT_SWITCH_PERFORMANCE_EXACT_PATHS = new Set([
+    '.gitignore',
+    '.gitleaks.toml',
+    '.markdownlint-cli2.jsonc',
+    '.oxlintrc.json',
+    'AGENTS.md',
+    'CLAUDE.md',
+    'DESIGN.md',
+    'GLOSSARY.md',
+    'README.md',
+    'RELEASING.md',
+    'THIRD_PARTY_NOTICES.md',
+    'components.json',
+    'doctor.config.jsonc',
+    'eslint.config.ts',
+    'knip.json',
+]);
+
+/**
+ * Fails closed: returns `false` only when `path` is provably outside the Desktop/Server Agent Chat switch runtime
+ * (another app, a bundled extension, contributor harness/docs/lint configuration, or a non-performance test). Shared
+ * packages, Desktop Main/Preload/Renderer/Shared sources, Server sources, lockfiles, bundlers, and unknown paths stay
+ * `true` so uncertain changes still collect a benchmark receipt.
+ */
+export function isChatSwitchPerformancePath(path: string): boolean {
+    if (path.endsWith('.md') || NON_CHAT_SWITCH_PERFORMANCE_EXACT_PATHS.has(path)) return false;
+    if (NON_CHAT_SWITCH_PERFORMANCE_PREFIXES.some((prefix) => path.startsWith(prefix))) {
+        return false;
+    }
+    if (ordinaryE2ESpecPattern.test(path) && !isProtectedRetryPath(path)) return false;
+    if (path.includes('/__tests__/') || /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(path)) {
+        return false;
+    }
+    return true;
+}
+
+/**
  * Workspace manifests, compiler/test configuration, and dependency patches change how every module resolves or runs,
  * which `vitest related` cannot see through the import graph. Together with the retry-protected infrastructure paths
  * they keep a ready pull request on the full suite.

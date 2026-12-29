@@ -252,15 +252,27 @@ describe('direct import test selection', () => {
         );
     });
 
-    it('runs a skill\u{2019}s own contract tests when its SKILL.md changes', async () => {
-        const selected = await selectedTestCandidates(process.cwd(), [
-            '.agents/skills/e2e-testing/SKILL.md',
-        ]);
-        expect(selected).toContain('.agents/skills/e2e-testing/scripts/skill-routing.test.ts');
-        expect(selected).toContain('scripts/__tests__/skill-invocation.test.ts');
-        expect(selected.some((test) => test.startsWith('.agents/skills/quality-check/'))).toBe(
-            false,
+    it('runs a skill\u{2019}s own contract tests when its SKILL.md or nested Markdown changes', async () => {
+        const selections = await Promise.all(
+            [
+                '.agents/skills/e2e-testing/SKILL.md',
+                '.agents/skills/e2e-testing/references/failure-triage.md',
+            ].map((skillMarkdown) => selectedTestCandidates(process.cwd(), [skillMarkdown])),
         );
+        for (const selected of selections) {
+            expect(selected).toContain('.agents/skills/e2e-testing/scripts/skill-routing.test.ts');
+            expect(selected).toContain('scripts/__tests__/skill-invocation.test.ts');
+            expect(selected.some((test) => test.startsWith('.agents/skills/quality-check/'))).toBe(
+                false,
+            );
+        }
+    });
+
+    it('selects thin-barrels.test.ts through static ?raw imports when a guarded barrel changes', async () => {
+        const selected = await selectedTestCandidates(process.cwd(), [
+            'apps/server/src/domains/git/index.ts',
+        ]);
+        expect(selected).toContain('scripts/__tests__/thin-barrels.test.ts');
     });
 
     it('discovers direct-import tests inside workspace packages', async () => {

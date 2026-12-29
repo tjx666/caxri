@@ -134,12 +134,20 @@ describe('focused CI checks', () => {
         expect(focusedRegressionPaths('focused-harness', ['.claude/skills'])).toEqual([
             'scripts/__tests__/skill-invocation.test.ts',
         ]);
+        expect(focusedRegressionPaths('focused-harness', ['.agents/hooks.json'])).toEqual([
+            '.agents/skills/acceptance/scripts/project-hook.test.ts',
+        ]);
         expect(focusedRegressionPaths('focused-harness', ['.claude/settings.json'])).toEqual([
             '.agents/skills/acceptance/scripts/project-hook.test.ts',
         ]);
         expect(focusedRegressionPaths('focused-skills', ['.agents/skills/debug/SKILL.md'])).toEqual(
             ['.agents/skills', 'scripts/__tests__/skill-invocation.test.ts'],
         );
+        expect(
+            focusedRegressionPaths('focused-skills', [
+                '.agents/skills/deep-review/references/scoping.md',
+            ]),
+        ).toEqual(['.agents/skills', 'scripts/__tests__/skill-invocation.test.ts']);
         expect(focusedRegressionPaths('focused-docs', ['docs/testing.md'])).toEqual([]);
     });
 

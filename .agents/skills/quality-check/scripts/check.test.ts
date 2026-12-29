@@ -415,6 +415,17 @@ describe('playwrightArguments', () => {
     });
 });
 
+describe('testCandidatesForFile harness routing', () => {
+    it('routes Antigravity hooks and nested skill Markdown references to their contract suites', () => {
+        expect(testCandidatesForFile('.agents/hooks.json')).toEqual([
+            '.agents/skills/acceptance/scripts/project-hook.test.ts',
+        ]);
+        expect(testCandidatesForFile('.agents/skills/deep-review/references/scoping.md')).toEqual([
+            'scripts/__tests__/skill-invocation.test.ts',
+        ]);
+    });
+});
+
 describe('lintPipelineForFile', () => {
     it('matches the repository lint-staged pipelines', () => {
         expect(lintPipelineForFile('apps/desktop/src/main/index.ts')).toBe('code');

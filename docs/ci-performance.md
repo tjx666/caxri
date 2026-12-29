@@ -487,15 +487,24 @@ routes it to the `affected` scope:
   `focused-source` and `focused-skills` use `macos-15` because their changed-file tests may invoke
   macOS tools or native modules.
 - **Unit**: `vitest related --run` over the changed sources runs with `CAXRI_VITEST_TARGET=portable`
-  in three `--shard` jobs on `ubuntu-latest`, while the small `macos-native` project (13 suites
+  in three `--shard` jobs on `ubuntu-latest`, while the small `macos-native` project (14 suites
   requiring macOS tools, Darwin filesystem/Trash semantics, `/bin/zsh` startup scripts, or real
   `node-pty` execution) runs alone with `CAXRI_VITEST_TARGET=macos` in a single `unit-macos` job on
   `macos-15` (`scripts/run-ci-unit-tests.ts`). `related` walks the whole import graph, so a change
-  in a shared package reaches every suite that transitively imports it. The `full` scope shards the
+  in a shared package reaches every suite that transitively imports it. On `affected` pull requests
+  whose entire diff (deletions included) stays inside leaf trees architecturally disjoint from
+  `macosNativeTestFiles` (`apps/desktop/src/{renderer,preload}/`, `apps/{mobile,cli,relay}/`,
+  `extensions/`, `packages/markdown/`, ordinary `e2e/*.e2e.ts`, and non-`acceptance` docs/harness
+  files), `run_unit_macos` skips `unit-macos` before acquiring a `macos-15` runner, and the CI gate
+  requires that skip; any `full` run, shared-package edit, Server/Main edit, or uncertain path keeps
+  `unit-macos` required. The `full` scope shards the
   portable suite the same way, moves ESLint to a Linux `lint` job, and `checks` runs
   `scripts/ci-platform-checks.ts --skip-vitest --skip-eslint --skip-bundle-budget` on Linux, with
-  the bundle budget in its own macOS job. The CI gate requires both `unit` and `unit-macos` whenever
-  `checks` runs either scope, and `lint` whenever it runs `full`.
+  the bundle budget in its own macOS job. The non-gating `chat-switch-performance` benchmark runs on
+  pull requests only when `run_chat_switch_performance` marks Desktop Agent Chat switch latency
+  reachable (skipping verified release-preparation PRs and Mobile, CLI, Relay, extension, docs/skill,
+  and test-only diffs). The CI gate requires `unit` (and `unit-macos` when `run_unit_macos` is true)
+  whenever `checks` runs `full` or `affected`, and `lint` whenever it runs `full`.
 - **E2E selection**: the union of specs declared in the PR body with one
   `CI-E2E-Tests: ["e2e/example.e2e.ts"]` line, ordinary specs the PR changed, and specs that directly
   import a changed source file. The selection is recorded for an explicit validation dispatch; a PR never starts
