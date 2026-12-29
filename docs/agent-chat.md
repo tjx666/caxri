@@ -1131,7 +1131,12 @@ Request`, `agentChat.focusWaitingRequest`, bound to Cmd+Alt+W, unfolds it and mo
   leveled headings, nested and task lists, quotes with a hover Copy quote (the quote's text without
   its `>` markers, `blocksPlainText`), tables with Copy table (Markdown plus HTML), and fenced code
   with a header (language, word-wrap toggle, Copy code) painted by Monaco's colorizer once the
-  fence closes. A closed `bash`, `sh`, `shell`, `shellscript`, or `zsh` fence also offers Run in
+  fence closes. Wide tables inside full-pane Chat transcripts (main transcript, task timeline, and
+  side chat) opt in to breaking out symmetrically past the centered prose column into the side
+  gutters up to the edge/rail clearance before scrolling sideways with `ScrollFade` cues; settled
+  history rows (`content-visibility: auto`) and turn-fold disclosures (`overflow: clip`) bleed to
+  the full viewport width (`.agent-chat-transcript-bleed`) so breakout tables are never clipped,
+  while tables inside quotes, cards, popovers, and dialogs stay contained. A closed `bash`, `sh`, `shell`, `shellscript`, or `zsh` fence also offers Run in
   Terminal (`run-command/agent-chat-run-command.ts`): it opens a shell Terminal in the Chat's
   Session, started in the Agent's working folder (`agentCwd` when Claude Code entered a worktree),
   and types the block at the shell's first prompt, released by shell integration's `OSC 133;A` or,

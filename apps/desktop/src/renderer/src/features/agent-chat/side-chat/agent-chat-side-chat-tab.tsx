@@ -168,14 +168,17 @@ export function AgentChatSideChatTab({ tab }: { tab: { terminalId: string } }) {
     return (
         <div className="flex h-full min-h-0 flex-col">
             <SideChatHeader exchanges={exchanges} terminalId={terminalId} />
-            <div className="min-h-0 flex-1 overflow-y-auto" ref={list}>
+            <div
+                className="agent-chat-transcript-viewport min-h-0 flex-1 overflow-x-hidden overflow-y-auto"
+                ref={list}
+            >
                 {exchanges.length === 0 ? (
                     <p className="m-0 mx-auto max-w-md px-6 py-10 text-center text-[13px] leading-5 text-muted">
                         {t('agentChat.sideChat.hint')}
                     </p>
                 ) : (
                     <AgentChatDesktopFilesContext value={desktopFiles}>
-                        <ul className="m-0 mx-auto flex w-full max-w-3xl list-none flex-col gap-5 p-4">
+                        <ul className="agent-chat-transcript-column m-0 flex list-none flex-col gap-5 py-4">
                             {exchanges.map((exchange) => (
                                 <AgentChatSideExchange
                                     canRetry={!isBusy}

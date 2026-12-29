@@ -50,11 +50,13 @@ const CHAT_PARSE_OPTIONS: MarkdownBlockOptions = { tables: true, fileLinks: true
  * repair also remembers the reply, so it rescans only the lines a delta touched.
  */
 export function AgentChatMessage({
+    canBreakoutTables,
     className,
     isStreaming,
     text,
     onOpenFile,
 }: {
+    canBreakoutTables?: boolean;
     className?: string;
     isStreaming: boolean;
     text: string;
@@ -103,6 +105,7 @@ export function AgentChatMessage({
         <div className={cn('flex flex-col gap-3 text-[13px] leading-5 wrap-anywhere', className)}>
             <MarkdownBlocks
                 blocks={blocks}
+                canBreakoutTables={canBreakoutTables}
                 commands={commands}
                 diagrams={diagrams}
                 isStreaming={isStreaming}
@@ -175,6 +178,7 @@ export function AgentChatReply({
             onContextMenu={onContextMenu}
         >
             <AgentChatMessage
+                canBreakoutTables
                 className="text-foreground select-text"
                 isStreaming={item.streaming}
                 text={item.text}

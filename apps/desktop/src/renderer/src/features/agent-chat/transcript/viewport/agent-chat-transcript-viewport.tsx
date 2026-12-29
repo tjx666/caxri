@@ -2,7 +2,6 @@ import type { ComponentProps } from 'react';
 
 import { LoadingSkeleton } from '../../../../components/loading-skeleton';
 import { useTranslation } from '../../../../i18n';
-import { cn } from '../../../../lib/utilities';
 import { AgentChatEmptyState } from '../../agent-chat-empty-state';
 import type { useAgentChatExpansionHost } from '../../hooks/use-agent-chat-expansion';
 import { AgentChatExpansionContext } from '../../hooks/use-agent-chat-expansion';
@@ -101,7 +100,7 @@ export function AgentChatTranscriptViewport({
             aria-label={t('agentChat.timeline.transcriptLabel')}
             aria-live="off"
             // The transcript runs on under Jump to latest (DESIGN.md "Scroll edge cues").
-            className="absolute inset-0 overflow-y-auto outline-none focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-accent"
+            className="agent-chat-transcript-viewport absolute inset-0 overflow-x-hidden overflow-y-auto outline-none focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-accent"
             ref={scrollReference}
             role="log"
             tabIndex={0}
@@ -109,12 +108,8 @@ export function AgentChatTranscriptViewport({
             onScroll={onScroll}
         >
             <div
-                className={cn(
-                    'mx-auto flex max-w-3xl flex-col gap-3 px-4 py-4 select-none',
-                    // Clear the rail on both sides, by what the centering margin lacks (DESIGN.md "Spacing and radius").
-                    isAgentChatMessageRailShown(railMarks) &&
-                        'px-[clamp(1rem,calc(2rem_-_(100%_-_48rem)_/_2),2rem)]',
-                )}
+                className="agent-chat-transcript-column flex flex-col gap-3 py-4 select-none"
+                data-message-rail-shown={isAgentChatMessageRailShown(railMarks) ? '' : undefined}
                 ref={contentReference}
             >
                 <AgentChatHistoryHead

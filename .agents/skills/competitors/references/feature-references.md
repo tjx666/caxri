@@ -457,3 +457,7 @@ Seeded on 2026-10-13 from an evidence sweep of docs, code comments, and commit h
 ## ctok / coder/ai-tokenizer (MIT)
 
 - **Offline Claude file token counting**: Vendored TypeScript port of `ctok` 1.3.0 `v4.8` (`vocab_v4_7`) count model and Unicode tables (copied; in `THIRD_PARTY_NOTICES.md`). Evidence: `apps/desktop/src/renderer/src/features/editor/token-count/claude-codec.ts`; `THIRD_PARTY_NOTICES.md`.
+
+## Antigravity Desktop (closed product reference)
+
+- **Wide Chat transcript tables**: Markdown tables in Chat replies break out symmetrically past the centered prose column into the viewport's side gutters up to the edge clearance before scrolling sideways. Evidence: `apps/desktop/src/renderer/src/components/markdown/table-block.tsx`; `apps/desktop/src/renderer/src/styles/styles.css`; `DESIGN.md`.

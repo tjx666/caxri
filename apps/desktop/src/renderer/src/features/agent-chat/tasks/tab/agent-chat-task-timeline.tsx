@@ -89,7 +89,7 @@ export function AgentChatTaskTimeline({
             <div
                 aria-label={t('agentChat.timeline.transcriptLabel')}
                 aria-live="off"
-                className="absolute inset-0 overflow-y-auto outline-none focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                className="agent-chat-transcript-viewport absolute inset-0 overflow-x-hidden overflow-y-auto outline-none focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-accent"
                 ref={scrollReference}
                 role="log"
                 tabIndex={0}
@@ -97,7 +97,7 @@ export function AgentChatTaskTimeline({
                 onScroll={onScroll}
             >
                 <div
-                    className="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-4 select-none"
+                    className="agent-chat-transcript-column flex flex-col gap-3 py-4 select-none"
                     ref={contentReference}
                 >
                     <AgentChatHistoryHead

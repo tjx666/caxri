@@ -894,6 +894,92 @@ body.panel-resize-active[data-resize-axis='row'] {
 }
 
 /*
+ * Agent Chat transcript scroll container and centered prose column (DESIGN.md "Spacing and radius").
+ *
+ * The scroll viewport establishes an inline-size container so `100cqi` equals its exact inner width (`clientWidth`,
+ * excluding any vertical scrollbar). The content column spans 100% of that width and centers ordinary rows to the
+ * 46rem prose measure (`max-w-3xl` minus 2rem horizontal padding) via `--agent-chat-transcript-inset`, while
+ * registering both lengths with `@property` so nested `@container` elements inside the transcript cannot rebind
+ * `100cqi`.
+ */
+@property --agent-chat-transcript-inset {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 0px;
+}
+
+@property --agent-chat-transcript-breakout {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 0px;
+}
+
+.agent-chat-transcript-viewport {
+    container-type: inline-size;
+}
+
+.agent-chat-transcript-column {
+    --agent-chat-transcript-edge-inset: 1rem;
+    --agent-chat-transcript-inset: max(
+        var(--agent-chat-transcript-edge-inset),
+        calc((100cqi - 46rem) / 2)
+    );
+    --agent-chat-transcript-breakout: calc(
+        var(--agent-chat-transcript-inset) - var(--agent-chat-transcript-edge-inset)
+    );
+    width: 100%;
+    padding-inline: var(--agent-chat-transcript-inset);
+}
+
+.agent-chat-transcript-column[data-message-rail-shown] {
+    /*
+     * Clear the right-hand message rail (12px inset + up to 16px tick width -> 32px clearance), mirrored on the left
+     * so the transcript stays centered over the composer. While the viewport is wide enough that centering already
+     * provides >= 32px, `--agent-chat-transcript-inset` stays unchanged, so showing the rail never shifts prose.
+     */
+    --agent-chat-transcript-edge-inset: 2rem;
+}
+
+/*
+ * Expands a paint- or overflow-clipping ancestor (settled history entries with `content-visibility: auto`, turn-fold
+ * disclosures with `overflow: clip`) to the full viewport width while keeping its content box centered at 46rem, so
+ * breakout tables inside it are never clipped horizontally.
+ */
+.agent-chat-transcript-bleed {
+    margin-inline: calc(var(--agent-chat-transcript-inset) * -1);
+    padding-inline: var(--agent-chat-transcript-inset);
+}
+
+/*
+ * Breaks a transcript Markdown table out of the centered prose column into both side gutters up to the viewport edge
+ * clearance (Antigravity Desktop).
+ *
+ * - A narrow table stays flush with the prose (or with its list item text at `--markdown-list-indent`), because the
+ *   leading spacer caps at the exact distance from the breakout edge to the text's left edge.
+ * - A wider table expands symmetrically around the viewport midline until it reaches the breakout bounds.
+ * - `pointer-events: none` on the full-width row keeps empty side gutters inert so hovering them does not wake the
+ *   parent reply frame's action row; the table container restores `pointer-events: auto`.
+ */
+.agent-chat-table-breakout {
+    --markdown-list-indent: 0px;
+    display: flex;
+    pointer-events: none;
+    margin-left: calc((var(--agent-chat-transcript-breakout) + var(--markdown-list-indent)) * -1);
+    margin-right: calc(var(--agent-chat-transcript-breakout) * -1);
+}
+
+.agent-chat-table-breakout-start {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: calc(var(--agent-chat-transcript-breakout) + var(--markdown-list-indent));
+}
+
+.agent-chat-table-breakout-end {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+/*
  * Find in Chat (`features/agent-chat/find/agent-chat-find-highlights.ts`) paints matches through the CSS Custom Highlight
  * API so the rendered Markdown is never rewrapped; a `::highlight()` pseudo-element has no Tailwind utility. Every match
  * gets a quiet wash and the current one the warning color, like the Terminal's find decorations.
