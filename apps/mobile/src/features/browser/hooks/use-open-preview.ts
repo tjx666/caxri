@@ -2,8 +2,8 @@ import { useCallback } from 'react';
 
 import type { MobilePreviewTarget } from '@caxri/protocol';
 
-import { showToast } from '../../components/toast-store';
-import { useTranslation } from '../../i18n';
+import { showToast } from '../../../components/toast-store';
+import { useTranslation } from '../../../i18n';
 import type { useSessionPreviews } from './use-session-previews';
 
 export type SessionPreviews = ReturnType<typeof useSessionPreviews>;

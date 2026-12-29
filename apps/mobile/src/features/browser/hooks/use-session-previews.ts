@@ -4,10 +4,10 @@ import type { MobilePreviewTarget } from '@caxri/protocol';
 import { useQuery } from '@tanstack/react-query';
 import { router, useIsFocused } from 'expo-router';
 
-import { useTranslation } from '../../i18n';
-import { useMobileClient } from '../connection/mobile-client-provider';
-import { isSessionPreviewObservable } from './preview-availability';
-import { pendingPreviewOpenStore } from './preview-open-resolution';
+import { useTranslation } from '../../../i18n';
+import { useMobileClient } from '../../connection/mobile-client-provider';
+import { isSessionPreviewObservable } from '../preview-availability';
+import { pendingPreviewOpenStore } from '../preview-open-resolution';
 
 /**
  * How often a visible Session re-reads its listening ports: soon enough that a dev server an Agent just started shows

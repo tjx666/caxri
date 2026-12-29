@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { pendingPreviewOpenStore } from './preview-open-resolution';
+import { pendingPreviewOpenStore } from '../preview-open-resolution';
 
 export type BrowserInitialTarget =
     { status: 'failed' } | { status: 'pending' } | { status: 'ready'; url: string };

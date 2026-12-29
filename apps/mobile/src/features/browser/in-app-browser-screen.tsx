@@ -39,7 +39,7 @@ import {
     browserResumeUrl,
     isSecurePage,
 } from './browser-url';
-import { useBrowserInitialTarget } from './use-browser-initial-target';
+import { useBrowserInitialTarget } from './hooks/use-browser-initial-target';
 
 /**
  * What a browser paints behind a page that sets no background of its own (the CSS canvas default). The app's dark theme
