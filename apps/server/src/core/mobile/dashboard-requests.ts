@@ -70,6 +70,38 @@ async function readMobileDashboard(
     });
 }
 
+const inFlightDashboardReads = new WeakMap<
+    ServerDomainService,
+    Map<string, Promise<ReturnType<typeof buildMobileDashboard>>>
+>();
+
+function readsForService(domainService: ServerDomainService) {
+    let reads = inFlightDashboardReads.get(domainService);
+    if (!reads) {
+        reads = new Map();
+        inFlightDashboardReads.set(domainService, reads);
+    }
+    return reads;
+}
+
+function dashboardReadKey(
+    principal: Principal,
+    hostDisplayName: string,
+    query: MobileDashboardParameters,
+): string {
+    const principalKey =
+        principal.kind === 'paired-device'
+            ? [
+                  principal.kind,
+                  principal.deviceId,
+                  principal.generation,
+                  principal.role,
+                  [...principal.projectIds].toSorted((left, right) => left.localeCompare(right)),
+              ]
+            : [principal.kind];
+    return JSON.stringify([principalKey, hostDisplayName, query]);
+}
+
 /**
  * One Session as the dashboard projects it, for a deep link or a Session screen refresh. `reauthorize` runs after the
  * reads so a revoke that lands meanwhile is not answered with the Session.
@@ -137,12 +169,36 @@ export function invokeMobileDashboardRequest(
             principal.kind === 'paired-device'
                 ? currentPairedPrincipal(principal, request.method)
                 : undefined;
-        return readMobileDashboard(
-            domainService,
-            principal,
-            { ...projection, deviceRole: paired?.role ?? null },
+        const effectivePrincipal = paired ?? principal;
+        const reads = readsForService(domainService);
+        const key = dashboardReadKey(
+            effectivePrincipal,
+            projection.hostDisplayName,
             request.params,
         );
+        let pending = reads.get(key);
+        if (!pending) {
+            const entry: { promise?: Promise<ReturnType<typeof buildMobileDashboard>> } = {};
+            entry.promise = (async () => {
+                try {
+                    return await readMobileDashboard(
+                        domainService,
+                        effectivePrincipal,
+                        { ...projection, deviceRole: paired?.role ?? null },
+                        request.params,
+                    );
+                } finally {
+                    if (reads.get(key) === entry.promise) reads.delete(key);
+                }
+            })();
+            pending = entry.promise;
+            reads.set(key, pending);
+        }
+        return (async () => {
+            const result = await pending;
+            if (paired) currentPairedPrincipal(paired, request.method);
+            return result;
+        })();
     }
     const paired = currentPairedPrincipal(principal, request.method);
     return showMobileSession(

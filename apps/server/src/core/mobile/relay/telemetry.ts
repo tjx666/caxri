@@ -6,6 +6,24 @@ import type {
     MobileConnectionSpeedTestResult,
     MobileRelayFailure,
 } from '@caxri/protocol';
+import type WebSocket from 'ws';
+
+/**
+ * Enables low-latency TCP writes and OS-level keepalive probes on outbound Relay client sockets so half-open NAT drops
+ * are surfaced before long idle windows expire.
+ */
+export function tuneRelayClientSocket(socket: WebSocket): void {
+    const raw = (
+        socket as unknown as {
+            _socket?: {
+                setNoDelay?: (isNoDelay?: boolean) => unknown;
+                setKeepAlive?: (isEnabled?: boolean, initialDelay?: number) => unknown;
+            };
+        }
+    )._socket;
+    raw?.setNoDelay?.(true);
+    raw?.setKeepAlive?.(true, 15_000);
+}
 
 export type RelayConnectorState = 'connecting' | 'offline' | 'online' | 'stopped';
 

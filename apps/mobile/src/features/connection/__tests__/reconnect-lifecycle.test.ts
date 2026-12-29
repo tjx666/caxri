@@ -1,13 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { reconnectDelay } from '../connection-state';
+import { MobileGatewayRequestError, MobileGatewayTimeoutError } from '../mobile-gateway-errors';
 import {
     countWhileDialing,
+    DIRECT_FOREGROUND_HEDGE_MS,
+    FOREGROUND_PROBE_ONLY_MS,
     foregroundRecoveryAction,
     hedgeSuspectConnection,
     manualRetryAction,
     observeMobileConnectionTermination,
     reconnectWaitForAttempt,
+    RELAY_FOREGROUND_HEDGE_MS,
+    requestFailureAction,
     retryAttemptAfterConnectionEnded,
     runReconnectAttempt,
     shouldHedgeReadTimeout,
@@ -95,13 +100,55 @@ describe('mobile reconnect lifecycle', () => {
         expect(shouldScheduleMobileReconnect(credential, 'version-mismatch')).toBe(false);
     });
 
-    it('forces a fresh socket immediately after a long background interval', () => {
+    it('selects probe, probe-and-hedge, or reconnect based on background duration and route', () => {
         expect(
-            foregroundRecoveryAction({ backgroundedAt: 1_000, now: 11_001, hasConnection: true }),
+            foregroundRecoveryAction({
+                backgroundedAt: 1_000,
+                now: 1_000 + FOREGROUND_PROBE_ONLY_MS,
+                hasConnection: true,
+                route: 'direct',
+            }),
+        ).toBe('probe');
+        expect(
+            foregroundRecoveryAction({
+                backgroundedAt: 1_000,
+                now: 1_000 + FOREGROUND_PROBE_ONLY_MS + 1,
+                hasConnection: true,
+                route: 'direct',
+            }),
+        ).toBe('probe-and-hedge');
+        expect(
+            foregroundRecoveryAction({
+                backgroundedAt: 1_000,
+                now: 1_000 + DIRECT_FOREGROUND_HEDGE_MS,
+                hasConnection: true,
+                route: 'direct',
+            }),
+        ).toBe('probe-and-hedge');
+        expect(
+            foregroundRecoveryAction({
+                backgroundedAt: 1_000,
+                now: 1_000 + DIRECT_FOREGROUND_HEDGE_MS + 1,
+                hasConnection: true,
+                route: 'direct',
+            }),
         ).toBe('reconnect');
         expect(
-            foregroundRecoveryAction({ backgroundedAt: 1_000, now: 10_999, hasConnection: true }),
-        ).toBe('probe');
+            foregroundRecoveryAction({
+                backgroundedAt: 1_000,
+                now: 1_000 + RELAY_FOREGROUND_HEDGE_MS,
+                hasConnection: true,
+                route: 'relay',
+            }),
+        ).toBe('probe-and-hedge');
+        expect(
+            foregroundRecoveryAction({
+                backgroundedAt: 1_000,
+                now: 1_000 + RELAY_FOREGROUND_HEDGE_MS + 1,
+                hasConnection: true,
+                route: 'relay',
+            }),
+        ).toBe('reconnect');
         expect(
             foregroundRecoveryAction({ backgroundedAt: 1_000, now: 2_000, hasConnection: false }),
         ).toBe('reconnect');
@@ -252,6 +299,32 @@ describe('suspect connection hedge', () => {
         expect(onReplaced).not.toHaveBeenCalled();
         expect(fixture.listenerCount()).toBe(0);
     });
+
+    it('aborts an in-flight hedge when the external signal cancels recovery', async () => {
+        const fixture = suspectFixture();
+        const external = new AbortController();
+        let capturedSignal: AbortSignal | undefined;
+        const onReplaced = vi.fn();
+        const hedging = hedgeSuspectConnection({
+            connect: (signal) => {
+                capturedSignal = signal;
+                return new Promise((_resolve, reject) => {
+                    signal?.addEventListener('abort', () => reject(new Error('Aborted')), {
+                        once: true,
+                    });
+                });
+            },
+            isCurrent: () => true,
+            onReplaced,
+            signal: external.signal,
+            suspect: fixture.suspect,
+        });
+        external.abort();
+        expect(capturedSignal?.aborted).toBe(true);
+        await expect(hedging).resolves.toBe('kept');
+        expect(onReplaced).not.toHaveBeenCalled();
+        expect(fixture.listenerCount()).toBe(0);
+    });
 });
 
 describe('manualRetryAction and shouldHedgeReadTimeout', () => {
@@ -298,8 +371,61 @@ describe('manualRetryAction and shouldHedgeReadTimeout', () => {
         ).toBe('nudge');
     });
 
-    it('never hedges speed-test chunk timeouts', () => {
+    it('never hedges speed-test chunks or fire-and-forget diagnostic reports', () => {
         expect(shouldHedgeReadTimeout('mobile.connection.speedTest')).toBe(false);
-        expect(shouldHedgeReadTimeout('mobile.session.list')).toBe(true);
+        expect(shouldHedgeReadTimeout('mobile.diagnostics.reportExit')).toBe(false);
+        expect(shouldHedgeReadTimeout('mobile.diagnostics.reportHomeNotice')).toBe(false);
+        expect(shouldHedgeReadTimeout('mobile.dashboard')).toBe(true);
+    });
+
+    it('never tears down a healthy socket on per-request errors', () => {
+        expect(
+            requestFailureAction({
+                error: new Error('boom'),
+                hasOutstandingMutation: false,
+                isCurrentConnection: true,
+                method: 'mobile.dashboard',
+            }),
+        ).toBe('none');
+        expect(
+            requestFailureAction({
+                error: new MobileGatewayRequestError('CAPACITY', 'busy'),
+                hasOutstandingMutation: false,
+                isCurrentConnection: true,
+                method: 'mobile.dashboard',
+            }),
+        ).toBe('none');
+        expect(
+            requestFailureAction({
+                error: new MobileGatewayTimeoutError(),
+                hasOutstandingMutation: true,
+                isCurrentConnection: true,
+                method: 'mobile.dashboard',
+            }),
+        ).toBe('defer-wake');
+        expect(
+            requestFailureAction({
+                error: new MobileGatewayTimeoutError(),
+                hasOutstandingMutation: false,
+                isCurrentConnection: true,
+                method: 'mobile.dashboard',
+            }),
+        ).toBe('hedge');
+        expect(
+            requestFailureAction({
+                error: new MobileGatewayTimeoutError(),
+                hasOutstandingMutation: false,
+                isCurrentConnection: true,
+                method: 'mobile.diagnostics.reportExit',
+            }),
+        ).toBe('none');
+        expect(
+            requestFailureAction({
+                error: new MobileGatewayTimeoutError(),
+                hasOutstandingMutation: false,
+                isCurrentConnection: false,
+                method: 'mobile.dashboard',
+            }),
+        ).toBe('none');
     });
 });

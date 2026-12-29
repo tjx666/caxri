@@ -13,7 +13,12 @@ import {
 } from '@caxri/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { MAXIMUM_ACTIVE_OPERATIONS, MobileGatewayFrameRouter } from '../frame-router';
+import {
+    HEARTBEAT_IDLE_MS,
+    MAXIMUM_ACTIVE_OPERATIONS,
+    MobileGatewayFrameRouter,
+} from '../frame-router';
+import { MobileSocketClosingError } from '../sealed-payload';
 
 const principal: Principal = {
     kind: 'paired-device',
@@ -72,7 +77,7 @@ describe('MobileGatewayFrameRouter heartbeat', () => {
                 type: 'heartbeat-ack',
                 nonce: 'ab'.repeat(16),
             });
-            vi.advanceTimersByTime(9_000);
+            vi.advanceTimersByTime(HEARTBEAT_IDLE_MS - 2_000);
             expect(terminate).not.toHaveBeenCalled();
             vi.advanceTimersByTime(3_000);
             expect(terminate).toHaveBeenCalledOnce();
@@ -313,6 +318,50 @@ describe('MobileGatewayFrameRouter active operation limit', () => {
             await flush();
 
             expect(replies.filter((reply) => reply.ok)).toHaveLength(MAXIMUM_ACTIVE_OPERATIONS + 1);
+            expect(terminate).not.toHaveBeenCalled();
+        } finally {
+            app.close();
+        }
+    });
+
+    it('ignores MobileSocketClosingError instead of terminating with sendFailed', async () => {
+        const terminate = vi.fn();
+        const app = new MobileGatewayFrameRouter({
+            authorizeMethod: () => {},
+            authorizeSubscription: () => Promise.resolve(),
+            context: () => ({
+                capabilities: [],
+                principal: { ...principal, role: 'control' },
+                connection: {
+                    serverId: 'a'.repeat(32),
+                    bootId: 'b'.repeat(32),
+                    stateEpoch: 'c'.repeat(32),
+                    clientId: 'mobile:device-1',
+                    connectionId: 'd'.repeat(32),
+                },
+            }),
+            dispatch: createCommandDispatcher({
+                server: { invoke: () => ({ ok: true }) },
+            }),
+            isActive: () => true,
+            matchesSubscriptionEvent: () => Promise.resolve(false),
+            now: () => 0,
+            randomSubscriptionId: () => 'subscription-1',
+            send: () => Promise.reject(new MobileSocketClosingError('closing')),
+            terminate,
+        });
+        try {
+            app.accept({ type: 'heartbeat', nonce: 'cd'.repeat(16) });
+            app.accept({
+                type: 'request',
+                request: {
+                    protocolVersion: CAXRI_PROTOCOL_VERSION,
+                    id: 'closing-req',
+                    method: 'mobile.dashboard',
+                    params: {},
+                },
+            });
+            await new Promise((resolve) => setTimeout(resolve, 10));
             expect(terminate).not.toHaveBeenCalled();
         } finally {
             app.close();

@@ -28,6 +28,7 @@ import type {
     MobileTerminalTeardownReason,
 } from './diagnostics';
 import { boundedMobileReply, forbiddenMobileReply } from './reply';
+import { MobileSocketClosingError } from './sealed-payload';
 import { MobileGatewaySubscriptions } from './subscriptions';
 
 /**
@@ -36,7 +37,7 @@ import { MobileGatewaySubscriptions } from './subscriptions';
  */
 export const MAXIMUM_ACTIVE_OPERATIONS = 32;
 const HEARTBEAT_CHECK_MS = 3_000;
-const HEARTBEAT_IDLE_MS = 12_000;
+export const HEARTBEAT_IDLE_MS = 20_000;
 /**
  * Relayed connections cross cellular handovers and NATs with higher jitter than a LAN, so allow more silence before
  * terminating them as idle.
@@ -79,7 +80,7 @@ export interface MobileAppOptions {
     context: () => CommandExecutionContext;
     dispatch: CommandDispatcher;
     /**
-     * Idle window before terminating a silent socket; defaults to `HEARTBEAT_IDLE_MS` (12s) for direct routes.
+     * Idle window before terminating a silent socket; defaults to `HEARTBEAT_IDLE_MS` (20s) for direct routes.
      */
     heartbeatIdleMs?: number;
     isActive: () => boolean;
@@ -297,8 +298,9 @@ export class MobileGatewayFrameRouter {
                         this.#options.context();
                         const sent = await this.#reply(reply);
                         if (sent && reply.ok) afterReply?.();
-                    } catch {
-                        this.#options.terminate('sendFailed');
+                    } catch (error) {
+                        if (!(error instanceof MobileSocketClosingError))
+                            this.#options.terminate('sendFailed');
                     }
                 }
             } finally {
@@ -310,8 +312,8 @@ export class MobileGatewayFrameRouter {
     async #acknowledgeHeartbeat(nonce: string): Promise<void> {
         try {
             await this.#options.send({ type: 'heartbeat-ack', nonce });
-        } catch {
-            this.#options.terminate('sendFailed');
+        } catch (error) {
+            if (!(error instanceof MobileSocketClosingError)) this.#options.terminate('sendFailed');
         }
     }
 
@@ -319,8 +321,8 @@ export class MobileGatewayFrameRouter {
         try {
             await this.#options.send({ type: 'reply', reply });
             return true;
-        } catch {
-            this.#options.terminate('sendFailed');
+        } catch (error) {
+            if (!(error instanceof MobileSocketClosingError)) this.#options.terminate('sendFailed');
             return false;
         }
     }

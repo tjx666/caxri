@@ -51,6 +51,8 @@ export function admitMobileTcpConnection(
         return;
     }
     sockets.add(socket);
+    socket.setNoDelay(true);
+    socket.setKeepAlive(true, 10_000);
     socket.setTimeout(options.timeoutMs, () => socket.destroy());
     socket.once('close', () => sockets.delete(socket));
 }

@@ -98,7 +98,9 @@ export class Splice {
         source.on('message', (data, isBinary) => {
             if (this.#closing || destination.readyState !== OPEN) return;
             count(rawByteLength(data));
-            destination.send(data, { binary: isBinary });
+            destination.send(data, { binary: isBinary }, (error) => {
+                if (error && !this.#closing) this.close('peer-gone', relayCloseCodes['peer-gone']);
+            });
             if (destination.bufferedAmount > this.#limits.maxDirectionBufferedBytes) {
                 this.close('capacity', relayCloseCodes.capacity);
                 return;

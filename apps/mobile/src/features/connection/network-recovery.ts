@@ -5,11 +5,16 @@ export interface MobileNetworkHint {
     type?: string;
 }
 
-export type MobileNetworkWakeAction = 'defer' | 'ignore' | 'probe' | 'reconnect';
+export type MobileNetworkWakeAction =
+    'defer' | 'ignore' | 'probe' | 'probe-and-hedge' | 'reconnect';
 
 export interface MobileNetworkWakeContext {
     hasOutstandingMutation: boolean;
     isForeground: boolean;
+    /**
+     * A suspect-connection hedge dial is already in flight alongside the current socket.
+     */
+    isHedging?: boolean;
     /**
      * A reconnect attempt is already dialing. Its own route race, timeout, and retry recover it, so a repeated hint for
      * the same network must not abandon it for a fresh attempt.
@@ -29,6 +34,7 @@ export interface MobileNetworkWakeContext {
 export const mobileNetworkWakeAction = ({
     hasOutstandingMutation,
     isForeground,
+    isHedging = false,
     isReconnecting = false,
     network,
     previousType,
@@ -41,15 +47,15 @@ export const mobileNetworkWakeAction = ({
     previousType?: string;
 }): MobileNetworkWakeAction => {
     if (!isForeground || network.isConnected !== true) return 'ignore';
-    if (status === 'stale')
-        return isReconnecting && (previousType === undefined || previousType === network.type)
-            ? 'ignore'
-            : 'reconnect';
+    const didSwitchInterface = previousType !== undefined && previousType !== network.type;
+    if (status === 'stale') return isReconnecting && !didSwitchInterface ? 'ignore' : 'reconnect';
+    if (status === 'connecting') return isHedging && didSwitchInterface ? 'reconnect' : 'ignore';
     if (status !== 'connected') return 'ignore';
     // Ignore duplicate same-type Android/VPN network events while already connected so they do not trigger spurious
     // probes and hedge-dial churn.
     if (previousType !== undefined && previousType === network.type) return 'ignore';
-    return hasOutstandingMutation ? 'defer' : 'probe';
+    if (hasOutstandingMutation) return 'defer';
+    return didSwitchInterface ? 'probe-and-hedge' : 'probe';
 };
 
 export const watchMobileNetwork = ({

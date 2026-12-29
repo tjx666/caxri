@@ -14,6 +14,7 @@ import { watchMobileNetwork } from '../network-recovery';
 import { foregroundRecoveryAction } from '../reconnect-lifecycle';
 
 interface ConnectionLifecycleEffectsOptions {
+    abortRecoveryActions: () => void;
     appStateRef: RefObject<string | null | undefined>;
     backgroundedAtRef: RefObject<number | null>;
     connectionRef: RefObject<MobileGatewayConnection | null>;
@@ -24,6 +25,8 @@ interface ConnectionLifecycleEffectsOptions {
     flushReadCache: () => void;
     cancelPairingAttempt: () => boolean;
     isForeground: boolean;
+    isHedging: () => boolean;
+    probeAndHedgeCurrentConnection: (current: MobileGatewayConnection) => void;
     probeCurrentConnection: (current: MobileGatewayConnection) => void;
     restartConnection: (reason: MobileClientCloseReason) => void;
     setIsForeground: (isForegroundNext: boolean) => void;
@@ -37,6 +40,7 @@ interface ConnectionLifecycleEffectsOptions {
  */
 export function useConnectionLifecycleEffects(options: ConnectionLifecycleEffectsOptions): void {
     const {
+        abortRecoveryActions,
         appStateRef,
         backgroundedAtRef,
         connectionRef,
@@ -47,6 +51,8 @@ export function useConnectionLifecycleEffects(options: ConnectionLifecycleEffect
         flushReadCache,
         cancelPairingAttempt,
         isForeground,
+        isHedging,
+        probeAndHedgeCurrentConnection,
         probeCurrentConnection,
         restartConnection,
         setIsForeground,
@@ -58,6 +64,7 @@ export function useConnectionLifecycleEffects(options: ConnectionLifecycleEffect
         const wasForeground = appStateRef.current === 'active';
         appStateRef.current = nextState;
         if (nextState !== 'active') {
+            abortRecoveryActions();
             // Timers may not run again before the system ends a backgrounded app.
             flushReadCache();
             if (nextState === 'background' && cancelPairingAttempt())
@@ -74,6 +81,7 @@ export function useConnectionLifecycleEffects(options: ConnectionLifecycleEffect
             backgroundedAt: backgroundedAtRef.current,
             hasConnection: current !== null,
             now: Date.now(),
+            route: current?.route,
         });
         backgroundedAtRef.current = null;
         if (current?.hasOutstandingMutation()) {
@@ -85,7 +93,9 @@ export function useConnectionLifecycleEffects(options: ConnectionLifecycleEffect
             restartConnection('foreground-reconnect');
             return;
         }
-        if (current) probeCurrentConnection(current);
+        if (!current) return;
+        if (action === 'probe-and-hedge') probeAndHedgeCurrentConnection(current);
+        else probeCurrentConnection(current);
     });
 
     useEffect(() => {
@@ -100,6 +110,7 @@ export function useConnectionLifecycleEffects(options: ConnectionLifecycleEffect
     const currentNetworkContext = useEffectEvent(() => ({
         hasOutstandingMutation: connectionRef.current?.hasOutstandingMutation() ?? false,
         isForeground,
+        isHedging: isHedging(),
         isReconnecting: dialingReconnectsRef.current > 0,
         status,
     }));
@@ -115,7 +126,9 @@ export function useConnectionLifecycleEffects(options: ConnectionLifecycleEffect
             return;
         }
         const current = connectionRef.current;
-        if (current) probeCurrentConnection(current);
+        if (!current) return;
+        if (action === 'probe-and-hedge') probeAndHedgeCurrentConnection(current);
+        else probeCurrentConnection(current);
     });
 
     useEffect(

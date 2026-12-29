@@ -233,7 +233,7 @@ export const useSessionPolling = (
         invalidationTimer.current = setTimeout(() => {
             invalidationTimer.current = null;
             void queryClient.invalidateQueries({ queryKey: pairingQueryKey });
-        }, 0);
+        }, 150);
     }, [pairingQueryKey, queryClient]);
 
     useEffect(() => {

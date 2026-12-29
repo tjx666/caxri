@@ -32,7 +32,12 @@ import { notifyListeners } from '../../lib/notify-listeners';
 import { DirectRouteProbe } from './direct-route-probe';
 import type { MobileGatewayRouteKind } from './gateway-routes';
 import type { MobileSubscriptionListener } from './mobile-frame-router';
-import { MobileFrameRouter } from './mobile-frame-router';
+import {
+    MAXIMUM_ACTIVE_SUBSCRIPTIONS,
+    MAXIMUM_IN_FLIGHT_REQUESTS,
+    MobileFrameRouter,
+    MobileRequestQueue,
+} from './mobile-frame-router';
 import {
     MobileConnectionClosedError,
     MobileGatewayRequestError,
@@ -52,6 +57,7 @@ const RELAY_SUBSCRIPTION_TIMEOUT_MS = 12_000;
 const REQUEST_TIMEOUT_MS = 15_000;
 const FOREGROUND_PROBE_TIMEOUT_MS = 1_500;
 const RELAY_FOREGROUND_PROBE_TIMEOUT_MS = 4_000;
+const RELAY_HEARTBEAT_ACK_DEADLINE_MS = 12_000;
 
 const mobileReadySchema = z.strictObject({
     type: z.literal('ready'),
@@ -117,6 +123,8 @@ export class MobileGatewayConnection {
     readonly #heartbeat: MobileHeartbeat;
     readonly #listeners = new Set<(reason: MobileGatewayTermination) => void>();
     readonly #observationListeners = new Set<() => void>();
+    readonly #requestQueue = new MobileRequestQueue();
+    readonly #routeUpgradeListeners = new Set<() => void>();
     readonly #router = new MobileFrameRouter();
     readonly #session: EstablishedSession;
     #closedByOwner = false;
@@ -129,6 +137,7 @@ export class MobileGatewayConnection {
     #isForeground = false;
     #outstandingMutations = 0;
     #readyTimer?: ReturnType<typeof setTimeout>;
+    #readyWaiters?: Array<{ reject: (error: Error) => void; resolve: () => void }>;
     #telemetry?: MobileConnectionTelemetryObserver;
     #termination?: MobileGatewayTermination;
 
@@ -145,15 +154,11 @@ export class MobileGatewayConnection {
                 probe: options.directProbe,
                 readyAt: Date.now(),
                 canUpgrade: () => !this.hasOutstandingMutation(),
-                // The owner's reconnect path tries direct routes first again, while it keeps showing "connected".
-                onUpgrade: () =>
-                    this.#finish(
-                        'route-upgrade',
-                        new Error('A direct route to Caxri is available.'),
-                        'route-upgrade',
-                    ),
+                // Signal a make-before-break hand-over without dropping the live Relay socket first.
+                onUpgrade: () => notifyListeners(this.#routeUpgradeListeners, undefined),
             });
         this.#heartbeat = new MobileHeartbeat({
+            ackDeadlineMs: session.route === 'relay' ? RELAY_HEARTBEAT_ACK_DEADLINE_MS : undefined,
             onRtt: (rttMs, source) => {
                 this.#telemetry?.recordRtt(rttMs, source, this.#session.route);
             },
@@ -173,6 +178,7 @@ export class MobileGatewayConnection {
         });
         if (options.expectReady) {
             this.#expectedReady = options.expectReady;
+            this.#readyWaiters = [];
             this.#readyTimer = setTimeout(
                 () =>
                     this.#finish(
@@ -198,12 +204,22 @@ export class MobileGatewayConnection {
         }
     }
 
+    #clearPendingQueues(error: Error): void {
+        this.#requestQueue.clear(error);
+        const waiters = this.#readyWaiters;
+        this.#readyWaiters = undefined;
+        if (waiters) for (const waiter of waiters) waiter.reject(error);
+    }
+
     #acceptReady(expected: ExpectedReady, raw: unknown): void {
         const ready = mobileReadySchema.parse(raw);
         if (ready.deviceId !== expected.deviceId || ready.generation !== expected.generation)
             throw new Error('Caxri returned an unexpected device identity.');
         clearTimeout(this.#readyTimer);
         this.#expectedReady = undefined;
+        const waiters = this.#readyWaiters;
+        this.#readyWaiters = undefined;
+        if (waiters) for (const waiter of waiters) waiter.resolve();
         expected.onReady();
     }
 
@@ -217,6 +233,8 @@ export class MobileGatewayConnection {
         clearTimeout(this.#readyTimer);
         this.#heartbeat.stop();
         this.#directRoute?.stop();
+        this.#clearPendingQueues(error);
+        this.#routeUpgradeListeners.clear();
         this.#router.rejectAll(error);
         this.#session.reader.close();
         if (closeReason !== undefined) closeSocketFor(this.#session.socket, closeReason);
@@ -243,6 +261,7 @@ export class MobileGatewayConnection {
                 // eslint-disable-next-line no-await-in-loop -- revocation clears the credential before the next frame.
                 else if ((await this.#receivePayload(raw)) === 'revoked') return;
                 this.#deferredLiveness = undefined;
+                this.#heartbeat.noteInboundActivity();
                 if (this.#isForeground) this.#heartbeat.start();
                 // Isolates each observation subscriber so one throwing screen cannot stop the rest from observing this
                 // frame; Mobile has no structured-log sink to report into yet, so the failure is isolated silently.
@@ -280,6 +299,54 @@ export class MobileGatewayConnection {
         return 'continue';
     }
 
+    #onReplyTimeout(
+        kind: 'mutation' | 'read' | 'subscription',
+        timeoutError: MobileGatewayTimeoutError,
+    ): void {
+        const deferred: DeferredFailure = {
+            error: timeoutError,
+            reason: 'request-timeout',
+        };
+        // A late read only rejects itself: a computer whose Server is starved of CPU answers seconds late over
+        // a socket that still works, so the owner hedges with a replacement and the heartbeat judges this one.
+        // A missed subscription acknowledgement still ends the connection, because the Server may hold a
+        // subscription this client can no longer route.
+        if (kind === 'mutation') this.#deferredMutation = deferred;
+        else if (kind === 'read') return;
+        else if (this.hasOutstandingMutation()) this.#deferredLiveness = deferred;
+        else this.#finish('disconnected', timeoutError, 'request-timeout');
+    }
+
+    #drainRequestQueue(): void {
+        this.#requestQueue.drain({
+            abortError: () =>
+                this.#termination || this.#closedByOwner
+                    ? connectionClosedError()
+                    : this.#deferredMutation?.error,
+            canDispatch: () => this.#router.activeReplyCount < MAXIMUM_IN_FLIGHT_REQUESTS,
+            dispatch: (next, remainingMs) => {
+                const timeoutError = new MobileGatewayTimeoutError();
+                void (async () => {
+                    try {
+                        next.resolve(
+                            await this.#router.waitForReply(
+                                next.id,
+                                remainingMs,
+                                () => this.#onReplyTimeout(next.kind, timeoutError),
+                                timeoutError,
+                            ),
+                        );
+                    } catch (error) {
+                        next.reject(sendError(error));
+                    } finally {
+                        this.#drainRequestQueue();
+                    }
+                })();
+                void this.#send(next.payload);
+            },
+        });
+    }
+
     async #sendWithReply(
         id: string,
         payload: MobileClientPayload,
@@ -288,28 +355,25 @@ export class MobileGatewayConnection {
     ): Promise<CommandReplyEnvelope> {
         if (this.#termination || this.#closedByOwner) throw connectionClosedError();
         if (this.#deferredMutation) throw this.#deferredMutation.error;
-        const timeoutError = new MobileGatewayTimeoutError();
-        const response = this.#router.waitForReply(
-            id,
-            timeoutMs,
-            () => {
-                const deferred: DeferredFailure = {
-                    error: timeoutError,
-                    reason: 'request-timeout',
-                };
-                // A late read only rejects itself: a computer whose Server is starved of CPU answers seconds late over
-                // a socket that still works, so the owner hedges with a replacement and the heartbeat judges this one.
-                // A missed subscription acknowledgement still ends the connection, because the Server may hold a
-                // subscription this client can no longer route.
-                if (kind === 'mutation') this.#deferredMutation = deferred;
-                else if (kind === 'read') return;
-                else if (this.hasOutstandingMutation()) this.#deferredLiveness = deferred;
-                else this.#finish('disconnected', timeoutError, 'request-timeout');
-            },
-            timeoutError,
-        );
-        void this.#send(payload);
-        return response;
+        if (
+            this.#router.activeReplyCount < MAXIMUM_IN_FLIGHT_REQUESTS &&
+            this.#requestQueue.size === 0
+        ) {
+            const timeoutError = new MobileGatewayTimeoutError();
+            const response = this.#router.waitForReply(
+                id,
+                timeoutMs,
+                () => this.#onReplyTimeout(kind, timeoutError),
+                timeoutError,
+            );
+            void this.#send(payload);
+            try {
+                return await response;
+            } finally {
+                this.#drainRequestQueue();
+            }
+        }
+        return this.#requestQueue.enqueue({ id, kind, payload, timeoutMs });
     }
 
     /**
@@ -322,6 +386,7 @@ export class MobileGatewayConnection {
         clearTimeout(this.#readyTimer);
         this.#heartbeat.stop();
         this.#directRoute?.stop();
+        this.#clearPendingQueues(connectionClosedError());
         this.#router.rejectAll(connectionClosedError());
         this.#session.reader.close();
         this.#session.onBytesSent = undefined;
@@ -329,6 +394,7 @@ export class MobileGatewayConnection {
         this.#telemetry = undefined;
         this.#listeners.clear();
         this.#observationListeners.clear();
+        this.#routeUpgradeListeners.clear();
     }
 
     attachTelemetry(observer: MobileConnectionTelemetryObserver): () => void {
@@ -355,6 +421,30 @@ export class MobileGatewayConnection {
     onObservation(listener: () => void): () => void {
         this.#observationListeners.add(listener);
         return () => this.#observationListeners.delete(listener);
+    }
+
+    onRouteUpgrade(listener: () => void): () => void {
+        this.#routeUpgradeListeners.add(listener);
+        return () => this.#routeUpgradeListeners.delete(listener);
+    }
+
+    resumeDirectRouteProbe(): void {
+        if (this.#isForeground && !this.#closedByOwner && !this.#termination)
+            this.#directRoute?.start();
+    }
+
+    waitForReady(): Promise<void> {
+        if (!this.#expectedReady) {
+            return this.#termination || this.#closedByOwner
+                ? Promise.reject(connectionClosedError())
+                : Promise.resolve();
+        }
+        if (this.#termination || this.#closedByOwner)
+            return Promise.reject(connectionClosedError());
+        return new Promise<void>((resolve, reject) => {
+            this.#readyWaiters ??= [];
+            this.#readyWaiters.push({ resolve, reject });
+        });
     }
 
     /**
@@ -436,6 +526,11 @@ export class MobileGatewayConnection {
         resource: MobileSubscriptionResource,
         listener: MobileSubscriptionListener,
     ): Promise<MobileGatewaySubscriptionHandle> {
+        if (this.#router.activeSubscriptionCount >= MAXIMUM_ACTIVE_SUBSCRIPTIONS)
+            throw new MobileGatewayRequestError(
+                'CAPACITY',
+                'Too many mobile subscriptions are active.',
+            );
         let id: string | undefined;
         try {
             id = `mobile_${encodeHex(this.#session.runtime.randomBytes(16))}`;

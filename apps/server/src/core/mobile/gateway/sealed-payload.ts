@@ -23,6 +23,12 @@ const MAXIMUM_SOCKET_BUFFERED_BYTES = MOBILE_GATEWAY_MAX_WIRE_BYTES * 16;
 export class MobileFrameReplayRejected extends Error {}
 
 /**
+ * Marker for sends skipped because the socket or session is already closing or closed, so callers do not misreport a
+ * normal close race as `sendFailed`.
+ */
+export class MobileSocketClosingError extends Error {}
+
+/**
  * Opens one binary sealed frame from the phone and returns its parsed application payload.
  */
 export const openSessionPayload = (session: GatewaySession, frame: Uint8Array): unknown => {
@@ -113,7 +119,7 @@ export const sendSealedPayload = (
     onSent?: (error?: Error) => void,
 ): void => {
     if (socket.readyState !== WebSocket.OPEN) {
-        onSent?.(new Error('Mobile socket is no longer open'));
+        onSent?.(new MobileSocketClosingError('Mobile socket is no longer open'));
         return;
     }
     const sourceFrame = sealSessionPayload(session, payload);

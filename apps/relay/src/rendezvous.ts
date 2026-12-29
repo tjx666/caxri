@@ -35,6 +35,10 @@ export interface RendezvousDependencies {
      * Relay forgets a socket's state as soon as it closes.
      */
     endCauseOf: (socket: WebSocket) => (() => RelayEndCause | undefined) | undefined;
+    /**
+     * Checks that a parked standby socket is still open and has not missed a heartbeat before splicing it.
+     */
+    isSocketHealthy?: (socket: WebSocket) => boolean;
     logger: RelayLogger;
     now: () => number;
     random: (bytes: number) => Buffer;
@@ -173,18 +177,25 @@ export class Rendezvous {
         startedAt: number;
         earlyFrames: EarlyFrame[];
         isStandby: boolean;
-    }): void {
+    }): boolean {
         const { client, hostSocket } = input;
-        // The parked socket learns it is live before any phone frame reaches it.
-        if (input.isStandby)
-            hostSocket.send(
-                JSON.stringify(
-                    relayStandbySplicedSchema.parse({
-                        type: 'relay-spliced',
-                        version: RELAY_PROTOCOL_VERSION,
-                    }),
-                ),
-            );
+        // The parked socket learns it is live before any phone frame reaches it; if sending fails synchronously,
+        // terminate it so the caller falls through to a fresh dial-back.
+        if (input.isStandby) {
+            try {
+                hostSocket.send(
+                    JSON.stringify(
+                        relayStandbySplicedSchema.parse({
+                            type: 'relay-spliced',
+                            version: RELAY_PROTOCOL_VERSION,
+                        }),
+                    ),
+                );
+            } catch {
+                hostSocket.terminate();
+                return false;
+            }
+        }
         client.send(
             JSON.stringify(
                 relayClientReadySchema.parse({
@@ -230,6 +241,7 @@ export class Rendezvous {
             standby: input.isStandby,
             earlyFrames: input.earlyFrames.length,
         });
+        return true;
     }
 
     acceptClient(socket: WebSocket, frame: unknown, authenticated: () => void): void {
@@ -256,8 +268,11 @@ export class Rendezvous {
         const standby = this.#deps.registry.takeStandby(host);
         if (standby) {
             standby.release();
-            if (standby.socket.readyState === WebSocket.OPEN) {
-                this.#splice({
+            const isHealthy =
+                this.#deps.isSocketHealthy?.(standby.socket) ??
+                standby.socket.readyState === WebSocket.OPEN;
+            if (isHealthy) {
+                const didSplice = this.#splice({
                     client: socket,
                     hostSocket: standby.socket,
                     hostId: host.hostId,
@@ -266,7 +281,9 @@ export class Rendezvous {
                     earlyFrames: [],
                     isStandby: true,
                 });
-                return;
+                if (didSplice) return;
+            } else {
+                standby.socket.terminate();
             }
         }
         // `ws.send()` on a closing socket drops frames silently instead of throwing, so verify OPEN explicitly.

@@ -19,8 +19,9 @@ class FakeSocket extends EventEmitter {
     readonly sent: Array<{ data: unknown; binary: boolean }> = [];
     closedWith?: { code: number; reason?: unknown };
 
-    send(data: unknown, options: { binary: boolean }): void {
+    send(data: unknown, options: { binary: boolean }, callback?: (error?: Error) => void): void {
         this.sent.push({ data, binary: options.binary });
+        callback?.();
     }
 
     pause(): void {
@@ -200,5 +201,16 @@ describe('Splice', () => {
         vanished.host.close(1006);
         expect(vanished.client.closedWith?.code).toBe(relayCloseCodes['peer-gone']);
         expect(vanished.ends[0]?.cause).toBe('host-closed');
+    });
+
+    it('closes the splice with peer-gone when forwarding reports a send error', () => {
+        const { client, host, ends } = splice();
+        host.send = (_data, _options, callback) => {
+            callback?.(new Error('socket write failed'));
+        };
+        client.emit('message', Buffer.from('boom'), false);
+        expect(client.closedWith?.code).toBe(relayCloseCodes['peer-gone']);
+        expect(host.closedWith?.code).toBe(relayCloseCodes['peer-gone']);
+        expect(ends[0]?.cause).toBe('peer-gone');
     });
 });

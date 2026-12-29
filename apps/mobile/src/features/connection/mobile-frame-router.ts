@@ -1,4 +1,5 @@
 import type {
+    MobileClientPayload,
     MobileEventPayload,
     MobileStreamPayload,
     MobileSubscriptionResource,
@@ -7,8 +8,15 @@ import { mobileEventPayloadSchema, mobileStreamPayloadSchema } from '@caxri/mobi
 import type { CommandReplyEnvelope } from '@caxri/protocol';
 import { assertNever, commandReplyEnvelopeSchema } from '@caxri/protocol';
 
+import { MobileGatewayRequestError, MobileGatewayTimeoutError } from './mobile-gateway-errors';
+
 export type MobileSubscriptionMessage = MobileEventPayload | MobileStreamPayload;
 export type MobileSubscriptionListener = (message: MobileSubscriptionMessage) => void;
+
+export const MAXIMUM_IN_FLIGHT_REQUESTS = 32;
+export const MAXIMUM_ACTIVE_SUBSCRIPTIONS = 32;
+export const MAXIMUM_QUEUED_REQUESTS = 64;
+const MAXIMUM_REMEMBERED_IDS = 256;
 
 interface PendingReply {
     reject(error: Error): void;
@@ -67,9 +75,17 @@ export class MobileFrameRouter {
 
     #rememberRetired(subscriptionId: string): void {
         this.#retiredSubscriptionIds.add(subscriptionId);
-        if (this.#retiredSubscriptionIds.size <= 64) return;
+        if (this.#retiredSubscriptionIds.size <= MAXIMUM_REMEMBERED_IDS) return;
         const oldest = this.#retiredSubscriptionIds.values().next().value;
         if (oldest) this.#retiredSubscriptionIds.delete(oldest);
+    }
+
+    get activeReplyCount(): number {
+        return this.#pending.size;
+    }
+
+    get activeSubscriptionCount(): number {
+        return this.#subscriptions.size;
     }
 
     /**
@@ -96,12 +112,13 @@ export class MobileFrameRouter {
         timeoutError = new Error('Caxri did not respond in time.'),
     ): Promise<CommandReplyEnvelope> {
         if (this.#pending.has(id)) throw new Error('Mobile request ID was reused.');
-        if (this.#pending.size >= 32) throw new Error('Too many mobile requests are in flight.');
+        if (this.#pending.size >= MAXIMUM_IN_FLIGHT_REQUESTS)
+            throw new Error('Too many mobile requests are in flight.');
         return new Promise<CommandReplyEnvelope>((resolve, reject) => {
             const timeout = setTimeout(() => {
                 if (!this.#pending.delete(id)) return;
                 this.#expiredReplyIds.add(id);
-                if (this.#expiredReplyIds.size > 64) {
+                if (this.#expiredReplyIds.size > MAXIMUM_REMEMBERED_IDS) {
                     const oldest = this.#expiredReplyIds.values().next().value;
                     if (oldest) this.#expiredReplyIds.delete(oldest);
                 }
@@ -152,7 +169,7 @@ export class MobileFrameRouter {
             throw new Error('Caxri reused a mobile subscription ID.');
         if (this.#retiredSubscriptionIds.has(subscriptionId))
             throw new Error('Caxri reused a retired mobile subscription ID.');
-        if (this.#subscriptions.size >= 32)
+        if (this.#subscriptions.size >= MAXIMUM_ACTIVE_SUBSCRIPTIONS)
             throw new Error('Too many mobile subscriptions are active.');
         this.#subscriptions.set(subscriptionId, { listener, nextSequence: 0, resource });
         const earlyMessages = this.#preAckMessages.get(subscriptionId) ?? [];
@@ -194,6 +211,93 @@ export class MobileFrameRouter {
             throw new Error('Caxri mobile subscription sequence changed.');
         subscription.nextSequence += 1;
         if (message.kind === 'resync-required') this.removeSubscription(message.subscriptionId);
-        subscription.listener(message);
+        // Isolate subscriber exceptions so one failing screen cannot tear down the socket read loop.
+        try {
+            subscription.listener(message);
+        } catch {
+            // Mobile has no structured-log sink to report into yet.
+        }
+    }
+}
+
+export interface QueuedMobileRequest {
+    deadline: number;
+    id: string;
+    kind: 'mutation' | 'read' | 'subscription';
+    payload: MobileClientPayload;
+    reject: (error: Error) => void;
+    resolve: (reply: CommandReplyEnvelope) => void;
+    timeout: ReturnType<typeof setTimeout>;
+}
+
+/**
+ * Bounded FIFO wait queue for requests arriving while `MobileFrameRouter` already holds its maximum in-flight count.
+ * Expired entries never left the phone, so they reject only themselves without poisoning the live socket.
+ */
+export class MobileRequestQueue {
+    readonly #entries: QueuedMobileRequest[] = [];
+
+    get size(): number {
+        return this.#entries.length;
+    }
+
+    enqueue(input: {
+        id: string;
+        kind: 'mutation' | 'read' | 'subscription';
+        payload: MobileClientPayload;
+        timeoutMs: number;
+    }): Promise<CommandReplyEnvelope> {
+        if (this.#entries.length >= MAXIMUM_QUEUED_REQUESTS)
+            return Promise.reject(
+                new MobileGatewayRequestError(
+                    'CAPACITY',
+                    'Too many mobile requests are in flight.',
+                ),
+            );
+        const deadline = Date.now() + input.timeoutMs;
+        return new Promise<CommandReplyEnvelope>((resolve, reject) => {
+            const entry: QueuedMobileRequest = {
+                deadline,
+                id: input.id,
+                kind: input.kind,
+                payload: input.payload,
+                reject,
+                resolve,
+                timeout: setTimeout(() => {
+                    const index = this.#entries.indexOf(entry);
+                    if (index === -1) return;
+                    this.#entries.splice(index, 1);
+                    reject(new MobileGatewayTimeoutError());
+                }, input.timeoutMs),
+            };
+            this.#entries.push(entry);
+        });
+    }
+
+    drain(input: {
+        abortError: () => Error | undefined;
+        canDispatch: () => boolean;
+        dispatch: (entry: QueuedMobileRequest, remainingMs: number) => void;
+    }): void {
+        while (this.#entries.length > 0 && input.canDispatch()) {
+            const abortError = input.abortError();
+            if (abortError) {
+                this.clear(abortError);
+                return;
+            }
+            const next = this.#entries.shift()!;
+            clearTimeout(next.timeout);
+            const remainingMs = Math.max(1, next.deadline - Date.now());
+            input.dispatch(next, remainingMs);
+        }
+    }
+
+    clear(error: Error): void {
+        const queued = [...this.#entries];
+        this.#entries.length = 0;
+        for (const entry of queued) {
+            clearTimeout(entry.timeout);
+            entry.reject(error);
+        }
     }
 }

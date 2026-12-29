@@ -1,5 +1,7 @@
 import type { MobileClientCloseReason } from '@caxri/mobile-transport';
 
+import { MobileGatewayTimeoutError } from './mobile-gateway-errors';
+
 export interface ClosableMobileConnection {
     close(reason: MobileClientCloseReason): void;
 }
@@ -56,18 +58,28 @@ export const retryAttemptAfterConnectionEnded = (
     now: number,
 ): number => (now - connectedAt >= STABLE_CONNECTION_MS ? 0 : retryAttempt + 1);
 
+export const FOREGROUND_PROBE_ONLY_MS = 5_000;
+export const DIRECT_FOREGROUND_HEDGE_MS = 15_000;
+export const RELAY_FOREGROUND_HEDGE_MS = 25_000;
+
 export const foregroundRecoveryAction = ({
     backgroundedAt,
     hasConnection,
     now,
+    route,
 }: {
     backgroundedAt: number | null;
     hasConnection: boolean;
     now: number;
-}): 'probe' | 'reconnect' =>
-    hasConnection && (backgroundedAt === null || now - backgroundedAt <= 10_000)
-        ? 'probe'
-        : 'reconnect';
+    route?: 'direct' | 'relay';
+}): 'probe' | 'probe-and-hedge' | 'reconnect' => {
+    if (!hasConnection) return 'reconnect';
+    if (backgroundedAt === null) return 'probe';
+    const elapsedMs = now - backgroundedAt;
+    if (elapsedMs <= FOREGROUND_PROBE_ONLY_MS) return 'probe';
+    const hedgeLimitMs = route === 'relay' ? RELAY_FOREGROUND_HEDGE_MS : DIRECT_FOREGROUND_HEDGE_MS;
+    return elapsedMs <= hedgeLimitMs ? 'probe-and-hedge' : 'reconnect';
+};
 
 /**
  * Resolves one reconnect attempt without depending on React. A connection that arrives after effect cleanup is closed
@@ -110,6 +122,7 @@ export const hedgeSuspectConnection = async <Connection extends ClosableMobileCo
     connect,
     isCurrent,
     onReplaced,
+    signal,
     suspect,
 }: {
     connect: (signal?: AbortSignal) => Promise<Connection>;
@@ -118,9 +131,16 @@ export const hedgeSuspectConnection = async <Connection extends ClosableMobileCo
      */
     isCurrent: () => boolean;
     onReplaced: (connection: Connection) => void;
+    /**
+     * Cancels the in-flight replacement when the owner moves to background, resets, or switches pairings.
+     */
+    signal?: AbortSignal;
     suspect: { onObservation(listener: () => void): () => void };
 }): Promise<'kept' | 'replaced'> => {
+    if (signal?.aborted) return 'kept';
     const controller = new AbortController();
+    const onExternalAbort = (): void => controller.abort();
+    signal?.addEventListener('abort', onExternalAbort, { once: true });
     const observed = { isAlive: false };
     const stopObserving = suspect.onObservation(() => {
         observed.isAlive = true;
@@ -130,7 +150,7 @@ export const hedgeSuspectConnection = async <Connection extends ClosableMobileCo
     });
     try {
         const replacement = await connect(controller.signal);
-        if (observed.isAlive || !isCurrent()) {
+        if (observed.isAlive || signal?.aborted || !isCurrent()) {
             replacement.close('superseded');
             return 'kept';
         }
@@ -140,6 +160,7 @@ export const hedgeSuspectConnection = async <Connection extends ClosableMobileCo
         return 'kept';
     } finally {
         stopObserving();
+        signal?.removeEventListener('abort', onExternalAbort);
     }
 };
 
@@ -180,7 +201,32 @@ export const manualRetryAction = ({
 };
 
 /**
- * Speed-test chunks share fast-read deadlines; letting a saturated link hedge them would churn a healthy socket.
+ * Speed-test chunks share fast-read deadlines and diagnostic reports are fire-and-forget; letting them hedge would
+ * churn a healthy socket.
  */
 export const shouldHedgeReadTimeout = (method: string): boolean =>
-    method !== 'mobile.connection.speedTest';
+    method !== 'mobile.connection.speedTest' &&
+    method !== 'mobile.diagnostics.reportExit' &&
+    method !== 'mobile.diagnostics.reportHomeNotice';
+
+export type MobileRequestFailureAction = 'defer-wake' | 'hedge' | 'none';
+
+/**
+ * Decides how the controller reacts to a failed request. Per-request errors and timeouts never tear down a healthy
+ * socket; only a read timeout hedges with a replacement (or defers a wake probe while a mutation is outstanding).
+ */
+export const requestFailureAction = ({
+    error,
+    hasOutstandingMutation,
+    isCurrentConnection,
+    method,
+}: {
+    error: unknown;
+    hasOutstandingMutation: boolean;
+    isCurrentConnection: boolean;
+    method: string;
+}): MobileRequestFailureAction => {
+    if (!(error instanceof MobileGatewayTimeoutError)) return 'none';
+    if (hasOutstandingMutation) return 'defer-wake';
+    return isCurrentConnection && shouldHedgeReadTimeout(method) ? 'hedge' : 'none';
+};

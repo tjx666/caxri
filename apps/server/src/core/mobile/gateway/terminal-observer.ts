@@ -7,6 +7,7 @@ import { CaxriError } from '@caxri/protocol';
 
 import type { TerminalExecutionPort, TerminalObserverEvent } from '../../../domains/terminal';
 import type { MobileTerminalResyncReason, MobileTerminalTeardownReason } from './diagnostics';
+import { MobileSocketClosingError } from './sealed-payload';
 
 const LEASE_TIMEOUT_MS = 12_000;
 const MAXIMUM_BUFFERED_OUTPUT_BYTES = 640 * 1_024;
@@ -321,9 +322,9 @@ export class MobileTerminalObserver {
                 this.#snapshot = Buffer.alloc(0);
             }
             await this.#sendNextOutput(generation);
-        } catch {
+        } catch (error) {
             this.#options.remove();
-            this.#options.terminate();
+            if (!(error instanceof MobileSocketClosingError)) this.#options.terminate();
             await this.close();
         }
     }

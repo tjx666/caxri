@@ -9,7 +9,7 @@ const HEARTBEAT_INTERVAL_MS = 3_000;
  */
 const HEARTBEAT_ACK_DEADLINE_MS = 8_000;
 
-const MAXIMUM_ABANDONED_NONCES = 8;
+const MAXIMUM_ABANDONED_NONCES = 64;
 
 interface PendingProbe {
     reject: (error: Error) => void;
@@ -22,6 +22,7 @@ interface PendingProbe {
  * Application heartbeat is paused in background; the Server may close the idle socket.
  */
 export class MobileHeartbeat {
+    readonly #ackDeadlineMs: number;
     readonly #now: () => number;
     readonly #onProbeTimeout?: (source: 'heartbeat' | 'probe') => void;
     readonly #onRtt?: (rttMs: number, source: 'heartbeat' | 'probe') => void;
@@ -29,7 +30,12 @@ export class MobileHeartbeat {
     readonly #randomBytes: (size: number) => Uint8Array;
     readonly #send: (payload: MobileClientPayload) => void;
     #interval?: ReturnType<typeof setInterval>;
-    #pending?: { nonce: string; sentAt: number; timeout: ReturnType<typeof setTimeout> };
+    #lastInboundAt?: number;
+    #pending?: {
+        firstSentAt: number;
+        nonces: Map<string, number>;
+        timeout: ReturnType<typeof setTimeout>;
+    };
     readonly #probes = new Map<string, PendingProbe>();
     /**
      * Unacknowledged nonces abandoned by background pauses or timed-out probes. A stalled Server or high-RTT Relay may
@@ -38,6 +44,7 @@ export class MobileHeartbeat {
     readonly #abandonedNonces = new Set<string>();
 
     constructor(input: {
+        ackDeadlineMs?: number;
         now?: () => number;
         onProbeTimeout?: (source: 'heartbeat' | 'probe') => void;
         onRtt?: (rttMs: number, source: 'heartbeat' | 'probe') => void;
@@ -45,12 +52,36 @@ export class MobileHeartbeat {
         randomBytes: (size: number) => Uint8Array;
         send: (payload: MobileClientPayload) => void;
     }) {
+        this.#ackDeadlineMs = input.ackDeadlineMs ?? HEARTBEAT_ACK_DEADLINE_MS;
         this.#now = input.now ?? Date.now;
         this.#onProbeTimeout = input.onProbeTimeout;
         this.#onRtt = input.onRtt;
         this.#onTimeout = input.onTimeout;
         this.#randomBytes = input.randomBytes;
         this.#send = input.send;
+    }
+
+    #scheduleAckTimeout(firstSentAt: number, nonces: Map<string, number>, delayMs: number): void {
+        const timeout = setTimeout(() => {
+            if (this.#pending?.nonces !== nonces) return;
+            const now = this.#now();
+            const maxPendingMs = this.#ackDeadlineMs * 2;
+            const inboundAge =
+                this.#lastInboundAt !== undefined ? now - this.#lastInboundAt : Infinity;
+            const pendingAge = now - firstSentAt;
+            if (inboundAge < this.#ackDeadlineMs && pendingAge < maxPendingMs) {
+                const extensionMs = Math.max(
+                    1,
+                    Math.min(this.#ackDeadlineMs - inboundAge, maxPendingMs - pendingAge),
+                );
+                this.#scheduleAckTimeout(firstSentAt, nonces, extensionMs);
+                return;
+            }
+            this.#onProbeTimeout?.('heartbeat');
+            this.stop();
+            this.#onTimeout();
+        }, delayMs);
+        this.#pending = { firstSentAt, nonces, timeout };
     }
 
     #rememberAbandoned(nonce: string): void {
@@ -60,10 +91,25 @@ export class MobileHeartbeat {
         if (oldest) this.#abandonedNonces.delete(oldest);
     }
 
+    #hasRecentInbound(now: number): boolean {
+        return this.#lastInboundAt !== undefined && now - this.#lastInboundAt < this.#ackDeadlineMs;
+    }
+
+    /**
+     * Records an authenticated inbound frame so active data flow defers false heartbeat-ack timeouts without pausing
+     * outbound heartbeats (which still renew Server Terminal takeover leases).
+     */
+    noteInboundActivity(): void {
+        this.#lastInboundAt = this.#now();
+    }
+
     start(): void {
         if (this.#interval !== undefined) return;
         this.#interval = setInterval(() => {
-            if (this.#pending) return;
+            const now = this.#now();
+            // Keep sending every 3s while inbound frames keep the deferred window open so Server Terminal takeover
+            // leases stay renewed even if one heartbeat ACK is delayed or lost.
+            if (this.#pending && !this.#hasRecentInbound(now)) return;
             const nonce = encodeHex(this.#randomBytes(16));
             try {
                 this.#send({ type: 'heartbeat', nonce });
@@ -72,13 +118,12 @@ export class MobileHeartbeat {
                 this.#onTimeout();
                 return;
             }
-            const timeout = setTimeout(() => {
-                if (this.#pending?.nonce !== nonce) return;
-                this.#onProbeTimeout?.('heartbeat');
-                this.stop();
-                this.#onTimeout();
-            }, HEARTBEAT_ACK_DEADLINE_MS);
-            this.#pending = { nonce, sentAt: this.#now(), timeout };
+            if (this.#pending) {
+                this.#pending.nonces.set(nonce, now);
+                return;
+            }
+            const nonces = new Map<string, number>([[nonce, now]]);
+            this.#scheduleAckTimeout(now, nonces, this.#ackDeadlineMs);
         }, HEARTBEAT_INTERVAL_MS);
     }
 
@@ -119,10 +164,13 @@ export class MobileHeartbeat {
         }
         if (this.#abandonedNonces.delete(nonce)) return;
         if (!this.#pending) return;
-        if (this.#pending.nonce !== nonce)
-            throw new Error('Caxri returned an unexpected heartbeat nonce.');
-        const rttMs = Math.max(0, Math.round(this.#now() - this.#pending.sentAt));
+        const sentAt = this.#pending.nonces.get(nonce);
+        if (sentAt === undefined) throw new Error('Caxri returned an unexpected heartbeat nonce.');
+        const rttMs = Math.max(0, Math.round(this.#now() - sentAt));
         clearTimeout(this.#pending.timeout);
+        for (const pendingNonce of this.#pending.nonces.keys()) {
+            if (pendingNonce !== nonce) this.#rememberAbandoned(pendingNonce);
+        }
         this.#pending = undefined;
         this.#onRtt?.(rttMs, 'heartbeat');
     }
@@ -132,7 +180,8 @@ export class MobileHeartbeat {
         this.#interval = undefined;
         if (this.#pending) {
             clearTimeout(this.#pending.timeout);
-            this.#rememberAbandoned(this.#pending.nonce);
+            for (const pendingNonce of this.#pending.nonces.keys())
+                this.#rememberAbandoned(pendingNonce);
         }
         this.#pending = undefined;
         for (const [nonce, probe] of this.#probes) {

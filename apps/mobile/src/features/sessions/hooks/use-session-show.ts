@@ -59,7 +59,7 @@ export const useSessionShow = (sessionId: string | null, shouldFetch: boolean) =
         invalidationTimer.current = setTimeout(() => {
             invalidationTimer.current = null;
             void queryClient.invalidateQueries({ queryKey, exact: true });
-        }, 0);
+        }, 150);
     }, [queryClient, queryKey]);
 
     useEffect(() => {
