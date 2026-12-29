@@ -11,7 +11,7 @@ import { Spinner } from '../../components/spinner';
 import { usePopoverAnchor } from '../../components/use-popover-anchor';
 import { useTranslation } from '../../i18n';
 import type { MobileTheme } from '../../theme/tokens';
-import type { SessionPreviews } from './use-open-preview';
+import type { SessionPreviews } from './hooks/use-open-preview';
 
 /**
  * The Session header's preview entry when the Session has no pull request: `Preview :5173` (or `Preview · 2` for

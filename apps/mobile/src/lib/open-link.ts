@@ -1,7 +1,17 @@
 import { router } from 'expo-router';
 
-import { linkTarget } from '../features/browser/browser-url';
+import { DUPLICATE_LINK_TAP_COOLDOWN_MS, linkTarget } from '../features/browser/browser-url';
 import { openExternalLink } from './open-external-link';
+
+const navigationGuard: { last?: { at: number; url: string } } = {};
+
+const defaultNavigate = (target: string): void => {
+    const now = Date.now();
+    const previous = navigationGuard.last;
+    if (previous?.url === target && now - previous.at < DUPLICATE_LINK_TAP_COOLDOWN_MS) return;
+    navigationGuard.last = { at: now, url: target };
+    router.push({ params: { url: target }, pathname: '/browser' });
+};
 
 /**
  * Opens a link the way the reader expects in Caxri: a web page in the in-app browser, which slides over the current
@@ -11,8 +21,7 @@ import { openExternalLink } from './open-external-link';
 export const openLink = (
     url: string,
     {
-        navigate = (target: string) =>
-            router.push({ params: { url: target }, pathname: '/browser' }),
+        navigate = defaultNavigate,
         openExternal = openExternalLink,
     }: {
         navigate?: (target: string) => void;

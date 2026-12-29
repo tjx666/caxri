@@ -7,8 +7,9 @@ import type { MobileGatewayRouteKind } from './gateway-routes';
 import { directRouteGraceFor } from './gateway-routes';
 
 export interface MobileRouteHints {
+    hasRecentDirectFailure?(serverId: string, isCellular: boolean): boolean;
     load(serverId: string): Promise<MobileGatewayRouteKind | undefined>;
-    save(serverId: string, route: MobileGatewayRouteKind): void;
+    save(serverId: string, route: MobileGatewayRouteKind, context?: { isCellular?: boolean }): void;
 }
 
 interface RouteHintStorage {
@@ -19,12 +20,29 @@ interface RouteHintStorage {
 const ROUTE_HINT_KEY = 'caxri.mobile-route-hint.v1';
 
 /**
+ * How long an in-memory Relay fallback suppresses the 300 ms direct-only head start on consecutive reconnects over the
+ * same network kind. Direct sockets still dial in parallel, and a cellular/Wi-Fi transition resets this immediately.
+ */
+export const RECENT_DIRECT_FAILURE_TTL_MS = 2 * 60_000;
+
+/**
  * Keeps the hint in memory and mirrors it to storage so it survives the app process being killed in the background. A
  * storage failure only costs the full grace on the next cold start, so it is ignored.
  */
-export const createMobileRouteHints = (storage: RouteHintStorage): MobileRouteHints => {
+export const createMobileRouteHints = (
+    storage: RouteHintStorage,
+    options: { now?: () => number } = {},
+): MobileRouteHints => {
+    const now = options.now ?? Date.now;
     let cached: { route: MobileGatewayRouteKind; serverId: string } | undefined;
+    let recentDirectFailure:
+        { at: number; isCellular: boolean | undefined; serverId: string } | undefined;
     return {
+        hasRecentDirectFailure: (serverId, isCellular) =>
+            recentDirectFailure?.serverId === serverId &&
+            now() - recentDirectFailure.at < RECENT_DIRECT_FAILURE_TTL_MS &&
+            (recentDirectFailure.isCellular === undefined ||
+                recentDirectFailure.isCellular === isCellular),
         load: async (serverId) => {
             if (!cached) {
                 try {
@@ -45,7 +63,14 @@ export const createMobileRouteHints = (storage: RouteHintStorage): MobileRouteHi
             }
             return cached?.serverId === serverId ? cached.route : undefined;
         },
-        save: (serverId, route) => {
+        save: (serverId, route, context) => {
+            if (route === 'relay')
+                recentDirectFailure = {
+                    at: now(),
+                    isCellular: context?.isCellular,
+                    serverId,
+                };
+            else if (recentDirectFailure?.serverId === serverId) recentDirectFailure = undefined;
             if (cached?.serverId === serverId && cached.route === route) return;
             cached = { serverId, route };
             void storage.setItemAsync(ROUTE_HINT_KEY, JSON.stringify(cached)).catch(() => {});
@@ -73,5 +98,12 @@ export const reconnectDirectGrace = async (input: {
             }
         })(),
     ]);
-    return directRouteGraceFor({ addresses: input.addresses, isCellular, lastRoute });
+    const hasRecentDirectFailure =
+        input.routeHints?.hasRecentDirectFailure?.(input.serverId, isCellular) ?? false;
+    return directRouteGraceFor({
+        addresses: input.addresses,
+        hasRecentDirectFailure,
+        isCellular,
+        lastRoute,
+    });
 };

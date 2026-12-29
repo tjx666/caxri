@@ -97,17 +97,17 @@ describe('mobile preview requests', () => {
         await requests.clear();
     });
 
-    it('re-checks the port on every open, so a reused listener never reaches a process that left the Session', async () => {
+    it('re-checks the port on every open, scoping port inspection to the requested port', async () => {
         let owner = { pid: 11, cwd: '/work/app/web' };
+        const readListening = vi.fn(() =>
+            Promise.resolve({
+                sockets: [{ host: '127.0.0.1', pid: owner.pid, port: 5173, processName: 'node' }],
+                workingDirectories: new Map([[owner.pid, owner.cwd]]),
+            }),
+        );
         const requests = createMobilePreviewRequests({
             random: (bytes) => new Uint8Array(bytes).fill(7),
-            readListening: () =>
-                Promise.resolve({
-                    sockets: [
-                        { host: '127.0.0.1', pid: owner.pid, port: 5173, processName: 'node' },
-                    ],
-                    workingDirectories: new Map([[owner.pid, owner.cwd]]),
-                }),
+            readListening,
             registry: { currentPrincipal: () => principal },
         });
         const open = () =>
@@ -120,6 +120,7 @@ describe('mobile preview requests', () => {
             );
         try {
             expect((await open()) as { url: string }).toHaveProperty('url');
+            expect(readListening).toHaveBeenLastCalledWith(5173);
             owner = { pid: 12, cwd: '/' };
             await expect(open()).rejects.toMatchObject({ code: 'NOT_FOUND' });
         } finally {

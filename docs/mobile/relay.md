@@ -63,8 +63,10 @@ stores both with its credential. Each connection opens the direct addresses and 
 asks the Relay for the computer only after a 1 second grace, or immediately once every direct
 address has failed; a direct win closes the Relay socket before it has sent anything. The grace drops to
 300 ms when the Relay won the previous connection to that computer (remembered across app restarts)
-or when the phone is on cellular data and no stored address is on a tailnet: a LAN socket that
-answers at all opens well inside 300 ms, so a phone back home still connects directly. While a session is on
+or when the phone is on cellular data and no stored address is on a tailnet, and drops to 0 ms on
+consecutive reconnects within two minutes on the same network kind while direct routes still dial in
+parallel: a LAN socket that answers at all opens well inside a Relay handshake, so a phone back home
+still connects directly while a phone away from home skips the extra pause. While a session is on
 the Relay and the app is in the foreground, the phone probes the direct addresses every 30 seconds
 (skipping the probe on cellular data when no stored address is on a tailnet);
 after three consecutive successes, with the Relay session at least 60 seconds old and no mutation in

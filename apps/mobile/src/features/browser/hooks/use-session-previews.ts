@@ -1,13 +1,13 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 
 import type { MobilePreviewTarget } from '@caxri/protocol';
 import { useQuery } from '@tanstack/react-query';
 import { router, useIsFocused } from 'expo-router';
 
-import { useTranslation } from '../../i18n';
-import { openLink } from '../../lib/open-link';
-import { useMobileClient } from '../connection/mobile-client-provider';
-import { isSessionPreviewObservable } from './preview-availability';
+import { useTranslation } from '../../../i18n';
+import { useMobileClient } from '../../connection/mobile-client-provider';
+import { isSessionPreviewObservable } from '../preview-availability';
+import { pendingPreviewOpenStore } from '../preview-open-resolution';
 
 /**
  * How often a visible Session re-reads its listening ports: soon enough that a dev server an Agent just started shows
@@ -51,38 +51,35 @@ export const useSessionPreviews = (
         refetchOnWindowFocus: false,
         retry: false,
     });
-    const [openingPort, setOpeningPort] = useState<number | null>(null);
     /**
-     * Resolves `false` when the computer refused or the port stopped listening, so the caller can say so.
+     * Pushes `/browser` immediately so the modal transition starts on the tap frame while `mobile.preview.open`
+     * verifies the port and mints its proxy token in parallel.
      */
     const open = useCallback(
-        async (target: MobilePreviewTarget): Promise<boolean> => {
-            setOpeningPort(target.port);
-            try {
-                const { url } = await request('mobile.preview.open', {
-                    port: target.port,
-                    sessionId,
-                });
-                // The in-app browser titles the page with `label` instead of the proxy's loopback URL.
-                const label = t('browser.preview.pageLabel', { port: target.port });
-                openLink(url, {
-                    navigate: (page) =>
-                        router.push({ params: { label, url: page }, pathname: '/browser' }),
-                });
-                return true;
-            } catch {
-                void query.refetch();
-                return false;
-            } finally {
-                setOpeningPort(null);
-            }
+        (target: MobilePreviewTarget, options?: { onFailed?: () => void }): Promise<boolean> => {
+            const label = t('browser.preview.pageLabel', { port: target.port });
+            const previewOpenId = pendingPreviewOpenStore.start({
+                dedupeKey: `${sessionId}:${target.port}`,
+                onFailed: () => {
+                    void query.refetch();
+                    options?.onFailed?.();
+                },
+                open: () =>
+                    request('mobile.preview.open', {
+                        port: target.port,
+                        sessionId,
+                    }),
+            });
+            if (previewOpenId)
+                router.push({ params: { label, previewOpenId }, pathname: '/browser' });
+            return Promise.resolve(true);
         },
         [query, request, sessionId, t],
     );
     const targets: readonly MobilePreviewTarget[] = isObservable ? (query.data?.targets ?? []) : [];
     return {
         open,
-        openingPort,
+        openingPort: null as number | null,
         targets,
     };
 };

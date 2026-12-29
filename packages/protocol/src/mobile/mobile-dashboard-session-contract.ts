@@ -100,14 +100,16 @@ export type MobileDashboardGroup = z.infer<typeof mobileDashboardGroupSchema>;
  */
 export const MOBILE_DASHBOARD_GROUP_PAGE_SIZE = 15;
 /**
- * The most rows one `page` read answers; the reply byte budget may stop it sooner.
+ * The most rows one default `page` read answers when `page.limit` is omitted; the reply byte budget may stop it sooner.
  */
 export const MOBILE_DASHBOARD_PAGE_MAX = 50;
 /**
- * The most Sessions one reply carries: a first read's four group pages, or one `page` read.
+ * Upper bound on rows one `mobile.dashboard` reply may carry within the 48 KiB frame byte budget when `wants` or
+ * `page.limit` packs revealed groups into a single request.
  */
-export const MOBILE_DASHBOARD_SESSIONS_MAX =
-    MOBILE_DASHBOARD_GROUPS.length * MOBILE_DASHBOARD_GROUP_PAGE_SIZE;
+export const MOBILE_DASHBOARD_SESSIONS_MAX = 512;
+
+const dashboardGroupWantSchema = z.number().int().nonnegative().max(4_096);
 
 export const mobileDashboardParametersSchema = z
     .strictObject({
@@ -116,13 +118,27 @@ export const mobileDashboardParametersSchema = z
          */
         projectId: identifierSchema.optional(),
         /**
+         * How many rows from the start of each group a first read should pack within the reply byte budget, so
+         * refreshing a list with revealed groups completes in one request whenever the rows fit one frame. Ignored when
+         * `page` is set.
+         */
+        wants: z
+            .strictObject({
+                pinned: dashboardGroupWantSchema.optional(),
+                attention: dashboardGroupWantSchema.optional(),
+                working: dashboardGroupWantSchema.optional(),
+                idle: dashboardGroupWantSchema.optional(),
+            })
+            .optional(),
+        /**
          * Reads more of one group, from `offset` in its list order, instead of the first page of every group. The phone
-         * asks for it when the reader reveals past the rows it holds.
+         * asks for it when the reader reveals past the rows a first read fit inside one frame.
          */
         page: z
             .strictObject({
                 group: mobileDashboardGroupSchema,
                 offset: z.number().int().nonnegative().max(4_096),
+                limit: z.number().int().positive().max(MOBILE_DASHBOARD_SESSIONS_MAX).optional(),
             })
             .optional(),
     })

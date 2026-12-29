@@ -16,7 +16,11 @@ import { useTranslation } from '../../../i18n';
 import { mobileSpace, mobileType } from '../../../theme/scale';
 import type { MobileTheme } from '../../../theme/tokens';
 import { useMobileClient } from '../../connection/mobile-client-provider';
-import { bytesToHex, loadMobileChatHtmlRender } from './agent-chat-html-render-loader';
+import {
+    bytesToHex,
+    loadMobileChatHtmlRender,
+    mobileHtmlRenderCache,
+} from './agent-chat-html-render-loader';
 import { buildMobileHtmlRenderThemePayload } from './mobile-html-render-theme';
 
 type LoadState =
@@ -149,12 +153,20 @@ const HtmlRenderModalContent = ({
 
     const { renderId } = render;
     const canFetch = Boolean(terminalId && connectionScopeKey !== null && status === 'connected');
+    const cacheKey =
+        connectionScopeKey !== null && terminalId
+            ? `${connectionScopeKey}:${terminalId}:${renderId}`
+            : null;
+    const cached = useMemo(
+        () => (attempt === 0 && cacheKey ? mobileHtmlRenderCache.get(cacheKey) : undefined),
+        [attempt, cacheKey],
+    );
     const requestKey = canFetch
         ? `${connectionScopeKey}:${terminalId}:${renderId}:${attempt}`
         : null;
 
     useEffect(() => {
-        if (!requestKey || !terminalId) return;
+        if (!requestKey || !terminalId || !cacheKey || cached) return;
         const controller = new AbortController();
         void loadMobileChatHtmlRender({
             readChunk: (chunkIndex) =>
@@ -172,6 +184,7 @@ const HtmlRenderModalContent = ({
                     setAsyncState({ key: requestKey, state: { status: 'missing' } });
                     return;
                 }
+                mobileHtmlRenderCache.set(cacheKey, loaded);
                 setAsyncState({
                     key: requestKey,
                     state: {
@@ -186,16 +199,22 @@ const HtmlRenderModalContent = ({
                 setAsyncState({ key: requestKey, state: { status: 'error' } });
             });
         return () => controller.abort();
-    }, [renderId, request, requestKey, terminalId]);
+    }, [cacheKey, cached, renderId, request, requestKey, terminalId]);
 
     const state = useMemo<LoadState>(
         () =>
-            !canFetch || requestKey === null
-                ? { status: 'offline' }
-                : asyncState?.key === requestKey
-                  ? asyncState.state
-                  : { status: 'loading' },
-        [asyncState, canFetch, requestKey],
+            cached
+                ? {
+                      status: 'ready',
+                      html: cached.html,
+                      instanceId: `${cached.renderId}-cached`,
+                  }
+                : !canFetch || requestKey === null
+                  ? { status: 'offline' }
+                  : asyncState?.key === requestKey
+                    ? asyncState.state
+                    : { status: 'loading' },
+        [asyncState, cached, canFetch, requestKey],
     );
 
     const outerDocument = useMemo(() => {

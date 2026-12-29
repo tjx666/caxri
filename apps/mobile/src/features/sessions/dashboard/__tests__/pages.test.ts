@@ -15,10 +15,14 @@ const row = (id: string, status: 'needs-attention' | 'idle'): Row =>
     ({ hasPendingAttention: status === 'needs-attention', id }) as unknown as Row;
 
 /**
- * A fake Server holding `attention` and `idle` rows that answers the first read with 15 per group and a `page` read
- * with up to 50 rows from the offset, as `buildMobileDashboard` does.
+ * A fake Server holding `attention` and `idle` rows. By default it honors `wants` and `page.limit` like the current
+ * `buildMobileDashboard`; `firstReadCapPerGroup` simulates the 48 KiB reply budget cutting the first read short (or an
+ * older Server answering 15 rows per group) so continuation `page` reads take over.
  */
-const fakeServer = (counts: { attention: number; idle: number }) => {
+const fakeServer = (
+    counts: { attention: number; idle: number },
+    options: { firstReadCapPerGroup?: number; pageCap?: number } = {},
+) => {
     const groups = {
         attention: Array.from({ length: counts.attention }, (_, index) =>
             row(`attention-${index}`, 'needs-attention'),
@@ -29,12 +33,21 @@ const fakeServer = (counts: { attention: number; idle: number }) => {
     const read = (parameters: MobileDashboardParameters): Promise<MobileDashboardResult> => {
         reads.push(parameters);
         const page = parameters?.page;
-        const sessions = page
-            ? (page.group === 'attention' || page.group === 'idle' ? groups[page.group] : []).slice(
-                  page.offset,
-                  page.offset + 50,
-              )
-            : [...groups.attention.slice(0, 15), ...groups.idle.slice(0, 15)];
+        let sessions: Row[];
+        if (page) {
+            const limit = Math.min(page.limit ?? 50, options.pageCap ?? 512);
+            sessions = (
+                page.group === 'attention' || page.group === 'idle' ? groups[page.group] : []
+            ).slice(page.offset, page.offset + limit);
+        } else {
+            const cap = options.firstReadCapPerGroup ?? 512;
+            const attentionLimit = Math.min(cap, Math.max(15, parameters?.wants?.attention ?? 0));
+            const idleLimit = Math.min(cap, Math.max(15, parameters?.wants?.idle ?? 0));
+            sessions = [
+                ...groups.attention.slice(0, attentionLimit),
+                ...groups.idle.slice(0, idleLimit),
+            ];
+        }
         return Promise.resolve({
             deviceRole: 'full',
             groupTotals: { pinned: 0, attention: counts.attention, working: 0, idle: counts.idle },
@@ -58,15 +71,41 @@ describe('readDashboardPages', () => {
         expect(merged.sessions.map(({ id }) => id)).toContain('idle-0');
     });
 
-    it('pages a group from the rows it holds up to what it wants, capped by its total', async () => {
-        const server = fakeServer({ attention: 70, idle: 3 });
+    it('packs every revealed group into one request when the first reply fits and keeps first-page bounds capped at 15', async () => {
+        const server = fakeServer({ attention: 70, idle: 30 });
+        const { first, merged } = await readDashboardPages(server.read, {
+            projectId: 'p',
+            wants: { attention: 70, idle: 25 },
+        });
+        expect(server.reads).toEqual([{ projectId: 'p', wants: { attention: 70, idle: 25 } }]);
+        expect(merged.sessions).toHaveLength(95);
+        expect(merged.truncated).toBe(true);
+        expect(first.sessions).toHaveLength(30);
+        const bounds = dashboardFirstPageBounds(first);
+        expect(bounds.held).toEqual({ pinned: 0, attention: 15, working: 0, idle: 15 });
+        expect(
+            dashboardWants(
+                { attention: { revealedCount: 70 }, idle: { revealedCount: 25 } },
+                bounds,
+            ),
+        ).toEqual({
+            attention: 70,
+            idle: 25,
+        });
+    });
+
+    it('pages a group from the rows it holds up to what it wants when the first reply is byte-capped', async () => {
+        const server = fakeServer(
+            { attention: 70, idle: 3 },
+            { firstReadCapPerGroup: 15, pageCap: 50 },
+        );
         const { first, merged } = await readDashboardPages(server.read, {
             projectId: 'p',
             wants: { attention: 200, idle: 25 },
         });
         expect(server.reads).toEqual([
-            { projectId: 'p' },
-            { projectId: 'p', page: { group: 'attention', offset: 15 } },
+            { projectId: 'p', wants: { attention: 200, idle: 25 } },
+            { projectId: 'p', page: { group: 'attention', offset: 15, limit: 55 } },
             { projectId: 'p', page: { group: 'attention', offset: 65 } },
         ]);
         expect(merged.sessions).toHaveLength(73);
@@ -75,7 +114,7 @@ describe('readDashboardPages', () => {
     });
 
     it('keeps one copy of a Session two reads both answered', async () => {
-        const base = fakeServer({ attention: 20, idle: 0 });
+        const base = fakeServer({ attention: 20, idle: 0 }, { firstReadCapPerGroup: 15 });
         const read = async (parameters: MobileDashboardParameters) => {
             const result = await base.read(parameters);
             // The page repeats a row the first read held, as when a Session changed place between the two reads.
@@ -94,7 +133,7 @@ describe('readDashboardPages', () => {
     });
 
     it('stops at a page that answers nothing', async () => {
-        const server = fakeServer({ attention: 15, idle: 0 });
+        const server = fakeServer({ attention: 15, idle: 0 }, { firstReadCapPerGroup: 15 });
         const read = async (parameters: MobileDashboardParameters) => {
             const result = await server.read(parameters);
             return parameters?.page

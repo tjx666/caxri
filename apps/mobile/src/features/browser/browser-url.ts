@@ -1,3 +1,5 @@
+export const DUPLICATE_LINK_TAP_COOLDOWN_MS = 400;
+
 /**
  * Where a link should open: `inApp` for an ordinary web page, which the in-app browser shows, and `external` for
  * everything else (`mailto:`, `tel:`, an app's own scheme, Android `intent:`), which only the system can resolve.

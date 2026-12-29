@@ -2,8 +2,8 @@ import { useCallback } from 'react';
 
 import type { MobilePreviewTarget } from '@caxri/protocol';
 
-import { showToast } from '../../components/toast-store';
-import { useTranslation } from '../../i18n';
+import { showToast } from '../../../components/toast-store';
+import { useTranslation } from '../../../i18n';
 import type { useSessionPreviews } from './use-session-previews';
 
 export type SessionPreviews = ReturnType<typeof useSessionPreviews>;
@@ -19,12 +19,14 @@ export const useOpenPreview = (
     const { open } = previews;
     return useCallback(
         async (target) => {
-            if (!(await open(target)))
+            const reportFailure = (): void => {
                 showToast(
                     'error',
                     t('browser.preview.openFailedTitle'),
                     t('browser.preview.openFailedBody'),
                 );
+            };
+            if (!(await open(target, { onFailed: reportFailure }))) reportFailure();
         },
         [open, t],
     );

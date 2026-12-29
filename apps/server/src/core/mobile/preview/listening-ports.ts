@@ -118,12 +118,16 @@ export interface ListeningProcesses {
 }
 
 /**
- * Every listening TCP socket on this computer and the working directory of each process that owns one. Two `lsof` runs:
- * the first finds the listeners, the second reads only those processes' `cwd`.
+ * Listening TCP sockets on this computer (or on `port` alone when opening one target) and the working directory of each
+ * process that owns one. Two `lsof` runs: the first finds the listeners, the second reads only those processes' `cwd`.
  */
-export async function readListeningProcesses(): Promise<ListeningProcesses> {
+export async function readListeningProcesses(port?: number): Promise<ListeningProcesses> {
+    const selector =
+        port !== undefined && Number.isSafeInteger(port) && port > 0 && port <= 65_535
+            ? `-iTCP:${port}`
+            : '-iTCP';
     const sockets = parseLsofListeningSockets(
-        await runLsof(['-nP', '-iTCP', '-sTCP:LISTEN', '-F', 'pcnt']),
+        await runLsof(['-nP', selector, '-sTCP:LISTEN', '-F', 'pcnt']),
     );
     const pids = [...new Set(sockets.map((socket) => socket.pid))];
     const workingDirectories =

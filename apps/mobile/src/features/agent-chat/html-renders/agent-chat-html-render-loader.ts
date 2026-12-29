@@ -78,11 +78,49 @@ export function bytesToHex(bytes: Uint8Array): string {
     return hex;
 }
 
+export const HTML_RENDER_CHUNK_CONCURRENCY = 4;
+
+export interface HtmlRenderCache {
+    clear(): void;
+    get(key: string): LoadedMobileChatHtmlRender | undefined;
+    set(key: string, value: LoadedMobileChatHtmlRender): void;
+}
+
 /**
- * Fetches every chunk of one immutable HTML card sequentially, verifies total byte length and SHA-256 digest, and
- * decodes UTF-8 strictly. Returns `null` when the card is no longer available or access was revoked.
+ * Bounded LRU cache for immutable HTML visual cards (`renderId` content never mutates once published), so reopening a
+ * card in a Chat avoids re-transferring and re-hashing every chunk over the Relay.
+ */
+export function createHtmlRenderCache(maxEntries = 16): HtmlRenderCache {
+    const entries = new Map<string, LoadedMobileChatHtmlRender>();
+    return {
+        clear: () => entries.clear(),
+        get: (key) => {
+            const found = entries.get(key);
+            if (!found) return;
+            entries.delete(key);
+            entries.set(key, found);
+            return found;
+        },
+        set: (key, value) => {
+            if (entries.has(key)) entries.delete(key);
+            else if (entries.size >= maxEntries) {
+                const oldestKey = entries.keys().next().value;
+                if (oldestKey !== undefined) entries.delete(oldestKey);
+            }
+            entries.set(key, value);
+        },
+    };
+}
+
+export const mobileHtmlRenderCache = createHtmlRenderCache();
+
+/**
+ * Fetches every chunk of one immutable HTML card with bounded concurrency after chunk 0 announces `chunkCount`,
+ * verifies total byte length and SHA-256 digest, and decodes UTF-8 strictly. Returns `null` when the card is no longer
+ * available or access was revoked.
  */
 export async function loadMobileChatHtmlRender(input: {
+    concurrency?: number;
     readChunk: (chunkIndex: number) => Promise<HtmlRenderChunk>;
     sha256Hex: (bytes: Uint8Array) => Promise<string>;
     signal?: AbortSignal;
@@ -94,23 +132,41 @@ export async function loadMobileChatHtmlRender(input: {
     if (first.chunkIndex !== 0 || first.chunkCount < 1) {
         throw new Error('Invalid HTML card chunk metadata');
     }
-    const parts = [first.data];
-    for (let chunkIndex = 1; chunkIndex < first.chunkCount; chunkIndex += 1) {
-        // The Server streams one immutable card snapshot in order to stay within Mobile frame limits.
-        // react-doctor-disable-next-line react-doctor/async-await-in-loop
-        const next = await input.readChunk(chunkIndex); // eslint-disable-line no-await-in-loop
-        throwIfAborted(input.signal);
-        if (next === null) return null;
-        if (
-            next.renderId !== first.renderId ||
-            next.chunkIndex !== chunkIndex ||
-            next.chunkCount !== first.chunkCount ||
-            next.totalBytes !== first.totalBytes ||
-            next.sha256 !== first.sha256
-        ) {
-            throw new Error('HTML card changed while loading');
-        }
-        parts.push(next.data);
+    const parts = Array.from<string>({ length: first.chunkCount });
+    parts[0] = first.data;
+    if (first.chunkCount > 1) {
+        const workerCount = Math.min(
+            Math.max(1, Math.trunc(input.concurrency ?? HTML_RENDER_CHUNK_CONCURRENCY)),
+            first.chunkCount - 1,
+        );
+        const state = { isMissing: false, nextIndex: 1 };
+        const worker = async (): Promise<void> => {
+            while (!state.isMissing) {
+                throwIfAborted(input.signal);
+                const chunkIndex = state.nextIndex;
+                if (chunkIndex >= first.chunkCount) return;
+                state.nextIndex += 1;
+                // react-doctor-disable-next-line react-doctor/async-await-in-loop -- bounded worker pool pulls the next chunk index after each frame finishes.
+                const next = await input.readChunk(chunkIndex); // eslint-disable-line no-await-in-loop
+                throwIfAborted(input.signal);
+                if (next === null) {
+                    state.isMissing = true;
+                    return;
+                }
+                if (
+                    next.renderId !== first.renderId ||
+                    next.chunkIndex !== chunkIndex ||
+                    next.chunkCount !== first.chunkCount ||
+                    next.totalBytes !== first.totalBytes ||
+                    next.sha256 !== first.sha256
+                ) {
+                    throw new Error('HTML card changed while loading');
+                }
+                parts[chunkIndex] = next.data;
+            }
+        };
+        await Promise.all(Array.from({ length: workerCount }, () => worker()));
+        if (state.isMissing) return null;
     }
     const bytes = decodeBase64ToBytes(parts.join(''));
     if (bytes.byteLength !== first.totalBytes) {

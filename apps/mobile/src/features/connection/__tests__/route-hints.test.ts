@@ -5,7 +5,11 @@ import {
     directRouteGraceFor,
     SHORT_DIRECT_ROUTE_GRACE_MS,
 } from '../gateway-routes';
-import { createMobileRouteHints } from '../route-hints';
+import {
+    createMobileRouteHints,
+    RECENT_DIRECT_FAILURE_TTL_MS,
+    reconnectDirectGrace,
+} from '../route-hints';
 
 const memoryStorage = (initial?: string) => {
     const values = new Map<string, string>();
@@ -50,6 +54,17 @@ describe('direct route grace', () => {
             }),
         ).toBe(DIRECT_ROUTE_GRACE_MS);
     });
+
+    it('drops the head start to 0 ms when the Relay just won on the same network state', () => {
+        expect(
+            directRouteGraceFor({
+                addresses: home,
+                hasRecentDirectFailure: true,
+                isCellular: true,
+                lastRoute: 'relay',
+            }),
+        ).toBe(0);
+    });
 });
 
 describe('route hints', () => {
@@ -60,6 +75,54 @@ describe('route hints', () => {
         const restarted = createMobileRouteHints(storage);
         await expect(restarted.load('server-1')).resolves.toBe('relay');
         await expect(restarted.load('server-2')).resolves.toBeUndefined();
+    });
+
+    it('eliminates the 300 ms grace on consecutive Relay reconnects and resets on network change, direct win, or expiry', async () => {
+        let now = 5_000;
+        const hints = createMobileRouteHints(memoryStorage(), { now: () => now });
+        hints.save('server-1', 'relay', { isCellular: true });
+
+        await expect(
+            reconnectDirectGrace({
+                addresses: ['192.168.1.20'],
+                isCellular: () => Promise.resolve(true),
+                routeHints: hints,
+                serverId: 'server-1',
+            }),
+        ).resolves.toBe(0);
+
+        // Switching from cellular to Wi-Fi restores the 300 ms probe grace immediately.
+        await expect(
+            reconnectDirectGrace({
+                addresses: ['192.168.1.20'],
+                isCellular: () => Promise.resolve(false),
+                routeHints: hints,
+                serverId: 'server-1',
+            }),
+        ).resolves.toBe(SHORT_DIRECT_ROUTE_GRACE_MS);
+
+        // Expiring the recent failure window restores the 300 ms probe grace.
+        now += RECENT_DIRECT_FAILURE_TTL_MS;
+        await expect(
+            reconnectDirectGrace({
+                addresses: ['192.168.1.20'],
+                isCellular: () => Promise.resolve(true),
+                routeHints: hints,
+                serverId: 'server-1',
+            }),
+        ).resolves.toBe(SHORT_DIRECT_ROUTE_GRACE_MS);
+
+        // Winning directly clears the Relay failure hint and restores the full grace on Wi-Fi.
+        hints.save('server-1', 'relay', { isCellular: false });
+        hints.save('server-1', 'direct', { isCellular: false });
+        await expect(
+            reconnectDirectGrace({
+                addresses: ['192.168.1.20'],
+                isCellular: () => Promise.resolve(false),
+                routeHints: hints,
+                serverId: 'server-1',
+            }),
+        ).resolves.toBe(DIRECT_ROUTE_GRACE_MS);
     });
 
     it('writes only when the route changes', () => {

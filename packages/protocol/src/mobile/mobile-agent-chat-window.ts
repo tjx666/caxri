@@ -118,18 +118,30 @@ const byteLength = (value: unknown): number =>
     new TextEncoder().encode(JSON.stringify(value)).length;
 
 /**
- * How many of `items` (from the end) fit `budget` bytes, newest first, as the index of the oldest one kept.
+ * Clips and packs the newest suffix of `items` that fits `budget` bytes, walking from the tail backwards so items older
+ * than the mobile frame window are never cloned, path-relativized, or JSON-serialized.
  */
-function newestFittingStart(items: readonly AgentChatItem[], budget: number): number {
+function newestFittingClippedItems(
+    items: readonly AgentChatItem[],
+    budget: number,
+    projectRoot?: string,
+): { kept: AgentChatItem[]; start: number } {
     let remaining = budget;
     let start = items.length;
+    const reversed: AgentChatItem[] = [];
     while (start > 0) {
-        const cost = byteLength(items[start - 1]) + 1;
+        const clipped = clipAgentChatItemForMobile(items[start - 1], projectRoot);
+        const cost = byteLength(clipped) + 1;
         if (cost > remaining) break;
         remaining -= cost;
         start -= 1;
+        reversed.push(clipped);
     }
-    return start;
+    const kept: AgentChatItem[] = [];
+    for (let index = reversed.length - 1; index >= 0; index -= 1) {
+        kept.push(reversed[index]);
+    }
+    return { kept, start };
 }
 
 /**
@@ -143,15 +155,17 @@ export function windowAgentChatSnapshotForMobile(
     projectRoot?: string,
 ): AgentChatSnapshot {
     const snapshot = clipAgentChatStateForMobile(full);
-    const items = snapshot.items.map((item) => clipAgentChatItemForMobile(item, projectRoot));
     const activeTurnIds = (kept: readonly AgentChatItem[]) =>
         new Set([
             ...kept.map((item) => item.turnId).filter(Boolean),
             ...(snapshot.activeTurnId ? [snapshot.activeTurnId] : []),
         ]);
     const shell: AgentChatSnapshot = { ...snapshot, items: [], turns: [] };
-    const start = newestFittingStart(items, MOBILE_AGENT_CHAT_MAX_BYTES - byteLength(shell));
-    const kept = items.slice(start);
+    const { kept, start } = newestFittingClippedItems(
+        snapshot.items,
+        MOBILE_AGENT_CHAT_MAX_BYTES - byteLength(shell),
+        projectRoot,
+    );
     const turnIds = activeTurnIds(kept);
     const turns = snapshot.turns.filter((turn) => turnIds.has(turn.id));
     const windowed: AgentChatSnapshot = {
@@ -178,17 +192,20 @@ export function windowAgentChatHistoryPageForMobile(
     page: AgentChatHistoryPage,
     projectRoot?: string,
 ): AgentChatHistoryPage {
-    const items = page.items.map((item) => clipAgentChatItemForMobile(item, projectRoot));
     const shell: AgentChatHistoryPage = { ...page, items: [], turns: [] };
-    const start = newestFittingStart(items, MOBILE_AGENT_CHAT_MAX_BYTES - byteLength(shell));
-    const referencedTurns = (kept: readonly AgentChatItem[]) => {
-        const turnIds = new Set(kept.map((item) => item.turnId));
+    const { kept, start } = newestFittingClippedItems(
+        page.items,
+        MOBILE_AGENT_CHAT_MAX_BYTES - byteLength(shell),
+        projectRoot,
+    );
+    const referencedTurns = (keptItems: readonly AgentChatItem[]) => {
+        const turnIds = new Set(keptItems.map((item) => item.turnId));
         return page.turns.filter((turn) => turnIds.has(turn.id));
     };
     const windowed: AgentChatHistoryPage = {
         ...page,
-        items: items.slice(start),
-        turns: referencedTurns(items.slice(start)),
+        items: kept,
+        turns: referencedTurns(kept),
         hasMore: page.hasMore || start > 0,
     };
     // Turns are small but unbounded by the budget above; drop the oldest items again if they tipped it.
@@ -269,14 +286,10 @@ export function clipAgentChatTaskSnapshotForMobile(
             workflow: fitAgentChatWorkflowDetailForMobile(full.workflow),
         }),
     };
-    const items = full.items.map((item) => clipAgentChatItemForMobile(item, projectRoot));
-    let budget = MOBILE_AGENT_CHAT_MAX_BYTES - byteLength(shell);
-    let start = items.length;
-    while (start > 0) {
-        const cost = byteLength(items[start - 1]) + 1;
-        if (cost > budget) break;
-        budget -= cost;
-        start -= 1;
-    }
-    return { ...shell, items: items.slice(start), truncated: full.truncated || start > 0 };
+    const { kept, start } = newestFittingClippedItems(
+        full.items,
+        MOBILE_AGENT_CHAT_MAX_BYTES - byteLength(shell),
+        projectRoot,
+    );
+    return { ...shell, items: kept, truncated: full.truncated || start > 0 };
 }
