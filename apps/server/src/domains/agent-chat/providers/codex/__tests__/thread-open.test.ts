@@ -1,6 +1,9 @@
+import { CaxriError } from '@caxri/protocol';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AgentChatStartError } from '../../../chat-provider';
 import type { JsonRpcConnection } from '../../../json-rpc-connection';
+import { JsonRpcRequestError } from '../../../json-rpc-connection';
 import type { CodexThreadSettings } from '../chat-types';
 import { openCodexThread, readCodexThreadTurns } from '../thread-open';
 
@@ -61,6 +64,103 @@ describe('openCodexThread resume', () => {
             outcome: 'resumed',
             thread: { turns: [{ id: 'turn-1', items: [] }] },
         });
+    });
+
+    it('classifies thread/resume timeout, exit, RPC error, and writer conflict with diagnostics', async () => {
+        const cases = [
+            {
+                error: new CaxriError('TIMEOUT', 'timed out'),
+                expected: {
+                    reason: 'handshake_failed',
+                    diagnostics: { phase: 'thread_resume', cause: 'timeout' },
+                },
+            },
+            {
+                error: new CaxriError('UNAVAILABLE', 'stopped'),
+                expected: {
+                    reason: 'process_exited',
+                    diagnostics: { phase: 'thread_resume', cause: 'process_exited' },
+                },
+            },
+            {
+                error: new JsonRpcRequestError(-32_002, 'missing thread'),
+                expected: {
+                    reason: 'resume_failed',
+                    diagnostics: { phase: 'thread_resume', cause: 'rpc_error', rpcCode: -32_002 },
+                },
+            },
+            {
+                error: new JsonRpcRequestError(-32_001, 'thread-1 already has an active writer'),
+                expected: {
+                    reason: 'conversation_in_use',
+                    diagnostics: {
+                        phase: 'thread_resume',
+                        cause: 'writer_conflict',
+                        rpcCode: -32_001,
+                    },
+                },
+            },
+        ];
+        for (const { error, expected } of cases) {
+            const close = vi.fn(() => Promise.resolve());
+            const codex = {
+                request: vi.fn(() => Promise.reject(error)),
+                close,
+            } as unknown as JsonRpcConnection;
+            // eslint-disable-next-line no-await-in-loop -- asserts each closed case sequentially
+            await expect(
+                openCodexThread(codex, { cwd: '/project', settings, threadId: 'thread-1' }),
+            ).rejects.toSatisfy((actual: unknown) => {
+                expect(actual).toBeInstanceOf(AgentChatStartError);
+                expect(actual).toMatchObject(expected);
+                return true;
+            });
+            expect(close).toHaveBeenCalledTimes(1);
+        }
+    });
+
+    it('classifies thread turns read timeout, exit, and RPC error with thread_turns_read phase', async () => {
+        const cases = [
+            {
+                error: new CaxriError('TIMEOUT', 'timed out'),
+                expected: {
+                    reason: 'handshake_failed',
+                    diagnostics: { phase: 'thread_turns_read', cause: 'timeout' },
+                },
+            },
+            {
+                error: new CaxriError('UNAVAILABLE', 'stopped'),
+                expected: {
+                    reason: 'process_exited',
+                    diagnostics: { phase: 'thread_turns_read', cause: 'process_exited' },
+                },
+            },
+            {
+                error: new JsonRpcRequestError(-32_603, 'read failed'),
+                expected: {
+                    reason: 'resume_failed',
+                    diagnostics: {
+                        phase: 'thread_turns_read',
+                        cause: 'rpc_error',
+                        rpcCode: -32_603,
+                    },
+                },
+            },
+        ];
+        for (const { error, expected } of cases) {
+            const close = vi.fn(() => Promise.resolve());
+            const request = vi.fn((method: string) =>
+                method === 'thread/resume'
+                    ? Promise.resolve({ thread: { id: 'thread-1', historyMode: 'paginated' } })
+                    : Promise.reject(error),
+            );
+            const codex = { request, close } as unknown as JsonRpcConnection;
+            // eslint-disable-next-line no-await-in-loop -- asserts each closed case sequentially
+            await expect(
+                openCodexThread(codex, { cwd: '/project', settings, threadId: 'thread-1' }),
+            ).rejects.toMatchObject(expected);
+            expect(close).toHaveBeenCalledTimes(1);
+        }
     });
 });
 

@@ -271,28 +271,26 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
 
     private async open(): Promise<'resumed' | 'started'> {
         const { args, permissionMode, planMode = false } = this.launchArguments();
-        const { outcome, sessionId, opened, initializeMs, openSessionMs } =
-            await connectAndOpenAcpSession({
-                dialect: this.dialect,
-                host: this.options,
-                arguments_: args,
-                isCurrent: (source) => source === this.connection,
-                onConnection: (connection) => {
-                    this.connection = connection;
-                },
-                onNotification: (method, parameters) => this.onNotification(method, parameters),
-                onServerRequest: (source, request) => this.onServerRequest(source, request),
-                onEnd: (end) => this.onEnd(end),
-                onOpening: () => this.onOpening?.(),
-                isSessionBound: this.isSessionBound,
-                sessionId: this.sessionId,
-                sessionParameters: () => this.sessionParameters(),
-                newSessionParameters: () => this.newSessionParameters(),
-                onInitialized: (initialized) => this.onInitialized?.(initialized),
-                updates: this.updates,
-            });
-        this.recordStartTiming('initializeMs', initializeMs);
-        this.recordStartTiming('openSessionMs', openSessionMs);
+        const { outcome, sessionId, opened } = await connectAndOpenAcpSession({
+            dialect: this.dialect,
+            host: this.options,
+            arguments_: args,
+            isCurrent: (source) => source === this.connection,
+            onConnection: (connection) => {
+                this.connection = connection;
+            },
+            onNotification: (method, parameters) => this.onNotification(method, parameters),
+            onServerRequest: (source, request) => this.onServerRequest(source, request),
+            onEnd: (end) => this.onEnd(end),
+            onOpening: () => this.onOpening?.(),
+            isSessionBound: this.isSessionBound,
+            sessionId: this.sessionId,
+            sessionParameters: () => this.sessionParameters(),
+            newSessionParameters: () => this.newSessionParameters(),
+            onInitialized: (initialized) => this.onInitialized?.(initialized),
+            timings: this.timings,
+            updates: this.updates,
+        });
         this.sessionId = sessionId;
         const opening = {
             ...this.openingState(opened),

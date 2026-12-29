@@ -51,12 +51,42 @@ export interface AgentChatExit {
 }
 
 /**
+ * Closed phase and cause values attached to start failures for content-free diagnostics.
+ */
+export type AgentChatStartPhase =
+    | 'initialize'
+    | 'opening'
+    | 'session_load'
+    | 'session_new'
+    | 'thread_resume'
+    | 'thread_start'
+    | 'thread_turns_read';
+
+export type AgentChatStartCause =
+    | 'empty_models'
+    | 'invalid_response'
+    | 'other'
+    | 'process_exited'
+    | 'rpc_error'
+    | 'spawn_failed'
+    | 'timeout'
+    | 'unsupported_version'
+    | 'writer_conflict';
+
+export interface AgentChatStartDiagnostics {
+    phase?: AgentChatStartPhase;
+    cause?: AgentChatStartCause;
+    rpcCode?: number;
+}
+
+/**
  * Start failure carrying a closed reason. `detail` is Caxri-authored copy only.
  */
 export class AgentChatStartError extends Error {
     constructor(
         readonly reason: AgentChatFailureReason,
         readonly detail?: string,
+        readonly diagnostics?: AgentChatStartDiagnostics,
     ) {
         super(detail ?? reason);
     }
@@ -174,6 +204,10 @@ export interface AgentChatSessionHost extends ChatTurnHoldHost {
      * Where the provider's process group is recorded; see `ProviderProcess`.
      */
     processGroups?: ProviderGroupRegistration;
+    /**
+     * Bound on opening or resuming a session. Tests shorten it to exercise slow or hung opens.
+     */
+    sessionOpenTimeoutMs?: number;
     /**
      * Bound on a request that starts or steers a turn. Tests shorten it to exercise a provider that answers late.
      */

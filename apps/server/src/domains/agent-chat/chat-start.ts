@@ -178,6 +178,9 @@ async function startChat(
                 ...(instructions && { instructions }),
                 spawnProcess: options.spawnProcess,
                 processGroups: { terminalId, ledger: chatStateStore(database).processGroups },
+                ...(options.sessionOpenTimeoutMs !== undefined && {
+                    sessionOpenTimeoutMs: options.sessionOpenTimeoutMs,
+                }),
                 turnRequestTimeoutMs: options.turnRequestTimeoutMs,
                 read: () => state.projection.snapshot,
                 apply: (operations) => {
@@ -282,7 +285,13 @@ async function startChat(
         if (state.session === session) state.session = undefined;
         await session?.close();
         if (isCurrent()) endpoint.retire(terminalId);
-        const failure = chatStartFailure(options, terminal, error, startedAt);
+        const failure = chatStartFailure(
+            options,
+            terminal,
+            error,
+            startedAt,
+            session?.startTimings,
+        );
         if (isCurrent() && !host.isShuttingDown()) {
             states.setStatus(terminalId, 'failed', failure);
             if (didPersistChatStartFailure(options, terminalId, failure))

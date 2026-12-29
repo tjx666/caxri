@@ -83,6 +83,10 @@ export interface AgentChatServiceOptions {
     clientVersion: string;
     spawnProcess?: SpawnChatProcess;
     /**
+     * Overrides how long opening or resuming a session may wait without activity, for tests.
+     */
+    sessionOpenTimeoutMs?: number;
+    /**
      * Overrides how long a request that starts or steers a turn may take, so tests can exercise a late answer.
      */
     turnRequestTimeoutMs?: number;

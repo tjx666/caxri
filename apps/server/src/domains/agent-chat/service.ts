@@ -192,10 +192,11 @@ export class AgentChatService {
     /**
      * Appends input to the Chat's current send chain, after a pending permission switch (see `ChatPermissionSwitches`).
      */
-    private async enqueue(terminalId: string, deliver: ChatStateDelivery): Promise<void> {
+    private enqueue(terminalId: string, deliver: ChatStateDelivery): Promise<void> {
         this.states.acceptInput(terminalId);
-        await this.permissionSwitches.settled(terminalId);
-        return this.enqueueOn(terminalId, this.states.open(terminalId), deliver);
+        return this.permissionSwitches.afterSettled(terminalId, () =>
+            this.enqueueOn(terminalId, this.states.open(terminalId), deliver),
+        );
     }
 
     /**

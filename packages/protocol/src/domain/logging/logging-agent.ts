@@ -6,9 +6,10 @@
 export const agentChatLogEvents = {
     /**
      * Provider process start outcome with a closed `outcome`/`reason` (`refused`/`capacity` when the Terminal limit
-     * stopped the start), the resume mode, and the handshake duration. A `ready` record keeps the starting request's
-     * trace and names the process's Agent Run in `context.agentRunId`, which every later record of that process
-     * carries.
+     * stopped the start), the resume mode, and the handshake duration. `failed` records also carry `provider`, closed
+     * `phase`/`cause`, optional numeric `rpcCode`, and recorded phase timings (never provider error prose or paths). A
+     * `ready` record keeps the starting request's trace and names the process's Agent Run in `context.agentRunId`,
+     * which every later record of that process carries.
      */
     processStarted: 'agent_chat.process_started',
     /**

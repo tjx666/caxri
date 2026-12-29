@@ -150,4 +150,80 @@ describe('local Host transport request scheduling', () => {
             }),
         ).resolves.toMatchObject({ path: '/project/file.ts', content: 'saved' });
     });
+
+    it('does not let a slow agentChat.send block session.select or terminal.resources', async () => {
+        const lease = await profile();
+        const { promise: slowSend, resolve: releaseSend } = Promise.withResolvers<unknown>();
+        const selectedSession = {
+            id: 'session-2',
+            projectId: 'project-1',
+            workbenchRootProjectId: 'project-1',
+            rootPath: '/project',
+            createdAt: 1,
+            lastVisitedAt: 1,
+            sessionActivityAt: 1,
+            sidebarOrder: 0,
+            sessionActivityReason: 'created',
+            agentActivityState: 'idle',
+            attentionGeneration: 0,
+            acknowledgedAttentionGeneration: 0,
+            resolvedAttentionGeneration: 0,
+            hasUnread: false,
+            hasPendingAttention: false,
+            title: 'Session 2',
+            titleMode: 'automatic',
+        };
+        const invoke = vi.fn((request: { method: string }) => {
+            if (request.method === 'agentChat.send') return slowSend;
+            if (request.method === 'session.select') return selectedSession;
+            if (request.method === 'terminal.resources') return null;
+            throw new Error(`Unexpected method: ${request.method}`);
+        });
+        const server = new ControlServer({
+            adapters: { features: protocolFeatures, server: { invoke } },
+            desktopCredential: lease.desktopCredential,
+            identity: lease.identity,
+            protocolIdentity: {
+                serverId: 'a'.repeat(32),
+                stateEpoch: 'b'.repeat(32),
+            },
+        });
+        await lease.publish(await server.start());
+        cleanups.push(() => server.close());
+        const client = await ServerClient.connect(lease.manifest, 2_000, {
+            kind: 'desktop',
+            desktopId: 'desktop-chat-send-lane',
+            credential: lease.desktopCredential,
+            handleCommand: () => Promise.resolve(null),
+        });
+        cleanups.push(() => {
+            client.close();
+            return Promise.resolve();
+        });
+
+        await client.markDesktopReady();
+        const send = client.request('agentChat.send', {
+            terminalId: 'terminal-1',
+            text: 'hello',
+        });
+        await vi.waitFor(() =>
+            expect(invoke).toHaveBeenCalledWith(
+                expect.objectContaining({ method: 'agentChat.send' }),
+                expect.anything(),
+                expect.anything(),
+            ),
+        );
+
+        try {
+            await expect(
+                client.request('session.select', { sessionId: 'session-2' }),
+            ).resolves.toMatchObject({ id: 'session-2' });
+            await expect(
+                client.request('terminal.resources', { terminalId: 'terminal-1' }),
+            ).resolves.toBeNull();
+        } finally {
+            releaseSend(null);
+            await send;
+        }
+    });
 });
