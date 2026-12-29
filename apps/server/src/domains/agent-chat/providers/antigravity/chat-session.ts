@@ -293,6 +293,7 @@ class AntigravityChatSession extends AcpChatSession {
             throw new AgentChatStartError(
                 'handshake_failed',
                 'Antigravity did not load any models; check your network connection and sign-in status, then retry.',
+                { phase: 'opening', cause: 'empty_models' },
             );
         }
         const targetPermission: AgentChatPermission = {

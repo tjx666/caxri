@@ -179,6 +179,9 @@ names an older release, which has no ACP server to answer it.
 - `agy acp` picks the conversation id in `session/new`. The Chat binds it when its first turn
   starts, so a Chat that never ran a turn has no conversation to resume. Resume uses
   `session/load`, which replays the history without turn ends, so replayed turns read as completed.
+  Matching `session/update` replay frames reset the 45 s idle timeout up to a 120 s ceiling; a
+  timeout fails as `handshake_failed` and an unexpected exit as `process_exited`, reserving
+  `resume_failed` for a provider rejecting the conversation.
 - Caxri's Session instructions (see [Agent delegation](agent-delegation.md)) reach `agy` as
   `_meta.antigravity.systemPrompt.append` on both `session/new` and `session/load`, once
   `initialize` advertises `agentCapabilities._meta.antigravity.systemPrompt.append`. A real `agy`

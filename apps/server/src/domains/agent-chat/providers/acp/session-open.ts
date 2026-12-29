@@ -1,12 +1,19 @@
 import type { AgentChatPatchOperation } from '@caxri/protocol';
+import { isCaxriError } from '@caxri/protocol';
 import { coerce, lt } from 'semver';
 
 import { readVersion } from '../../../agents';
 import { isRecord, stringField } from '../../chat-items';
-import type { AgentChatSessionHost, ChatProcessEnd } from '../../chat-provider';
+import type {
+    AgentChatSessionHost,
+    AgentChatStartCause,
+    AgentChatStartPhase,
+    ChatProcessEnd,
+} from '../../chat-provider';
 import { AgentChatStartError } from '../../chat-provider';
-import type { JsonRpcServerRequest } from '../../json-rpc-connection';
-import { JsonRpcConnection } from '../../json-rpc-connection';
+import type { JsonRpcRequestTimeout, JsonRpcServerRequest } from '../../json-rpc-connection';
+import { JsonRpcConnection, JsonRpcRequestError } from '../../json-rpc-connection';
+import type { StartTimings } from '../start-timings';
 import type { AcpDialect } from './dialect';
 import { ACP_PROTOCOL_VERSION, acpInitializeParameters } from './items';
 import type { AcpUpdates } from './updates';
@@ -20,7 +27,50 @@ import type { AcpUpdates } from './updates';
 type Json = Record<string, unknown>;
 
 const HANDSHAKE_TIMEOUT_MS = 15_000;
-const SESSION_OPEN_TIMEOUT_MS = 30_000;
+const SESSION_OPEN_TIMEOUT_MS = 45_000;
+const SESSION_LOAD_MAX_TIMEOUT_MS = 120_000;
+const ACP_UPDATE_NOTIFICATION_METHODS = new Set([
+    'session/update',
+    '_x.ai/session/update',
+    '_x.ai/session_notification',
+]);
+
+function errorDiagnostics(
+    phase: AgentChatStartPhase,
+    error: unknown,
+): { phase: AgentChatStartPhase; cause: AgentChatStartCause; rpcCode?: number } {
+    if (isCaxriError(error) && error.code === 'TIMEOUT') return { phase, cause: 'timeout' };
+    if (isCaxriError(error) && error.code === 'UNAVAILABLE')
+        return { phase, cause: 'process_exited' };
+    if (error instanceof JsonRpcRequestError)
+        return {
+            phase,
+            cause: 'rpc_error',
+            ...(error.code !== undefined && { rpcCode: error.code }),
+        };
+    return { phase, cause: 'other' };
+}
+
+function classifyAcpResumeError(label: string, error: unknown): AgentChatStartError {
+    const diagnostics = errorDiagnostics('session_load', error);
+    if (diagnostics.cause === 'timeout')
+        return new AgentChatStartError(
+            'handshake_failed',
+            `${label} timed out while resuming this conversation`,
+            diagnostics,
+        );
+    if (diagnostics.cause === 'process_exited')
+        return new AgentChatStartError(
+            'process_exited',
+            `${label} stopped while resuming this conversation`,
+            diagnostics,
+        );
+    return new AgentChatStartError(
+        'resume_failed',
+        `${label} could not resume this conversation`,
+        diagnostics,
+    );
+}
 
 /**
  * Closes the connection that failed to open and rejects with `error`.
@@ -58,6 +108,7 @@ async function initializeAcpConnection(
     const tooOld = new AgentChatStartError(
         'unsupported_version',
         `This ${label} version does not support Chat`,
+        { phase: 'initialize', cause: 'unsupported_version' },
     );
     let initialized: unknown;
     try {
@@ -66,14 +117,24 @@ async function initializeAcpConnection(
             acpInitializeParameters(options.clientVersion, dialect.clientCapabilities),
             HANDSHAKE_TIMEOUT_MS,
         );
-    } catch {
+    } catch (error) {
         const failure = spawnFailure();
         if (failure?.reason === 'spawnFailed')
             return failAcpStart(
                 connection,
                 failure.code === 'ENOENT'
-                    ? new AgentChatStartError('executable_not_found', `${label} CLI was not found`)
-                    : new AgentChatStartError('spawn_failed', `${label} could not be started`),
+                    ? new AgentChatStartError(
+                          'executable_not_found',
+                          `${label} CLI was not found`,
+                          {
+                              phase: 'initialize',
+                              cause: 'spawn_failed',
+                          },
+                      )
+                    : new AgentChatStartError('spawn_failed', `${label} could not be started`, {
+                          phase: 'initialize',
+                          cause: 'spawn_failed',
+                      }),
             );
         if (
             minimumVersion !== undefined &&
@@ -82,7 +143,11 @@ async function initializeAcpConnection(
             return failAcpStart(connection, tooOld);
         return failAcpStart(
             connection,
-            new AgentChatStartError('handshake_failed', `${label} did not complete its handshake`),
+            new AgentChatStartError(
+                'handshake_failed',
+                `${label} did not complete its handshake`,
+                errorDiagnostics('initialize', error),
+            ),
         );
     }
     if (
@@ -106,15 +171,20 @@ async function newAcpSession(
     connection: JsonRpcConnection,
     label: string,
     parameters: Json,
+    timeoutMs: number,
     sessionId?: string,
 ): Promise<Json & { sessionId: string }> {
     let result: unknown;
     try {
-        result = await connection.request('session/new', parameters, SESSION_OPEN_TIMEOUT_MS);
-    } catch {
+        result = await connection.request('session/new', parameters, timeoutMs);
+    } catch (error) {
         return failAcpStart(
             connection,
-            new AgentChatStartError('handshake_failed', `${label} could not start a conversation`),
+            new AgentChatStartError(
+                'handshake_failed',
+                `${label} could not start a conversation`,
+                errorDiagnostics('session_new', error),
+            ),
         );
     }
     const returned = isRecord(result) ? result.sessionId : undefined;
@@ -129,6 +199,7 @@ async function newAcpSession(
             new AgentChatStartError(
                 'handshake_failed',
                 `${label} did not return this conversation`,
+                { phase: 'session_new', cause: 'invalid_response' },
             ),
         );
     return { ...result, sessionId: returned };
@@ -145,20 +216,15 @@ async function loadAcpSession(
     sessionId: string | undefined,
     updates: AcpUpdates,
     apply: (operations: AgentChatPatchOperation[]) => void,
+    timeout: JsonRpcRequestTimeout,
 ): Promise<unknown> {
     updates.beginReplay();
     let result: unknown;
     try {
-        result = await connection.request('session/load', parameters, SESSION_OPEN_TIMEOUT_MS);
-    } catch {
+        result = await connection.request('session/load', parameters, timeout);
+    } catch (error) {
         updates.endReplay(false);
-        return failAcpStart(
-            connection,
-            new AgentChatStartError(
-                'resume_failed',
-                `${dialect.label} could not resume this conversation`,
-            ),
-        );
+        return failAcpStart(connection, classifyAcpResumeError(dialect.label, error));
     }
     const operations = updates.endReplay(true, dialect.settledReplayTurns);
     apply(
@@ -242,7 +308,7 @@ async function openAcpConversation(options: {
     >;
     host: Pick<
         AgentChatSessionHost,
-        'apply' | 'clientVersion' | 'cwd' | 'environment' | 'executable'
+        'apply' | 'clientVersion' | 'cwd' | 'environment' | 'executable' | 'sessionOpenTimeoutMs'
     >;
     isSessionBound: boolean;
     sessionId: string | undefined;
@@ -250,6 +316,7 @@ async function openAcpConversation(options: {
     newSessionParameters: () => Json;
     onInitialized?: (initialized: Json) => void;
     spawnFailure: () => ChatProcessEnd | undefined;
+    timings?: StartTimings;
     updates: AcpUpdates;
 }): Promise<{
     outcome: 'resumed' | 'started';
@@ -258,45 +325,72 @@ async function openAcpConversation(options: {
     initializeMs: number;
     openSessionMs: number;
 }> {
+    const openTimeoutMs = options.host.sessionOpenTimeoutMs ?? SESSION_OPEN_TIMEOUT_MS;
+    const measure = async <T>(name: 'initializeMs' | 'openSessionMs', task: () => Promise<T>) => {
+        if (options.timings) return options.timings.measure(name, task);
+        return task();
+    };
     const initStartedAt = performance.now();
-    const initialized = await initializeAcpConnection(
-        options.connection,
-        options.dialect,
-        options.host,
-        options.spawnFailure,
+    const initialized = await measure('initializeMs', () =>
+        initializeAcpConnection(
+            options.connection,
+            options.dialect,
+            options.host,
+            options.spawnFailure,
+        ),
     );
-    const initializeMs = Math.round(performance.now() - initStartedAt);
+    const initializeMs =
+        options.timings?.values.initializeMs ?? Math.round(performance.now() - initStartedAt);
     options.onInitialized?.(initialized);
     const openStartedAt = performance.now();
     if (options.isSessionBound) {
-        const opened = await loadAcpSession(
-            options.connection,
-            options.dialect,
-            { ...options.sessionParameters(), sessionId: options.sessionId },
-            options.sessionId,
-            options.updates,
-            (operations) => options.host.apply(operations),
+        const loadTimeout: JsonRpcRequestTimeout = {
+            idleMs: openTimeoutMs,
+            maxMs:
+                options.host.sessionOpenTimeoutMs !== undefined
+                    ? openTimeoutMs * 4
+                    : SESSION_LOAD_MAX_TIMEOUT_MS,
+            resetOnNotification: (method, notificationParameters) =>
+                ACP_UPDATE_NOTIFICATION_METHODS.has(method) &&
+                readAcpNotification(notificationParameters, options.sessionId) !== undefined,
+        };
+        const opened = await measure('openSessionMs', () =>
+            loadAcpSession(
+                options.connection,
+                options.dialect,
+                { ...options.sessionParameters(), sessionId: options.sessionId },
+                options.sessionId,
+                options.updates,
+                (operations) => options.host.apply(operations),
+                loadTimeout,
+            ),
         );
         return {
             outcome: 'resumed',
             sessionId: options.sessionId,
             opened,
             initializeMs,
-            openSessionMs: Math.round(performance.now() - openStartedAt),
+            openSessionMs:
+                options.timings?.values.openSessionMs ??
+                Math.round(performance.now() - openStartedAt),
         };
     }
-    const created = await newAcpSession(
-        options.connection,
-        options.dialect.label,
-        options.newSessionParameters(),
-        options.sessionId,
+    const created = await measure('openSessionMs', () =>
+        newAcpSession(
+            options.connection,
+            options.dialect.label,
+            options.newSessionParameters(),
+            openTimeoutMs,
+            options.sessionId,
+        ),
     );
     return {
         outcome: 'started',
         sessionId: created.sessionId,
         opened: created,
         initializeMs,
-        openSessionMs: Math.round(performance.now() - openStartedAt),
+        openSessionMs:
+            options.timings?.values.openSessionMs ?? Math.round(performance.now() - openStartedAt),
     };
 }
 
@@ -319,6 +413,7 @@ export async function connectAndOpenAcpSession(options: {
     sessionParameters: () => Json;
     newSessionParameters: () => Json;
     onInitialized?: (initialized: Json) => void;
+    timings?: StartTimings;
     updates: AcpUpdates;
 }): Promise<Awaited<ReturnType<typeof openAcpConversation>>> {
     let spawnFailure: ChatProcessEnd | undefined;
@@ -343,6 +438,7 @@ export async function connectAndOpenAcpSession(options: {
         newSessionParameters: options.newSessionParameters,
         onInitialized: options.onInitialized,
         spawnFailure: () => spawnFailure,
+        timings: options.timings,
         updates: options.updates,
     });
 }

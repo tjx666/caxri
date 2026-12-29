@@ -8,7 +8,18 @@ import type { OrderedQueueTiming } from './control-request-timing';
 import type { ControlSocketTerminationReason } from './control-server-support';
 
 const SELF_SERIALIZED_OPERATIONS = new Set([
+    /**
+     * Each may wait tens of seconds on lazy provider start/resume (`ensureChatStarted`) or a turn-start RPC
+     * (`TURN_REQUEST_TIMEOUT_MS`). `AgentChatService` marks input synchronously (`acceptInput`), waits behind pending
+     * permission switches (`ChatPermissionSwitches`), serializes per-Chat delivery on `state.sendQueue`, deduplicates
+     * starts via `SingleFlight`, and revalidates admission (`ChatStates.admit`) across every await. Production
+     * (0.0.228) logged a 17.5s `agentChat.send` holding the Desktop `ordered` lane and queuing 29 requests (including
+     * `session.select`, `agentChat.read`, and `terminal.resources`) for up to 16s.
+     */
+    'agentChat.runCommand',
     'agentChat.saveLongPaste',
+    'agentChat.send',
+    'agentChat.sendQueuedNow',
     // A Claude window check can wait minutes on Claude Code; `ClaudeWindowService` runs one check at a time.
     'claudeWindow.tick',
     'claudeWindow.update',

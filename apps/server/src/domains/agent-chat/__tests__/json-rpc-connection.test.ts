@@ -124,4 +124,96 @@ describe('JsonRpcConnection framing', () => {
         expect(connection.counters.droppedFrames).toBe(0);
         expect(ends).toEqual([]);
     });
+
+    it('resets an idle timeout on matching notifications until the response arrives', async () => {
+        vi.useFakeTimers();
+        try {
+            const child = fakeChild();
+            const { connection } = connect(child, true);
+            const response = connection.request(
+                'session/load',
+                { sessionId: 's1' },
+                {
+                    idleMs: 100,
+                    maxMs: 400,
+                    resetOnNotification: (method, parameters) =>
+                        method === 'session/update' && parameters.sessionId === 's1',
+                },
+            );
+            await vi.advanceTimersByTimeAsync(70);
+            child.stdout.emit(
+                'data',
+                Buffer.from('{"method":"session/update","params":{"sessionId":"s1"}}\n'),
+            );
+            await vi.advanceTimersByTimeAsync(70);
+            child.stdout.emit(
+                'data',
+                Buffer.from('{"method":"session/update","params":{"sessionId":"s1"}}\n'),
+            );
+            await vi.advanceTimersByTimeAsync(70);
+            child.stdout.emit('data', Buffer.from('{"jsonrpc":"2.0","id":1,"result":{"ok":1}}\n'));
+            await expect(response).resolves.toEqual({ ok: 1 });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('ignores non-matching notifications and rejects once idleMs elapses', async () => {
+        vi.useFakeTimers();
+        try {
+            const child = fakeChild();
+            const { connection } = connect(child, true);
+            const response = connection.request(
+                'session/load',
+                { sessionId: 's1' },
+                {
+                    idleMs: 100,
+                    maxMs: 400,
+                    resetOnNotification: (method, parameters) =>
+                        method === 'session/update' && parameters.sessionId === 's1',
+                },
+            );
+            const assertion = expect(response).rejects.toMatchObject({ code: 'TIMEOUT' });
+            await vi.advanceTimersByTimeAsync(70);
+            child.stdout.emit(
+                'data',
+                Buffer.from('{"method":"session/update","params":{"sessionId":"other"}}\n'),
+            );
+            await vi.advanceTimersByTimeAsync(40);
+            await assertion;
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('rejects at maxMs even when matching notifications keep arriving', async () => {
+        vi.useFakeTimers();
+        try {
+            const child = fakeChild();
+            const { connection } = connect(child, true);
+            const response = connection.request(
+                'session/load',
+                { sessionId: 's1' },
+                {
+                    idleMs: 100,
+                    maxMs: 220,
+                    resetOnNotification: (method, parameters) =>
+                        method === 'session/update' && parameters.sessionId === 's1',
+                },
+            );
+            const assertion = expect(response).rejects.toMatchObject({ code: 'TIMEOUT' });
+            for (let step = 0; step < 3; step += 1) {
+                // eslint-disable-next-line no-await-in-loop -- advances virtual clock step by step
+                await vi.advanceTimersByTimeAsync(60);
+                child.stdout.emit(
+                    'data',
+                    Buffer.from('{"method":"session/update","params":{"sessionId":"s1"}}\n'),
+                );
+            }
+            await vi.advanceTimersByTimeAsync(50);
+            await assertion;
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

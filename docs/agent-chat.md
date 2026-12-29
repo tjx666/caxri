@@ -228,8 +228,12 @@ additions a PTY Agent receives from `apps/server/src/domains/terminal/lifecycle-
   snapshot cache is separate: evicting a snapshot there never closes a provider.
 - **Resume.** A bound Chat resumes its thread with `thread/resume`, verifies the returned id, and
   rebuilds the projection from the returned history. `model` is omitted on resume so the thread
-  keeps its own model and effort. A failed resume is a visible `resume_failed` failure, never a
-  silent new thread.
+  keeps its own model and effort. A provider rejecting or failing to read the conversation is a
+  visible `resume_failed` failure, never a silent new thread; a timeout on `thread/resume` or
+  history read reports `handshake_failed`, and an unexpected process exit reports `process_exited`.
+  Failed `agent_chat.process_started` logs record `provider`, closed `phase` and `cause`, optional
+  numeric `rpcCode`, and phase timings (`initializeMs`, `openSessionMs`, or `openThreadMs`) without
+  provider error prose.
 - **Claude Code resume.** Claude Code does not replay a resumed conversation over the protocol, so
   the history comes from the bounded tail of its JSONL transcript, read through the same
   Server-derived path as `terminal.transcript`. Sidechain (subagent) and harness records are
@@ -243,7 +247,10 @@ additions a PTY Agent receives from `apps/server/src/domains/terminal/lifecycle-
   whose turn it no longer holds (a rewind past them); the rows also go with the Terminal.
 - **Grok Build resume.** `session/load` replays the conversation as `session/update` frames before
   it answers, with `turn_completed` marking where each turn ended; the Chat folds them into one
-  reset. An unknown session id fails `session/load`, which is `resume_failed`. A replayed
+  reset. ACP `session/load` resets its 45 s idle timeout on matching `session/update` (or Grok
+  extension update) replay frames up to a 120 s ceiling, and classifies a timeout as
+  `handshake_failed` and an unexpected process exit as `process_exited`. An unknown session id or
+  provider error on `session/load` is `resume_failed`. A replayed
   `_x.ai/interject` is its own `user_message_chunk` inside the turn it joined, wrapped for the model
   with what the user typed in `content._meta.displayText`; the Chat shows that text as a steered
   message of the same turn (verified on Grok Build 1.0.62).

@@ -1,5 +1,12 @@
+import { isCaxriError } from '@caxri/protocol';
+
 import { isRecord, stringField } from '../../chat-items';
-import type { AgentChatSessionHost, ChatProcessEnd } from '../../chat-provider';
+import type {
+    AgentChatSessionHost,
+    AgentChatStartCause,
+    AgentChatStartPhase,
+    ChatProcessEnd,
+} from '../../chat-provider';
 import { AgentChatStartError } from '../../chat-provider';
 import type { JsonRpcServerRequest } from '../../json-rpc-connection';
 import { JsonRpcConnection, JsonRpcRequestError } from '../../json-rpc-connection';
@@ -17,6 +24,54 @@ const HANDSHAKE_TIMEOUT_MS = 15_000;
 const THREAD_OPEN_TIMEOUT_MS = 30_000;
 
 type CodexRequest = (method: string, parameters: unknown, timeoutMs?: number) => Promise<unknown>;
+
+function codexErrorDiagnostics(
+    phase: AgentChatStartPhase,
+    error: unknown,
+): { phase: AgentChatStartPhase; cause: AgentChatStartCause; rpcCode?: number } {
+    if (isCaxriError(error) && error.code === 'TIMEOUT') return { phase, cause: 'timeout' };
+    if (isCaxriError(error) && error.code === 'UNAVAILABLE')
+        return { phase, cause: 'process_exited' };
+    if (error instanceof JsonRpcRequestError)
+        return {
+            phase,
+            cause: 'rpc_error',
+            ...(error.code !== undefined && { rpcCode: error.code }),
+        };
+    return { phase, cause: 'other' };
+}
+
+function classifyCodexResumeError(
+    phase: 'thread_resume' | 'thread_turns_read',
+    fallbackDetail: string,
+    error: unknown,
+): AgentChatStartError {
+    if (phase === 'thread_resume' && isThreadWriterConflict(error))
+        return new AgentChatStartError(
+            'conversation_in_use',
+            'Another Codex client is using this conversation',
+            {
+                phase,
+                cause: 'writer_conflict',
+                ...(error instanceof JsonRpcRequestError &&
+                    error.code !== undefined && { rpcCode: error.code }),
+            },
+        );
+    const diagnostics = codexErrorDiagnostics(phase, error);
+    if (diagnostics.cause === 'timeout')
+        return new AgentChatStartError(
+            'handshake_failed',
+            'Codex timed out while resuming this conversation',
+            diagnostics,
+        );
+    if (diagnostics.cause === 'process_exited')
+        return new AgentChatStartError(
+            'process_exited',
+            'Codex stopped while resuming this conversation',
+            diagnostics,
+        );
+    return new AgentChatStartError('resume_failed', fallbackDetail, diagnostics);
+}
 
 /**
  * The largest `thread/turns/list` page Codex serves (`THREAD_TURNS_MAX_LIMIT` in codex-rs app-server).
@@ -105,16 +160,24 @@ async function initializeCodexConnection(
         const failure = spawnFailure();
         if (failure?.reason === 'spawnFailed')
             throw failure.code === 'ENOENT'
-                ? new AgentChatStartError('executable_not_found', 'Codex CLI was not found')
-                : new AgentChatStartError('spawn_failed', 'Codex could not be started');
+                ? new AgentChatStartError('executable_not_found', 'Codex CLI was not found', {
+                      phase: 'initialize',
+                      cause: 'spawn_failed',
+                  })
+                : new AgentChatStartError('spawn_failed', 'Codex could not be started', {
+                      phase: 'initialize',
+                      cause: 'spawn_failed',
+                  });
         if (error instanceof JsonRpcRequestError && /unknown variant/u.test(error.message))
             throw new AgentChatStartError(
                 'unsupported_version',
                 'This Codex CLI version does not support Chat',
+                { phase: 'initialize', cause: 'unsupported_version' },
             );
         throw new AgentChatStartError(
             'handshake_failed',
             'Codex app-server did not complete its handshake',
+            codexErrorDiagnostics('initialize', error),
         );
     }
 }
@@ -197,8 +260,16 @@ export async function openCodexThread(
         settings,
         instructions,
         threadId,
-    }: { cwd: string; settings: CodexThreadSettings; instructions?: string; threadId?: string },
+        sessionOpenTimeoutMs,
+    }: {
+        cwd: string;
+        settings: CodexThreadSettings;
+        instructions?: string;
+        threadId?: string;
+        sessionOpenTimeoutMs?: number;
+    },
 ): Promise<CodexThreadOpening> {
+    const openTimeoutMs = sessionOpenTimeoutMs ?? THREAD_OPEN_TIMEOUT_MS;
     const developer = await developerInstructions(connection, cwd, instructions);
     const threadParameters = {
         cwd,
@@ -218,18 +289,14 @@ export async function openCodexThread(
             result = await connection.request(
                 'thread/resume',
                 { ...threadParameters, threadId, excludeTurns: true },
-                THREAD_OPEN_TIMEOUT_MS,
+                openTimeoutMs,
             );
         } catch (error) {
             await connection.close();
-            if (isThreadWriterConflict(error))
-                throw new AgentChatStartError(
-                    'conversation_in_use',
-                    'Another Codex client is using this conversation',
-                );
-            throw new AgentChatStartError(
-                'resume_failed',
+            throw classifyCodexResumeError(
+                'thread_resume',
                 'Codex could not resume this conversation',
+                error,
             );
         }
         const thread = isRecord(result) && isRecord(result.thread) ? result.thread : undefined;
@@ -238,6 +305,7 @@ export async function openCodexThread(
             throw new AgentChatStartError(
                 'resume_failed',
                 'Codex resumed a different conversation',
+                { phase: 'thread_resume', cause: 'invalid_response' },
             );
         }
         let turns: unknown[];
@@ -246,13 +314,14 @@ export async function openCodexThread(
                 (method, parameters, timeoutMs) =>
                     connection.request(method, parameters, timeoutMs),
                 thread,
-                THREAD_OPEN_TIMEOUT_MS,
+                openTimeoutMs,
             );
-        } catch {
+        } catch (error) {
             await connection.close();
-            throw new AgentChatStartError(
-                'resume_failed',
+            throw classifyCodexResumeError(
+                'thread_turns_read',
                 'Codex could not read this conversation',
+                error,
             );
         }
         return { outcome: 'resumed', thread: { ...thread, turns }, ...reportedModel(result) };
@@ -262,17 +331,24 @@ export async function openCodexThread(
         result = await connection.request(
             'thread/start',
             { ...threadParameters, ...(settings.model && { model: settings.model }) },
-            THREAD_OPEN_TIMEOUT_MS,
+            openTimeoutMs,
         );
-    } catch {
+    } catch (error) {
         await connection.close();
-        throw new AgentChatStartError('handshake_failed', 'Codex could not start a conversation');
+        throw new AgentChatStartError(
+            'handshake_failed',
+            'Codex could not start a conversation',
+            codexErrorDiagnostics('thread_start', error),
+        );
     }
     const thread = isRecord(result) && isRecord(result.thread) ? result.thread : undefined;
     const startedId = stringField(thread?.id);
     if (!startedId) {
         await connection.close();
-        throw new AgentChatStartError('handshake_failed', 'Codex did not return a conversation');
+        throw new AgentChatStartError('handshake_failed', 'Codex did not return a conversation', {
+            phase: 'thread_start',
+            cause: 'invalid_response',
+        });
     }
     return { outcome: 'started', threadId: startedId, ...reportedModel(result) };
 }
@@ -290,6 +366,7 @@ export async function connectAndOpenCodexThread(options: {
         | 'executable'
         | 'instructions'
         | 'processGroups'
+        | 'sessionOpenTimeoutMs'
         | 'spawnProcess'
     >;
     settings: CodexThreadSettings;
@@ -328,6 +405,9 @@ export async function connectAndOpenCodexThread(options: {
             settings: options.settings,
             instructions: options.host.instructions,
             ...(options.threadId && { threadId: options.threadId }),
+            ...(options.host.sessionOpenTimeoutMs !== undefined && {
+                sessionOpenTimeoutMs: options.host.sessionOpenTimeoutMs,
+            }),
         }),
     );
 }

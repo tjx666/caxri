@@ -385,8 +385,17 @@ async function handle(message: RpcMessage): Promise<unknown> {
                   >)
                 : readFakeAntigravityConversation(conversationHome, sessionId);
             if (!updates) throw new Error('Conversation not found');
+            if (process.env.FAKE_ANTIGRAVITY_LOAD_HANG === '1') return new Promise(() => {});
             state.sessionId = sessionId;
             state.updates = updates;
+            const dripMs = Number(process.env.FAKE_ANTIGRAVITY_LOAD_DRIP_MS ?? 0);
+            if (dripMs > 0) {
+                for (let index = 0; index < 3; index += 1) {
+                    // eslint-disable-next-line no-await-in-loop -- paces replay updates across idle timeouts
+                    await delay(dripMs);
+                    update({ sessionUpdate: 'session_info_update', title: 'Loading' }, false);
+                }
+            }
             for (const recorded of state.updates) update(recorded, false);
             queueMicrotask(() => {
                 update(

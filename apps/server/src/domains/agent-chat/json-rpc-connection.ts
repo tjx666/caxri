@@ -68,11 +68,30 @@ export class JsonRpcRequestError extends Error {
     }
 }
 
+export interface JsonRpcRequestTimeout {
+    /**
+     * Rejects with `TIMEOUT` after this many milliseconds without a response or a matching notification.
+     */
+    idleMs: number;
+    /**
+     * Hard upper bound in milliseconds regardless of activity, so a runaway notification stream cannot hang the request
+     * indefinitely.
+     */
+    maxMs: number;
+    /**
+     * When provided, incoming notifications for which this returns true reset the `idleMs` timer.
+     */
+    resetOnNotification?: (method: string, parameters: Record<string, unknown>) => boolean;
+}
+
 interface PendingRequest {
     resolve(result: unknown): void;
     reject(error: Error): void;
     onResponse?: () => void;
     timer?: NodeJS.Timeout;
+    maxTimer?: NodeJS.Timeout;
+    resetIdle?: () => void;
+    resetOnNotification?: (method: string, parameters: Record<string, unknown>) => boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -190,6 +209,9 @@ export class JsonRpcConnection {
                 this.counters.serverRequests += 1;
                 this.options.handlers.onServerRequest({ id, method, params: parameters });
             } else {
+                for (const pending of this.pending.values())
+                    if (pending.resetIdle && pending.resetOnNotification?.(method, parameters))
+                        pending.resetIdle();
                 this.counters.notifications += 1;
                 this.options.handlers.onNotification(method, parameters);
             }
@@ -208,6 +230,7 @@ export class JsonRpcConnection {
         if (!entry) return;
         this.pending.delete(id);
         if (entry.timer) clearTimeout(entry.timer);
+        if (entry.maxTimer) clearTimeout(entry.maxTimer);
         entry.onResponse?.();
         if (isRecord(frame.error)) {
             const { code, message, data } = frame.error;
@@ -226,6 +249,7 @@ export class JsonRpcConnection {
         this.hasEnded = true;
         for (const entry of this.pending.values()) {
             if (entry.timer) clearTimeout(entry.timer);
+            if (entry.maxTimer) clearTimeout(entry.maxTimer);
             entry.reject(new CaxriError('UNAVAILABLE', `${this.options.label} stopped`));
         }
         this.pending.clear();
@@ -241,14 +265,15 @@ export class JsonRpcConnection {
     }
 
     /**
-     * Sends one request. `timeoutMs` bounds handshake-style calls; a turn's own lifetime is never bounded here.
-     * `onResponse` runs synchronously when the response is read, before any later frame of the same read is handled, so
-     * a caller can tell which notifications arrived after its response; the awaited result settles only later.
+     * Sends one request. `timeout` bounds handshake-style calls; a turn's own lifetime is never bounded here. Passing a
+     * {@link JsonRpcRequestTimeout} resets the idle deadline on matching notifications up to `maxMs`. `onResponse` runs
+     * synchronously when the response is read, before any later frame of the same read is handled, so a caller can tell
+     * which notifications arrived after its response; the awaited result settles only later.
      */
     request(
         method: string,
         parameters: unknown,
-        timeoutMs?: number,
+        timeout?: number | JsonRpcRequestTimeout,
         onResponse?: () => void,
     ): Promise<unknown> {
         if (this.hasEnded)
@@ -258,12 +283,27 @@ export class JsonRpcConnection {
         const id = this.nextId++;
         return new Promise((resolve, reject) => {
             const entry: PendingRequest = { resolve, reject, onResponse };
-            if (timeoutMs !== undefined) {
-                entry.timer = setTimeout(() => {
-                    this.pending.delete(id);
-                    reject(new CaxriError('TIMEOUT', `${this.options.label} ${method} timed out`));
-                }, timeoutMs);
+            const failTimeout = (): void => {
+                if (entry.timer) clearTimeout(entry.timer);
+                if (entry.maxTimer) clearTimeout(entry.maxTimer);
+                this.pending.delete(id);
+                reject(new CaxriError('TIMEOUT', `${this.options.label} ${method} timed out`));
+            };
+            if (typeof timeout === 'number') {
+                entry.timer = setTimeout(failTimeout, timeout);
                 entry.timer.unref();
+            } else if (timeout !== undefined) {
+                entry.resetOnNotification = timeout.resetOnNotification;
+                entry.resetIdle = () => {
+                    if (entry.timer) clearTimeout(entry.timer);
+                    entry.timer = setTimeout(failTimeout, timeout.idleMs);
+                    entry.timer.unref();
+                };
+                entry.resetIdle();
+                if (timeout.maxMs > timeout.idleMs) {
+                    entry.maxTimer = setTimeout(failTimeout, timeout.maxMs);
+                    entry.maxTimer.unref();
+                }
             }
             this.pending.set(id, entry);
             this.write({ id, method, params: parameters });

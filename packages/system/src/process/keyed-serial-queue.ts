@@ -23,6 +23,13 @@ export class KeyedSerialQueue<Key> {
     }
 
     /**
+     * Whether any task is currently running or queued for `key`.
+     */
+    has(key: Key): boolean {
+        return this.tails.has(key);
+    }
+
+    /**
      * Resolves once the tasks queued for `key` so far have settled, whether they succeeded or failed.
      */
     async settled(key: Key): Promise<void> {

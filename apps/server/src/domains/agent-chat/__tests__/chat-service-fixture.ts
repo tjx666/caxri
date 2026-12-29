@@ -57,6 +57,7 @@ export async function fixture(
          */
         codexSkills?: boolean;
         provider?: keyof typeof FAKE_CLIS;
+        sessionOpenTimeoutMs?: number;
         turnRequestTimeoutMs?: number;
         endpoint?: AgentChatEndpoint;
         /**
@@ -172,6 +173,9 @@ export async function fixture(
             clientVersion: '0.0.0-test',
             agentEnvironment,
             spawnProcess,
+            ...(options.sessionOpenTimeoutMs !== undefined && {
+                sessionOpenTimeoutMs: options.sessionOpenTimeoutMs,
+            }),
             ...(options.turnRequestTimeoutMs !== undefined && {
                 turnRequestTimeoutMs: options.turnRequestTimeoutMs,
             }),

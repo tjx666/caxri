@@ -57,10 +57,14 @@ export class ChatPermissionSwitches {
     }
 
     /**
-     * Waits for the Chat's pending switch, whether it succeeded or failed.
+     * Runs `task` synchronously when no switch is pending for `terminalId`, otherwise after pending switches settle,
+     * whether they succeeded or failed. Skipping the idle microtask keeps back-to-back self-serialized sends in
+     * admission order on `state.sendQueue`.
      */
-    async settled(terminalId: string): Promise<void> {
-        await this.pending.settled(terminalId);
+    afterSettled<Result>(terminalId: string, task: () => Promise<Result>): Promise<Result> {
+        if (!this.pending.has(terminalId)) return task();
+        // eslint-disable-next-line unicorn/prefer-await -- avoids an extra async frame when idle
+        return this.pending.settled(terminalId).then(task);
     }
 }
 

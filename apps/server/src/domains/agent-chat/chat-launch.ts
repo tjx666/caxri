@@ -195,13 +195,15 @@ export function logChatProcessExited(
 }
 
 /**
- * The closed failure a start error is shown and recorded as, logged with the start duration.
+ * The closed failure a start error is shown and recorded as, logged with the start duration and content-free
+ * diagnostics (`provider`, `phase`, `cause`, `rpcCode`, and recorded phase timings).
  */
 export function chatStartFailure(
     options: AgentChatServiceOptions,
     terminal: { id: string; provider: AgentProvider },
     error: unknown,
     startedAt: number,
+    startTimings?: Readonly<Record<string, number>>,
 ): { reason: AgentChatFailureReason; detail?: string } {
     const failure =
         error instanceof AgentChatStartError
@@ -210,12 +212,18 @@ export function chatStartFailure(
                   reason: 'spawn_failed' as const,
                   detail: `${agentProviderCatalog[terminal.provider].displayName} Chat could not start`,
               };
+    const diagnostics = error instanceof AgentChatStartError ? error.diagnostics : undefined;
     options.logger.write('warn', logEventCatalog.agentChat.processStarted, {
         fields: {
             terminalId: terminal.id,
+            provider: terminal.provider,
             outcome: 'failed',
             reason: failure.reason,
             durationMs: Date.now() - startedAt,
+            ...(diagnostics?.phase !== undefined && { phase: diagnostics.phase }),
+            ...(diagnostics?.cause !== undefined && { cause: diagnostics.cause }),
+            ...(typeof diagnostics?.rpcCode === 'number' && { rpcCode: diagnostics.rpcCode }),
+            ...startTimings,
             ...(!(error instanceof AgentChatStartError) && {
                 ...errorLogFields(error),
             }),
