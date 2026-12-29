@@ -138,10 +138,229 @@ describe('analyzeContextCache', () => {
             5,
         );
 
-        expect(analysis.breaks.map((item) => item.kind)).toEqual(['model', 'prefix']);
+        expect(analysis.breaks.map((item) => item.kind)).toEqual(['model', 'model']);
         expect(analysis.breaks[0]).toMatchObject({ fromModel: 'planner', toModel: 'worker' });
-        expect(analysis.breaks[1].fromModel).toBeUndefined();
+        expect(analysis.breaks[1]).toMatchObject({ fromModel: 'worker', toModel: 'planner' });
         expect(analysis.breaks[1].changes).toEqual(changes);
+    });
+
+    it('avoids false positives on 1-step heterogeneous switches with asymmetric system prompts', () => {
+        const analysis = analyzeContextCache(
+            [
+                request(0, {
+                    model: 'worker',
+                    cacheWrite: 131_400,
+                    output: 800,
+                    cacheTtlMinutes: 60,
+                }),
+                request(10_000, {
+                    model: 'planner',
+                    cacheRead: 0,
+                    cacheWrite: 145_800,
+                    output: 2_500,
+                    cacheTtlMinutes: 60,
+                }),
+                request(20_000, {
+                    model: 'worker',
+                    cacheRead: 131_400,
+                    cacheWrite: 6_700,
+                    output: 600,
+                    cacheTtlMinutes: 60,
+                }),
+            ],
+            [],
+            60,
+        );
+
+        expect(analysis.breaks).toHaveLength(1);
+        expect(analysis.breaks[0]).toMatchObject({
+            kind: 'model',
+            fromModel: 'worker',
+            toModel: 'planner',
+            expected: 131_402,
+        });
+    });
+
+    it('reports multi-step cross-model catch-up as a model break with accurate expected tokens', () => {
+        const analysis = analyzeContextCache(
+            [
+                request(0, {
+                    model: 'planner',
+                    cacheWrite: 103_000,
+                    output: 500,
+                    cacheTtlMinutes: 60,
+                }),
+                request(MINUTE, {
+                    model: 'worker',
+                    cacheRead: 0,
+                    cacheWrite: 96_000,
+                    output: 600,
+                    cacheTtlMinutes: 60,
+                }),
+                request(2 * MINUTE, {
+                    model: 'worker',
+                    cacheRead: 96_000,
+                    cacheWrite: 18_000,
+                    output: 700,
+                    cacheTtlMinutes: 60,
+                }),
+                request(3 * MINUTE, {
+                    model: 'worker',
+                    cacheRead: 114_000,
+                    cacheWrite: 17_000,
+                    output: 800,
+                    cacheTtlMinutes: 60,
+                }),
+                request(4 * MINUTE, {
+                    model: 'planner',
+                    cacheRead: 103_000,
+                    cacheWrite: 42_000,
+                    output: 900,
+                    cacheTtlMinutes: 60,
+                }),
+            ],
+            [],
+            60,
+        );
+
+        expect(analysis.breaks.map((item) => item.kind)).toEqual(['model', 'model']);
+        expect(analysis.breaks[1]).toMatchObject({
+            kind: 'model',
+            fromModel: 'worker',
+            toModel: 'planner',
+            expected: 139_302,
+            kept: 103_000,
+            rewritten: 42_000,
+            idleMs: 4 * MINUTE,
+        });
+    });
+
+    it('classifies warm return early eviction as model without truncating expected, and expiry past TTL as ttl', () => {
+        const earlyEviction = analyzeContextCache(
+            [
+                request(0, {
+                    model: 'planner',
+                    cacheWrite: 77_000,
+                    output: 500,
+                    cacheTtlMinutes: 60,
+                }),
+                request(MINUTE, {
+                    model: 'worker',
+                    cacheRead: 0,
+                    cacheWrite: 70_000,
+                    output: 600,
+                    cacheTtlMinutes: 60,
+                }),
+                request(5 * MINUTE, {
+                    model: 'worker',
+                    cacheRead: 70_000,
+                    cacheWrite: 35_000,
+                    output: 700,
+                    cacheTtlMinutes: 60,
+                }),
+                request(9 * MINUTE, {
+                    model: 'planner',
+                    cacheRead: 0,
+                    cacheWrite: 114_000,
+                    output: 500,
+                    cacheTtlMinutes: 60,
+                }),
+            ],
+            [],
+            60,
+        );
+
+        expect(earlyEviction.breaks.map((item) => item.kind)).toEqual(['model', 'model']);
+        expect(earlyEviction.breaks[1]).toMatchObject({
+            kind: 'model',
+            fromModel: 'worker',
+            toModel: 'planner',
+            expected: 113_202,
+            kept: 0,
+            rewritten: 114_000,
+            idleMs: 9 * MINUTE,
+        });
+
+        const ttlExpired = analyzeContextCache(
+            [
+                request(0, {
+                    model: 'worker',
+                    cacheWrite: 148_000,
+                    output: 500,
+                    cacheTtlMinutes: 60,
+                }),
+                request(MINUTE, {
+                    model: 'planner',
+                    cacheRead: 0,
+                    cacheWrite: 160_000,
+                    output: 600,
+                    cacheTtlMinutes: 60,
+                }),
+                request(70 * MINUTE - 10_000, {
+                    model: 'planner',
+                    cacheRead: 160_000,
+                    cacheWrite: 88_000,
+                    output: 1_000,
+                    cacheTtlMinutes: 60,
+                }),
+                request(70 * MINUTE, {
+                    model: 'worker',
+                    cacheRead: 0,
+                    cacheWrite: 233_000,
+                    output: 500,
+                    cacheTtlMinutes: 60,
+                }),
+            ],
+            [],
+            60,
+        );
+
+        expect(ttlExpired.breaks.map((item) => item.kind)).toEqual(['model', 'ttl']);
+        expect(ttlExpired.breaks[1]).toMatchObject({
+            kind: 'ttl',
+            expected: 233_002,
+            kept: 0,
+            rewritten: 233_000,
+            idleMs: 70 * MINUTE,
+            ttlMinutes: 60,
+        });
+        expect(ttlExpired.breaks[1].fromModel).toBeUndefined();
+
+        const keptOwnPrefixPastTtl = analyzeContextCache(
+            [
+                request(0, {
+                    model: 'planner',
+                    cacheWrite: 100_000,
+                    output: 500,
+                    cacheTtlMinutes: 60,
+                }),
+                request(MINUTE, {
+                    model: 'worker',
+                    cacheRead: 0,
+                    cacheWrite: 95_000,
+                    output: 500,
+                    cacheTtlMinutes: 60,
+                }),
+                request(65 * MINUTE, {
+                    model: 'worker',
+                    cacheRead: 95_000,
+                    cacheWrite: 40_000,
+                    output: 500,
+                    cacheTtlMinutes: 60,
+                }),
+                request(65 * MINUTE + 5_000, {
+                    model: 'planner',
+                    cacheRead: 100_000,
+                    cacheWrite: 41_000,
+                    output: 500,
+                    cacheTtlMinutes: 60,
+                }),
+            ],
+            [],
+            60,
+        );
+
+        expect(keptOwnPrefixPastTtl.breaks.map((item) => item.kind)).toEqual(['model', 'model']);
     });
 
     it('keeps each model TTL on consecutive read-only misses after alternating back', () => {

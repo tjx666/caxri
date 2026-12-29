@@ -25,6 +25,19 @@ function sample(
     };
 }
 
+function antigravitySample(
+    at: number,
+    model: string,
+    overrides: Partial<ConversationRequestSample> = {},
+): ConversationRequestSample {
+    return sample(at, {
+        model,
+        cacheTtlMinutes: 60,
+        cacheTtlSource: 'estimated',
+        ...overrides,
+    });
+}
+
 describe('contextBucketFor', () => {
     it('classifies prompt sizes into the five reporting buckets', () => {
         expect(contextBucketFor(10_000)).toBe('lt_32k');
@@ -160,16 +173,208 @@ describe('analyzeSessionCacheBreaks', () => {
             minutes: 60,
         });
 
-        expect(result.breaks.map((item) => item.kind)).toEqual(['model', 'prefix', 'ttl']);
+        expect(result.breaks.map((item) => item.kind)).toEqual(['model', 'model', 'ttl']);
         expect(result.breaks[0]).toMatchObject({
             fromModel: 'gemini-pro-orchestrator',
             toModel: 'gemini-flash-worker-agy',
             fromResolvedModel: 'gemini-4-carbon',
             toResolvedModel: 'gemini-helium',
         });
-        expect(result.breaks[1].fromModel).toBeUndefined();
+        expect(result.breaks[1]).toMatchObject({
+            fromModel: 'gemini-flash-worker-agy',
+            toModel: 'gemini-pro-orchestrator',
+            fromResolvedModel: 'gemini-helium',
+            toResolvedModel: 'gemini-4-carbon',
+        });
         expect(result.breaks[2].fromModel).toBeUndefined();
+        expect(result.breaks[2].idleMs).toBe(67 * 60_000);
         expect(result.cacheTtl).toEqual({ kind: 'estimated', minutes: 60 });
+    });
+
+    it('avoids false positives on 1-step heterogeneous switches with asymmetric system prompts', () => {
+        const result = analyzeSessionCacheBreaks(
+            'antigravity',
+            [
+                antigravitySample(T0, 'gemini-flash-worker-agy', { input: 131_400, output: 800 }),
+                // Orchestrator has a ~14K longer static system prompt than the worker.
+                antigravitySample(T0 + 10_000, 'gemini-pro-orchestrator', {
+                    input: 145_800,
+                    cacheRead: 0,
+                    output: 2_500,
+                }),
+                // 1-step return to worker hits its warm 131.4K prefix despite the orchestrator's larger prompt.
+                antigravitySample(T0 + 20_000, 'gemini-flash-worker-agy', {
+                    input: 6_700,
+                    cacheRead: 131_400,
+                    output: 600,
+                }),
+            ],
+            () => PRICE,
+            0,
+            { kind: 'estimated', minutes: 60 },
+        );
+
+        expect(result.breaks).toHaveLength(1);
+        expect(result.breaks[0]).toMatchObject({
+            kind: 'model',
+            fromModel: 'gemini-flash-worker-agy',
+            toModel: 'gemini-pro-orchestrator',
+            expected: 131_400,
+        });
+    });
+
+    it('reports multi-step cross-model catch-up as a model break even when the old prefix survives', () => {
+        const result = analyzeSessionCacheBreaks(
+            'antigravity',
+            [
+                antigravitySample(T0, 'gemini-pro-orchestrator', { input: 103_000, output: 500 }),
+                antigravitySample(T0 + 10_000, 'gemini-flash-worker-agy', {
+                    input: 96_000,
+                    output: 600,
+                }),
+                antigravitySample(T0 + 2 * 60_000, 'gemini-flash-worker-agy', {
+                    cacheRead: 96_000,
+                    input: 18_000,
+                    output: 700,
+                }),
+                antigravitySample(T0 + 4 * 60_000, 'gemini-flash-worker-agy', {
+                    cacheRead: 114_000,
+                    input: 17_000,
+                    output: 800,
+                }),
+                // Returning to orchestrator keeps its 103K prefix, but must re-ingest ~35K of worker growth.
+                antigravitySample(T0 + 5 * 60_000, 'gemini-pro-orchestrator', {
+                    cacheRead: 103_000,
+                    input: 42_000,
+                    output: 900,
+                }),
+            ],
+            () => PRICE,
+            0,
+            { kind: 'estimated', minutes: 60 },
+        );
+
+        expect(result.breaks.map((item) => item.kind)).toEqual(['model', 'model']);
+        expect(result.breaks[0]).toMatchObject({
+            fromModel: 'gemini-pro-orchestrator',
+            toModel: 'gemini-flash-worker-agy',
+            expected: 96_000,
+            rewritten: 96_000,
+        });
+        expect(result.breaks[1]).toMatchObject({
+            kind: 'model',
+            fromModel: 'gemini-flash-worker-agy',
+            toModel: 'gemini-pro-orchestrator',
+            fromResolvedModel: 'gemini-helium',
+            toResolvedModel: 'gemini-4-carbon',
+            expected: 139_300,
+            kept: 103_000,
+            rewritten: 36_300,
+            idleMs: 5 * 60_000,
+        });
+    });
+
+    it('attributes warm return early eviction (< TTL) as model without truncating expected, and expiry (> TTL) as ttl', () => {
+        const earlyEviction = analyzeSessionCacheBreaks(
+            'antigravity',
+            [
+                antigravitySample(T0, 'gemini-pro-orchestrator', { input: 77_000, output: 500 }),
+                antigravitySample(T0 + 60_000, 'gemini-flash-worker-agy', {
+                    input: 70_000,
+                    output: 600,
+                }),
+                antigravitySample(T0 + 5 * 60_000, 'gemini-flash-worker-agy', {
+                    cacheRead: 70_000,
+                    input: 35_000,
+                    output: 700,
+                }),
+                // Returning after 9m (< 60m TTL) with cacheRead = 0 is an early eviction, not a prefix break.
+                antigravitySample(T0 + 9 * 60_000, 'gemini-pro-orchestrator', {
+                    cacheRead: 0,
+                    input: 114_000,
+                    output: 500,
+                }),
+            ],
+            () => PRICE,
+            0,
+            { kind: 'estimated', minutes: 60 },
+        );
+
+        expect(earlyEviction.breaks.map((item) => item.kind)).toEqual(['model', 'model']);
+        expect(earlyEviction.breaks[1]).toMatchObject({
+            kind: 'model',
+            fromModel: 'gemini-flash-worker-agy',
+            toModel: 'gemini-pro-orchestrator',
+            fromResolvedModel: 'gemini-helium',
+            toResolvedModel: 'gemini-4-carbon',
+            expected: 113_200,
+            kept: 0,
+            rewritten: 113_200,
+            idleMs: 9 * 60_000,
+        });
+
+        const ttlExpired = analyzeSessionCacheBreaks(
+            'antigravity',
+            [
+                antigravitySample(T0, 'gemini-flash-worker-agy', { input: 148_000, output: 500 }),
+                antigravitySample(T0 + 60_000, 'gemini-pro-orchestrator', {
+                    input: 160_000,
+                    output: 600,
+                }),
+                antigravitySample(T0 + 70 * 60_000 - 10_000, 'gemini-pro-orchestrator', {
+                    cacheRead: 160_000,
+                    input: 88_000,
+                    output: 1_000,
+                }),
+                // Returning after 70m (> 60m TTL) with cacheRead = 0 attributes ttl with idleMs from the worker's last request.
+                antigravitySample(T0 + 70 * 60_000, 'gemini-flash-worker-agy', {
+                    cacheRead: 0,
+                    input: 233_000,
+                    output: 500,
+                }),
+            ],
+            () => PRICE,
+            0,
+            { kind: 'estimated', minutes: 60 },
+        );
+
+        expect(ttlExpired.breaks.map((item) => item.kind)).toEqual(['model', 'ttl']);
+        expect(ttlExpired.breaks[1]).toMatchObject({
+            kind: 'ttl',
+            expected: 233_000,
+            kept: 0,
+            rewritten: 233_000,
+            idleMs: 70 * 60_000,
+            ttlMinutes: 60,
+        });
+        expect(ttlExpired.breaks[1].fromModel).toBeUndefined();
+
+        // If the returning model still reads its own prefix even past 60m, catch-up stays a model break, not ttl.
+        const keptOwnPrefixPastTtl = analyzeSessionCacheBreaks(
+            'antigravity',
+            [
+                antigravitySample(T0, 'gemini-pro-orchestrator', { input: 100_000, output: 500 }),
+                antigravitySample(T0 + 60_000, 'gemini-flash-worker-agy', {
+                    input: 95_000,
+                    output: 500,
+                }),
+                antigravitySample(T0 + 65 * 60_000, 'gemini-flash-worker-agy', {
+                    cacheRead: 95_000,
+                    input: 40_000,
+                    output: 500,
+                }),
+                antigravitySample(T0 + 65 * 60_000 + 5_000, 'gemini-pro-orchestrator', {
+                    cacheRead: 100_000,
+                    input: 41_000,
+                    output: 500,
+                }),
+            ],
+            () => PRICE,
+            0,
+            { kind: 'estimated', minutes: 60 },
+        );
+
+        expect(keptOwnPrefixPastTtl.breaks.map((item) => item.kind)).toEqual(['model', 'model']);
     });
 
     it('resets per-model warm baselines across compaction epochs', () => {
@@ -221,7 +426,12 @@ describe('analyzeSessionCacheBreaks', () => {
             0,
             { kind: 'exact', minutes: 5 },
         );
-        expect(claude.breaks.map((item) => item.kind)).toEqual(['model', 'prefix']);
+        expect(claude.breaks.map((item) => item.kind)).toEqual(['model', 'model']);
+        expect(claude.breaks[1]).toMatchObject({
+            fromModel: 'claude-sonnet',
+            toModel: 'claude-opus',
+            ttlMinutes: 60,
+        });
         expect(claude.modelCacheTtls.get('claude-opus')).toEqual({ kind: 'exact', minutes: 60 });
         expect(claude.modelCacheTtls.get('claude-sonnet')).toEqual({ kind: 'exact', minutes: 5 });
 
@@ -313,10 +523,14 @@ describe('analyzeSessionCacheBreaks', () => {
             priceOf,
         );
 
-        expect(result.breaks.map((item) => item.kind)).toEqual(['ttl', 'model', 'prefix']);
+        expect(result.breaks.map((item) => item.kind)).toEqual(['ttl', 'model', 'model']);
         expect(result.breaks[0].ttlMinutes).toBe(5);
         expect(result.breaks[0].rewriteUsd).toBeCloseTo(30_000 * 2e-6);
-        expect(result.breaks[2].ttlMinutes).toBe(60);
+        expect(result.breaks[2]).toMatchObject({
+            fromModel: 'claude-opus',
+            toModel: 'claude-sonnet',
+            ttlMinutes: 60,
+        });
         expect(result.breaks[2].rewriteUsd).toBeCloseTo(30_000 * 1.25e-6);
     });
 });
