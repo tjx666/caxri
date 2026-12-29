@@ -10,6 +10,7 @@ import {
     agentChatRailMarks,
     agentChatRailPreview,
     agentChatRailSampleIndices,
+    agentChatRailSearchMarks,
     agentChatRailTickCapacity,
     agentChatRailTickWidth,
     isAgentChatMessageRailShown,
@@ -49,8 +50,14 @@ describe('agentChatRailMarks', () => {
                 translate,
             ),
         ).toEqual([
-            { id: 'u1', preview: 'first line', width: 10, isReady: true },
-            { id: 'u2', preview: '2 images', width: 6, isReady: true },
+            {
+                id: 'u1',
+                preview: 'first line',
+                searchText: 'first line',
+                width: 10,
+                isReady: true,
+            },
+            { id: 'u2', preview: '2 images', searchText: '2 images', width: 6, isReady: true },
         ]);
     });
 
@@ -125,10 +132,43 @@ describe('agentChatRailMarks', () => {
         ]);
     });
 
-    it('cuts a long message to fit the preview', () => {
-        const preview = agentChatRailPreview('a'.repeat(500), 0, translate);
+    it('cuts a long message to fit the preview while retaining full searchText', () => {
+        const longBody = `${'a'.repeat(160)} needle tail`;
+        const preview = agentChatRailPreview(longBody, 0, translate);
         expect(preview).toHaveLength(120);
         expect(preview.endsWith('…')).toBe(true);
+        const [mark] = agentChatRailMarks(
+            [{ kind: 'item', item: { id: 'u1', type: 'userMessage', text: longBody } }],
+            translate,
+        );
+        expect(mark.searchText).toContain('needle tail');
+    });
+});
+
+describe('agentChatRailSearchMarks', () => {
+    it('finds matches past the preview cutoff and caps rendered results while keeping true total count', () => {
+        const longMark: AgentChatRailMark = {
+            id: 'u-long',
+            preview: `${'intro '.repeat(19)}…`,
+            searchText: `${'intro '.repeat(30)}specialNeedle end`,
+            width: 16,
+            isReady: true,
+        };
+        const hit = agentChatRailSearchMarks([longMark, railMark('other')], 'specialneedle');
+        expect(hit.totalMatches).toBe(1);
+        expect(hit.items.map(({ mark }) => mark.id)).toEqual(['u-long']);
+        expect(hit.items[0].snippet.text).toContain('specialNeedle');
+
+        const many = Array.from({ length: MAX_AGENT_CHAT_RAIL_MARKS + 25 }, (_, index) => ({
+            id: `m${index}`,
+            preview: `match item ${index}`,
+            searchText: `match item ${index}`,
+            width: 10,
+            isReady: true,
+        }));
+        const capped = agentChatRailSearchMarks(many, 'match');
+        expect(capped.totalMatches).toBe(MAX_AGENT_CHAT_RAIL_MARKS + 25);
+        expect(capped.items).toHaveLength(MAX_AGENT_CHAT_RAIL_MARKS);
     });
 });
 

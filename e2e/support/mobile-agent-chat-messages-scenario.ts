@@ -11,6 +11,7 @@ import {
     waitForNoCheck,
 } from './mobile-agent-chat-helpers';
 import { mobileSemantics, tapMobileCheck, waitForMobile } from './mobile-android';
+import { insertMobileInputUnicode } from './mobile-unicode-input';
 
 /**
  * Three messages, each answered by the fake Codex `longreply` (about 4,800 characters), so the first message sits many
@@ -93,6 +94,10 @@ export async function executeMobileChatMessagesScenario(
 
         let isListed = false;
         let isReadingSelected = false;
+        let isSearchShown = false;
+        let isSearchFiltered = false;
+        let isSearchCleared = false;
+        let isEmptyShown = false;
         let isFirstAtTop = false;
         let isLatestStillShown = false;
         let isSheetClosed = false;
@@ -101,6 +106,7 @@ export async function executeMobileChatMessagesScenario(
             await waitForCheck(serial, 'conversation-messages-sheet');
             await settle(600);
             const sheet = await mobileSemantics(serial);
+            isSearchShown = hasCheck(sheet, 'conversation-messages-search-input');
             isListed = MESSAGES.every((_, index) =>
                 hasCheck(sheet, `conversation-messages-row-${index}`),
             );
@@ -113,6 +119,61 @@ export async function executeMobileChatMessagesScenario(
             );
             await capture(environment, 'messages-sheet', artifacts);
 
+            await insertMobileInputUnicode(
+                serial,
+                'conversation-messages-search-input',
+                'Second',
+                'Second',
+            );
+            isSearchFiltered = await isReachedWithin(
+                serial,
+                (nodes) =>
+                    hasCheck(nodes, 'conversation-messages-row-0') &&
+                    !hasCheck(nodes, 'conversation-messages-row-1') &&
+                    hasCheck(nodes, 'conversation-messages-search-clear'),
+                5_000,
+            );
+            await settle(400);
+            await capture(environment, 'messages-sheet-search', artifacts);
+
+            await tapMobileCheck(serial, 'conversation-messages-search-clear');
+            isSearchCleared = await isReachedWithin(
+                serial,
+                (nodes) =>
+                    hasCheck(nodes, 'conversation-messages-row-2') &&
+                    !hasCheck(nodes, 'conversation-messages-search-clear'),
+                5_000,
+            );
+
+            await insertMobileInputUnicode(
+                serial,
+                'conversation-messages-search-input',
+                'unmatchedterm',
+                'unmatchedterm',
+            );
+            isEmptyShown = await isReachedWithin(
+                serial,
+                (nodes) => hasCheck(nodes, 'conversation-messages-empty'),
+                5_000,
+            );
+            await settle(400);
+            await capture(environment, 'messages-sheet-empty', artifacts);
+
+            await tapMobileCheck(serial, 'conversation-messages-search-clear');
+            await waitForCheck(serial, 'conversation-messages-row-2');
+            await insertMobileInputUnicode(
+                serial,
+                'conversation-messages-search-input',
+                'First',
+                'First',
+            );
+            await isReachedWithin(
+                serial,
+                (nodes) =>
+                    hasCheck(nodes, 'conversation-messages-row-0') &&
+                    !hasCheck(nodes, 'conversation-messages-row-1'),
+                5_000,
+            );
             await tapMobileCheck(serial, 'conversation-messages-row-0');
             isSheetClosed = await isReachedWithin(
                 serial,
@@ -148,7 +209,11 @@ export async function executeMobileChatMessagesScenario(
                 'Messages button stacks above Jump to latest': isStackedAbove,
                 'sheet lists every user message': isListed,
                 'sheet selects only the message being read': isReadingSelected,
-                'tapping a row closes the sheet': isSheetClosed,
+                'sheet displays a search input': isSearchShown,
+                'searching filters rows to matching user messages': isSearchFiltered,
+                'clearing search restores all rows': isSearchCleared,
+                'unmatched search shows empty state': isEmptyShown,
+                'tapping a filtered row closes the sheet': isSheetClosed,
                 'the first message rests at the top of the viewport': isFirstAtTop,
                 'Jump to latest still shows after the jump': isLatestStillShown,
             },

@@ -80,6 +80,7 @@ export * from './html-renders/index.js';
 export * from './images/agent-chat-image-contract.js';
 export * from './path-targets/agent-chat-path-targets.js';
 export * from './prompt/agent-prompt-text.js';
+export * from './prompt/user-message-search.js';
 export * from './provider-autonomy.js';
 export * from './provider-messaging-contract.js';
 export * from './secret/secret-contract.js';

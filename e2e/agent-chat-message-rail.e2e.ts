@@ -155,6 +155,48 @@ test('The message rail sketches the conversation at the right edge and lists eve
         await log.hover({ position: { x: 400, y: 40 } });
         await expect(list).toHaveAttribute('data-state', 'closed');
 
+        // Searching filters every loaded user message (even past the preview cutoff), highlights matches, and stays
+        // open when the pointer moves away while the search input owns focus.
+        await ticks.nth(1).hover();
+        await expect(list).toHaveAttribute('data-state', 'open');
+        const search = list.locator('[data-agent-chat-rail-search]');
+        const railRows = list.locator('[data-agent-chat-rail-row]');
+        await search.click();
+        await log.hover({ position: { x: 400, y: 40 } });
+        await expect(list).toHaveAttribute('data-state', 'open');
+        await search.fill('topic38 summarize');
+        await expect(railRows).toHaveCount(1);
+        await expect(list.locator('[data-agent-chat-rail-count]')).toHaveText('1/3');
+        await expect(railRows.first().locator('mark')).toHaveText('Summarize');
+        // Searching only a late keyword past the preview cutoff centers the snippet around it.
+        await search.fill('topic38');
+        await expect(railRows).toHaveCount(1);
+        await expect(railRows.first()).toContainText('…');
+        await expect(railRows.first().locator('mark')).toHaveText('topic38');
+        await page.screenshot({ path: testInfo.outputPath('rail-list-search.png') });
+
+        // Empty query state appears cleanly when nothing matches, and clear restores all rows.
+        await search.fill('no-such-keyword-anywhere');
+        await expect(railRows).toHaveCount(0);
+        await expect(list.locator('[data-agent-chat-rail-empty]')).toBeVisible();
+        await list.locator('[data-agent-chat-rail-clear]').click();
+        await expect(railRows).toHaveCount(3);
+        await expect(search).toBeFocused();
+
+        // Clicking a filtered row jumps to that message, closes the list, and resets search on reopen.
+        await search.fill('flaky');
+        await expect(railRows).toHaveCount(1);
+        await log.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+        await railRows.first().click();
+        await expect(list).toHaveAttribute('data-state', 'closed');
+        await expect.poll(async () => (await box(firstMessage)).y - logBox.y).toBeLessThan(80);
+        await ticks.nth(1).hover();
+        await expect(list).toHaveAttribute('data-state', 'open');
+        await expect(search).toHaveValue('');
+        await expect(railRows).toHaveCount(3);
+        await log.hover({ position: { x: 400, y: 40 } });
+        await expect(list).toHaveAttribute('data-state', 'closed');
+
         // The keyboard reaches the list as one Tab stop and opens it.
         await message.focus();
         await shiftTabToRail(page, 40);

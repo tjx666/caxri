@@ -24,6 +24,10 @@ export function useAgentChatTimelines(
     timeline: AgentChatTimelineEntry[];
     dayBreaks: ReturnType<typeof agentChatDayBreaks>;
     railMarks: readonly AgentChatRailMark[];
+    /**
+     * Every loaded user message in transcript order (unsampled), searched when filtering the message rail.
+     */
+    allRailMarks: readonly AgentChatRailMark[];
 } {
     const { t } = useTranslation();
     const items = snapshot?.items;
@@ -72,15 +76,14 @@ export function useAgentChatTimelines(
             ),
         [timeline, settledChunks],
     );
-    const railMarks = useMemo(
+    const allRailMarks = useMemo(
         () =>
-            sampleAgentChatRailMarks(
-                agentChatRailMarks(
-                    [...settledChunks.flatMap((chunk) => chunk.entries), ...timeline],
-                    t,
-                ),
+            agentChatRailMarks(
+                [...settledChunks.flatMap((chunk) => chunk.entries), ...timeline],
+                t,
             ),
         [settledChunks, timeline, t],
     );
-    return { settledChunks, timeline, dayBreaks, railMarks };
+    const railMarks = useMemo(() => sampleAgentChatRailMarks(allRailMarks), [allRailMarks]);
+    return { settledChunks, timeline, dayBreaks, railMarks, allRailMarks };
 }

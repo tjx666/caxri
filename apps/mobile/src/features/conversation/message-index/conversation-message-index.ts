@@ -1,3 +1,6 @@
+import type { UserMessageSearchMatch } from '@caxri/protocol';
+import { filterUserMessageMarks, normalizeUserMessageSearchText } from '@caxri/protocol';
+
 /**
  * One user message the Messages sheet lists: where it sits in the Conversation's rows, and the start of its words.
  */
@@ -11,6 +14,11 @@ export interface ConversationMessageMark {
      * The message's start on one line, or `''` while it has no words to show (a message of images alone).
      */
     preview: string;
+    /**
+     * The full collapsed message text searched while filtering the sheet, so matches past {@link PREVIEW_LENGTH} still
+     * turn up.
+     */
+    searchText?: string;
 }
 
 /**
@@ -60,10 +68,26 @@ export const conversationMessageMarks = <Entry extends { id: string }>(
     for (const [index, entry] of entries.entries()) {
         const text = previewOf(entry);
         if (text === undefined) continue;
-        marks.push({ id: entry.id, index, preview: conversationMessagePreview(text) });
+        marks.push({
+            id: entry.id,
+            index,
+            preview: conversationMessagePreview(text),
+            searchText: normalizeUserMessageSearchText(text),
+        });
     }
     return marks;
 };
+
+/**
+ * Filters `marks` by `query`, returning each match with a highlight-ready snippet bounded to {@link PREVIEW_LENGTH}.
+ * Attachment-only rows match against `fallbackLabel` so localized "Attachments" searches still find them.
+ */
+export const conversationMessageSearchMarks = (
+    marks: readonly ConversationMessageMark[],
+    query: string,
+    fallbackLabel: string,
+): Array<UserMessageSearchMatch<ConversationMessageMark>> =>
+    filterUserMessageMarks(marks, query, { fallbackLabel, maxLength: PREVIEW_LENGTH });
 
 /**
  * Which message the reader is in: the last one at or above the first row in view, so a reader partway through a long

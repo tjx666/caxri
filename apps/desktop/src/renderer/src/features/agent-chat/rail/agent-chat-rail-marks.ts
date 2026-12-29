@@ -1,4 +1,10 @@
-import { agentChatPathReferencePreview, parseRelayedSessionMessage } from '@caxri/protocol';
+import type { UserMessageSearchMatch } from '@caxri/protocol';
+import {
+    agentChatPathReferencePreview,
+    filterUserMessageMarks,
+    normalizeUserMessageSearchText,
+    parseRelayedSessionMessage,
+} from '@caxri/protocol';
 
 import type { Translate } from '../../../i18n';
 import type { AgentChatTimelineEntry } from '../transcript/agent-chat-timeline';
@@ -13,6 +19,11 @@ export interface AgentChatRailMark {
      * The start of the message on one line: the label of its row in the rail's list, and its accessible name.
      */
     preview: string;
+    /**
+     * The full collapsed text searched when filtering the rail list, so matches past {@link PREVIEW_LENGTH} still turn
+     * up. Falls back to `preview` when omitted.
+     */
+    searchText?: string;
     /**
      * The tick's length in pixels, longer for a longer message ({@link agentChatRailTickWidth}), so the rail reads as a
      * sketch of the conversation's shape.
@@ -114,9 +125,11 @@ export function agentChatRailMarks(
         const words = delegatedTask
             ? (delegatedTask.prompt ?? t('agentChat.delegated.task'))
             : agentChatPathReferencePreview(parseRelayedSessionMessage(text)?.text ?? text);
+        const preview = agentChatRailPreview(words, imageCount, t);
         marks.push({
             id,
-            preview: agentChatRailPreview(words, imageCount, t),
+            preview,
+            searchText: normalizeUserMessageSearchText(words) || preview,
             width: agentChatRailTickWidth(words),
             isReady: words.trim() !== '' || imageCount > 0,
         });
@@ -146,6 +159,27 @@ export function sampleAgentChatRailMarks(
     return agentChatRailSampleIndices(marks.length, MAX_AGENT_CHAT_RAIL_MARKS).map(
         (index) => marks[index],
     );
+}
+
+/**
+ * Filters `marks` by `query` and returns up to {@link MAX_AGENT_CHAT_RAIL_MARKS} matching rows alongside the true total
+ * match count, so even a long conversation keeps DOM rendering bounded while reporting accurate counts.
+ */
+export function agentChatRailSearchMarks(
+    marks: readonly AgentChatRailMark[],
+    query: string,
+): {
+    items: Array<UserMessageSearchMatch<AgentChatRailMark>>;
+    totalMatches: number;
+} {
+    const matches = filterUserMessageMarks(marks, query, { maxLength: PREVIEW_LENGTH });
+    return {
+        items:
+            matches.length <= MAX_AGENT_CHAT_RAIL_MARKS
+                ? matches
+                : matches.slice(0, MAX_AGENT_CHAT_RAIL_MARKS),
+        totalMatches: matches.length,
+    };
 }
 
 /**
