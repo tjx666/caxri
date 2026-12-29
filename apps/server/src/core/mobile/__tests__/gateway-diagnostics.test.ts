@@ -18,6 +18,7 @@ import { CAXRI_PROTOCOL_VERSION } from '@caxri/protocol';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MobileGateway } from '../gateway';
+import { MAXIMUM_SOURCE_ATTEMPTS } from '../gateway/source-attempt-limiter';
 import {
     authorizeMethod,
     connectDevice,
@@ -84,20 +85,35 @@ describe('MobileGateway diagnostics', () => {
         const { port } = enabled;
         if (!port) throw new Error('Mobile gateway did not publish a port');
         try {
-            // MAXIMUM_SOURCE_ATTEMPTS is 10; the 11th connection attempt from the same source is
-            // rejected. `SourceAttemptLimiter.admit` runs synchronously in the server's
-            // `'connection'` handler (see gateway.ts), so firing every attempt concurrently is as
-            // valid as a strict sequence and avoids an artificial `await`-in-loop.
-            await Promise.all(
-                Array.from({ length: 11 }, async () => {
-                    const socket = createConnection({ host: '127.0.0.1', port });
-                    await new Promise<void>((resolve, reject) => {
-                        socket.once('connect', () => resolve());
-                        socket.once('error', reject);
-                    });
-                    socket.destroy();
-                }),
-            );
+            /**
+             * The (MAXIMUM_SOURCE_ATTEMPTS + 1)th connection attempt from the same source is rejected. Send in small
+             * batches below MAXIMUM_MOBILE_CONNECTIONS (32) so concurrent sockets cannot hit `admissionCapacity` before
+             * earlier sockets close.
+             */
+            const connectAndClose = async () => {
+                const socket = createConnection({ host: '127.0.0.1', port });
+                await new Promise<void>((resolve, reject) => {
+                    socket.once('connect', () => resolve());
+                    socket.once('error', reject);
+                });
+                const closed = new Promise<void>((resolve) => {
+                    socket.once('close', () => resolve());
+                });
+                socket.destroy();
+                await closed;
+            };
+            const batchSize = 16;
+            const totalAttempts = MAXIMUM_SOURCE_ATTEMPTS + 1;
+            for (let sent = 0; sent < totalAttempts; sent += batchSize) {
+                const count = Math.min(batchSize, totalAttempts - sent);
+                // eslint-disable-next-line no-await-in-loop -- keeps concurrent sockets below MAXIMUM_MOBILE_CONNECTIONS (32)
+                await Promise.all(Array.from({ length: count }, connectAndClose));
+                if (sent + batchSize < totalAttempts) {
+                    // Yield so server-side close handlers drain `sockets` before the next batch on busy runners.
+                    // eslint-disable-next-line no-await-in-loop -- waits between batches, not per socket
+                    await new Promise((resolve) => setTimeout(resolve, 10));
+                }
+            }
             await vi.waitFor(() => {
                 expect(
                     write.mock.calls.some(
