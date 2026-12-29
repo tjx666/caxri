@@ -86,9 +86,22 @@ export const useAgentChatUsageAction = (terminalId: string) => {
                         );
                         break;
                     }
-                    case 'generateHandoff':
+                    case 'generateHandoff': {
+                        await request('mobile.agentChat.generateHandoff', { terminalId });
+                        break;
+                    }
+                    case 'allowChatUsageGuard': {
+                        await request('mobile.agentChat.bypassUsageGuard', {
+                            terminalId,
+                            scope: 'chat',
+                        });
+                        break;
+                    }
                     case 'bypassUsageGuard': {
-                        await request(`mobile.agentChat.${action}`, { terminalId });
+                        await request('mobile.agentChat.bypassUsageGuard', {
+                            terminalId,
+                            scope: 'all',
+                        });
                         break;
                     }
                 }

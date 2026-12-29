@@ -62,6 +62,11 @@ export function isRowModified(binding: SettingRowBinding, context: SettingsValue
                 settings['agents.providers'][binding.provider].recovery,
                 defaultAgentProviderSettings[binding.provider].recovery,
             );
+        case 'provider-usage-guard':
+            return !isEqual(
+                settings['agents.providers'][binding.provider].usageGuard,
+                defaultAgentProviderSettings[binding.provider].usageGuard,
+            );
         case 'provider-actions':
             return !isEqual(
                 settings['agents.providers'][binding.provider].actions,
@@ -190,6 +195,16 @@ export function rowResetAction(
                 value: withProviderField(settings, binding.provider, {
                     recovery: structuredClone(
                         defaultAgentProviderSettings[binding.provider].recovery,
+                    ),
+                }),
+            };
+        case 'provider-usage-guard':
+            return {
+                kind: 'field',
+                key: 'agents.providers',
+                value: withProviderField(settings, binding.provider, {
+                    usageGuard: structuredClone(
+                        defaultAgentProviderSettings[binding.provider].usageGuard,
                     ),
                 }),
             };

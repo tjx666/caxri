@@ -22,6 +22,7 @@ export type SettingRowBinding =
           field: 'hooks' | 'messaging';
       }
     | { type: 'provider-recovery'; provider: AgentProvider }
+    | { type: 'provider-usage-guard'; provider: AgentProvider }
     | { type: 'provider-autonomy'; provider: AgentProvider }
     | { type: 'provider-launch'; provider: AgentProvider; field: 'executable' | 'args' }
     | { type: 'provider-actions'; provider: AgentProvider }

@@ -338,8 +338,8 @@ used up.
 
 A running Chat reads it at most once a minute when the status bar asks (`AntigravityPlanLimits`),
 or at its next tool call while a turn runs, and afresh after a turn fails on the quota. Every
-reading also reaches the usage guards, which keep a 5-hour guard per model group (see
-[Switching quota groups](#switching-quota-groups)). An Antigravity Terminal without a running Chat (a PTY
+reading also reaches the usage guards, which apply the provider's configured 5-hour and weekly
+thresholds independently per model group (see [Switching quota groups](#switching-quota-groups)). An Antigravity Terminal without a running Chat (a PTY
 `agy`, or a stopped Chat) still shows the limits: one shared reader runs the same command at most
 once a minute, without starting a Chat (`AgentChatService.readPlanLimits` via
 `antigravityChatDriver.readStandingPlanLimits` in `providers/antigravity/standing-plan-limits.ts`). Sign-in
@@ -354,17 +354,23 @@ Terminal; it opens the browser sign-in and exits.
 
 A used-up group leaves the other group usable, so a Chat can move to its models instead of waiting
 (issue #4339). `antigravityFallbackModel` picks the model a card offers: one of another group whose
-windows all have room (below the 5-hour guard, short of a used-up weekly window), Claude Opus first.
+windows all have room (below that group's configured 5-hour and weekly thresholds, short of a
+used-up weekly window), Claude Opus first.
 
 - A turn that failed on a used-up group gets the model on its usage-limit notice
   (`usageLimit.switchModel`), and the card offers "Continue with {model}".
-- At `AGENT_SESSION_GUARD_PERCENT` (97%) of a group's 5-hour window, the usage guards hold the
-  Chats running that group's models, as the weekly guard holds an account: the running turn stops,
-  new requests are refused, and the composer card offers "Compact and continue with {model}". The
-  reserve pays for one `/compact` on the current model while its cache is warm, so the model that
-  takes over writes a short summary into its cache instead of the whole conversation. `agy`
-  refuses a group with about 0.5% left (1.5.28) and a reading can be a minute old, hence 3% rather
-  than 1%. "Continue anyway" lifts the guard for that group's window.
+- Under `agents.providers.antigravity.usageGuard`, Antigravity defaults to
+  `DEFAULT_ANTIGRAVITY_SESSION_USAGE_GUARD_PERCENT` (97%) for 5-hour windows and
+  `DEFAULT_WEEKLY_USAGE_GUARD_PERCENT` (99%) for weekly windows, applied independently to each
+  model group (`Gemini`, `Claude & GPT`). When a group's 5-hour or weekly window reaches its
+  configured threshold, the usage guards hold only the Chats running that group's models: the
+  running turn stops, new requests are refused, and the composer card offers "Compact and continue
+  with {model}" when the other group has room. For the default 5-hour threshold, the 3% reserve
+  pays for one `/compact` on the current model while its cache is warm, so the model that takes
+  over writes a short summary into its cache instead of the whole conversation. `agy` refuses a
+  group with about 0.5% left (1.5.28) and a reading can be a minute old, hence 3% rather than 1%.
+  "Allow this Chat" lets only the current Chat spend the reserved quota on that group's window;
+  "Continue all" lifts the guard for that group's window across all Chats.
 
 Both go through `agentChat.continueWithModel` (`model-choice/chat-model-switch.ts`): an optional
 compaction (a failed or timed-out one still switches), the model switch, and, when the limit or

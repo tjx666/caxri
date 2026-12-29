@@ -143,6 +143,9 @@ export const settingsPage = {
     'settings.row.providerRecovery.description':
         'When the Agent stops on a network error Caxri recognizes, or on one of your extra patterns, Caxri waits, presses Esc, waits again, and sends “continue”. Off by default.',
     'settings.row.providerRecovery.label': '{{provider}} network error recovery',
+    'settings.row.providerUsageGuard.title': 'Max usage limits',
+    'settings.row.providerUsageGuard.description':
+        'Pause new requests when a 5-hour or weekly window reaches your cap so remaining quota stays reserved for manual use. Changes take effect immediately.',
     'settings.row.claudeWindows.title': '5-hour windows',
     'settings.row.claudeWindows.description':
         'Start Claude subscription windows on a schedule so the first one of the day resets when your workday begins.',

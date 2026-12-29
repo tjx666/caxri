@@ -170,10 +170,14 @@ export const chat: TranslatedNamespace<typeof source> = {
         '{{provider}} 每周额度已用 {{percent}}%：新请求改用额外用量继续，本月剩余 {{balance}}',
     'chat.usageActions.access': '需要回复权限才能处理用量上限。',
     'chat.usageActions.offline': '重新连接后才能处理用量上限。',
-    'chat.usageGuard.continueAnyway': '仍然继续',
+    'chat.usageGuard.allowChat': '仅当前会话继续',
+    'chat.usageGuard.allowChatHint':
+        '仅允许当前会话在重置前使用预留额度；其他已暂停的会话、队列和委派仍保持暂停。',
+    'chat.usageGuard.continueAll': '全部继续',
+    'chat.usageGuard.continueAllHint': '在每周额度重置前恢复此 {{provider}} 账号的全部请求。',
+    'chat.usageGuard.continueAllSessionHint': '在 5 小时额度重置前恢复 {{group}} 的全部请求。',
+    'chat.usageGuard.continueAllGroupWeeklyHint': '在每周额度重置前恢复 {{group}} 的全部请求。',
     'chat.usageGuard.continueAnywayFailed': '无法恢复请求',
-    'chat.usageGuard.continueAnywayHint':
-        '在每周额度重置前恢复此 {{provider}} 账号的请求，会用掉为交接预留的额度。',
     'chat.usageGuard.copied': '已复制交接文档',
     'chat.usageGuard.copy': '复制交接文档',
     'chat.usageGuard.copyFailed': '无法复制交接文档',
@@ -193,8 +197,16 @@ export const chat: TranslatedNamespace<typeof source> = {
     'chat.usageGuard.resetHours': '{{hours}} 小时 {{minutes}} 分钟',
     'chat.usageGuard.used': '此账号本周已生成过交接文档',
     'chat.usageGuard.sessionHeadline': '{{group}} 模型的 5 小时额度已用 {{percent}}%',
+    'chat.usageGuard.groupWeeklyHeadline': '{{group}} 模型的每周额度已用 {{percent}}%',
+    'chat.usageGuard.providerSessionHeadline': '{{provider}} 的 5 小时额度已用 {{percent}}%',
     'chat.usageGuard.sessionDetail': 'Caxri 已暂停新请求，剩余额度留给切换模型前压缩这段对话。',
     'chat.usageGuard.sessionDetailUsedUp': 'Caxri 已暂停这些模型的新请求。',
+    'chat.usageGuard.groupWeeklyDetail':
+        'Caxri 已暂停这些模型的新请求。可切换模型或仅放行当前会话继续。',
+    'chat.usageGuard.providerSessionDetail': 'Caxri 已暂停新请求。',
+    'chat.usageGuard.customDetail':
+        'Caxri 已在你设定的 {{threshold}}% 上限处暂停新请求（预留 {{reserve}}%）。',
+    'chat.usageGuard.customDetailUsedUp': 'Caxri 已暂停新请求。',
     'chat.usageGuard.compactAndSwitch': '压缩后用 {{model}} 继续',
     'chat.usageGuard.compactAndSwitchHint':
         '趁缓存仍有效，先用当前模型压缩这段对话，再改用 {{model}} 继续。',
@@ -202,8 +214,6 @@ export const chat: TranslatedNamespace<typeof source> = {
     'chat.usageGuard.waitingToSwitch': '压缩完成后将切换到 {{model}}…',
     'chat.usageGuard.switchingTo': '正在切换到 {{model}}…',
     'chat.usageGuard.compactAndSwitchFailed': '无法压缩并切换模型',
-    'chat.usageGuard.sessionContinueAnywayHint':
-        '在 5 小时额度重置前恢复 {{group}} 模型的请求，会用掉为压缩预留的额度。',
     'chat.usageLimit.guardStopped': '{{provider}} 的每周额度即将用完，Caxri 已停止这一回合',
     'chat.usageLimit.guardStoppedSession':
         '{{provider}} 的 5 小时额度即将用完，Caxri 已停止这一回合',

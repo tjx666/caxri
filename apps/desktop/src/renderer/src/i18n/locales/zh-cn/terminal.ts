@@ -68,8 +68,11 @@ export const terminal: TranslatedNamespace<typeof source> = {
     'terminal.hookSuggestion.enableAndRestart': '开启 Hook 并重启',
     'terminal.hookSuggestion.dontAskAgain': '不再提示',
     'terminal.usageGuard.headline': '{{provider}} 已用掉每周额度的 {{percent}}%',
+    'terminal.usageGuard.sessionHeadline': '{{provider}} 已用掉 5 小时额度的 {{percent}}%',
     'terminal.usageGuard.detail':
         '此账号的对话已暂停，直到额度重置（{{reset}}）。此终端仍会继续运行。',
+    'terminal.usageGuard.customDetail':
+        '此账号的对话已在设定的 {{threshold}}% 上限处暂停，直到额度重置（{{reset}}）。此终端仍会继续运行。',
     'terminal.usageGuard.hide': '隐藏一天',
     'terminal.hookSuggestion.dismiss': '关闭',
     'terminal.hookSuggestion.enableFailed': '无法开启生命周期 Hook',

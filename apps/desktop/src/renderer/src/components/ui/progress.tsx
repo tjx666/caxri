@@ -29,15 +29,22 @@ export type ProgressVariant = keyof typeof indicatorVariants;
  */
 export function Progress({
     className,
+    marker,
     value,
     variant = 'progress',
     ...properties
-}: ProgressPrimitive.Root.Props & { variant?: ProgressVariant }) {
+}: ProgressPrimitive.Root.Props & {
+    variant?: ProgressVariant;
+    /**
+     * Optional vertical threshold marker rendered at `percent` (0..100 from the left).
+     */
+    marker?: { percent: number };
+}) {
     return (
         <ProgressPrimitive.Root
             data-slot="progress"
             value={value}
-            className={cn('block w-full', className)}
+            className={cn('relative block w-full', className)}
             {...properties}
         >
             <ProgressPrimitive.Track
@@ -52,6 +59,14 @@ export function Progress({
                     )}
                 />
             </ProgressPrimitive.Track>
+            {marker && (
+                <span
+                    aria-hidden
+                    className="pointer-events-none absolute -top-0.5 -bottom-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground/70"
+                    data-progress-marker=""
+                    style={{ left: `${marker.percent}%` }}
+                />
+            )}
         </ProgressPrimitive.Root>
     );
 }

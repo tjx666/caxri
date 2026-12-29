@@ -222,4 +222,31 @@ describe('AgentChatService usage limits', () => {
             expect.arrayContaining(['armed', 'refused', 'handoff_started', 'handoff_generated']),
         );
     });
+
+    it('lets one bypassed Chat keep sending while another Chat on the same provider stays guarded', async () => {
+        const { usage } = usageFactory();
+        const chat = await fixture({ provider: 'claude', usage });
+        const secondTerminal = chat.database.createTerminal(
+            chat.terminal.sessionId,
+            'claude',
+            undefined,
+            'chat',
+        );
+        await chat.service.send(chat.terminal.id, { text: 'weekly nearly used' });
+        await chat.until((current) => current.usageGuard !== undefined);
+
+        // Allow only the first Chat; the second stays blocked until Continue all.
+        chat.usage!.bypassGuard(chat.terminal.id, 'chat');
+        expect(chat.service.read(chat.terminal.id).usageGuard).toBeUndefined();
+        expect(chat.service.read(secondTerminal.id).usageGuard).toBeDefined();
+        await expect(
+            chat.service.send(chat.terminal.id, { text: 'hello' }),
+        ).resolves.toBeUndefined();
+        await expect(
+            chat.service.send(secondTerminal.id, { text: 'blocked' }),
+        ).rejects.toMatchObject({ code: 'USAGE_LIMITED' });
+
+        chat.usage!.bypassGuard(secondTerminal.id, 'all');
+        expect(chat.service.read(secondTerminal.id).usageGuard).toBeUndefined();
+    });
 });

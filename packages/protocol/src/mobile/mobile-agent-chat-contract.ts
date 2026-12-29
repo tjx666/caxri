@@ -185,12 +185,12 @@ export const mobileAgentChatMethods = {
         result: z.null(),
     },
     /**
-     * The usage guard card's Continue anyway, forwarded to `agentChat.bypassUsageGuard`: admits the account's requests
-     * for the rest of the guard's weekly window.
+     * The usage guard card's Allow this Chat (`scope: 'chat'`) or Continue all (`scope: 'all'`), forwarded to
+     * `agentChat.bypassUsageGuard`.
      */
     'mobile.agentChat.bypassUsageGuard': {
         ...commandPolicy('server', 'control', ['terminals.steer']),
-        params: z.strictObject(terminalTarget),
+        params: agentChatMethods['agentChat.bypassUsageGuard'].params,
         result: z.null(),
     },
     /**

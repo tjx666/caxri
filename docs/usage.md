@@ -27,8 +27,10 @@ time-of-day bars) and focuses on analyzing one Session:
   cache write, output, delegated Sessions), and practical highlights (cache savings, top model, longest loop, largest
   tool output, cache breaks, neutral direct-wait call count).
 - **Plan limits & weekly pace:** Current account-wide quota windows for each provider used by the Session, trailing
-  7-day weekly quota bars with the even daily-share dashed line (`100 / (windowMinutes / 1440)`), credit balance, and
-  Codex banked reset credits with **Use reset credit** when this Session owns an active Codex Terminal.
+  7-day weekly quota bars with the even daily-share dashed line (`100 / (windowMinutes / 1440)`), optional custom cap
+  markers and warning tone when a window reaches its configured `usageGuard` threshold, inline quick editing
+  (`UsageGuardQuickControl`) synced with **Settings › Agents › `<Provider>`**, credit balance, and Codex banked reset
+  credits with **Use reset credit** when this Session owns an active Codex Terminal.
 - **Models & speed:** Per-model requests, input/output/cache tokens, weighted TPS (peak on hover), median/average TTFT,
   and estimated cost. Metrics a provider does not record render honestly as a dash with coverage notes.
 - **Context cache & breaks:** Per-request prompt-cache timeline, request context-size buckets (`<32K`, `32–64K`,
@@ -166,7 +168,11 @@ tabs show the provider's count and no cost.
 ## Plan limits
 
 The status bar lists the live plan windows shortest first, as what is left (`wk 28% left`; Chinese `本周剩余 28%`), and turns
-`--warning` once any window it shows has used 90% or is ahead of pace. The weekly window is named
+`--warning` once any window it shows has used 90%, hits its configured `usageGuard` threshold, or is ahead of pace.
+Providers with plan limits also show an inline **Max limits** quick editor (`UsageGuardQuickControl`) in the status bar
+hover card, the Usage page, and the single-Session Usage page, synced with **Settings › Agents › `<Provider>`**
+(`ProviderUsageGuardEditor`). When a window uses a custom threshold, the hover card appends a `max N%` suffix and the
+Usage pages draw a vertical marker on its remaining-percent bar at `100 - threshold`. The weekly window is named
 `wk` rather than `7d`, which read as seven days until reset. Which windows the chip shows follows
 `statusBar.usage.limitWindows`. Its default, `auto`, picks the window that stops the plan in practice: the 5-hour
 window for Claude Pro and Max 5x (`5h 62% left`), and the weekly window for every other plan, Codex included

@@ -108,7 +108,12 @@ export async function createAgentRuntime(options: CreateAgentRuntimeOptions) {
         logger,
         workerPath: dependencies.searchWorkers?.session?.workerPath,
     });
-    const usageGuards = new AgentUsageGuards({ database, logger });
+    const usageGuards = new AgentUsageGuards({
+        database,
+        logger,
+        thresholds: (provider) =>
+            configuration.getSettings().value['agents.providers'][provider].usageGuard,
+    });
     const agents = new AgentService(
         logger,
         dependencies.agentAdapters ??
@@ -282,6 +287,7 @@ export async function createAgentRuntime(options: CreateAgentRuntimeOptions) {
     await agentHooks.initialize(configuration.getSettings().value['agents.providers']);
     let settingsReconcile = Promise.resolve();
     const unsubscribeSettings = configuration.subscribeSettings((settings) => {
+        usageGuards.reconcileThresholds();
         /**
          * Preserve setting-update order so a slow probe cannot restore authority after disable.
          */

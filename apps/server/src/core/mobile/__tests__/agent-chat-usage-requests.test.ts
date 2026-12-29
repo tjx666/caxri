@@ -145,6 +145,26 @@ describe('mobile Agent Chat usage-limit and usage guard actions', () => {
                 params: { terminalId: 'terminal-1' },
             },
         },
+        {
+            request: {
+                method: 'mobile.agentChat.bypassUsageGuard',
+                params: { terminalId: 'terminal-1', scope: 'chat' },
+            },
+            forwarded: {
+                method: 'agentChat.bypassUsageGuard',
+                params: { terminalId: 'terminal-1', scope: 'chat' },
+            },
+        },
+        {
+            request: {
+                method: 'mobile.agentChat.bypassUsageGuard',
+                params: { terminalId: 'terminal-1', scope: 'all' },
+            },
+            forwarded: {
+                method: 'agentChat.bypassUsageGuard',
+                params: { terminalId: 'terminal-1', scope: 'all' },
+            },
+        },
     ] as const;
 
     it.each(actions)("forwards $request.method to Core's own Chat method", async (action) => {

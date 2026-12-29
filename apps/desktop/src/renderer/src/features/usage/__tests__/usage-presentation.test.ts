@@ -15,11 +15,14 @@ import {
 } from '../usage-presentation';
 
 describe('plan limit bar tone', () => {
-    it('draws a limit as a chart quantity until it nears the cap', () => {
+    it('draws a limit as a chart quantity until it nears the cap or custom threshold', () => {
         expect(limitBarTone(0)).toBe('chart');
         expect(limitBarTone(LIMIT_WARNING_PERCENT - 0.5)).toBe('chart');
         expect(limitBarTone(LIMIT_WARNING_PERCENT)).toBe('warning');
         expect(limitBarTone(100)).toBe('warning');
+        expect(limitBarTone(79, 80)).toBe('chart');
+        expect(limitBarTone(80, 80)).toBe('warning');
+        expect(limitBarTone(85, null)).toBe('chart');
     });
 });
 

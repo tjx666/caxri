@@ -175,6 +175,36 @@ describe('isRowModified', () => {
         );
     });
 
+    it('tracks and resets provider usage guard thresholds for Claude and Antigravity', () => {
+        const current = settings();
+        const claudeBinding = { type: 'provider-usage-guard', provider: 'claude' } as const;
+        const agyBinding = { type: 'provider-usage-guard', provider: 'antigravity' } as const;
+        expect(isRowModified(claudeBinding, { settings: current })).toBe(false);
+        expect(isRowModified(agyBinding, { settings: current })).toBe(false);
+
+        current['agents.providers'].claude.usageGuard = {
+            fiveHourMaxPercent: 80,
+            weeklyMaxPercent: 90,
+        };
+        current['agents.providers'].antigravity.usageGuard = {
+            fiveHourMaxPercent: 85,
+            weeklyMaxPercent: 99,
+        };
+        expect(isRowModified(claudeBinding, { settings: current })).toBe(true);
+        expect(isRowModified(agyBinding, { settings: current })).toBe(true);
+
+        const claudeReset = rowResetAction(claudeBinding, current);
+        if (claudeReset?.kind !== 'field') throw new Error('expected a field reset');
+        expect((claudeReset.value as AppSettings['agents.providers']).claude.usageGuard).toEqual(
+            defaultAppSettings['agents.providers'].claude.usageGuard,
+        );
+        const agyReset = rowResetAction(agyBinding, current);
+        if (agyReset?.kind !== 'field') throw new Error('expected a field reset');
+        expect((agyReset.value as AppSettings['agents.providers']).antigravity.usageGuard).toEqual(
+            defaultAppSettings['agents.providers'].antigravity.usageGuard,
+        );
+    });
+
     it('treats trusted domains as modified once any rule exists', () => {
         const current = settings();
         expect(isRowModified({ type: 'trusted-domains' }, { settings: current })).toBe(false);

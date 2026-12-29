@@ -77,6 +77,30 @@ export function providerSettingRows(provider: AgentProvider): SettingRowSource[]
             binding: { type: 'provider-toggle', provider, field: 'messaging' },
             searchTerms: lower(['peer messaging', 'inbox', ...providerTerms]),
         },
+        ...(agentProviderCatalog[provider].capabilities.planLimits
+            ? [
+                  {
+                      ...shared,
+                      id: `agents.${provider}.usageGuard`,
+                      titleKey: 'settings.row.providerUsageGuard.title',
+                      descriptionKey: 'settings.row.providerUsageGuard.description',
+                      binding: { type: 'provider-usage-guard', provider },
+                      searchTerms: lower([
+                          'usage guard',
+                          'quota',
+                          'reserve',
+                          '5h',
+                          '5-hour',
+                          '7d',
+                          'weekly',
+                          'limit',
+                          'cap',
+                          'threshold',
+                          ...providerTerms,
+                      ]),
+                  } satisfies SettingRowSource,
+              ]
+            : []),
         {
             ...shared,
             id: `agents.${provider}.recovery`,

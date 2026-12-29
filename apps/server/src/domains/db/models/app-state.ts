@@ -124,12 +124,16 @@ const appStateValueSchemas = {
                 handoffTerminalId: identifierSchema.optional(),
                 document: agentChatHandoffSchema.optional(),
                 /**
-                 * The user chose "Continue anyway": requests are admitted for the rest of this window.
+                 * The user chose "Continue all": requests are admitted for the rest of this window.
                  */
                 bypassed: z.literal(true).optional(),
+                /**
+                 * Chats individually allowed to keep spending the reserved quota ("Allow this Chat").
+                 */
+                bypassedTerminalIds: z.array(identifierSchema).max(64).optional(),
             }),
         )
-        .max(8),
+        .max(16),
     /**
      * When the user last dismissed each provider's plan pace reminder, from any Client, so the reminder stays hidden
      * for the rest of the day on Desktop and the phone alike. See `usage/usage-notice-dismissals.ts`.

@@ -1,5 +1,6 @@
 import type {
     AgentProvider,
+    AgentUsageGuardSettings,
     AgentUsageReadout,
     AppSettings,
     UsageDay,
@@ -20,6 +21,7 @@ import {
     limitPaceShortfall,
     remainingLimitPercent,
     shiftLocalDate,
+    usageGuardThresholdForWindow,
 } from '@caxri/protocol';
 
 import type { Translate, TranslationKey } from '../../i18n';
@@ -31,6 +33,10 @@ import {
     localizedResetCreditExpiry,
     localizedShortLimitWindowLabel,
 } from '../../lib/usage-format';
+import {
+    customWindowThresholdPercent,
+    usageWindowGuardScope,
+} from '../usage/usage-guard/usage-guard-values';
 
 /**
  * The 5-hour plan window, which the chip shows for plans it constrains (see {@link isFiveHourBoundPlan}).
@@ -45,6 +51,10 @@ export interface AgentUsageChipOptions {
      * `statusBar.usage.limitWindows`: which plan windows the chip shows. `auto` picks by plan.
      */
     limitWindows: AppSettings['statusBar.usage.limitWindows'];
+    /**
+     * Configured per-provider usage guard thresholds, used to warn when a window reaches its custom cap.
+     */
+    usageGuard?: AgentUsageGuardSettings;
 }
 
 /**
@@ -59,10 +69,18 @@ function isFiveHourBoundPlan(limit: UsageLimit | undefined): boolean {
 }
 
 /**
- * Whether a window is at or past the share where the Usage page's limit bars turn to warning.
+ * Whether a window is at or past the share where the Usage page's limit bars turn to warning, or at the user's custom
+ * guard threshold.
  */
-function isNearlySpentWindow(window: { usedPercent: number }): boolean {
-    return Math.round(window.usedPercent) >= LIMIT_WARNING_PERCENT;
+function isNearlySpentWindow(
+    window: Pick<UsageLimit['windows'][number], 'scope' | 'usedPercent' | 'windowMinutes'>,
+    usageGuard?: AgentUsageGuardSettings,
+): boolean {
+    if (Math.round(window.usedPercent) >= LIMIT_WARNING_PERCENT) return true;
+    if (!usageGuard) return false;
+    const scope = usageWindowGuardScope(window);
+    const threshold = scope ? usageGuardThresholdForWindow(usageGuard, scope) : null;
+    return threshold !== null && window.usedPercent >= threshold;
 }
 
 /**
@@ -131,7 +149,7 @@ export function mostConstrainedWindows<T extends { usedPercent: number }>(
 function pickChipWindows(
     limit: UsageLimit | undefined,
     now: number,
-    { limitWindows }: AgentUsageChipOptions,
+    { limitWindows, usageGuard }: AgentUsageChipOptions,
     models: readonly string[],
 ): ReturnType<typeof currentLimitWindows> {
     const windows = windowsForModels(currentLimitWindows(limit, now), models);
@@ -151,7 +169,9 @@ function pickChipWindows(
             if (!windows.some(isPicked)) return windows;
             // A nearly spent window the pick left out is promoted into the chip so its colour and its text agree: a
             // Pro or Max 5x chip showing only `5h` must not stay silent while the week is almost gone.
-            return windows.filter((window) => isPicked(window) || isNearlySpentWindow(window));
+            return windows.filter(
+                (window) => isPicked(window) || isNearlySpentWindow(window, usageGuard),
+            );
         }
     }
 }
@@ -231,7 +251,8 @@ function agentUsageWarningCauses(
 ): AgentUsageWarningCause[] {
     const windows = agentUsageChipWindows(readout.limit, now, options, readout.models);
     const causes: AgentUsageWarningCause[] = [];
-    if (windows.some((window) => isNearlySpentWindow(window))) causes.push('nearlySpent');
+    if (windows.some((window) => isNearlySpentWindow(window, options.usageGuard)))
+        causes.push('nearlySpent');
     // Only a window the chip shows may colour it, so a 5-hour-only chip never warns about the week it does not show.
     const shortfall = isPaceDismissed ? undefined : limitPaceShortfall(readout.limit, now);
     if (
@@ -311,6 +332,7 @@ export function agentUsageLimitRows(
     now: number,
     observedAgo: string | undefined,
     t: Translate,
+    usageGuard?: AgentUsageGuardSettings,
 ): Array<{ label: string; value: string }> {
     const rows: Array<{ label: string; value: string }> = [];
     const plan = limit && formatPlanName(limit.provider, limit.planType, limit.rateLimitTier);
@@ -320,14 +342,20 @@ export function agentUsageLimitRows(
         const left = t('statusBar.usage.limitLeft', {
             percent: remainingLimitPercent(window.usedPercent),
         });
+        const scope = usageWindowGuardScope(window);
+        const customThreshold =
+            limit && scope && usageGuard
+                ? customWindowThresholdPercent(limit.provider, scope, usageGuard)
+                : undefined;
+        const parts = [left];
+        if (window.resetsAt !== undefined) parts.push(localizedLimitReset(window.resetsAt, now, t));
+        if (customThreshold !== undefined)
+            parts.push(t('statusBar.usage.limitMax', { percent: customThreshold }));
         rows.push({
             label: t('statusBar.usage.limit', {
                 window: localizedLimitWindowLabel(window, t),
             }),
-            value:
-                window.resetsAt === undefined
-                    ? left
-                    : `${left} · ${localizedLimitReset(window.resetsAt, now, t)}`,
+            value: parts.join(' · '),
         });
     }
     const resetCredits = agentUsageResetCreditsValue(limit, now, t);

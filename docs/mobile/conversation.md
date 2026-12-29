@@ -128,10 +128,12 @@ is kept in memory per app run rather than shared with Desktop (Desktop's is also
 **Usage limits.** The phone acts on usage limits as Desktop does, through the same Server Core
 methods ([Usage limits and cross-Agent continuation](../agent-usage-continuation.md)). A turn the
 plan's limit failed shows `Continue now` (or `Continue` once the reset passed) and `Cancel` beside
-its wait line (`mobile.agentChat.usageLimitWait`). While the account is at the weekly usage guard, a
-card at the top of the Chat offers `Generate hand-off` (with the document's progress, failure
-reason, and Copy), `Cancel` for the stopped turn's wait, and `Continue anyway`
-(`mobile.agentChat.generateHandoff`, `mobile.agentChat.bypassUsageGuard`). These need reply access
+its wait line (`mobile.agentChat.usageLimitWait`). While the account is at a 5-hour or weekly usage
+guard, a card at the top of the Chat offers `Generate hand-off` (with the document's progress,
+failure reason, and Copy), `Cancel` for the stopped turn's wait, `Allow this Chat` (lets only this
+Chat use the remaining quota), and `Continue all` (lifts the guard for the rest of the window)
+(`mobile.agentChat.generateHandoff`, `mobile.agentChat.bypassUsageGuard` with `scope: 'chat'` or
+`'all'`). These need reply access
 and a connection; otherwise the buttons are disabled with the reason beneath them. An account working
 on credits past its weekly window gets Desktop's credits notice above the composer instead of the
 pace reminder; its close button hides it for a day on every Client

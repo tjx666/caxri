@@ -3,7 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { ServerEvent } from '@caxri/protocol';
-import { defaultAgentActionsSettings, defaultAgentOutputRecoverySettings } from '@caxri/protocol';
+import {
+    defaultAgentActionsSettings,
+    defaultAgentOutputRecoverySettings,
+    defaultAgentUsageGuardSettings,
+} from '@caxri/protocol';
 import { StructuredLogger } from '@caxri/system';
 import type { IPty, spawn as spawnPty } from 'node-pty';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -109,6 +113,7 @@ describe('TerminalManager Agent Endpoint lifecycle', () => {
                         launch: { executable: 'codex', args: [] },
                         messaging: { enabled: true },
                         recovery: defaultAgentOutputRecoverySettings,
+                        usageGuard: defaultAgentUsageGuardSettings('codex'),
                     }),
                 onLifecycleStarted: (record) => endpoints.activate(record.id),
                 onLifecycleRetired: (terminalId) => endpoints.retire(terminalId),
@@ -230,6 +235,7 @@ describe('TerminalManager Agent Endpoint lifecycle', () => {
                         launch: { executable: 'codex', args: [] },
                         messaging: { enabled: true },
                         recovery: defaultAgentOutputRecoverySettings,
+                        usageGuard: defaultAgentUsageGuardSettings('codex'),
                     }),
                 onLifecycleRetired: (terminalId) => endpoints.retire(terminalId),
                 resolveExecutable: () => Promise.resolve('/bin/codex'),

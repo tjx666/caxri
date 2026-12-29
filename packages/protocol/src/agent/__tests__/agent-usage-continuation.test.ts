@@ -8,6 +8,7 @@ import {
     weeklyCreditsNotice,
     weeklyCreditsWindow,
     weeklyUsageGuardWindow,
+    weeklyUsageGuardWindows,
 } from '../agent-usage-continuation.js';
 
 const NOW = Date.parse('2026-10-28T12:00:00.000Z');
@@ -42,6 +43,15 @@ describe('weeklyCreditsNotice', () => {
         expect(weeklyCreditsNotice(spent, NOW)).toBeUndefined();
         expect(weeklyUsageGuardWindow(spent, NOW)).toEqual({ usedPercent: 99.2, resetsAt });
         expect(weeklyCreditsNotice(limit(80, { unlimited: true }), NOW)).toBeUndefined();
+    });
+
+    it('honors a custom weekly cap below 99 even when usable credits are present', () => {
+        const atCustomCap = limit(85, { unlimited: false, balance: 1250 });
+        expect(weeklyUsageGuardWindows(atCustomCap, NOW, 99)).toEqual([]);
+        expect(weeklyUsageGuardWindows(atCustomCap, NOW, 80)).toEqual([
+            { usedPercent: 85, resetsAt },
+        ]);
+        expect(weeklyUsageGuardWindows(atCustomCap, NOW, null)).toEqual([]);
     });
 
     it('stays hidden for a day after a dismissal, while the window still counts as on credits', () => {
@@ -98,7 +108,7 @@ describe('agentChatUsageGuardOffer', () => {
 describe('5-hour guard of a model group (issue #4339)', () => {
     const OPUS = { model: 'claude-opus-5-5', displayName: 'Claude Opus 5.5' };
 
-    it('offers compact-and-switch instead of a hand-off while another group has room', () => {
+    it('offers compact-and-switch for grouped 5-hour and weekly guards while another group has room', () => {
         const session = {
             ...GUARD,
             window: 'session',
@@ -117,9 +127,32 @@ describe('5-hour guard of a model group (issue #4339)', () => {
         expect(
             agentChatUsageGuardOffer({ ...session, usedPercent: 100, switchModel: OPUS }, true),
         ).toMatchObject({ compactAndSwitch: false, switchOnly: true });
+        expect(
+            agentChatUsageGuardOffer(
+                { ...session, window: 'weekly', usedPercent: 80, switchModel: OPUS },
+                true,
+            ),
+        ).toEqual({
+            generate: false,
+            used: false,
+            compactAndSwitch: true,
+            switchOnly: false,
+        });
+        // An ungrouped 5-hour guard (Claude or Codex custom cap) offers neither hand-off nor model switch.
+        expect(
+            agentChatUsageGuardOffer(
+                { ...GUARD, window: 'session', usedPercent: 80, handoff: 'available' },
+                true,
+            ),
+        ).toEqual({
+            generate: false,
+            used: false,
+            compactAndSwitch: false,
+            switchOnly: false,
+        });
     });
 
-    it('arms only grouped 5-hour windows at 97% that have not reset', () => {
+    it('matches grouped and ungrouped 5-hour windows against the supplied threshold', () => {
         const window = (
             group: string | undefined,
             usedPercent: number,
@@ -144,6 +177,13 @@ describe('5-hour guard of a model group (issue #4339)', () => {
                 },
                 NOW,
             ),
-        ).toEqual([{ group: 'Gemini', usedPercent: 97.2, resetsAt: NOW + 3_600_000 }]);
+        ).toEqual([
+            { group: 'Gemini', usedPercent: 97.2, resetsAt: NOW + 3_600_000 },
+            { usedPercent: 99, resetsAt: NOW + 3_600_000 },
+        ]);
+        expect(sessionGuardWindows({ windows: [window(undefined, 99)] }, NOW, null)).toEqual([]);
+        expect(sessionGuardWindows({ windows: [window(undefined, 80)] }, NOW, 80)).toEqual([
+            { usedPercent: 80, resetsAt: NOW + 3_600_000 },
+        ]);
     });
 });

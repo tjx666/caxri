@@ -61,7 +61,14 @@ export function createLiveTerminalRecord(
         return {
             ...terminal,
             ...(guard && {
-                usageGuard: { usedPercent: guard.usedPercent, resetsAt: guard.resetsAt },
+                usageGuard: {
+                    usedPercent: guard.usedPercent,
+                    resetsAt: guard.resetsAt,
+                    window: guard.window,
+                    ...(guard.thresholdPercent !== undefined && {
+                        thresholdPercent: guard.thresholdPercent,
+                    }),
+                },
             }),
             ...(subagents && subagents.length > 0 && { subagents: [...subagents] }),
             agentOperation: coordinator.agentOperation(terminal.id),

@@ -56,12 +56,16 @@ export async function generateAgentChatHandoff(terminalId: string): Promise<void
 }
 
 /**
- * Admits the account's requests for the rest of the guard's window (`agentChat.bypassUsageGuard`). The card leaves with
- * the guard on the snapshot, so nothing is returned.
+ * Admits requests past the guard for the rest of its window (`agentChat.bypassUsageGuard`). `scope: 'chat'` admits only
+ * this Chat without waking other paused Chats, queues, or delegations; `scope: 'all'` lifts the guard for the whole
+ * account (or model group). The card leaves with the guard on the snapshot, so nothing is returned.
  */
-export async function bypassAgentChatUsageGuard(terminalId: string): Promise<void> {
+export async function bypassAgentChatUsageGuard(
+    terminalId: string,
+    scope: 'chat' | 'all' = 'all',
+): Promise<void> {
     await tryCommand(translate('agentChat.usageGuard.continueAnywayFailed'), () =>
-        caxri.request('agentChat.bypassUsageGuard', { terminalId }),
+        caxri.request('agentChat.bypassUsageGuard', { terminalId, scope }),
     );
 }
 

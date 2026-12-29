@@ -3,13 +3,12 @@
  */
 export const usageLogEvents = {
     /**
-     * The weekly usage guard (`AGENT_USAGE_GUARD_PERCENT`), or a model group's 5-hour guard
-     * (`AGENT_SESSION_GUARD_PERCENT`, Antigravity only), changed or acted, with `provider`, the guarded `window`
-     * (`weekly`, `session`), and a closed `outcome` (`armed` with `resetsInMs`, how far the window's reset is,
-     * `window_reset`, `window_changed` (a reading of an earlier-resetting window, another account) or
-     * `credits_available` with how long it held, `bypassed` (the user's "Continue anyway") with `usedPercent` and how
-     * long it held, `refused` with its closed `path`, `handoff_started`, `handoff_generated`, `handoff_failed` with its
-     * closed `reason`). Never carries prompt, hand-off, or provider text.
+     * The usage guard (configured per provider in `agents.providers.<provider>.usageGuard`, defaulting to 99% weekly
+     * and 97% 5-hour for Antigravity model groups) changed or acted, with `provider`, the guarded `window` (`weekly`,
+     * `session`), and a closed `outcome` (`armed` with `resetsInMs`, `window_reset`, `window_changed`,
+     * `credits_available`, `threshold_changed` with how long it held, `bypassed` with `scope` (`chat` or `all`),
+     * `usedPercent`, and how long it held, `refused` with its closed `path`, `handoff_started`, `handoff_generated`,
+     * `handoff_failed` with its closed `reason`). Never carries prompt, hand-off, or provider text.
      */
     guard: 'usage.guard',
     /**

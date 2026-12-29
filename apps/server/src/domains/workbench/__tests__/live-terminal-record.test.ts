@@ -35,6 +35,7 @@ describe('createLiveTerminalRecord', () => {
                         ? {
                               provider,
                               window: 'weekly' as const,
+                              thresholdPercent: 85,
                               usedPercent: 99.4,
                               resetsAt: 9_000,
                               handoff: 'available' as const,
@@ -44,7 +45,12 @@ describe('createLiveTerminalRecord', () => {
             { count: () => 2 },
             { command: () => 'op read op://Vault/Item/field' },
         );
-        expect(live(pty).usageGuard).toEqual({ usedPercent: 99.4, resetsAt: 9_000 });
+        expect(live(pty).usageGuard).toEqual({
+            window: 'weekly',
+            thresholdPercent: 85,
+            usedPercent: 99.4,
+            resetsAt: 9_000,
+        });
         expect(live(chat).usageGuard).toBeUndefined();
         expect(live(database.createTerminal(session.id, 'codex')).usageGuard).toBeUndefined();
         expect(live(chat).usageLimitWaitAt).toBe(42);
