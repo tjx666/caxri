@@ -7,6 +7,8 @@ import {
     HUD_ALIVE_MAX_MS,
     HUD_CURSOR_PROXIMITY_PX,
     HUD_EXITED_HOLD_MS,
+    HUD_OPEN_ALIVE_MAX_MS,
+    HUD_OVERFLOW_PILL_HEIGHT,
     isCursorNearHudCards,
     maxVisibleHudCardsForWorkArea,
     selectVisibleHudCards,
@@ -60,6 +62,12 @@ describe('computeBrowserAuthHudBounds', () => {
         );
         expect(two.y + two.height).toBe(one.y + one.height);
         expect(two.x).toBe(one.x);
+
+        const twoWithOverflow = computeBrowserAuthHudBounds(workArea, 2, true);
+        expect(twoWithOverflow.height - two.height).toBe(
+            HUD_OVERFLOW_PILL_HEIGHT + BROWSER_AUTH_HUD_LAYOUT.cardGap,
+        );
+        expect(twoWithOverflow.y + twoWithOverflow.height).toBe(two.y + two.height);
 
         const leftDisplay = { x: -1440, y: 0, width: 1440, height: 900 };
         const left = computeBrowserAuthHudBounds(leftDisplay, 1);
@@ -183,6 +191,42 @@ describe('selectVisibleHudCards', () => {
             maxVisibleCards: 3,
         });
         expect(result.cards.map((card) => card.id)).toEqual(['login', 'approval', 'code-open']);
+        expect(result.hiddenCount).toBe(2);
+    });
+
+    it('uses the shorter alive TTL for plain open cards while keeping 120s for blocking login/approval/code cards', () => {
+        const signals: SessionSignals = {
+            sessions: {
+                plainOpen: { browserAuth: auth({ id: 'plain-open', kind: 'open', since: 1_000 }) },
+                codeOpen: {
+                    browserAuth: auth({
+                        id: 'code-open',
+                        kind: 'open',
+                        userCode: 'WXYZ-9876',
+                        since: 1_000,
+                    }),
+                },
+                login: { browserAuth: auth({ id: 'login', kind: 'login', since: 1_000 }) },
+            },
+        };
+        const beforeOpenExpiry = selectVisibleHudCards(signals, {
+            now: 1_000 + HUD_OPEN_ALIVE_MAX_MS - 1_000,
+            isSessionShown: () => false,
+        });
+        expect(beforeOpenExpiry.cards.map((card) => card.id)).toEqual([
+            'code-open',
+            'login',
+            'plain-open',
+        ]);
+        expect(beforeOpenExpiry.nextExpiryMs).toBe(1_000);
+
+        const afterOpenExpiry = selectVisibleHudCards(signals, {
+            now: 1_000 + HUD_OPEN_ALIVE_MAX_MS,
+            isSessionShown: () => false,
+        });
+        expect(afterOpenExpiry.cards.map((card) => card.id)).toEqual(['code-open', 'login']);
+        expect(afterOpenExpiry.hiddenCount).toBe(0);
+        expect(afterOpenExpiry.nextExpiryMs).toBe(HUD_ALIVE_MAX_MS - HUD_OPEN_ALIVE_MAX_MS);
     });
 
     it('returns no cards when any Caxri window is focused', () => {
@@ -198,7 +242,7 @@ describe('selectVisibleHudCards', () => {
                 isAppFocused: () => true,
                 isSessionShown: () => false,
             }),
-        ).toEqual({ cards: [] });
+        ).toEqual({ cards: [], hiddenCount: 0 });
     });
 
     it('includes keychain cards without a 120s cutoff, stacks with browserAuth on the same Session, and hides shown Sessions', () => {
@@ -256,5 +300,6 @@ describe('selectVisibleHudCards', () => {
             'keychain:keychain:99:1000',
             'approval',
         ]);
+        expect(result.hiddenCount).toBe(2);
     });
 });

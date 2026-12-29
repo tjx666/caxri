@@ -75,7 +75,11 @@ function BrowserAuthCard({ card }: { card: BrowserAuthHudCard }) {
                     )}
                 </div>
             </div>
-            <div className="browser-auth-hud-footer min-w-0 truncate font-mono">{copy.footer}</div>
+            {copy.footer && (
+                <div className="browser-auth-hud-footer min-w-0 truncate font-mono">
+                    {copy.footer}
+                </div>
+            )}
         </div>
     );
 }
@@ -85,7 +89,12 @@ function BrowserAuthCard({ card }: { card: BrowserAuthHudCard }) {
  * device logins, approval pages, and external links).
  */
 export function BrowserAuthHudRoot() {
-    const [state, setState] = useState<BrowserAuthHudState>({ cards: [], isCursorNear: false });
+    const { t } = useTranslation();
+    const [state, setState] = useState<BrowserAuthHudState>({
+        cards: [],
+        hiddenCount: 0,
+        isCursorNear: false,
+    });
 
     useEffect(() => {
         let isActive = true;
@@ -105,6 +114,7 @@ export function BrowserAuthHudRoot() {
     }, []);
 
     if (state.cards.length === 0) return null;
+    const hiddenCount = state.hiddenCount ?? 0;
 
     return (
         <div
@@ -115,6 +125,14 @@ export function BrowserAuthHudRoot() {
             {state.cards.map((card) => (
                 <BrowserAuthCard card={card} key={card.id} />
             ))}
+            {hiddenCount > 0 && (
+                <div
+                    className="browser-auth-hud-overflow flex flex-none items-center self-start font-medium"
+                    data-browser-auth-overflow="true"
+                >
+                    {t('browserAuthHud.overflowMore', { count: hiddenCount })}
+                </div>
+            )}
         </div>
     );
 }

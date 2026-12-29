@@ -18,10 +18,20 @@ import { PROCESS_EXPLORER_CHANNELS } from '../../shared/process-explorer-channel
 import {
     createAuxiliaryWindow,
     isAuxiliaryWindowRevealed,
+    notifyAuxiliaryWindowCrashLoop,
     trackAuxiliaryWindowBounds,
 } from '../auxiliary-window/auxiliary-window';
 import { AuxiliaryWindowBoundsMemory } from '../auxiliary-window/bounds';
-import { mainLocale } from '../locale';
+import {
+    auxiliaryWindowBackgroundColor,
+    rememberEffectiveThemeBackground,
+} from '../auxiliary-window/effective-theme';
+import {
+    mainLocale,
+    mainLocaleForPreference,
+    translateMain,
+    translateMainForLocale,
+} from '../locale';
 import { trafficLightPositionForZoom, zoomFactorForLevel } from '../window-chrome';
 import type { E2EWindowMode } from '../window-mode';
 import type { ProcessExplorerSampler } from './sampler';
@@ -47,6 +57,7 @@ interface ProcessExplorerWindowOptions {
      * Reads bounds persisted at the previous quit; see `CaxriBotWindowOptions.loadWindowState`.
      */
     loadWindowState: () => Promise<AuxiliaryWindowState['processExplorer']>;
+    onCrashLoop?: () => void;
     rendererUrl?: string;
     /**
      * Persists bounds; called once, from quit.
@@ -68,6 +79,7 @@ interface ProcessExplorerWindowOptions {
 
 export class ProcessExplorerWindowController {
     private window?: BrowserWindow;
+    private lastTheme?: ThemeTokens;
     /**
      * Where the last window stood, in memory for this run and seeded from the previous quit's persisted state by
      * `loadPersistedState()`; see the identical field on `CaxriBotWindowController`.
@@ -118,9 +130,12 @@ export class ProcessExplorerWindowController {
                 return this.options.stopTerminal(identifierSchema.parse(terminalId));
             },
         );
-        ipcMain.handle(PROCESS_EXPLORER_CHANNELS.theme, (event) => {
+        ipcMain.handle(PROCESS_EXPLORER_CHANNELS.theme, async (event) => {
             assertTrustedProcessExplorerSender(this.window?.webContents, event.sender);
-            return this.options.theme();
+            const theme = await this.options.theme();
+            this.lastTheme = theme;
+            rememberEffectiveThemeBackground(theme);
+            return theme;
         });
         ipcMain.handle(PROCESS_EXPLORER_CHANNELS.language, (event) => {
             assertTrustedProcessExplorerSender(this.window?.webContents, event.sender);
@@ -141,8 +156,14 @@ export class ProcessExplorerWindowController {
             // The window keeps its current theme; the next change tries again.
             return;
         }
-        if (!window.isDestroyed())
+        this.lastTheme = theme;
+        rememberEffectiveThemeBackground(theme);
+        if (!window.isDestroyed()) {
+            if (typeof window.setBackgroundColor === 'function') {
+                window.setBackgroundColor(auxiliaryWindowBackgroundColor(theme));
+            }
             window.webContents.send(PROCESS_EXPLORER_CHANNELS.themeChanged, theme);
+        }
     }
 
     /**
@@ -159,8 +180,15 @@ export class ProcessExplorerWindowController {
             // The window keeps its current language; the next settings change tries again.
             return;
         }
-        if (!window.isDestroyed())
+        if (!window.isDestroyed()) {
+            window.setTitle(
+                translateMainForLocale(
+                    'desktop.window.processExplorerTitle',
+                    mainLocaleForPreference(preference),
+                ),
+            );
             window.webContents.send(PROCESS_EXPLORER_CHANNELS.languageChanged, preference);
+        }
     }
 
     /**
@@ -217,6 +245,7 @@ export class ProcessExplorerWindowController {
     open(): void {
         if (isAuxiliaryWindowRevealed(this.window, this.options.windowMode === 'visible')) return;
         const zoomFactor = zoomFactorForLevel(this.options.zoomLevel());
+        const isVisibleMode = this.options.windowMode === 'visible';
         const window = createAuxiliaryWindow({
             browserWindow: {
                 ...this.boundsMemory.boundsForOpen(),
@@ -228,8 +257,8 @@ export class ProcessExplorerWindowController {
                  * failing to persist bounds for both this window and Caxri Bot.
                  */
                 minHeight: 480,
-                title: 'Process Explorer — Caxri',
-                backgroundColor: '#282a36',
+                title: translateMain('desktop.window.processExplorerTitle'),
+                backgroundColor: auxiliaryWindowBackgroundColor(this.lastTheme),
                 titleBarStyle: 'hiddenInset',
                 /**
                  * Same reasoning as Caxri Bot's window: the header is the Workbench's zoomed 36px drag header, and the
@@ -247,11 +276,18 @@ export class ProcessExplorerWindowController {
             events: logEventCatalog.processExplorer,
             isQuitting: this.options.isQuitting,
             logger: this.options.logger,
+            onCrashLoop: () => {
+                this.options.onCrashLoop?.();
+                notifyAuxiliaryWindowCrashLoop(
+                    translateMain('desktop.window.processExplorerTitle'),
+                    isVisibleMode,
+                );
+            },
             rendererUrl: resolveProcessExplorerRendererUrl({
                 ...this.options,
                 locale: mainLocale(),
             }),
-            showOnReady: this.options.windowMode === 'visible',
+            showOnReady: isVisibleMode,
         });
         this.window = window;
         trackAuxiliaryWindowBounds(window, (bounds) => this.boundsMemory.remember(bounds));

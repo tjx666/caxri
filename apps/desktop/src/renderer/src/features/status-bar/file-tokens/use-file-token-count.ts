@@ -33,24 +33,67 @@ interface SelectionCountState {
     counts: FileTokenCounts;
 }
 
-export interface FileTokenReading {
+export interface ParsedSelectionSnapshot {
+    startOffset: number;
+    endOffset: number;
+    selectedCharacters: number;
+    selectedLines: number | undefined;
+}
+
+interface FileTokenCountedReading {
+    status: 'ready';
     counts: FileTokenCounts;
+    isSelectionPending: boolean;
     metrics: FileTextMetrics;
     selectedCharacters: number;
     selectedCounts: FileTokenCounts | undefined;
+    selectedLines: number | undefined;
 }
 
-function parseSelectionRange(range: string, contentLength: number): [number, number] | undefined {
-    if (range === '') return undefined;
-    const separator = range.indexOf(':');
-    if (separator === -1) return undefined;
-    const start = Number(range.slice(0, separator));
-    const end = Number(range.slice(separator + 1));
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start) {
+interface FileTokenSkippedReading {
+    status: 'skipped';
+    skippedReason: 'too-large';
+    metrics: FileTextMetrics;
+    selectedCharacters: number;
+    selectedLines: number | undefined;
+}
+
+export type FileTokenReading = FileTokenCountedReading | FileTokenSkippedReading;
+
+/**
+ * Parses the serialized `startOffset:endOffset:startLine:endLine` selection string, validating bounds against the
+ * current document length and deriving inclusive selected line count.
+ */
+export function parseSelectionSnapshot(
+    snapshot: string,
+    contentLength: number,
+): ParsedSelectionSnapshot | undefined {
+    if (snapshot === '') return undefined;
+    const parts = snapshot.split(':');
+    if (parts.length !== 4) return undefined;
+    const [startOffset, endOffset, startLine, endLine] = parts.map(Number);
+    if (
+        !Number.isSafeInteger(startOffset) ||
+        !Number.isSafeInteger(endOffset) ||
+        startOffset < 0 ||
+        endOffset <= startOffset ||
+        endOffset > contentLength
+    ) {
         return undefined;
     }
-    if (end > contentLength) return undefined;
-    return [start, end];
+    const selectedLines =
+        Number.isSafeInteger(startLine) &&
+        Number.isSafeInteger(endLine) &&
+        startLine >= 1 &&
+        endLine >= startLine
+            ? endLine - startLine + 1
+            : undefined;
+    return {
+        startOffset,
+        endOffset,
+        selectedCharacters: endOffset - startOffset,
+        selectedLines,
+    };
 }
 
 function resolveDocumentCounts(
@@ -65,21 +108,28 @@ function resolveDocumentCounts(
     return peekLastFileTokenCounts(documentKey);
 }
 
-function resolveSelectedCounts(
+/**
+ * Resolves the exact selection token counts only when the cached Worker result matches the exact current document,
+ * selection span, and text. When a selection is active but still debouncing or tokenizing, returns `isSelectionPending`
+ * instead of reusing a stale count from an earlier range.
+ */
+export function resolveSelectedTokenState(
     documentKey: string,
     selectionKey: string | undefined,
     content: string,
     selectionState: SelectionCountState | undefined,
-): FileTokenCounts | undefined {
-    if (
-        selectionKey === undefined ||
-        selectionState?.documentKey !== documentKey ||
-        selectionState.selectionKey !== selectionKey ||
-        selectionState.content !== content
-    ) {
-        return undefined;
+): { isSelectionPending: boolean; selectedCounts: FileTokenCounts | undefined } {
+    if (selectionKey === undefined) {
+        return { isSelectionPending: false, selectedCounts: undefined };
     }
-    return selectionState.counts;
+    if (
+        selectionState?.documentKey === documentKey &&
+        selectionState.selectionKey === selectionKey &&
+        selectionState.content === content
+    ) {
+        return { isSelectionPending: false, selectedCounts: selectionState.counts };
+    }
+    return { isSelectionPending: true, selectedCounts: undefined };
 }
 
 function useDocumentTokenState(
@@ -117,17 +167,25 @@ function useDocumentTokenState(
 function useSelectionTokenState(
     documentKey: string,
     content: string | undefined,
-    selectionRange: string,
+    parsedSelection: ParsedSelectionSnapshot | undefined,
     selectionKey: string | undefined,
     isEligible: boolean,
 ): SelectionCountState | undefined {
     const [selectionState, setSelectionState] = useState<SelectionCountState | undefined>();
+    const startOffset = parsedSelection?.startOffset;
+    const endOffset = parsedSelection?.endOffset;
 
     useEffect(() => {
-        if (!isEligible || content === undefined || selectionKey === undefined) return;
-        const range = parseSelectionRange(selectionRange, content.length);
-        if (!range) return;
-        const selectedText = content.slice(range[0], range[1]);
+        if (
+            !isEligible ||
+            content === undefined ||
+            selectionKey === undefined ||
+            startOffset === undefined ||
+            endOffset === undefined
+        ) {
+            return;
+        }
+        const selectedText = content.slice(startOffset, endOffset);
         if (selectedText.length === 0 || selectedText.length > MAX_TOKEN_COUNT_CHARS) return;
         let isCancelled = false;
         const timer = setTimeout(() => {
@@ -140,17 +198,17 @@ function useSelectionTokenState(
             isCancelled = true;
             clearTimeout(timer);
         };
-    }, [content, documentKey, isEligible, selectionKey, selectionRange]);
+    }, [content, documentKey, endOffset, isEligible, selectionKey, startOffset]);
 
     return selectionState;
 }
 
 /**
  * Tracks exact offline Claude and OpenAI token counts for the active editor document and its current selection inside a
- * lazy Web Worker.
+ * lazy Web Worker, or reports a `skipped` reading when the file exceeds `MAX_TOKEN_COUNT_CHARS`.
  *
- * Subscribes only to the primitive document content and a serialized selection offset pair so moving a collapsed cursor
- * never re-renders this chip.
+ * Subscribes only to the primitive document content and a serialized selection offset/line tuple so moving a collapsed
+ * cursor never re-renders this chip.
  */
 export function useFileTokenCount(
     sessionId: string,
@@ -162,41 +220,63 @@ export function useFileTokenCount(
     const content = useSessionViewStore(
         (state): string | undefined => readSessionDocument(state.documents, scope, path)?.content,
     );
-    const selectionRange = useEditorStatusStore((state) => {
+    const selectionSnapshot = useEditorStatusStore((state) => {
         const status = state.statuses[documentKey];
         if (!status || status.selectedCharacters <= 0) return '';
-        return `${status.selectionStartOffset}:${status.selectionEndOffset}`;
+        return `${status.selectionStartOffset}:${status.selectionEndOffset}:${status.selectionStartLine}:${status.selectionEndLine}`;
     });
 
-    const isEligible = content !== undefined && content.length <= MAX_TOKEN_COUNT_CHARS;
-    const parsedSelection = isEligible
-        ? parseSelectionRange(selectionRange, content.length)
-        : undefined;
+    const isTooLarge = content !== undefined && content.length > MAX_TOKEN_COUNT_CHARS;
+    const isEligible = content !== undefined && !isTooLarge;
+    const parsedSelection =
+        content === undefined
+            ? undefined
+            : parseSelectionSnapshot(selectionSnapshot, content.length);
     const selectionKey =
-        isEligible && parsedSelection ? `${selectionRange}:${content.length}` : undefined;
+        isEligible && parsedSelection
+            ? `${parsedSelection.startOffset}:${parsedSelection.endOffset}:${content.length}`
+            : undefined;
 
     const documentState = useDocumentTokenState(documentKey, content, isEligible);
     const selectionState = useSelectionTokenState(
         documentKey,
         content,
-        selectionRange,
+        parsedSelection,
         selectionKey,
         isEligible,
     );
     const metrics = useMemo(
-        () => (isEligible ? measureTextMetrics(content) : undefined),
-        [content, isEligible],
+        () => (content === undefined ? undefined : measureTextMetrics(content)),
+        [content],
     );
 
-    if (!isEligible || !metrics) return undefined;
+    if (content === undefined || !metrics) return undefined;
+    const selectedCharacters = parsedSelection?.selectedCharacters ?? 0;
+    const selectedLines = parsedSelection?.selectedLines;
+    if (isTooLarge) {
+        return {
+            status: 'skipped',
+            skippedReason: 'too-large',
+            metrics,
+            selectedCharacters,
+            selectedLines,
+        };
+    }
     const counts = resolveDocumentCounts(documentKey, content, documentState);
     if (!counts) return undefined;
-    const selectedCounts = resolveSelectedCounts(
+    const { isSelectionPending, selectedCounts } = resolveSelectedTokenState(
         documentKey,
         selectionKey,
         content,
         selectionState,
     );
-    const selectedCharacters = parsedSelection ? parsedSelection[1] - parsedSelection[0] : 0;
-    return { counts, metrics, selectedCharacters, selectedCounts };
+    return {
+        status: 'ready',
+        counts,
+        isSelectionPending,
+        metrics,
+        selectedCharacters,
+        selectedCounts,
+        selectedLines,
+    };
 }

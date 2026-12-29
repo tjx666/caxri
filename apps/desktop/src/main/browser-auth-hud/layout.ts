@@ -5,9 +5,14 @@ import type { BrowserAuthHudCard } from '../../shared/browser-auth-hud';
 import { BROWSER_AUTH_HUD_LAYOUT } from '../../shared/browser-auth-hud';
 
 /**
- * Maximum time a card stays floating while its requester process is still alive (the sidebar keeps it longer).
+ * Maximum time a blocking card (`login`, `approval`, or code-bearing open) stays floating while its requester process
+ * is still alive (the sidebar keeps it longer).
  */
 export const HUD_ALIVE_MAX_MS = 120_000;
+/**
+ * Shorter alive TTL for plain informational `open` cards without a verification code, which do not block the user.
+ */
+export const HUD_OPEN_ALIVE_MAX_MS = 20_000;
 /**
  * How long a card stays floating after a short-lived requester (for example an approval page opener) has exited.
  */
@@ -16,15 +21,26 @@ export const HUD_EXITED_HOLD_MS = 20_000;
  * Outer margin around the rendered card stack where cursor proximity fades the click-through HUD.
  */
 export const HUD_CURSOR_PROXIMITY_PX = 12;
+/**
+ * Height of the compact overflow pill rendered at the top of the stack when additional eligible cards are hidden.
+ */
+export const HUD_OVERFLOW_PILL_HEIGHT = 24;
 
 /**
  * Returns how many fixed-height cards fit inside `workArea` without clipping, clamped to `[1, maxVisibleCards]`.
  */
-export function maxVisibleHudCardsForWorkArea(workArea: Rectangle): number {
+export function maxVisibleHudCardsForWorkArea(
+    workArea: Rectangle,
+    hasOverflowPill = false,
+): number {
+    const overflowReserve = hasOverflowPill
+        ? HUD_OVERFLOW_PILL_HEIGHT + BROWSER_AUTH_HUD_LAYOUT.cardGap
+        : 0;
     const availableHeight =
         workArea.height -
         BROWSER_AUTH_HUD_LAYOUT.shadowPaddingTop -
-        BROWSER_AUTH_HUD_LAYOUT.shadowPaddingBottom;
+        BROWSER_AUTH_HUD_LAYOUT.shadowPaddingBottom -
+        overflowReserve;
     const fittingCount = Math.floor(
         (availableHeight + BROWSER_AUTH_HUD_LAYOUT.cardGap) /
             (BROWSER_AUTH_HUD_LAYOUT.cardHeight + BROWSER_AUTH_HUD_LAYOUT.cardGap),
@@ -42,17 +58,28 @@ function hudCardPriority(card: BrowserAuthHudCard): number {
  * Computes the transparent panel bounds anchored at the bottom-left of `workArea`, with outer padding reserved for CSS
  * drop shadows so shadows stay unclipped and additional cards grow upward without shifting the bottom card.
  */
-export function computeBrowserAuthHudBounds(workArea: Rectangle, cardCount: number): Rectangle {
+export function computeBrowserAuthHudBounds(
+    workArea: Rectangle,
+    cardCount: number,
+    hasOverflowPill = false,
+): Rectangle {
     const visibleCount = Math.max(
         1,
-        Math.min(Math.trunc(cardCount) || 1, maxVisibleHudCardsForWorkArea(workArea)),
+        Math.min(
+            Math.trunc(cardCount) || 1,
+            maxVisibleHudCardsForWorkArea(workArea, hasOverflowPill),
+        ),
     );
     const fullWidth =
         BROWSER_AUTH_HUD_LAYOUT.cardWidth + BROWSER_AUTH_HUD_LAYOUT.shadowPaddingX * 2;
     const width = Math.min(fullWidth, Math.max(0, workArea.width));
+    const overflowHeight = hasOverflowPill
+        ? HUD_OVERFLOW_PILL_HEIGHT + BROWSER_AUTH_HUD_LAYOUT.cardGap
+        : 0;
     const rawHeight =
         visibleCount * BROWSER_AUTH_HUD_LAYOUT.cardHeight +
         (visibleCount - 1) * BROWSER_AUTH_HUD_LAYOUT.cardGap +
+        overflowHeight +
         BROWSER_AUTH_HUD_LAYOUT.shadowPaddingTop +
         BROWSER_AUTH_HUD_LAYOUT.shadowPaddingBottom;
     const maxHeight = Math.max(BROWSER_AUTH_HUD_LAYOUT.cardHeight, workArea.height);
@@ -116,12 +143,14 @@ export function selectVisibleHudCards(
         isAppFocused?: () => boolean;
         isSessionShown: (sessionId: string) => boolean;
         aliveMaxMs?: number;
+        openAliveMaxMs?: number;
         exitedHoldMs?: number;
         maxVisibleCards?: number;
     },
-): { cards: BrowserAuthHudCard[]; nextExpiryMs?: number } {
-    if (!signals || options.isAppFocused?.()) return { cards: [] };
+): { cards: BrowserAuthHudCard[]; hiddenCount: number; nextExpiryMs?: number } {
+    if (!signals || options.isAppFocused?.()) return { cards: [], hiddenCount: 0 };
     const aliveMaxMs = options.aliveMaxMs ?? HUD_ALIVE_MAX_MS;
+    const openAliveMaxMs = options.openAliveMaxMs ?? HUD_OPEN_ALIVE_MAX_MS;
     const exitedHoldMs = options.exitedHoldMs ?? HUD_EXITED_HOLD_MS;
     const limit = Math.max(
         1,
@@ -135,7 +164,9 @@ export function selectVisibleHudCards(
         if (options.isSessionShown(sessionId)) continue;
         const auth = signal.browserAuth;
         if (auth) {
-            const expiresAt = auth.since + (auth.isRequesterAlive ? aliveMaxMs : exitedHoldMs);
+            const isPlainOpen = auth.kind === 'open' && !auth.userCode;
+            const aliveLimitMs = isPlainOpen ? openAliveMaxMs : aliveMaxMs;
+            const expiresAt = auth.since + (auth.isRequesterAlive ? aliveLimitMs : exitedHoldMs);
             if (options.now < expiresAt) {
                 candidates.push({
                     expiresAt,
@@ -188,14 +219,18 @@ export function selectVisibleHudCards(
         (left, right) =>
             left.card.since - right.card.since || left.card.id.localeCompare(right.card.id),
     );
-    if (visible.length === 0) return { cards: [] };
-    const expiryTimes = visible
+    if (visible.length === 0) return { cards: [], hiddenCount: 0 };
+    const hiddenCount = Math.max(0, candidates.length - visible.length);
+    const expiryTimes = candidates
         .map((item) => item.expiresAt)
         .filter((expiresAt): expiresAt is number => expiresAt !== undefined);
-    if (expiryTimes.length === 0) return { cards: visible.map((item) => item.card) };
+    if (expiryTimes.length === 0) {
+        return { cards: visible.map((item) => item.card), hiddenCount };
+    }
     const nextExpiryAt = Math.min(...expiryTimes);
     return {
         cards: visible.map((item) => item.card),
+        hiddenCount,
         nextExpiryMs: Math.max(0, nextExpiryAt - options.now),
     };
 }

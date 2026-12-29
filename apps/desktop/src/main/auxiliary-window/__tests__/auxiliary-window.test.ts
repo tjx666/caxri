@@ -91,4 +91,42 @@ describe('createAuxiliaryWindow quit guard', () => {
         vi.advanceTimersByTime(1_000);
         expect(fake.loadURL).not.toHaveBeenCalled();
     });
+
+    it('invokes onCrashLoop right before destroying the window on a crash loop, and still destroys if it throws', () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(10_000);
+        const write = vi.fn();
+        const events: string[] = [];
+        const onCrashLoop = vi.fn(() => {
+            events.push('onCrashLoop');
+            throw new Error('notice failed');
+        });
+        createAuxiliaryWindow({
+            browserWindow: {},
+            events: logEventCatalog.processExplorer,
+            logger: { write },
+            onCrashLoop,
+            rendererUrl: 'app://process-explorer',
+            showOnReady: false,
+        });
+        const fake = electronState.created[0];
+        fake.destroy.mockImplementation(() => {
+            events.push('destroy');
+        });
+
+        // First three crashes reload without invoking onCrashLoop.
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            fake.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
+        }
+        expect(onCrashLoop).not.toHaveBeenCalled();
+        expect(fake.destroy).not.toHaveBeenCalled();
+
+        // Fourth crash inside the window triggers the crash loop, calls onCrashLoop, and still destroys the window.
+        expect(() => {
+            fake.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
+        }).toThrow('notice failed');
+        expect(onCrashLoop).toHaveBeenCalledOnce();
+        expect(fake.destroy).toHaveBeenCalledOnce();
+        expect(events).toEqual(['onCrashLoop', 'destroy']);
+    });
 });

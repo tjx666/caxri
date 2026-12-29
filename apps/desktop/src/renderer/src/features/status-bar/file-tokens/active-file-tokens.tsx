@@ -2,13 +2,19 @@ import { StructuredTooltip } from '../../../components/structured-tooltip';
 import { useTranslation } from '../../../i18n';
 import { useWorkbenchStore } from '../../../stores/workbench';
 import { sessionAgentTerminal } from '../../session/session-agent-terminal';
+import { StatusInfo } from '../status-info';
 import { StatusItem } from '../status-item';
 import {
     defaultFileTokenEncoding,
     resolveFileTokenEncoding,
     useFileTokenEncodingStore,
 } from './file-token-encoding-store';
-import { fileTokenAriaLabel, fileTokenChipLabel, fileTokenTooltipData } from './file-token-label';
+import {
+    fileTokenAriaLabel,
+    fileTokenChipLabel,
+    fileTokenTooltipData,
+    skippedFileTokenTooltipData,
+} from './file-token-label';
 import { useFileTokenCount } from './use-file-token-count';
 
 /**
@@ -35,12 +41,30 @@ export function ActiveFileTokens({
     const preferredEncoding = useFileTokenEncodingStore((state) => state.preferredEncoding);
     const reading = useFileTokenCount(sessionId, path, workbenchRootProjectId);
     if (!reading) return null;
+    if (reading.status === 'skipped') {
+        const tooltip = skippedFileTokenTooltipData({ ...reading, t });
+        return (
+            <StatusInfo
+                ariaLabel={t('statusBar.file.tokens.skippedAriaLabel')}
+                className="statusbar-tokens text-muted"
+                focusable
+                title={<StructuredTooltip {...tooltip} />}
+            >
+                {t('statusBar.file.tokens.skippedChip')}
+            </StatusInfo>
+        );
+    }
     const sessionDefault = defaultFileTokenEncoding(primaryAgentKind);
     const activeEncoding = resolveFileTokenEncoding(preferredEncoding, primaryAgentKind);
-    const chipLabel = fileTokenChipLabel(
-        reading.counts[activeEncoding],
-        reading.selectedCounts?.[activeEncoding],
-    );
+    const isManualOverride = preferredEncoding !== null && activeEncoding !== sessionDefault;
+    const chipLabel = fileTokenChipLabel({
+        activeEncoding,
+        isManualOverride,
+        isSelectionPending: reading.isSelectionPending,
+        selected: reading.selectedCounts?.[activeEncoding],
+        t,
+        total: reading.counts[activeEncoding],
+    });
     const tooltip = fileTokenTooltipData({ activeEncoding, ...reading, t });
     const ariaLabel = fileTokenAriaLabel({ activeEncoding, ...reading, t });
     return (

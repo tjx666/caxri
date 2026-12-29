@@ -45,6 +45,7 @@ export interface BrowserAuthHudCard {
 
 export interface BrowserAuthHudState {
     cards: BrowserAuthHudCard[];
+    hiddenCount?: number;
     isCursorNear?: boolean;
 }
 
