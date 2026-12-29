@@ -26,6 +26,15 @@ the update bundle's signer check, and two Release runs failed after the upgrade 
 
 Keep these compatibility exceptions:
 
+- `electron`: exact pin `45.8.0` (kept out of `catalog:`). Electron `45.8.1` backported
+  `cherry-pick-0eaf4124b068.patch` (`electron/electron#56366`) without Chromium `CL 8868871`
+  (`[DisplayLock] Propagate blocked dirty bits when layout is allowed`), so `45.8.1` and `45.8.2`
+  abort the Renderer (`exitCode: 5`) at `document.cc:2718`
+  (`CHECK(!GetStyleEngine().SkippedContainerRecalc())`) when `content-visibility: auto` combines
+  with `container-type: inline-size` (`@container`) under `checkVisibility()`,
+  `getAnimations({ subtree: true })`, or accessibility updates. Tracked upstream at
+  <https://github.com/electron/electron/issues/56405>. Return to a caret range once Electron ships
+  a release containing the fix and `e2e/renderer-container-visibility.e2e.ts` passes.
 - `@xterm/*`: exact beta versions from one verified upstream commit, with matching core peers. xterm.js
   numbers each package's betas separately, so the versions differ; `scripts/__tests__/workspace-dependency-contract.test.ts`
   asserts the exact pins and that every installed package reports the same `commit`.
