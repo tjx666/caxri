@@ -13,7 +13,7 @@ import { assertE2EAgentChatInput, readE2EAgentPolicy, SingleFlight } from '@caxr
 import { AgentRunAutonomy } from '../agents';
 import { readChatContext } from './chat-context';
 import { ChatDelegationLinks } from './chat-delegation';
-import type { ChatCloseHost, ChatExitHost } from './chat-exit';
+import type { ChatCloseHost, ChatCloseSessionReason, ChatExitHost } from './chat-exit';
 import { closeChatSession, closeChatTerminal, forgetChatSession } from './chat-exit';
 import type { CreateForkSession } from './chat-fork';
 import { forkChat } from './chat-fork';
@@ -501,9 +501,9 @@ export class AgentChatService {
     }
 
     /**
-     * Stops a Session's Chats for archive (`closed`) or hand-over (`detached`); see {@link closeChatSession}.
+     * Stops a Session's Chats for archive (`closed`), hand-over (`detached`), or Server Core stop (`serverStop`).
      */
-    closeSession(sessionId: string, reason: 'closed' | 'detached' = 'closed'): Promise<void> {
+    closeSession(sessionId: string, reason: ChatCloseSessionReason = 'closed'): Promise<void> {
         return closeChatSession(this.closeHost(), sessionId, reason);
     }
 

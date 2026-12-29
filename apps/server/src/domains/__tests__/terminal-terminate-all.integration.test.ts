@@ -11,6 +11,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { createTestDomainServices } from '../../__tests__/support/domain-services';
 import { LocalTerminalExecution } from '../../__tests__/support/local-terminal-execution';
+import { CaxriDatabase } from '../db/repository';
 import { createFakePty } from './create-test-domain-services';
 
 const FAKE_APP_SERVER = join(
@@ -153,4 +154,135 @@ it('keeps Server Core serving Terminals and Chats after Terminate and Close', as
     } finally {
         await domains.close();
     }
+});
+
+it('preserves persisted usage-limit waits across update and serverStop restarts, but cancels them on windowClose', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'caxri-terminate-all-waits-'));
+    temporaryDirectories.push(directory);
+    const userDataPath = join(directory, 'user-data');
+    const projectRoot = join(directory, 'project');
+    await mkdir(projectRoot);
+    const launcher = join(directory, 'codex');
+    await writeFile(
+        launcher,
+        `#!/bin/sh\nFAKE_CODEX_STATE_DIR='${join(directory, 'codex-state')}' exec '${process.execPath}' '${FAKE_APP_SERVER}' "$@"\n`,
+    );
+    await chmod(launcher, 0o755);
+    const open = (name: string) =>
+        createTestDomainServices({
+            agentEnvironment: { homeDirectory: join(directory, 'home'), variables: {} },
+            userDataPath,
+            logger: new StructuredLogger(join(directory, `logs-${name}`)),
+            send: () => {},
+            terminal: {
+                resolveExecutable: (kind: TerminalKind) =>
+                    Promise.resolve(kind === 'shell' ? '/bin/zsh' : launcher),
+                spawn: () => createFakePty(),
+            },
+            terminalRestoreGridWaitMs: 0,
+        });
+
+    const domainsA = await open('a');
+    const project = await domainsA.handlers['project.create']({ rootPath: projectRoot });
+    const chat = await domainsA.handlers['session.create']({
+        projectId: project.id,
+        defaultAgent: 'codex',
+        surface: 'chat',
+    });
+    const chatId = chat.terminal!.id;
+    await domainsA.close();
+
+    const resetsAt = Date.now() + 60 * 60 * 1_000;
+    const waitAt = resetsAt + 60_000;
+    const direct = new CaxriDatabase(join(userDataPath, 'caxri.db'));
+    direct.setAppState('agentChatUsageLimitWaits', [
+        {
+            terminalId: chatId,
+            turnId: 'turn-1',
+            provider: 'codex',
+            window: 'session',
+            resetsAt,
+            source: 'usageGuard',
+            message: 'Paused at usage guard',
+            failedAt: Date.now() - 1_000,
+            attempt: 1,
+            autoContinue: { status: 'waiting', at: waitAt },
+        },
+    ]);
+    direct.close();
+
+    const readPersistedWaits = () => {
+        const database = new CaxriDatabase(join(userDataPath, 'caxri.db'));
+        try {
+            return database.getAppState('agentChatUsageLimitWaits') ?? [];
+        } finally {
+            database.close();
+        }
+    };
+
+    const terminalWaitAt = async (domains: Awaited<ReturnType<typeof open>>) =>
+        (await domains.handlers['app.bootstrap']({})).terminals.find((t) => t.id === chatId)
+            ?.usageLimitWaitAt;
+
+    // 1. Restart to Update stops the live Chat but keeps the durable wait in `app_state`.
+    const domainsB = await open('b');
+    try {
+        await vi.waitFor(
+            async () =>
+                expect(
+                    (await domainsB.handlers['agentChat.read']({ terminalId: chatId })).status,
+                ).toBe('ready'),
+            { timeout: 5_000 },
+        );
+        expect(await terminalWaitAt(domainsB)).toBe(waitAt);
+        await domainsB.handlers['terminal.terminateAll']({ reason: 'update' });
+    } finally {
+        await domainsB.close();
+    }
+    expect(readPersistedWaits()).toEqual([
+        expect.objectContaining({
+            terminalId: chatId,
+            autoContinue: { status: 'waiting', at: waitAt },
+        }),
+    ]);
+
+    // 2. Restarted Server Core loads the preserved wait; `serverStop` also keeps it.
+    const domainsC = await open('c');
+    try {
+        expect(await terminalWaitAt(domainsC)).toBe(waitAt);
+        await vi.waitFor(
+            async () =>
+                expect(
+                    (await domainsC.handlers['agentChat.read']({ terminalId: chatId })).status,
+                ).toBe('ready'),
+            { timeout: 5_000 },
+        );
+        await domainsC.handlers['terminal.terminateAll']({ reason: 'serverStop' });
+    } finally {
+        await domainsC.close();
+    }
+    expect(readPersistedWaits()).toEqual([
+        expect.objectContaining({
+            terminalId: chatId,
+            autoContinue: { status: 'waiting', at: waitAt },
+        }),
+    ]);
+
+    // 3. Explicit Terminate and Close (`windowClose`) cancels and removes the persisted wait.
+    const domainsD = await open('d');
+    try {
+        expect(await terminalWaitAt(domainsD)).toBe(waitAt);
+        await vi.waitFor(
+            async () =>
+                expect(
+                    (await domainsD.handlers['agentChat.read']({ terminalId: chatId })).status,
+                ).toBe('ready'),
+            { timeout: 5_000 },
+        );
+        await domainsD.handlers['terminal.terminateAll']({ reason: 'windowClose' });
+        expect(await terminalWaitAt(domainsD)).toBeUndefined();
+    } finally {
+        await domainsD.close();
+    }
+    expect(readPersistedWaits()).toEqual([]);
 });

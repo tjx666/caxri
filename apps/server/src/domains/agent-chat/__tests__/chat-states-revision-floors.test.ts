@@ -95,4 +95,29 @@ describe('ChatStates revision floors', () => {
 
         expect(cancel).toHaveBeenCalledWith(chat.id, 'closed');
     });
+
+    it('preserves usage-limit waits when forgetting a Chat for a Server Core restart', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'caxri-chat-floors-preserve-waits-'));
+        const database = new CaxriDatabase(join(directory, 'state.db'));
+        onTestFinished(async () => {
+            database.close();
+            await rm(directory, { recursive: true, force: true });
+        });
+        const project = database.createProject(join(directory, 'project'));
+        const { session } = database.createSession(project.id, null);
+        const chat = database.createTerminal(session.id, 'claude', undefined, 'chat');
+        const cancel = vi.fn();
+        const states = new ChatStates({
+            database,
+            enqueue: () => Promise.resolve(),
+            logger: { write: vi.fn() } as unknown as StructuredLogger,
+            send: vi.fn(),
+            usageLimitWaits: { cancel } as never,
+        });
+        advance(states, chat.id);
+
+        states.forget(chat.id, true, { preserveUsageLimitWaits: true });
+
+        expect(cancel).not.toHaveBeenCalled();
+    });
 });

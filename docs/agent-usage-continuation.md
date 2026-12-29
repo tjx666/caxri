@@ -96,9 +96,11 @@ by itself once the limit resets (issue #2220). Owner: `continuation/chat-usage-l
   fails, becomes `missed`: the card offers `Continue` and never retries by itself, because a
   timed-out start may still have reached the provider.
 - **Persistence.** The latest wait per Terminal lives in `app_state` (`agentChatUsageLimitWaits`), so
-  a restart keeps it. Claude Code's transcript keeps no failed-turn notice, so a replay re-adds the
-  notice while its wait is `waiting` or `missed`. A 15-second sweep fires due waits one Chat at a
-  time.
+  a restart keeps it: stopping Server Core for an update or quit (`terminal.terminateAll` with
+  `update` or `serverStop`) preserves persisted waits, whereas `Terminate and Close`
+  (`windowClose`) cancels them like an explicit close. Claude Code's transcript keeps no
+  failed-turn notice, so a replay re-adds the notice while its wait is `waiting` or `missed`. A
+  15-second sweep fires due waits one Chat at a time.
 
 ## Usage guards (5-hour and weekly)
 
