@@ -14,6 +14,23 @@
             "Bash(bun run doctor:changed)",
             "Bash(bun run lint:type-aware)",
             "Bash(bun run lint:markdown)",
+            "Bash(bun run docs-check)",
+            "Bash(bun run docs-check --files *)",
+            "Bash(bun run scripts/documentation-check.ts)",
+            "Bash(bun run scripts/documentation-check.ts --files *)",
+            "Bash(bun run em-dash-check)",
+            "Bash(bun run em-dash-check -- --staged)",
+            "Bash(bun run source-size-ratchet)",
+            "Bash(bun run source-size-ratchet -- --staged)",
+            "Bash(bun run source-size-ratchet -- --base *)",
+            "Bash(bun run scripts/surface-matrix.ts)",
+            "Bash(bun run scripts/surface-matrix.ts *)",
+            "Bash(bun run .agents/skills/switch-worktree/scripts/switch-worktree.ts list)",
+            "Bash(bun run .agents/skills/switch-worktree/scripts/switch-worktree.ts list --json)",
+            "Bash(bun run .agents/skills/switch-worktree/scripts/switch-worktree.ts doctor)",
+            "Bash(bun run .agents/skills/switch-worktree/scripts/switch-worktree.ts doctor *)",
+            "Bash(bun run .agents/skills/switch-worktree/scripts/switch-worktree.ts orphans)",
+            "Bash(bun run .agents/skills/switch-worktree/scripts/switch-worktree.ts orphans --json)",
             "Bash(bunx vitest run *)",
             "mcp__exa__web_search_exa",
             "mcp__exa__web_fetch_exa"
@@ -22,7 +39,7 @@
     "hooks": {
         "PreToolUse": [
             {
-                "matcher": "^Bash$",
+                "matcher": "^(Bash|EnterWorktree|Agent)$",
                 "hooks": [
                     {
                         "type": "command",

@@ -45,6 +45,7 @@ Commands:
                                        Hold the repository-wide desktop lease
 
 Options:
+  --antigravity-hook                   Emit Antigravity SessionStart hook JSON for orphans
   --apply                              Apply prune-profiles deletion (default: preview)
   --preserve-profile                   Keep a removed worktree's isolated profile
   --user-data-dir <path>               Run dev against this absolute throwaway profile instead
@@ -53,6 +54,7 @@ Options:
   --help                               Show this message`;
 
 interface ParsedArguments {
+    antigravityHook: boolean;
     apply: boolean;
     base?: string;
     command?: string;
@@ -76,6 +78,10 @@ function applyToken(
     result: ParsedArguments,
 ): number {
     switch (value) {
+        case '--antigravity-hook': {
+            result.antigravityHook = true;
+            return index;
+        }
         case '--apply': {
             result.apply = true;
             return index;
@@ -141,6 +147,7 @@ function parseArguments(argv: string[]): ParsedArguments {
     const separator = argv.indexOf('--');
     const regular = separator === -1 ? argv : argv.slice(0, separator);
     const result: ParsedArguments = {
+        antigravityHook: false,
         apply: false,
         command: regular.shift(),
         json: false,
@@ -260,6 +267,12 @@ export async function runCli(argv: string[]): Promise<void> {
         return;
     }
     const arguments_ = parseArguments(argv);
+    if (arguments_.antigravityHook && arguments_.command !== 'orphans') {
+        throw new CommandError('--antigravity-hook is only supported by orphans', 2);
+    }
+    if (arguments_.antigravityHook && arguments_.json) {
+        throw new CommandError('--antigravity-hook cannot be combined with --json', 2);
+    }
     switch (arguments_.command) {
         case 'plan': {
             const plan = await planWorktree({
@@ -395,8 +408,27 @@ export async function runCli(argv: string[]): Promise<void> {
             const orphans = await listOrphanedProcesses(process.cwd(), {
                 minAgeMs: ORPHAN_MIN_AGE_MS,
             });
-            if (arguments_.json) print(orphans, true);
-            else if (orphans.length > 0) print(formatOrphans(orphans), false);
+            if (arguments_.antigravityHook) {
+                console.log(
+                    JSON.stringify(
+                        orphans.length > 0
+                            ? {
+                                  injectSteps: [
+                                      {
+                                          systemMessage: {
+                                              systemMessage: formatOrphans(orphans),
+                                          },
+                                      },
+                                  ],
+                              }
+                            : {},
+                    ),
+                );
+            } else if (arguments_.json) {
+                print(orphans, true);
+            } else if (orphans.length > 0) {
+                print(formatOrphans(orphans), false);
+            }
             return;
         }
         case 'remove': {

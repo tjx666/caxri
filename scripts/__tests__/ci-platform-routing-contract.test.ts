@@ -19,6 +19,7 @@ interface WorkflowStep {
 interface WorkflowJob {
     'if'?: string;
     'needs'?: string[] | string;
+    'outputs'?: Record<string, string>;
     'runs-on'?: string;
     'steps'?: WorkflowStep[];
 }
@@ -36,10 +37,31 @@ describe('CI platform routing contract', () => {
     it('runs portable Vitest shards on Linux and macOS-native suites on a single macos-15 job', () => {
         const portable = ciDocument.jobs.unit;
         const macos = ciDocument.jobs['unit-macos'];
+        const retryPolicy = ciDocument.jobs['retry-policy'];
+        const gateStep = ciDocument.jobs.ci.steps?.find(
+            (step) => step.name === 'Verify required execution path',
+        );
+        expect(retryPolicy.outputs?.run_unit_macos).toBe(
+            '${{ steps.policy.outputs.run_unit_macos }}',
+        );
+        expect(retryPolicy.outputs?.run_chat_switch_performance).toBe(
+            '${{ steps.policy.outputs.run_chat_switch_performance }}',
+        );
         expect(portable['runs-on']).toBe('ubuntu-latest');
         expect(macos['runs-on']).toBe('macos-15');
         expect(macos.needs).toBe('retry-policy');
-        expect(macos.if).toBe(portable.if);
+        expect(macos.if?.replaceAll(/\s+/gu, ' ').trim()).toBe(
+            `needs.retry-policy.outputs.run_unit_macos == 'true' && ( ${portable.if?.replaceAll(/\s+/gu, ' ').trim()} )`,
+        );
+        expect(gateStep?.env?.RUN_UNIT_MACOS).toBe(
+            '${{ needs.retry-policy.outputs.run_unit_macos }}',
+        );
+        expect(gateStep?.run).toContain(
+            'if test "$CHECKS_SCOPE" = full || test "$RUN_UNIT_MACOS" = true; then',
+        );
+        expect(gateStep?.run).toContain(
+            'elif test "$CHECKS_SCOPE" = affected && test "$RUN_UNIT_MACOS" = false; then',
+        );
 
         const portableSetup = portable.steps?.find((step) => step.with?.['setup-toolchain']);
         expect(portableSetup?.with?.['install-electron']).toBeUndefined();

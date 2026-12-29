@@ -45,8 +45,9 @@ or cancels the delivery, or a concrete blocker requires their input.
    `--knip`. An unused export in a draft or focused-scope PR can therefore still
    surface only on the hosted main-push checks.
    Before pushing a rebased branch or a diff that changes `@types/*` or another type-declaration
-   dependency, run `bun run lint:type-aware` and resolve every finding. The changed-file checker
-   never runs oxlint's type-aware rules, and CI's full platform checks stop at their first finding:
+   dependency, run `bun run lint:type-aware` and resolve every finding. `bun run check --lint` runs
+   oxlint's type-aware rules only on changed TypeScript files, so untouched callers stay unchecked
+   locally while CI's full platform checks stop at their first finding:
    moving `@types/node` from 26 to 24 turned an exit listener's parameters into `any` in
    `scripts/exec.ts`, and a test added on `main` still used a field the branch had renamed.
 3. Once required checks have started for a published PR head, routine `origin/main` advancement

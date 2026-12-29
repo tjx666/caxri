@@ -318,20 +318,30 @@ const LOCALE_CONTRACT_TESTS = [
     'apps/desktop/src/renderer/src/i18n/__tests__/english-counterpart-parity.test.ts',
 ];
 
+const EXTENSION_L10N_SOURCE =
+    /^extensions\/(?:git|status)\/(?:src\/(?!.*\.test\.ts$)[^/]+\.ts|l10n\/bundle\.l10n\.zh-cn\.json|package(?:\.nls(?:\.zh-cn)?)?\.json)$/u;
+
+const EXTENSION_L10N_CONTRACT_TEST = 'scripts/__tests__/extension-l10n-bundles.test.ts';
+
 /**
  * The i18n contracts import the aggregated `enResources`/`zhCNResources`, which each catalog reaches through object
- * literals rather than pure re-exports, so import discovery stops before the test. An untranslated "Session" in a zh-CN
- * Settings description once passed `check --test` and failed first in CI's sharded unit suite.
+ * literals rather than pure re-exports, and the bundled extension l10n contract scans `extensions/{git,status}` sources
+ * and manifests at runtime. Both stop before import discovery, and `.githooks/pre-commit` shares this selector through
+ * `staged-locale-contracts.ts`.
  */
 export function localeContractTestCandidates(
     files: readonly string[],
     removedFiles: readonly string[],
 ): string[] {
-    return [...files, ...removedFiles].some((file) =>
-        LOCALE_SOURCES.some((prefix) => file.replaceAll('\\', '/').startsWith(prefix)),
-    )
-        ? [...LOCALE_CONTRACT_TESTS]
-        : [];
+    const normalized = [...files, ...removedFiles].map((file) => file.replaceAll('\\', '/'));
+    const touchesRendererLocale = normalized.some((path) =>
+        LOCALE_SOURCES.some((prefix) => path.startsWith(prefix)),
+    );
+    const touchesExtensionLocale = normalized.some((path) => EXTENSION_L10N_SOURCE.test(path));
+    return [
+        ...(touchesRendererLocale ? LOCALE_CONTRACT_TESTS : []),
+        ...(touchesExtensionLocale ? [EXTENSION_L10N_CONTRACT_TEST] : []),
+    ];
 }
 
 /**

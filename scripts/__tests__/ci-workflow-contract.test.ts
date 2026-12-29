@@ -531,11 +531,14 @@ describe('CI workflow contract', () => {
 
         expect(job['runs-on']).toBe('macos-15');
         expect(job.if).toContain("github.event_name == 'pull_request'");
-        // The same scopes `size-report` measures, so every report comment can carry the timings.
+        expect(job.if).toContain(
+            "needs.retry-policy.outputs.run_chat_switch_performance == 'true'",
+        );
+        // The same scopes `size-report` measures, narrowed to PR diffs that can reach the Chat switch benchmark.
         expect(job.if).toBe(
             document.jobs['size-report'].if?.replace(
                 "github.event_name != 'workflow_dispatch'",
-                "github.event_name == 'pull_request'",
+                "github.event_name == 'pull_request' && needs.retry-policy.outputs.run_chat_switch_performance == 'true'",
             ),
         );
         expect(document.jobs.ci.needs).not.toContain('chat-switch-performance');

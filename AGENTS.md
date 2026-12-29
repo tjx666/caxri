@@ -46,8 +46,8 @@ Gitignored local/generated roots (`out/`, `release.noindex/`, `logs/`, `test-res
 
 ## Operating model
 
-- Caxri is built exclusively by coding agents (Codex, Claude Code, Grok Build); optimize for
-  autonomous discovery, execution, verification, and recovery.
+- Caxri is built exclusively by coding agents (Antigravity, Claude Code, Codex, Grok Build);
+  optimize for autonomous discovery, execution, verification, and recovery.
 - Estimate scope and cost in agent-native terms (ambiguity, architectural reach, ownership
   boundaries, validation, desktop/CI constraints, expected iterations), not manual time or LOC
   unless asked.

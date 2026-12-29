@@ -9,7 +9,7 @@ import type {
     CIExecutionPlanInput,
     CIReusableGreenRun,
 } from './ci-execution-plan';
-import { evaluateCIExecutionPlan } from './ci-execution-plan';
+import { evaluateCIExecutionPlan, serializeCIExecutionDecision } from './ci-execution-plan';
 import type { GreenRunEvidence } from './ci-green-reuse';
 import { evaluateGreenReusePolicy } from './ci-green-reuse';
 import {
@@ -523,33 +523,17 @@ async function writeDecision(
     executionChangedFiles: readonly string[],
     greenReuse: { reason: string; reusableGreenRun?: GreenReuseResolution },
 ): Promise<void> {
-    const output = process.env.GITHUB_OUTPUT;
-    const summary = process.env.GITHUB_STEP_SUMMARY;
-    const reason = decision.reason.replaceAll(/[\r\n]+/gu, ' ');
-    if (output) {
-        await appendFile(
-            output,
-            `${[
-                `mode=${decision.mode}`,
-                `reason=${reason}`,
-                `base_run=${decision.baseRunId ?? ''}`,
-                `retry_kind=${decision.retryKind ?? ''}`,
-                `e2e_tests=${JSON.stringify(execution.e2eTests ?? decision.e2eTests ?? [])}`,
-                `e2e_pool=${decision.e2ePool ?? 'control'}`,
-                `checks_scope=${execution.checksScope}`,
-                `run_e2e=${String(execution.runE2E)}`,
-                `e2e_profile=${execution.e2eProfile}`,
-                `changed_files=${JSON.stringify(executionChangedFiles)}`,
-                `reused_e2e_run=${greenReuse.reusableGreenRun?.runId ?? ''}`,
-                `reused_e2e_head=${greenReuse.reusableGreenRun?.headSha ?? ''}`,
-            ].join('\n')}\n`,
-        );
-    }
-    if (summary) {
-        await appendFile(
-            summary,
-            `## CI execution plan\n\n- Mode: \`${decision.mode}\`\n- Retry kind: \`${decision.retryKind ?? 'none'}\`\n- Retry reason: ${reason}\n- Checks: \`${execution.checksScope}\`\n- E2E: ${execution.runE2E ? `\`${execution.e2eProfile}\`` : 'skipped'}\n- Plan reason: ${execution.reason}\n- Base run: ${decision.baseRunId ?? 'none'}\n- Focused E2E: ${(execution.e2eTests ?? decision.e2eTests)?.map((path) => `\`${path}\``).join(', ') ?? 'none'}\n- Failed E2E pool: \`${decision.e2ePool ?? 'control'}\`\n- Reused E2E run: ${greenReuse.reusableGreenRun?.runId ?? 'none'}\n- Reused E2E head: \`${greenReuse.reusableGreenRun?.headSha ?? 'none'}\`\n- Green reuse: ${greenReuse.reason.replaceAll(/[\r\n]+/gu, ' ')}\n- Pull-request changed files: ${allChangedFiles.length}\n- Current checks changed files: ${executionChangedFiles.length}\n`,
-        );
+    const { outputText, summaryText } = serializeCIExecutionDecision({
+        allChangedFilesCount: allChangedFiles.length,
+        decision,
+        execution,
+        executionChangedFiles,
+        greenReuseReason: greenReuse.reason,
+        reusableGreenRun: greenReuse.reusableGreenRun,
+    });
+    if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, outputText);
+    if (process.env.GITHUB_STEP_SUMMARY) {
+        await appendFile(process.env.GITHUB_STEP_SUMMARY, summaryText);
     }
     process.stdout.write(`${JSON.stringify(decision)}\n`);
 }
@@ -721,7 +705,9 @@ if (import.meta.main) {
                 checksScope: 'full',
                 e2eProfile: 'control',
                 reason,
+                runChatSwitchPerformance: process.env.GITHUB_EVENT_NAME === 'pull_request',
                 runE2E: true,
+                runUnitMacos: true,
             },
             [],
             [],

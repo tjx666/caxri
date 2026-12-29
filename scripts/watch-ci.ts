@@ -369,14 +369,55 @@ async function pollOnce(runId: string, previous: WatchState | undefined): Promis
     return state;
 }
 
+const NON_GATING_PR_REPORT_JOBS = new Set(['chat switch performance', 'size report']);
+
+/**
+ * Whether a pull-request CI run failed only because non-gating report jobs never acquired a hosted runner while the
+ * required `CI gate` job succeeded on this attempt. Both `state.jobs` (from this attempt's latest poll) and GitHub's
+ * check-run annotations (`notAcquiredJobs` from `readRunnerNotAcquired`) must agree on the exact cancelled report
+ * jobs.
+ */
+// eslint-disable-next-line unicorn/no-exports-in-scripts -- imported by scripts/__tests__/watch-ci.test.ts
+export function isNonGatingPrReportStarvation(
+    state: Pick<WatchState, 'conclusion' | 'isJobListCurrent' | 'jobs'>,
+    notAcquiredJobs: readonly string[] | undefined,
+): boolean {
+    if (!notAcquiredJobs || !state.isJobListCurrent || notAcquiredJobs.length === 0) return false;
+    if (state.conclusion === 'success') return false;
+    const gate = state.jobs.find((job) => job.name === 'CI gate');
+    if (gate?.status !== 'completed' || gate.conclusion !== 'success') return false;
+    const nonPassing = state.jobs.filter(
+        (job) => job.conclusion !== 'success' && job.conclusion !== 'skipped',
+    );
+    if (
+        nonPassing.length === 0 ||
+        nonPassing.some(
+            (job) =>
+                job.status !== 'completed' ||
+                job.conclusion !== 'cancelled' ||
+                !NON_GATING_PR_REPORT_JOBS.has(job.name),
+        )
+    ) {
+        return false;
+    }
+    const cancelledSet = new Set(nonPassing.map((job) => job.name));
+    const notAcquiredSet = new Set(notAcquiredJobs);
+    return (
+        cancelledSet.size === notAcquiredSet.size &&
+        notAcquiredJobs.length === notAcquiredSet.size &&
+        [...cancelledSet].every((name) => notAcquiredSet.has(name))
+    );
+}
+
 /**
  * Watches one run until it reaches a terminal status and returns whether it succeeded.
  */
 async function didRunSucceed(
     runId: string,
     isQuiet: boolean,
-    isSkippedSuccess = false,
+    options: { allowNonGatingReportStarvation?: boolean; isSkippedSuccess?: boolean } = {},
 ): Promise<boolean> {
+    const { allowNonGatingReportStarvation = false, isSkippedSuccess = false } = options;
     console.log(`watching run ${runId} (state: ${statePath(runId)})`);
 
     let backoffMs = INITIAL_BACKOFF_MS;
@@ -427,6 +468,15 @@ async function didRunSucceed(
             ) {
                 // eslint-disable-next-line no-await-in-loop -- terminal summary; the loop exits right after
                 const notAcquired = await readRunnerNotAcquired(runId);
+                if (
+                    allowNonGatingReportStarvation &&
+                    isNonGatingPrReportStarvation(state, notAcquired)
+                ) {
+                    console.warn(
+                        `run ${runId}: CI gate succeeded; non-gating report skipped due to hosted runner capacity (${notAcquired!.join(', ')})`,
+                    );
+                    return true;
+                }
                 if (notAcquired) console.error(formatRunnerNotAcquired(runId, notAcquired));
             }
             return isSkippedSuccess
@@ -445,7 +495,7 @@ async function main(): Promise<void> {
         options = parseArguments(process.argv.slice(2));
         if (options.sha) {
             const { failed, unverified } = await followAndReport(options.sha, (runId) =>
-                didRunSucceed(runId, options.quiet, true),
+                didRunSucceed(runId, options.quiet, { isSkippedSuccess: true }),
             );
             process.exit(failed.length > 0 ? 1 : unverified.length > 0 ? UNVERIFIED_EXIT_CODE : 0);
         }
@@ -454,7 +504,8 @@ async function main(): Promise<void> {
             const succeeded = await didPrRunsSucceed(
                 headSha,
                 runs,
-                (runId) => didRunSucceed(runId, options.quiet),
+                (runId) =>
+                    didRunSucceed(runId, options.quiet, { allowNonGatingReportStarvation: true }),
                 options.workflow,
             );
             process.exit(succeeded ? 0 : 1);

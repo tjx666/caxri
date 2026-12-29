@@ -17,6 +17,17 @@ coverage/
 .oxlintrc.contract-*.json
 .cache/
 .records/
+# Claude Code local runtime state and unmanaged worktree artifacts; `.claude/settings.json` and `.claude/skills` stay
+# tracked.
+.claude/worktrees/
+.claude/scheduled_tasks*
+.claude/checkpoints/
+.claude/mailbox/
+.claude/agent-registry.json
+.claude/agent-memory-local/
+.claude/routines/.state/
+.claude/first-run
+.claude/assistant-daemon-state.json
 *.tsbuildinfo
 *.log
 .DS_Store

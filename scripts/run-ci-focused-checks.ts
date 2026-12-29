@@ -76,7 +76,7 @@ const SKILL_CONTRACT_ROOT_PATHS = new Set([
 
 const isSkillContractPath = (path: string): boolean =>
     SKILL_CONTRACT_ROOT_PATHS.has(path) ||
-    /^(?:\.agents|\.claude)\/skills\/[^/]+\/SKILL\.md$/u.test(path) ||
+    /^(?:\.agents|\.claude)\/skills\/[^/]+\/.+\.md$/u.test(path) ||
     /^(?:\.agents|\.claude)\/skills\/[^/]+\/agents\/[^/]+\.ya?ml$/u.test(path);
 
 // eslint-disable-next-line unicorn/no-exports-in-scripts -- imported by scripts/__tests__/run-ci-focused-checks.test.ts
@@ -127,6 +127,7 @@ export function focusedRegressionPaths(
     if (
         deletedFiles.some(
             (path) =>
+                path === '.agents/hooks.json' ||
                 path === '.claude/settings.json' ||
                 path === '.codex/hooks.json' ||
                 path.startsWith('.agents/acceptance/'),

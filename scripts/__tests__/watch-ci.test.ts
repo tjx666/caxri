@@ -6,6 +6,7 @@ import {
     canFollowSharedState,
     formatRunSummary,
     isHeartbeatStale,
+    isNonGatingPrReportStarvation,
     isRunSettled,
     newlyFailedJobs,
     withDeadline,
@@ -304,5 +305,87 @@ describe('shouldDeliverDesktopNotification', () => {
         expect(shouldDeliverDesktopNotification({ ...settled, conclusion: 'skipped' })).toBe(false);
         expect(shouldDeliverDesktopNotification({ ...settled, status: 'in_progress' })).toBe(false);
         expect(shouldDeliverDesktopNotification(settled, ['package'])).toBe(false);
+    });
+});
+
+describe('isNonGatingPrReportStarvation', () => {
+    const baseJobs = [
+        job('retry-policy', 'completed', 'success'),
+        job('checks', 'completed', 'success'),
+        job('unit (1/3)', 'completed', 'success'),
+        job('CI gate', 'completed', 'success'),
+    ];
+
+    it('tolerates cancelled non-gating PR report jobs confirmed as runner-not-acquired once CI gate passed', () => {
+        const state = sharedState({
+            conclusion: 'cancelled',
+            isJobListCurrent: true,
+            jobs: [
+                ...baseJobs,
+                job('chat switch performance', 'completed', 'cancelled'),
+                job('size report', 'completed', 'skipped'),
+            ],
+            status: 'completed',
+        });
+        expect(isNonGatingPrReportStarvation(state, ['chat switch performance'])).toBe(true);
+    });
+
+    it('rejects missing current job list, failed CI gate, gating starvation, or manual cancellation', () => {
+        const starvedReport = [
+            ...baseJobs,
+            job('chat switch performance', 'completed', 'cancelled'),
+        ];
+        const staleJobsState = sharedState({
+            conclusion: 'cancelled',
+            isJobListCurrent: false,
+            jobs: starvedReport,
+            status: 'completed',
+        });
+        expect(isNonGatingPrReportStarvation(staleJobsState, ['chat switch performance'])).toBe(
+            false,
+        );
+
+        const manuallyCancelledState = sharedState({
+            conclusion: 'cancelled',
+            isJobListCurrent: true,
+            jobs: starvedReport,
+            status: 'completed',
+        });
+        expect(isNonGatingPrReportStarvation(manuallyCancelledState, [])).toBe(false);
+
+        const failedReportJob = job('chat switch performance', 'completed', 'failure');
+        const failedReportState = sharedState({
+            conclusion: 'failure',
+            isJobListCurrent: true,
+            jobs: [...baseJobs, failedReportJob],
+            status: 'completed',
+        });
+        expect(isNonGatingPrReportStarvation(failedReportState, ['chat switch performance'])).toBe(
+            false,
+        );
+
+        const starvedUnitMacos = job('unit-macos', 'completed', 'cancelled');
+        const starvedGatingState = sharedState({
+            conclusion: 'cancelled',
+            isJobListCurrent: true,
+            jobs: [...baseJobs, starvedUnitMacos],
+            status: 'completed',
+        });
+        expect(isNonGatingPrReportStarvation(starvedGatingState, ['unit-macos'])).toBe(false);
+
+        const cancelledGate = job('CI gate', 'completed', 'cancelled');
+        const cancelledReport = job('chat switch performance', 'completed', 'cancelled');
+        const cancelledGateState = sharedState({
+            conclusion: 'cancelled',
+            isJobListCurrent: true,
+            jobs: [cancelledGate, cancelledReport],
+            status: 'completed',
+        });
+        expect(
+            isNonGatingPrReportStarvation(cancelledGateState, [
+                'CI gate',
+                'chat switch performance',
+            ]),
+        ).toBe(false);
     });
 });

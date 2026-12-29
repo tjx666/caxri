@@ -2,9 +2,9 @@
  * Validates the documentation contract defined by `.agents/skills/write-docs/SKILL.md`: closed-enum frontmatter on
  * every `docs/**\/*.md` file, `docs/README.md` index completeness, relative Markdown link targets and their `#heading`
  * anchors (same-document ones included), backticked repository paths, and backticked TypeScript source filenames
- * written without a repository root. Agent skill Markdown (`.agents/skills`, `skills`) gets link and path checks only.
- * `GLOSSARY.md`, `AGENTS.md`, and `DESIGN.md` get link/path checks only: they carry no frontmatter and are not part of
- * the `docs/` index.
+ * written without a repository root. Agent skill and harness Markdown (`.agents/skills`, `.agents/acceptance`,
+ * `.agents/references`, `.agents/invocation.md`, `skills`) gets link and path checks only. `GLOSSARY.md`, `AGENTS.md`,
+ * and `DESIGN.md` get link/path checks only: they carry no frontmatter and are not part of the `docs/` index.
  *
  * Every filesystem existence check walks each path segment through `readdir` instead of `existsSync`, because macOS's
  * default case-insensitive-but-preserving filesystem would silently accept a stale-cased reference (e.g.
@@ -60,6 +60,8 @@ const ALWAYS_CHECKED_ROOT_FILES = ['GLOSSARY.md', 'AGENTS.md', 'DESIGN.md'];
  * skills carry no docs frontmatter and are not part of the `docs/` index.
  */
 const SKILL_ROOTS = ['.agents/skills', 'skills'];
+const AGENT_HARNESS_FILES = ['.agents/invocation.md'];
+const AGENT_HARNESS_DIRECTORIES = ['.agents/acceptance', '.agents/references'];
 
 /**
  * Skill references that cite external repositories (competitor research), whose paths never exist here.
@@ -68,6 +70,14 @@ const SKILL_PATH_CHECK_EXEMPT_PREFIXES = ['.agents/skills/competitors/references
 
 export function isSkillMarkdown(relativePath: string): boolean {
     return SKILL_ROOTS.some((root) => relativePath.startsWith(`${root}/`));
+}
+
+function isAgentHarnessMarkdown(relativePath: string): boolean {
+    return (
+        isSkillMarkdown(relativePath) ||
+        AGENT_HARNESS_FILES.includes(relativePath) ||
+        AGENT_HARNESS_DIRECTORIES.some((directory) => relativePath.startsWith(`${directory}/`))
+    );
 }
 
 /**
@@ -317,7 +327,7 @@ export async function checkLinksAndPaths({
         }
     }
 
-    const isSkill = isSkillMarkdown(relativePath);
+    const isAgentHarness = isAgentHarnessMarkdown(relativePath);
     const skillDirectory = skillDirectoryOf(relativePath);
     const isPathChecksExempt =
         shouldSkipPathChecks(source) ||
@@ -340,8 +350,8 @@ export async function checkLinksAndPaths({
             }
         }
 
-        // Skills get the path-existence check only; bare source filenames in skill prose are not validated.
-        const filenames = isSkill
+        // Skills and harness docs get the path-existence check only; bare source filenames in prose are not validated.
+        const filenames = isAgentHarness
             ? []
             : extractBacktickedSourceFilenames(source).filter(
                   (token) => !frozenLines.has(token.line),
@@ -413,7 +423,7 @@ export async function defaultCheckedFiles(repoRoot: string): Promise<string[]> {
     ).toSorted((a, b) => a.localeCompare(b));
     const skillFiles = (
         await Promise.all(
-            SKILL_ROOTS.map((root) =>
+            [...SKILL_ROOTS, ...AGENT_HARNESS_DIRECTORIES].map((root) =>
                 collectMarkdownFilesRecursive(join(repoRoot, root), repoRoot),
             ),
         )
@@ -421,7 +431,14 @@ export async function defaultCheckedFiles(repoRoot: string): Promise<string[]> {
         .flat()
         .filter((path) => !path.includes('/node_modules/'))
         .toSorted((a, b) => a.localeCompare(b));
-    return [...documentFiles, ...skillFiles, ...ALWAYS_CHECKED_ROOT_FILES];
+    const agentHarnessFiles = (
+        await Promise.all(
+            AGENT_HARNESS_FILES.map(async (file) =>
+                (await isPathPresentCaseSensitive(repoRoot, file)) ? [file] : [],
+            ),
+        )
+    ).flat();
+    return [...documentFiles, ...skillFiles, ...agentHarnessFiles, ...ALWAYS_CHECKED_ROOT_FILES];
 }
 
 export async function checkDocumentationFile(

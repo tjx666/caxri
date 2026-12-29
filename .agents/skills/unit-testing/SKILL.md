@@ -33,6 +33,10 @@ Validate the smallest observable behavior below the Electron desktop boundary.
    repository file's text imports that file (`import css from '.../theme.css?raw'`, or
    `import.meta.glob(..., { query: '?raw', eager: true })` for a directory) instead of reading
    it with `fs`, so `check --test` and Vitest's module graph select the test when the file changes.
+   For text-only contract tests that cross a workspace package's `src/` boundary, use
+   `import.meta.glob` with literal file paths and
+   `{ eager: true, import: 'default', query: '?raw' }`, even for a single file: static relative
+   imports into another package's `src/` violate `caxri/architecture-boundaries`.
 3. Do not unit-test React components by default. Extract meaningful state into a hook or pure
    function; route rendering and interaction to `e2e-testing`.
 4. Run the narrowest relevant files from the repository root, so `vitest.config.ts` maps workspace

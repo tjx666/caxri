@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { evaluateCIExecutionPlan, SMOKE_E2E_SPEC } from '../ci-execution-plan';
+import {
+    evaluateCIExecutionPlan,
+    serializeCIExecutionDecision,
+    SMOKE_E2E_SPEC,
+} from '../ci-execution-plan';
 
 describe('CI execution plan', () => {
     it('keeps documentation pull requests focused without macOS E2E', () => {
@@ -38,7 +42,7 @@ describe('CI execution plan', () => {
 
     it('routes repository harness configuration and bridge changes through focused regressions', () => {
         for (const changedFiles of [
-            ['.claude/settings.json', '.codex/hooks.json'],
+            ['.agents/hooks.json', '.claude/settings.json', '.codex/hooks.json'],
             ['.agents/invocation.md'],
             ['CLAUDE.md'],
             ['.claude/skills'],
@@ -136,7 +140,9 @@ describe('CI execution plan', () => {
             checksScope: 'full',
             e2eProfile: 'control',
             reason: 'unknown event future_event; running full checks only',
+            runChatSwitchPerformance: false,
             runE2E: false,
+            runUnitMacos: true,
         });
     });
 
@@ -173,7 +179,9 @@ describe('CI execution plan', () => {
             checksScope: 'focused-skills',
             e2eProfile: 'control',
             reason: 'ancestor full-green run 123; repository-skill delta',
+            runChatSwitchPerformance: false,
             runE2E: false,
+            runUnitMacos: false,
         });
 
         expect(
@@ -263,7 +271,9 @@ describe('CI execution plan', () => {
             checksScope: 'full',
             e2eProfile: 'control',
             reason: 'e2e-repair is compatibility metadata; explicit dispatch owns full E2E',
+            runChatSwitchPerformance: false,
             runE2E: false,
+            runUnitMacos: true,
         });
     });
 
@@ -295,8 +305,104 @@ describe('CI execution plan', () => {
             checksScope: 'full',
             e2eProfile: 'optimized',
             reason: 'explicit validation dispatch',
+            runChatSwitchPerformance: false,
             runE2E: true,
+            runUnitMacos: true,
         });
+    });
+
+    it('gates macOS unit and Chat switch performance jobs by pull-request surface reachability', () => {
+        expect(
+            evaluateCIExecutionPlan({
+                changedFiles: [
+                    'apps/desktop/src/renderer/src/features/agent-chat/chat-panel.tsx',
+                    'packages/markdown/src/index.ts',
+                ],
+                eventName: 'pull_request',
+                pullRequestDraft: false,
+            }),
+        ).toMatchObject({
+            checksScope: 'affected',
+            runChatSwitchPerformance: true,
+            runUnitMacos: false,
+        });
+
+        for (const changedFiles of [
+            ['apps/mobile/src/features/sessions/session-model.ts'],
+            ['apps/cli/src/application.ts'],
+            ['extensions/status/src/extension.ts'],
+            ['e2e/settings.e2e.ts', 'docs/testing.md'],
+        ]) {
+            expect(
+                evaluateCIExecutionPlan({
+                    changedFiles,
+                    eventName: 'pull_request',
+                    pullRequestDraft: false,
+                }),
+                changedFiles.join(', '),
+            ).toMatchObject({
+                checksScope: 'affected',
+                runChatSwitchPerformance: false,
+                runUnitMacos: false,
+            });
+        }
+
+        expect(
+            evaluateCIExecutionPlan({
+                changedFiles: ['apps/server/src/domains/files/__tests__/search.test.ts'],
+                eventName: 'pull_request',
+                pullRequestDraft: false,
+            }),
+        ).toMatchObject({
+            checksScope: 'affected',
+            runChatSwitchPerformance: false,
+            runUnitMacos: true,
+        });
+
+        expect(
+            evaluateCIExecutionPlan({
+                changedFiles: ['packages/protocol/src/domain/session.ts'],
+                eventName: 'pull_request',
+                pullRequestDraft: false,
+            }),
+        ).toMatchObject({
+            checksScope: 'affected',
+            runChatSwitchPerformance: true,
+            runUnitMacos: true,
+        });
+
+        expect(
+            evaluateCIExecutionPlan({
+                changedFiles: ['package.json'],
+                eventName: 'pull_request',
+                hasFullValidationPath: true,
+                isVerifiedReleaseCommit: true,
+                pullRequestDraft: false,
+            }),
+        ).toMatchObject({
+            checksScope: 'full',
+            runChatSwitchPerformance: false,
+            runUnitMacos: true,
+        });
+    });
+
+    it('serializes macOS unit and Chat switch performance decisions to Actions outputs and summary', () => {
+        const execution = evaluateCIExecutionPlan({
+            changedFiles: ['apps/cli/src/application.ts'],
+            eventName: 'pull_request',
+            pullRequestDraft: false,
+        });
+        const { outputText, summaryText } = serializeCIExecutionDecision({
+            allChangedFilesCount: 1,
+            decision: { mode: 'full', reason: 'no retry trailers' },
+            execution,
+            executionChangedFiles: ['apps/cli/src/application.ts'],
+            greenReuseReason: 'not evaluated',
+        });
+        expect(outputText).toContain('run_unit_macos=false');
+        expect(outputText).toContain('run_chat_switch_performance=false');
+        expect(summaryText).toContain('- Unit (macOS native): skipped');
+        expect(summaryText).toContain('- Chat switch performance: skipped');
     });
 
     it('selects concurrent full checks only for an explicit optimized dispatch', () => {

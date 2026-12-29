@@ -94,4 +94,35 @@ describe('checkLinksAndPaths for skill Markdown', () => {
         const issues = await runDocumentationCheck(repoRoot, ['DESIGN.md']);
         expect(issues.map((issue) => issue.file)).toEqual(['DESIGN.md']);
     });
+
+    it('includes .agents harness Markdown in the default checked file set and checks its paths', async () => {
+        const repoRoot = await createRepoRoot();
+        await writeRepoFile(repoRoot, '.agents/invocation.md', 'See `scripts/missing.ts`.\n');
+        await writeRepoFile(repoRoot, '.agents/acceptance/PROJECT.md', 'Mention `example.ts`.\n');
+        await writeRepoFile(
+            repoRoot,
+            '.agents/references/codex-watch-await.md',
+            'See `.agents/invocation.md`.\n',
+        );
+        const files = await defaultCheckedFiles(repoRoot);
+        expect(files).toEqual(
+            expect.arrayContaining([
+                '.agents/invocation.md',
+                '.agents/acceptance/PROJECT.md',
+                '.agents/references/codex-watch-await.md',
+            ]),
+        );
+        const issues = await runDocumentationCheck(repoRoot, [
+            '.agents/invocation.md',
+            '.agents/acceptance/PROJECT.md',
+            '.agents/references/codex-watch-await.md',
+        ]);
+        expect(issues).toEqual([
+            {
+                file: '.agents/invocation.md',
+                line: 1,
+                message: 'backticked repository path does not exist: scripts/missing.ts',
+            },
+        ]);
+    });
 });

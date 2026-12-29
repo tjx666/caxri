@@ -89,7 +89,7 @@ const SKILL_COMMAND_CONTRACT_TEST = 'apps/cli/scripts/validate-skill.test.ts';
 function repoHarnessTestCandidates(file: string): string[] {
     const candidates: string[] = [];
     const isSkillContractPath =
-        /^(?:\.agents|\.claude)\/skills\/[^/]+\/SKILL\.md$/u.test(file) ||
+        /^(?:\.agents|\.claude)\/skills\/[^/]+\/.+\.md$/u.test(file) ||
         /^(?:\.agents|\.claude)\/skills\/[^/]+\/agents\/[^/]+\.ya?ml$/u.test(file);
     if (
         file === 'AGENTS.md' ||
@@ -101,6 +101,7 @@ function repoHarnessTestCandidates(file: string): string[] {
         candidates.push(SKILL_INVOCATION_CONTRACT_TEST);
     }
     if (
+        file === '.agents/hooks.json' ||
         file === '.claude/settings.json' ||
         file === '.codex/hooks.json' ||
         file.startsWith('.agents/acceptance/')
@@ -248,10 +249,13 @@ async function runTool(
  * having run only the repository-wide invocation contract, which is what let a reworded `e2e-testing` procedure pass
  * the focused check and then stop full platform checks.
  */
-async function skillContractTestCandidates(root: string, files: string[]): Promise<string[]> {
+async function skillContractTestCandidates(
+    root: string,
+    files: readonly string[],
+): Promise<string[]> {
     const directories = new Set(
         files.flatMap((file) => {
-            const match = /^((?:\.agents|\.claude)\/skills\/[^/]+)\/SKILL\.md$/u.exec(
+            const match = /^((?:\.agents|\.claude)\/skills\/[^/]+)\/.+\.md$/u.exec(
                 file.replaceAll('\\', '/'),
             );
             return match ? [match[1]] : [];
@@ -289,11 +293,15 @@ export async function selectedTestCandidates(
     files: string[],
     removedFiles: readonly string[] = [],
 ): Promise<string[]> {
+    const removedHarnessCandidates = removedFiles.flatMap((file) =>
+        repoHarnessTestCandidates(file.replaceAll('\\', '/')),
+    );
     const candidates = [
         ...new Set([
             ...files.flatMap(testCandidatesForFile),
+            ...removedHarnessCandidates,
             ...(await directImportTestCandidates(root, files)),
-            ...(await skillContractTestCandidates(root, files)),
+            ...(await skillContractTestCandidates(root, [...files, ...removedFiles])),
             ...(await githubConfigReaderTestCandidates(root, files)),
             ...(await protocolPackageTestCandidates(root, files, removedFiles)),
             ...contractTestCandidates(files, removedFiles),

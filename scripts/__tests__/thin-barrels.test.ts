@@ -1,18 +1,14 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import process from 'node:process';
-
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-const workspaceRoot = process.cwd();
-
 /**
  * `index.ts` files that must stay thin public barrels (see the `source-layout` skill): every top-level statement is a
- * re-export from a named module, so implementation never accumulates in an entry point that neighbours copy. Add a
- * barrel here when its implementation moves out; do not exempt one by removing it.
+ * re-export from a named module, so implementation never accumulates in an entry point that neighbours copy.
+ * `import.meta.glob` with `query: '?raw'` keeps `check --test` and `vitest related` wired to every guarded barrel
+ * without crossing `caxri/architecture-boundaries` package-export imports. Add a barrel here when its implementation
+ * moves out; do not exempt one by removing it.
  */
-const THIN_BARREL_INDEXES = [
+const THIN_BARREL_PATHS = [
     'apps/server/src/domains/git/index.ts',
     'apps/server/src/domains/config/index.ts',
     'apps/server/src/domains/project-status/index.ts',
@@ -21,6 +17,23 @@ const THIN_BARREL_INDEXES = [
     'apps/server/src/domains/agents/providers/codex/index.ts',
     'packages/extension-api/src/index.ts',
 ] as const;
+
+const thinBarrelSources = import.meta.glob<string>(
+    [
+        '../../apps/server/src/domains/git/index.ts',
+        '../../apps/server/src/domains/config/index.ts',
+        '../../apps/server/src/domains/project-status/index.ts',
+        '../../apps/server/src/domains/theme/index.ts',
+        '../../apps/server/src/domains/agents/providers/claude/index.ts',
+        '../../apps/server/src/domains/agents/providers/codex/index.ts',
+        '../../packages/extension-api/src/index.ts',
+    ],
+    {
+        eager: true,
+        import: 'default',
+        query: '?raw',
+    },
+);
 
 /**
  * Describes each top-level statement that is not `export ... from '<module>'`.
@@ -55,8 +68,9 @@ describe('thin barrel index files', () => {
         ]);
     });
 
-    it.each(THIN_BARREL_INDEXES)('%s contains only re-exports', async (relativePath) => {
-        const source = await readFile(join(workspaceRoot, relativePath), 'utf8');
+    it.each(THIN_BARREL_PATHS)('%s contains only re-exports', (relativePath) => {
+        const source = thinBarrelSources[`../../${relativePath}`];
+        expect(source, relativePath).toBeTypeOf('string');
         expect(findNonReExportStatements(relativePath, source)).toEqual([]);
     });
 });

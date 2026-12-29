@@ -90,7 +90,9 @@ jobs:
       e2e_tests: ${{ steps.policy.outputs.e2e_tests }}
       e2e_pool: ${{ steps.policy.outputs.e2e_pool }}
       checks_scope: ${{ steps.policy.outputs.checks_scope }}
+      run_chat_switch_performance: ${{ steps.policy.outputs.run_chat_switch_performance }}
       run_e2e: ${{ steps.policy.outputs.run_e2e }}
+      run_unit_macos: ${{ steps.policy.outputs.run_unit_macos }}
       e2e_profile: ${{ steps.policy.outputs.e2e_profile }}
       changed_files: ${{ steps.policy.outputs.changed_files }}
       reused_e2e_run: ${{ steps.policy.outputs.reused_e2e_run }}
@@ -395,8 +397,10 @@ jobs:
     name: unit (macOS native)
     needs: retry-policy
     if: >-
-      needs.retry-policy.outputs.checks_scope == 'full' ||
-      needs.retry-policy.outputs.checks_scope == 'affected'
+      needs.retry-policy.outputs.run_unit_macos == 'true' && (
+        needs.retry-policy.outputs.checks_scope == 'full' ||
+        needs.retry-policy.outputs.checks_scope == 'affected'
+      )
     runs-on: macos-15
     env:
       CAXRI_EXPECTED_HEAD: ${{ github.sha }}
@@ -1255,6 +1259,7 @@ jobs:
           LINT_RESULT: ${{ needs.lint.result }}
           BUNDLE_BUDGET_RESULT: ${{ needs.bundle-budget.result }}
           RETRY_POLICY_RESULT: ${{ needs.retry-policy.result }}
+          RUN_UNIT_MACOS: ${{ needs.retry-policy.outputs.run_unit_macos }}
           SMOKE_RESULT: ${{ needs.hosted-smoke.result }}
           UNIT_RESULT: ${{ needs.unit.result }}
           UNIT_MACOS_RESULT: ${{ needs.unit-macos.result }}
@@ -1284,10 +1289,18 @@ jobs:
             SPLIT_GATES_EXPECTED=true
           fi
 
-          # Both portable Linux unit shards and the macOS-native unit job run when the full or affected scope runs.
+          # Portable Linux unit shards run when the full or affected scope runs; the macOS-native unit job runs only
+          # when the execution plan also marks macOS-native coverage reachable.
           if { test "$CHECKS_SCOPE" = full || test "$CHECKS_SCOPE" = affected; } && test "$SPLIT_GATES_EXPECTED" = true; then
             test "$UNIT_RESULT" = success
-            test "$UNIT_MACOS_RESULT" = success
+            if test "$CHECKS_SCOPE" = full || test "$RUN_UNIT_MACOS" = true; then
+              test "$UNIT_MACOS_RESULT" = success
+            elif test "$CHECKS_SCOPE" = affected && test "$RUN_UNIT_MACOS" = false; then
+              test "$UNIT_MACOS_RESULT" = skipped
+            else
+              echo "Unexpected run_unit_macos=$RUN_UNIT_MACOS for checks_scope=$CHECKS_SCOPE" >&2
+              exit 1
+            fi
           else
             test "$UNIT_RESULT" = skipped
             test "$UNIT_MACOS_RESULT" = skipped
@@ -1407,16 +1420,18 @@ jobs:
           path: size-report/mobile.json
           if-no-files-found: error
           retention-days: ${{ github.event_name == 'push' && 30 || 7 }}
-  # The Agent Chat switch benchmark on every pull request that `size-report` measures, so the sticky report comment shows
-  # its timings without a manual `hosted-full` dispatch. It cannot reuse another job's build: the spec requires the
-  # React profiling bundles, which no pull request job otherwise builds. It runs beside `unit`, whose shards are the
-  # longest leg, and stays outside the `CI gate`: one sample on a shared runner is noisy, so a failed budget or baseline
-  # comparison reports through its step result and the comment, never by blocking a merge.
+  # The Agent Chat switch benchmark on pull requests whose diff can affect Desktop Agent Chat switch latency, so the
+  # sticky report comment shows timings without holding a `macos-15` runner on Mobile, CLI, extension, test-only, or
+  # verified release-preparation PRs. It cannot reuse another job's build: the spec requires the React profiling
+  # bundles, which no pull request job otherwise builds. It runs beside `unit`, whose shards are the longest leg, and
+  # stays outside the `CI gate`: one sample on a shared runner is noisy, so a failed budget or baseline comparison
+  # reports through its step result and the comment, never by blocking a merge.
   chat-switch-performance:
     name: chat switch performance
     needs: retry-policy
     if: >-
-      github.event_name == 'pull_request' && (
+      github.event_name == 'pull_request' &&
+      needs.retry-policy.outputs.run_chat_switch_performance == 'true' && (
         needs.retry-policy.outputs.checks_scope == 'full' ||
         needs.retry-policy.outputs.checks_scope == 'affected' ||
         needs.retry-policy.outputs.checks_scope == 'focused-source'
