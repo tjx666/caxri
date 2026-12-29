@@ -1,17 +1,19 @@
 import { ExternalLink, Flame, GlobeLock, KeyRound } from 'lucide-react';
 
+import { TOOLTIP_STATE_OPEN_DELAY_MS } from '../../components/tooltip-positioning';
+import { Tooltip } from '../../components/ui/tooltip';
 import { useClockTick } from '../../hooks/use-clock-tick';
 import { useTranslation } from '../../i18n';
 import { cn } from '../../lib/utilities';
 import { useSessionSignal } from './hooks/use-session-signal';
-import { sessionSignalPresentation } from './session-signal';
+import { sessionRowSignalPresentation, sessionSignalPresentation } from './session-signal';
 
 /**
- * The row's live signal glyphs, beside the status slot and collapsed with it on row hover; the hover card restates them
- * in words. A Keychain dialog the Session raised shows a key in the row's own foreground (a decision waiting on the
- * user, not a degradation); a Session that has held at least one core for a minute shows a muted flame. Neither
- * notifies: they only answer "which Session is it?" when the user goes looking. Its own component, so a signal change
- * re-renders this glyph rather than the whole row.
+ * The row's live signal glyphs, sitting right after the Session title so pointer hover never swaps them under the
+ * cursor for the right-edge Pin/Archive cluster. Each glyph carries its own Tooltip with the full signal sentence, and
+ * plain opened links (`browserAuth.kind === 'open'`) stay in the hover card instead of rendering an action-like
+ * external-link icon on the row. Its own component, so a signal change re-renders only this glyph rather than the whole
+ * row.
  */
 export function SessionSignalMarkers({
     className,
@@ -22,45 +24,47 @@ export function SessionSignalMarkers({
 }) {
     const { t } = useTranslation();
     const signal = useSessionSignal(sessionId);
-    if (!signal?.heat && !signal?.keychainPrompt && !signal?.browserAuth) return null;
-    // The glyphs carry only the short labels, so the time the episode started does not matter here.
-    const { browserAuth, heat, keychain } = sessionSignalPresentation(signal, 0, t);
-    const isBrowserOpen = signal.browserAuth?.kind === 'open';
-    const BrowserAuthGlyph = isBrowserOpen ? ExternalLink : GlobeLock;
+    // Only subscribe to the minute clock while a heat signal is active so idle rows pay zero timer cost.
+    const now = useClockTick('minute', signal?.heat !== undefined);
+    const { browserAuth, heat, keychain } = sessionRowSignalPresentation(signal, now, t);
+    if (!keychain && !browserAuth && !heat) return null;
     return (
         <span className={cn('session-signal-markers flex flex-none items-center gap-1', className)}>
             {keychain && (
-                <span
-                    role="img"
-                    aria-label={keychain.label}
-                    className="flex size-3.5 items-center justify-center text-foreground"
-                    data-session-signal="keychain"
-                >
-                    <KeyRound aria-hidden="true" size={12} />
-                </span>
+                <Tooltip content={keychain.sentence} delay={TOOLTIP_STATE_OPEN_DELAY_MS}>
+                    <span
+                        role="img"
+                        aria-label={keychain.label}
+                        className="flex size-3.5 items-center justify-center text-foreground"
+                        data-session-signal="keychain"
+                    >
+                        <KeyRound aria-hidden="true" size={12} />
+                    </span>
+                </Tooltip>
             )}
             {browserAuth && (
-                <span
-                    role="img"
-                    aria-label={browserAuth.label}
-                    className={cn(
-                        'flex size-3.5 items-center justify-center',
-                        isBrowserOpen ? 'text-muted' : 'text-foreground',
-                    )}
-                    data-session-signal="browser-auth"
-                >
-                    <BrowserAuthGlyph aria-hidden="true" size={12} />
-                </span>
+                <Tooltip content={browserAuth.sentence} delay={TOOLTIP_STATE_OPEN_DELAY_MS}>
+                    <span
+                        role="img"
+                        aria-label={browserAuth.label}
+                        className="flex size-3.5 items-center justify-center text-foreground"
+                        data-session-signal="browser-auth"
+                    >
+                        <GlobeLock aria-hidden="true" size={12} />
+                    </span>
+                </Tooltip>
             )}
             {heat && (
-                <span
-                    role="img"
-                    aria-label={heat.label}
-                    className="flex size-3.5 items-center justify-center text-muted"
-                    data-session-signal="heat"
-                >
-                    <Flame aria-hidden="true" size={12} />
-                </span>
+                <Tooltip content={heat.sentence} delay={TOOLTIP_STATE_OPEN_DELAY_MS}>
+                    <span
+                        role="img"
+                        aria-label={heat.label}
+                        className="flex size-3.5 items-center justify-center text-muted"
+                        data-session-signal="heat"
+                    >
+                        <Flame aria-hidden="true" size={12} />
+                    </span>
+                </Tooltip>
             )}
         </span>
     );

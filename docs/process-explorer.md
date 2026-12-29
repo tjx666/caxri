@@ -66,10 +66,12 @@ then samples every second instead of every 10 seconds. Production launches ignor
 
 ## Session signals
 
-Two glyphs on a sidebar Session row answer "which Session is it?" when the fans spin up or a
-Keychain dialog appears. Neither sends a toast or a notification: the resource alert above stays
-the only interrupting surface. Both glyphs sit beside the status slot, hide on row hover, and the
-row's hover card restates them as sentences.
+Live signal glyphs on a sidebar Session row answer "which Session is it?" when the fans spin up, a
+Keychain dialog appears, or a browser login/approval waits outside Caxri. None sends a toast or a
+notification: the resource alert above stays the only interrupting surface. Row glyphs sit
+immediately after the Session title, stay visible on row hover (away from the right-edge Pin and
+Archive buttons) with their own Tooltip, and the row's hover card restates them as sentences. Plain
+opened web links stay in the hover card and accessible description instead of adding a row glyph.
 
 - **Heat** (muted flame): the Session's summed CPU, across its PTY Terminals and Chat provider
   trees, held at or above 100% (one core) for 60 seconds. It clears once the Session stays below

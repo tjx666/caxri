@@ -57,6 +57,17 @@ function browserAuthSentence(
 }
 
 /**
+ * Whether a browser-open signal merits a row-level glyph in the Primary Sidebar. Plain opened web links (`open`) look
+ * like clickable external-link buttons and rarely need follow-up, so they stay in the hover card and accessible
+ * description instead of taking a row glyph.
+ */
+export function isRowBrowserAuthSignal(
+    browserAuth: SessionSignal['browserAuth'],
+): browserAuth is NonNullable<SessionSignal['browserAuth']> {
+    return browserAuth !== undefined && browserAuth.kind !== 'open';
+}
+
+/**
  * Words for a Session's live signals: a Keychain dialog it raised (naming the command, so the user knows what they
  * would be allowing), a recent external browser open (login, approval, or web page), and a sustained CPU episode.
  */
@@ -90,5 +101,20 @@ export function sessionSignalPresentation(
             }),
         };
     }
+    return presentation;
+}
+
+/**
+ * Row-level signal presentation for the Primary Sidebar: keeps actionable and resource signals (Keychain, browser
+ * login/approval, high CPU) and omits plain opened links (`browserAuth.kind === 'open'`), which remain in the hover
+ * card and accessible description.
+ */
+export function sessionRowSignalPresentation(
+    signal: SessionSignal | undefined,
+    now: number,
+    t: Translate,
+): SessionSignalPresentation {
+    const presentation = sessionSignalPresentation(signal, now, t);
+    if (!isRowBrowserAuthSignal(signal?.browserAuth)) delete presentation.browserAuth;
     return presentation;
 }
