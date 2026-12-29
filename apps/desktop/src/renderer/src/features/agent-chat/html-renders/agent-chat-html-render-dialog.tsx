@@ -156,6 +156,7 @@ function AgentChatHtmlRenderDialogBody({
     };
 
     const handleRetry = (): void => {
+        if (query.isFetching) return;
         setUnreadyError(false);
         autoRetryCountReference.current = 0;
         void query.refetch();
@@ -166,11 +167,13 @@ function AgentChatHtmlRenderDialogBody({
             <div className="flex h-full items-center justify-center p-6">
                 <div className="flex items-center gap-3 text-[13px] text-muted">
                     <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-danger" />
-                    <span>{t('agentChat.htmlRender.loadFailed')}</span>
+                    <span className="min-w-0 wrap-anywhere">
+                        {t('agentChat.htmlRender.loadFailed')}
+                    </span>
                     <Button
                         aria-busy={query.isFetching || undefined}
+                        aria-disabled={query.isFetching || undefined}
                         className="shrink-0 gap-1.5"
-                        disabled={query.isFetching}
                         size="sm"
                         variant="secondary"
                         onClick={handleRetry}

@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
+import { useRef } from 'react';
 
 import type { AgentChatActivity, AgentChatQueuedMessage, AgentChatSnapshot } from '@caxri/protocol';
 
 import { SurfaceErrorBoundary } from '../../../components/surface-error-boundary';
+import { useScrollEdge } from '../../../hooks/use-scroll-edge';
 import { useTranslation } from '../../../i18n';
 import { cn } from '../../../lib/utilities';
 import { AgentChatGoalBar } from '../activity/agent-chat-goal-bar';
@@ -10,6 +12,7 @@ import type { AgentChatWorkingActivity } from '../activity/agent-chat-goal-row';
 import { useCanShowDelegatedSessions } from '../delegation/hooks/use-can-show-delegated-sessions';
 import { AgentChatDelegationOriginRow } from '../delegation/origin/agent-chat-delegation-origin-row';
 import type { AgentChatPendingMessage } from '../transcript/agent-chat-pending';
+import { agentChatQueueSendBlockReason } from './agent-chat-queue';
 import { AgentChatQueueList } from './agent-chat-queue-list';
 import { AgentChatBackgroundSection } from './strip/agent-chat-background-section';
 import { AgentChatPlanSection } from './strip/agent-chat-plan-section';
@@ -116,6 +119,8 @@ export function AgentChatComposerStrip({
     onQueueEdit: (text: string) => void;
 }) {
     const { t } = useTranslation();
+    const scrollReference = useRef<HTMLDivElement>(null);
+    useScrollEdge(scrollReference);
     const canShowDelegated = useCanShowDelegatedSessions();
     const plan = agentChatPlanSection({ activity, plan: snapshot?.plan });
     const isTurnActive =
@@ -144,68 +149,71 @@ export function AgentChatComposerStrip({
                 <span aria-live="polite" className="sr-only" role="status">
                     {work && agentChatBackgroundWorkCounts(work, t).join(', ')}
                 </span>
-                <div className="max-h-64 overflow-y-auto">
-                    <AgentChatStripSection name="delegation-origin" terminalId={terminalId}>
-                        <AgentChatDelegationOriginRow
-                            isBusy={
-                                activeTurnId !== undefined ||
-                                activity?.kind === 'compacting' ||
-                                isTurnRunning ||
-                                pendingQueue.length > 0 ||
-                                (queue?.length ?? 0) > 0
-                            }
-                            terminalId={terminalId}
-                        />
-                    </AgentChatStripSection>
-                    <AgentChatStripSection name="goal" terminalId={terminalId}>
-                        <AgentChatGoalBar
-                            goal={snapshot?.goal}
-                            goalUsage={snapshot?.goalUsage}
-                            liveActivity={goalActivity}
-                            terminalId={terminalId}
-                            turnId={activeTurnId}
-                            turns={snapshot?.turns}
-                        />
-                    </AgentChatStripSection>
-                    {plan && (
-                        <AgentChatStripSection name="plan" terminalId={terminalId}>
-                            <AgentChatPlanSection
-                                isTurnRunning={activeTurnId !== undefined || isTurnRunning}
-                                section={plan}
+                <div className="scroll-edge-shell relative">
+                    <div className="max-h-64 overflow-y-auto" ref={scrollReference}>
+                        <AgentChatStripSection name="delegation-origin" terminalId={terminalId}>
+                            <AgentChatDelegationOriginRow
+                                isBusy={
+                                    activeTurnId !== undefined ||
+                                    activity?.kind === 'compacting' ||
+                                    isTurnRunning ||
+                                    pendingQueue.length > 0 ||
+                                    (queue?.length ?? 0) > 0
+                                }
                                 terminalId={terminalId}
                             />
                         </AgentChatStripSection>
-                    )}
-                    <AgentChatStripSection name="background" terminalId={terminalId}>
-                        <AgentChatBackgroundSection
-                            runningTurnStartedAt={
-                                isTurnRunning ? agentChatLatestTurnStart(snapshot) : undefined
-                            }
-                            terminalId={terminalId}
-                            withDelegated={isShown && canShowDelegated}
-                            work={work}
-                            onOpenTask={onOpenTask}
-                        />
-                    </AgentChatStripSection>
-                    <AgentChatStripSection name="queue" terminalId={terminalId}>
-                        <AgentChatQueueList
-                            isSendBlocked={
-                                activity?.kind === 'compacting' ||
-                                snapshot?.queuePauseReason === 'usageGuard'
-                            }
-                            isTurnRunning={isTurnRunning}
-                            pending={pendingQueue}
-                            queue={queue}
-                            snapshot={{
-                                queuePaused: isQueuePaused,
-                                queuePauseReason: snapshot?.queuePauseReason,
-                                usageGuard: snapshot?.usageGuard,
-                            }}
-                            terminalId={terminalId}
-                            onAction={onQueueAction}
-                            onEdit={onQueueEdit}
-                        />
-                    </AgentChatStripSection>
+                        <AgentChatStripSection name="goal" terminalId={terminalId}>
+                            <AgentChatGoalBar
+                                goal={snapshot?.goal}
+                                goalUsage={snapshot?.goalUsage}
+                                liveActivity={goalActivity}
+                                terminalId={terminalId}
+                                turnId={activeTurnId}
+                                turns={snapshot?.turns}
+                            />
+                        </AgentChatStripSection>
+                        {plan && (
+                            <AgentChatStripSection name="plan" terminalId={terminalId}>
+                                <AgentChatPlanSection
+                                    isTurnRunning={activeTurnId !== undefined || isTurnRunning}
+                                    section={plan}
+                                    terminalId={terminalId}
+                                />
+                            </AgentChatStripSection>
+                        )}
+                        <AgentChatStripSection name="background" terminalId={terminalId}>
+                            <AgentChatBackgroundSection
+                                runningTurnStartedAt={
+                                    isTurnRunning ? agentChatLatestTurnStart(snapshot) : undefined
+                                }
+                                terminalId={terminalId}
+                                withDelegated={isShown && canShowDelegated}
+                                work={work}
+                                onOpenTask={onOpenTask}
+                            />
+                        </AgentChatStripSection>
+                        <AgentChatStripSection name="queue" terminalId={terminalId}>
+                            <AgentChatQueueList
+                                isTurnRunning={isTurnRunning}
+                                pending={pendingQueue}
+                                queue={queue}
+                                sendBlockReason={agentChatQueueSendBlockReason({
+                                    isCompacting: activity?.kind === 'compacting',
+                                    queuePauseReason: snapshot?.queuePauseReason,
+                                    usageGuardWindow: snapshot?.usageGuard?.window,
+                                })}
+                                snapshot={{
+                                    queuePaused: isQueuePaused,
+                                    queuePauseReason: snapshot?.queuePauseReason,
+                                    usageGuard: snapshot?.usageGuard,
+                                }}
+                                terminalId={terminalId}
+                                onAction={onQueueAction}
+                                onEdit={onQueueEdit}
+                            />
+                        </AgentChatStripSection>
+                    </div>
                 </div>
                 {children}
             </div>

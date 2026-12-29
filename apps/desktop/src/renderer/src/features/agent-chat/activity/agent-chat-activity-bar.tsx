@@ -1,8 +1,9 @@
+import { useEffect, useState } from 'react';
+
 import type { AgentChatActivity } from '@caxri/protocol';
 import { Info } from 'lucide-react';
 import { domMax, LazyMotion, MotionConfig } from 'motion/react';
 
-import { useHasLasted } from '../../../hooks/use-has-lasted';
 import { useShouldReduceMotion } from '../../../hooks/use-should-reduce-motion';
 import { useTranslation } from '../../../i18n';
 import { useIsAgentChatStopping } from '../hooks/use-agent-chat-stop';
@@ -13,6 +14,48 @@ import { AgentChatStatusRow } from './status-row/agent-chat-status-row';
  * stays quiet, and messages sent while starting already show an inline waiting caption beneath the pending bubble.
  */
 const SLOW_STARTING_ROW_DELAY_MS = 6_000;
+
+/**
+ * Timestamp when `key` began staying defined, published only after `delayMs` has elapsed so slow startup rows show live
+ * elapsed time from the start of the wait rather than remaining blank or resetting to 0s.
+ */
+function useSlowStartingSince(key: string | undefined, delayMs: number): number | undefined {
+    const [lasted, setLasted] = useState<{ key: string; startedAt: number }>();
+    useEffect(() => {
+        if (key === undefined) return;
+        const startedAt = Date.now();
+        const timer = setTimeout(() => setLasted({ key, startedAt }), delayMs);
+        return () => clearTimeout(timer);
+    }, [delayMs, key]);
+    return key !== undefined && lasted?.key === key ? lasted.startedAt : undefined;
+}
+
+function resolveActivityBarDisplay(
+    activity: AgentChatActivity | undefined,
+    startingStartedAt: number | undefined,
+    isStopping: boolean,
+    stoppingText: string,
+): {
+    activityText: string | undefined;
+    rowActivity: Exclude<AgentChatActivity, { kind: 'waiting' }> | undefined;
+} {
+    if (!activity) return { activityText: undefined, rowActivity: undefined };
+    if (activity.kind === 'starting') {
+        const startingActivity =
+            startingStartedAt === undefined
+                ? undefined
+                : {
+                      kind: 'starting' as const,
+                      startedAt: activity.startedAt ?? startingStartedAt,
+                      text: activity.slowText ?? activity.text,
+                  };
+        return { activityText: startingActivity?.text, rowActivity: startingActivity };
+    }
+    return {
+        activityText: isStopping ? stoppingText : activity.text,
+        rowActivity: activity.kind === 'waiting' ? undefined : activity,
+    };
+}
 
 /**
  * The composer strip's status rows: the status row (`AgentChatStatusRow`) while the Chat starts, works, or compacts,
@@ -53,26 +96,16 @@ export function AgentChatActivityBar({
     const { t } = useTranslation();
     const isStopping = useIsAgentChatStopping(terminalId, turnId) && activity?.kind === 'working';
     const isReducedMotion = useShouldReduceMotion();
-    const hasStartingLasted = useHasLasted(
+    const startingStartedAt = useSlowStartingSince(
         activity?.kind === 'starting' ? terminalId : undefined,
         SLOW_STARTING_ROW_DELAY_MS,
     );
-    const startingActivity =
-        hasStartingLasted && activity?.kind === 'starting'
-            ? { kind: 'starting' as const, text: activity.slowText ?? activity.text }
-            : undefined;
-    const rowActivity =
-        activity?.kind === 'waiting'
-            ? undefined
-            : activity?.kind === 'starting'
-              ? startingActivity
-              : activity;
-    const activityText =
-        activity?.kind === 'starting'
-            ? startingActivity?.text
-            : isStopping
-              ? t('agentChat.activity.stopping')
-              : activity?.text;
+    const { activityText, rowActivity } = resolveActivityBarDisplay(
+        activity,
+        startingStartedAt,
+        isStopping,
+        t('agentChat.activity.stopping'),
+    );
     return (
         <LazyMotion strict features={domMax}>
             <MotionConfig reducedMotion={isReducedMotion ? 'always' : 'never'}>

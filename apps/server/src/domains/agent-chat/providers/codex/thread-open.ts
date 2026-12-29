@@ -60,7 +60,7 @@ function classifyCodexResumeError(
     const diagnostics = codexErrorDiagnostics(phase, error);
     if (diagnostics.cause === 'timeout')
         return new AgentChatStartError(
-            'handshake_failed',
+            'resume_timed_out',
             'Codex timed out while resuming this conversation',
             diagnostics,
         );

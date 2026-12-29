@@ -12,10 +12,13 @@ import {
     agentChatSessionHandoffAction,
     agentProviderCatalog,
     isChatTerminal,
+    parseAgentChatCommand,
+    parseAgentChatSessionHandoffCommand,
 } from '@caxri/protocol';
 
 import type { Translate } from '../../../i18n';
 import { sessionForkBlocker } from '../../session/session-agent-commands';
+import { parseAgentChatSideQuestion } from '../side-chat/agent-chat-side-thread';
 
 /**
  * The Desktop Chat composer's slash-command and skill menu helpers that are Desktop-only. Runnable commands are the
@@ -287,6 +290,43 @@ export function agentChatBuiltInActions(
         }),
         ...appActions,
     ];
+}
+
+const AGENT_CHAT_APP_INVOCATIONS: ReadonlySet<string> = new Set(
+    AGENT_CHAT_APP_COMMANDS.map((command) => `/${command}`),
+);
+
+/**
+ * Whether `invocation` names a local Caxri app command (`/status`, `/model`, `/plan`, ...), which runs in Desktop
+ * directly without sending to the provider or waiting on a running turn.
+ */
+export function isAgentChatAppCommandInvocation(invocation: string): boolean {
+    return AGENT_CHAT_APP_INVOCATIONS.has(invocation);
+}
+
+/**
+ * Whether `draft` will be submitted as a turn-exclusive provider control command (such as `/compact` or `/clear`) that
+ * queues behind a running turn instead of steering it. Reuses `parseAgentChatCommand` while keeping local Caxri app
+ * commands, `/btw` side questions, `/new-session` hand-offs, and steerable skills out of the queued-command path.
+ */
+export function isAgentChatQueuedControlCommand(
+    draft: string,
+    {
+        commands,
+        hasImages,
+        hasSideChat = false,
+        isAppCommand = false,
+    }: {
+        commands: readonly AgentChatCommand[] | undefined;
+        hasImages: boolean;
+        hasSideChat?: boolean;
+        isAppCommand?: boolean;
+    },
+): boolean {
+    if (isAppCommand) return false;
+    if (hasSideChat && parseAgentChatSideQuestion(draft) !== undefined) return false;
+    if (parseAgentChatSessionHandoffCommand(draft) !== undefined) return false;
+    return parseAgentChatCommand(draft, commands, { hasImages }) !== undefined;
 }
 
 /**

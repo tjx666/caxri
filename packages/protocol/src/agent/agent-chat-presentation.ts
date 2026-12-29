@@ -1,7 +1,6 @@
 import { formatTokens } from '../domain/usage-format.js';
 import { agentChatWaitingText } from './agent-chat-approval.js';
 import type {
-    AgentChatFailureReason,
     AgentChatItem,
     AgentChatItemStatus,
     AgentChatNoticeHeading,
@@ -15,6 +14,7 @@ import type { AgentChatRequest } from './agent-chat-requests.js';
 import type { AgentChatTurnUsage } from './agent-chat-usage.js';
 import { agentChatTurnActiveWork } from './agent-chat-work.js';
 import type { AgentToolKind } from './agent-tool-presentation.js';
+import type { AgentChatFailureReason } from './failure/agent-chat-failure-contract.js';
 
 /**
  * Presentation rules every Agent Chat client shares (the Desktop Chat pane and the phone's Chat screen). Copy that
@@ -50,6 +50,7 @@ const DESKTOP_FAILURE_KEYS: Record<AgentChatFailureReason, AgentChatLabelKey> = 
     handshake_failed: 'agentChat.failure.handshakeFailed',
     process_exited: 'agentChat.failure.processExited',
     resume_failed: 'agentChat.failure.resumeFailed',
+    resume_timed_out: 'agentChat.failure.resumeTimedOut',
     spawn_failed: 'agentChat.failure.spawnFailed',
     unsupported_version: 'agentChat.failure.unsupportedVersion',
 };
@@ -65,6 +66,7 @@ const MOBILE_FAILURE_KEYS: Record<
     conversation_in_use: 'agentChat.failure.mobile.conversationInUse',
     executable_not_found: 'agentChat.failure.mobile.executableNotFound',
     handshake_failed: 'agentChat.failure.mobile.handshakeFailed',
+    resume_timed_out: 'agentChat.failure.mobile.resumeTimedOut',
     spawn_failed: 'agentChat.failure.mobile.spawnFailed',
     unsupported_version: 'agentChat.failure.mobile.unsupportedVersion',
 };
@@ -236,7 +238,7 @@ export function agentChatWorkingVerb(
 }
 
 export type AgentChatActivity =
-    | { kind: 'starting'; text: string; slowText?: string }
+    | { kind: 'starting'; text: string; slowText?: string; startedAt?: number }
     | {
           kind: 'working';
           text: string;

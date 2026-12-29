@@ -67,7 +67,7 @@ export function AgentChatActivityLead({
                     </m.span>
                 </AnimatePresence>
             </span>
-            {activity.kind !== 'starting' && activity.startedAt !== undefined && (
+            {activity.startedAt !== undefined && (
                 <AgentChatElapsedTime startedAt={activity.startedAt} />
             )}
         </span>

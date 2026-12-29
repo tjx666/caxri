@@ -16,8 +16,10 @@ import {
     agentChatGoalModeDraft,
     agentChatLeadingInvocation,
     agentChatSkillDiscoveryNotice,
+    isAgentChatAppCommandInvocation,
     isAgentChatGoalAction,
     isAgentChatGoalOffered,
+    isAgentChatQueuedControlCommand,
 } from '../agent-chat-slash-commands';
 
 describe('Agent Chat slash commands', () => {
@@ -284,6 +286,61 @@ describe('Goal mode', () => {
             expect(actions[1]?.description).toBe(
                 "Show this Agent's output speed and service status",
             );
+        });
+    });
+
+    describe('isAgentChatQueuedControlCommand', () => {
+        const commands = [
+            { name: 'compact' },
+            { name: 'clear' },
+            { name: 'review', steerable: true as const },
+        ];
+
+        it('matches turn-exclusive provider control commands and excludes steerable skills, images, /btw, app commands, and /new-session', () => {
+            expect(
+                isAgentChatQueuedControlCommand('/compact', { commands, hasImages: false }),
+            ).toBe(true);
+            expect(
+                isAgentChatQueuedControlCommand('/compact keep the plan', {
+                    commands,
+                    hasImages: false,
+                }),
+            ).toBe(true);
+            expect(isAgentChatQueuedControlCommand('/clear', { commands, hasImages: false })).toBe(
+                true,
+            );
+            expect(
+                isAgentChatQueuedControlCommand('/review check diff', {
+                    commands,
+                    hasImages: false,
+                }),
+            ).toBe(false);
+            expect(isAgentChatQueuedControlCommand('/compact', { commands, hasImages: true })).toBe(
+                false,
+            );
+            expect(
+                isAgentChatQueuedControlCommand('/btw quick question', {
+                    commands: [...commands, { name: 'btw' }],
+                    hasImages: false,
+                    hasSideChat: true,
+                }),
+            ).toBe(false);
+            expect(
+                isAgentChatQueuedControlCommand('/compact', {
+                    commands,
+                    hasImages: false,
+                    isAppCommand: true,
+                }),
+            ).toBe(false);
+            expect(
+                isAgentChatQueuedControlCommand('/new-session next task', {
+                    commands: [...commands, { name: 'new-session' }],
+                    hasImages: false,
+                }),
+            ).toBe(false);
+            expect(isAgentChatAppCommandInvocation('/status')).toBe(true);
+            expect(isAgentChatAppCommandInvocation('/compact')).toBe(false);
+            expect(isAgentChatAppCommandInvocation('/new-session')).toBe(false);
         });
     });
 });

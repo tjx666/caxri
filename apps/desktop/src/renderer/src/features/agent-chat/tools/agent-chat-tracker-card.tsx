@@ -16,6 +16,7 @@ import {
 import { useLinkContextMenu } from '../../../components/markdown/link-context-menu';
 import { PULL_REQUEST_ICONS } from '../../../components/markdown/pull-request-icons';
 import { useReferencePreview } from '../../../components/markdown/reference-preview-query';
+import { FOCUS_RING_CLASS_NAME } from '../../../components/ui/button';
 import type { Translate, TranslationKey } from '../../../i18n';
 import { useTranslation } from '../../../i18n';
 import { GithubMarkIcon } from '../../../icons/brands/github-mark-icon';
@@ -198,7 +199,10 @@ export function AgentChatTrackerCard({ artifact }: { artifact: AgentChatTrackerA
                               reference,
                           })
                 }
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left focus-visible:outline focus-visible:outline-accent"
+                className={cn(
+                    'flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left',
+                    FOCUS_RING_CLASS_NAME,
+                )}
                 data-agent-chat-tracker={artifact.provider}
                 type="button"
                 onClick={() => openTrackerUrl(artifact.url)}
@@ -213,7 +217,12 @@ export function AgentChatTrackerCard({ artifact }: { artifact: AgentChatTrackerA
                             {title ?? reference}
                         </span>
                         {title && (
-                            <span className="shrink-0 font-mono text-[11px] text-muted">
+                            <span
+                                className={cn(
+                                    'shrink-0 text-[11px] text-muted',
+                                    artifact.round === undefined ? 'font-mono' : 'tabular-nums',
+                                )}
+                            >
                                 {reference}
                             </span>
                         )}

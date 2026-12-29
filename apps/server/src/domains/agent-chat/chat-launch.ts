@@ -1,4 +1,5 @@
 import type {
+    AgentChatFailurePhase,
     AgentChatFailureReason,
     AgentLaunchSettings,
     AgentProvider,
@@ -41,6 +42,7 @@ const TERMINAL_FAILURE_REASONS: Record<AgentChatFailureReason, TerminalFailureRe
     handshake_failed: 'spawn_failed',
     process_exited: 'spawn_failed',
     resume_failed: 'agent_session_unavailable',
+    resume_timed_out: 'agent_session_unavailable',
     conversation_in_use: 'agent_session_unavailable',
     unsupported_version: 'spawn_failed',
 };
@@ -204,15 +206,19 @@ export function chatStartFailure(
     error: unknown,
     startedAt: number,
     startTimings?: Readonly<Record<string, number>>,
-): { reason: AgentChatFailureReason; detail?: string } {
+): { reason: AgentChatFailureReason; detail?: string; phase?: AgentChatFailurePhase } {
+    const diagnostics = error instanceof AgentChatStartError ? error.diagnostics : undefined;
     const failure =
         error instanceof AgentChatStartError
-            ? { reason: error.reason, detail: error.detail }
+            ? {
+                  reason: error.reason,
+                  ...(error.detail !== undefined && { detail: error.detail }),
+                  ...(diagnostics?.phase !== undefined && { phase: diagnostics.phase }),
+              }
             : {
                   reason: 'spawn_failed' as const,
                   detail: `${agentProviderCatalog[terminal.provider].displayName} Chat could not start`,
               };
-    const diagnostics = error instanceof AgentChatStartError ? error.diagnostics : undefined;
     options.logger.write('warn', logEventCatalog.agentChat.processStarted, {
         fields: {
             terminalId: terminal.id,

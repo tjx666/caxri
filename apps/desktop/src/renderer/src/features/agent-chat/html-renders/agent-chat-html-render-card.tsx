@@ -238,6 +238,7 @@ export function AgentChatHtmlRenderCard({
     };
 
     const handleRetry = (): void => {
+        if (query.isFetching) return;
         setUnreadyError(false);
         setAutoRetryCount(0);
         void query.refetch();
@@ -278,14 +279,14 @@ export function AgentChatHtmlRenderCard({
                 <div className="flex items-center justify-between gap-3 px-3 py-3 text-[12px] text-muted">
                     <span className="flex min-w-0 items-center gap-2">
                         <CircleAlert aria-hidden="true" className="size-3.5 shrink-0 text-danger" />
-                        <span className="min-w-0 truncate">
+                        <span className="min-w-0 wrap-anywhere">
                             {t('agentChat.htmlRender.loadFailed')}
                         </span>
                     </span>
                     <Button
                         aria-busy={query.isFetching || undefined}
+                        aria-disabled={query.isFetching || undefined}
                         className="shrink-0 gap-1.5"
-                        disabled={query.isFetching}
                         size="sm"
                         variant="secondary"
                         onClick={handleRetry}

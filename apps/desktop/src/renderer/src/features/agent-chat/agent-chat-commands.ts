@@ -43,7 +43,7 @@ import {
     expireAgentChatPendingMessage,
     showAgentChatPendingMessage,
 } from './transcript/agent-chat-pending';
-import type { AgentChatRecoveryNotice } from './transcript/agent-chat-presentation';
+import type { AgentChatRecoveryNotice } from './transcript/recovery/agent-chat-recovery';
 import { previewAgentChatRevert } from './turns/agent-chat-restore-preview-commands';
 import {
     agentChatForkSuccessMessage,

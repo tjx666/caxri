@@ -424,6 +424,8 @@ export const agentChatLabelsEn = {
     'agentChat.failure.processExited':
         '{{provider}} stopped unexpectedly. Retry to resume the conversation.',
     'agentChat.failure.resumeFailed': 'The previous conversation could not be resumed.',
+    'agentChat.failure.resumeTimedOut':
+        'Resuming this conversation timed out. Retry, or open it as a Terminal.',
     'agentChat.failure.conversationInUse':
         'This conversation is open in another {{provider}} app or window.',
     'agentChat.failure.unsupportedVersion':
@@ -434,6 +436,7 @@ export const agentChatLabelsEn = {
         "{{provider}} is not installed or is not on your computer's PATH. Install it on your computer.",
     'agentChat.failure.mobile.spawnFailed': '{{provider}} could not be started on your computer.',
     'agentChat.failure.mobile.handshakeFailed': '{{provider}} started but did not respond.',
+    'agentChat.failure.mobile.resumeTimedOut': 'Resuming this conversation timed out.',
     'agentChat.failure.mobile.processExitedNoRetry':
         '{{provider}} stopped unexpectedly. Reply access is required to retry.',
     'agentChat.failure.mobile.conversationInUse':

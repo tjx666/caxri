@@ -32,12 +32,13 @@ import {
 import { readAgentChatDraft } from '../composer-input/agent-chat-drafts';
 import { subscribeAgentChatDraftChanges } from '../composer-input/device-state/agent-chat-composer-listeners';
 import type { AgentChatPendingMessage } from '../transcript/agent-chat-pending';
-import type { AgentChatQueueEntryView } from './agent-chat-queue';
+import type { AgentChatQueueEntryView, AgentChatQueueSendBlockReason } from './agent-chat-queue';
 import {
     agentChatQueueCardLabels,
     agentChatQueueDeleteOutcome,
     agentChatQueueEntries,
     agentChatQueueHeader,
+    agentChatQueueSendBlockReason,
 } from './agent-chat-queue';
 
 /**
@@ -173,17 +174,17 @@ function QueueTextEditor({
  */
 function QueueCard({
     entry,
-    isSendBlocked,
     isTurnRunning,
     onAction,
     onEdit,
+    sendBlockReason,
     terminalId,
 }: {
     entry: AgentChatQueueEntryView;
-    isSendBlocked: boolean;
     isTurnRunning: boolean;
     onAction: () => void;
     onEdit: (text: string) => void;
+    sendBlockReason: AgentChatQueueSendBlockReason | undefined;
     terminalId: string;
 }) {
     const { t } = useTranslation();
@@ -197,6 +198,7 @@ function QueueCard({
         entry,
         t,
         agentChatQueueDeleteOutcome(isDraftEmpty, entry),
+        sendBlockReason,
     );
     const [isEditingText, setIsEditingText] = useState(false);
     if (isEditingText)
@@ -241,7 +243,7 @@ function QueueCard({
                 ) : (
                     <QueueCardAction
                         ariaLabel={labels.sendAriaLabel}
-                        isDisabled={!entry.canSendNow || isSendBlocked}
+                        isDisabled={!entry.canSendNow || sendBlockReason !== undefined}
                         label={t(
                             isTurnRunning ? 'agentChat.queue.steer' : 'agentChat.queue.sendNow',
                         )}
@@ -300,19 +302,15 @@ function QueueCard({
  * (`agentChatQueueHeader`).
  */
 export function AgentChatQueueList({
-    isSendBlocked = false,
     isTurnRunning,
     onAction,
     onEdit,
     pending,
     queue,
+    sendBlockReason,
     snapshot,
     terminalId,
 }: {
-    /**
-     * True while compaction or a usage guard prevents sending queued items immediately.
-     */
-    isSendBlocked?: boolean;
     isTurnRunning: boolean;
     /**
      * Runs after any queue action. Each one removes the control that was clicked (the card leaves the queue, or the
@@ -329,6 +327,10 @@ export function AgentChatQueueList({
     pending: readonly AgentChatPendingMessage[];
     queue: readonly AgentChatQueuedMessage[] | undefined;
     /**
+     * Why queued items cannot be sent immediately, shown on disabled Steer / Send now tooltips.
+     */
+    sendBlockReason?: AgentChatQueueSendBlockReason;
+    /**
      * Whether the queue is paused and why (`queuePauseReason`).
      */
     snapshot: Parameters<typeof agentChatQueueHeader>[0];
@@ -339,6 +341,13 @@ export function AgentChatQueueList({
     if (entries.length === 0) return null;
     const header = agentChatQueueHeader(snapshot, t);
     const isFailed = header?.tone === 'failed';
+    const effectiveSendBlockReason =
+        sendBlockReason ??
+        agentChatQueueSendBlockReason({
+            isCompacting: false,
+            queuePauseReason: snapshot?.queuePauseReason,
+            usageGuardWindow: snapshot?.usageGuard?.window,
+        });
     return (
         <section
             aria-label={t('agentChat.queue.label')}
@@ -380,9 +389,9 @@ export function AgentChatQueueList({
                 {entries.map((entry) => (
                     <QueueCard
                         entry={entry}
-                        isSendBlocked={isSendBlocked || snapshot?.queuePauseReason === 'usageGuard'}
                         isTurnRunning={isTurnRunning}
                         key={entry.id}
+                        sendBlockReason={effectiveSendBlockReason}
                         terminalId={terminalId}
                         onAction={onAction}
                         onEdit={onEdit}

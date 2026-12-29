@@ -316,7 +316,10 @@ export function AgentChatTurnChanges({
                         <button
                             aria-controls={listId}
                             aria-expanded={isListExpanded}
-                            className="flex h-9 w-full cursor-pointer items-center gap-1 border-0 border-t border-border bg-transparent px-3 text-left text-[12px] text-muted hover:bg-elevated hover:text-foreground focus-visible:outline focus-visible:-outline-offset-1 focus-visible:outline-accent"
+                            className={cn(
+                                'flex h-9 w-full cursor-pointer items-center gap-1 border-0 border-t border-border bg-transparent px-3 text-left text-[12px] text-muted hover:bg-elevated hover:text-foreground',
+                                FOCUS_RING_CLASS_NAME,
+                            )}
                             type="button"
                             onClick={toggleList}
                         >

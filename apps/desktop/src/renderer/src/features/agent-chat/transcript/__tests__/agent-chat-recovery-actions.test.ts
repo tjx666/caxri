@@ -1,7 +1,19 @@
+import type { AppLocale } from '@caxri/protocol';
 import { describe, expect, it } from 'vitest';
 
-import { translate } from '../../../../i18n';
-import { agentChatRecoveryActions, agentChatRecoveryNotice } from '../agent-chat-presentation';
+import { translate, useLocaleStore, withLocale } from '../../../../i18n';
+import { agentChatRecoveryActions, agentChatRecoveryNotice } from '../recovery/agent-chat-recovery';
+
+const translateIn = (locale: AppLocale): typeof translate =>
+    withLocale((...parameters) => {
+        const previous = useLocaleStore.getState().locale;
+        useLocaleStore.setState({ locale });
+        try {
+            return translate(...parameters);
+        } finally {
+            useLocaleStore.setState({ locale: previous });
+        }
+    }, locale);
 
 describe('agentChatRecoveryActions', () => {
     it('puts Settings before Retry for a missing CLI', () => {
@@ -41,5 +53,103 @@ describe('agentChatRecoveryNotice for a missing CLI', () => {
             recovery: 'restart',
             canOpenSettings: true,
         });
+    });
+});
+
+describe('agentChatRecoveryNotice for resume timeouts and mid-resume exits', () => {
+    const failedState = { isLoadError: false, processState: 'failed' } as const;
+
+    it('renders honest localized copy with Open as Terminal for resume_timed_out without raw English server detail', () => {
+        const snapshot = {
+            status: 'failed' as const,
+            failure: {
+                reason: 'resume_timed_out' as const,
+                phase: 'session_load' as const,
+                detail: 'Antigravity timed out while resuming this conversation',
+            },
+        };
+        const enNotice = agentChatRecoveryNotice(snapshot, failedState, 'Antigravity', translate);
+        expect(enNotice).toEqual({
+            kind: 'failed',
+            message: 'Resuming this conversation timed out. Retry, or open it as a Terminal.',
+            recovery: 'restart',
+            canOpenAsTerminal: true,
+        });
+        const zhNotice = agentChatRecoveryNotice(
+            snapshot,
+            failedState,
+            'Antigravity',
+            translateIn('zh-CN'),
+        );
+        expect(zhNotice).toEqual({
+            kind: 'failed',
+            message: '恢复此对话超时。请重试，或改为以 Terminal 打开。',
+            recovery: 'restart',
+            canOpenAsTerminal: true,
+        });
+    });
+
+    it('maps resume-phase handshake_failed to resume_timed_out copy with Open as Terminal', () => {
+        for (const phase of ['session_load', 'thread_resume', 'thread_turns_read'] as const) {
+            const notice = agentChatRecoveryNotice(
+                {
+                    status: 'failed',
+                    failure: {
+                        reason: 'handshake_failed',
+                        phase,
+                        detail: 'Codex timed out while resuming this conversation',
+                    },
+                },
+                failedState,
+                'Codex',
+                translateIn('zh-CN'),
+            );
+            expect(notice).toEqual({
+                kind: 'failed',
+                message: '恢复此对话超时。请重试，或改为以 Terminal 打开。',
+                recovery: 'restart',
+                canOpenAsTerminal: true,
+            });
+        }
+    });
+
+    it('localizes mid-resume process_exited detail and offers Open as Terminal', () => {
+        const snapshot = {
+            status: 'failed' as const,
+            failure: {
+                reason: 'process_exited' as const,
+                phase: 'thread_resume' as const,
+                detail: 'Codex stopped while resuming this conversation',
+            },
+        };
+        expect(agentChatRecoveryNotice(snapshot, failedState, 'Codex', translate)).toEqual({
+            kind: 'failed',
+            message: 'Codex stopped unexpectedly. Retry to resume the conversation.',
+            detail: 'Codex stopped while resuming this conversation. Retry, or open it as a Terminal.',
+            recovery: 'restart',
+            canOpenAsTerminal: true,
+        });
+        expect(
+            agentChatRecoveryNotice(snapshot, failedState, 'Codex', translateIn('zh-CN')),
+        ).toEqual({
+            kind: 'failed',
+            message: 'Codex 意外停止。重试即可恢复对话。',
+            detail: 'Codex 在恢复此对话时停止。请重试，或改为以 Terminal 打开。',
+            recovery: 'restart',
+            canOpenAsTerminal: true,
+        });
+    });
+
+    it('does not offer Open as Terminal for non-resume process_exited', () => {
+        const notice = agentChatRecoveryNotice(
+            {
+                status: 'failed',
+                failure: { reason: 'process_exited', phase: 'initialize' },
+            },
+            failedState,
+            'Codex',
+            translate,
+        );
+        expect(notice?.canOpenAsTerminal).toBeUndefined();
     });
 });

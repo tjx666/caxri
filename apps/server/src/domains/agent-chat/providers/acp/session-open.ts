@@ -55,7 +55,7 @@ function classifyAcpResumeError(label: string, error: unknown): AgentChatStartEr
     const diagnostics = errorDiagnostics('session_load', error);
     if (diagnostics.cause === 'timeout')
         return new AgentChatStartError(
-            'handshake_failed',
+            'resume_timed_out',
             `${label} timed out while resuming this conversation`,
             diagnostics,
         );

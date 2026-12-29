@@ -3,6 +3,7 @@ import { useRef } from 'react';
 
 import { useScrollEdges } from '../hooks/use-scroll-edges';
 import { cn } from '../lib/utilities';
+import { FOCUS_RING_CLASS_NAME } from './ui/button';
 
 /**
  * Which fill the scroll cue has to blend into. A pane tab bar names them in its own precedence order: the drop-target
@@ -117,12 +118,16 @@ export function HorizontalScrollArea({
                 {...scrollProperties}
                 ref={scroller}
                 className={cn(
-                    '[scrollbar-width:auto]! [scrollbar-color:auto]! overflow-x-auto',
+                    '[scrollbar-width:auto]! [scrollbar-color:auto]! overflow-x-auto rounded-sm',
+                    FOCUS_RING_CLASS_NAME,
                     scrollClassName,
                 )}
                 data-horizontal-scroll=""
                 data-scroll-fade-start={canScrollStart || undefined}
                 data-scroll-fade-end={canScrollEnd || undefined}
+                tabIndex={
+                    scrollProperties.tabIndex ?? (canScrollStart || canScrollEnd ? 0 : undefined)
+                }
             >
                 <div className="relative w-fit min-w-full">
                     <span
