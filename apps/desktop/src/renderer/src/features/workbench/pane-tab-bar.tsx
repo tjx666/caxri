@@ -10,7 +10,7 @@ import { ScrollFade } from '../../components/scroll-fade';
 import { useScrollEdges } from '../../hooks/use-scroll-edges';
 import { cn } from '../../lib/utilities';
 import { isPrimarySidebarShown, useChromeLayoutStore } from '../../stores/chrome-layout';
-import { useIsFullScreen, useSessionState, useTerminal } from '../../stores/selectors';
+import { useIsFullScreen, useSessionActivePaneId, useTerminal } from '../../stores/selectors';
 import { editorTabActionsPath } from '../editor/document-tab-path-actions';
 import type { WorkTabNavigationKey } from '../tabs/work-tab-accessibility';
 import { workTabId, workTabNavigationTarget } from '../tabs/work-tab-accessibility';
@@ -429,7 +429,7 @@ export function PaneTabBar({
      * tab wears the accent border; an unfocused pane's active tab keeps its selection fill (VS Code's unfocused editor
      * group behavior) but drops the accent, so two panes never both claim the screen's one accent at once.
      */
-    const activePaneId = useSessionState(usePaneViewSessionId())?.paneLayout.activePaneId;
+    const activePaneId = useSessionActivePaneId(usePaneViewSessionId());
     const showActiveAccent = hasTabsToSwitch && activePaneId === pane.id;
     const activeTab = pane.tabs.find((tab) => tab.id === pane.activeTabId) ?? pane.tabs.at(0);
     const activeTabId = activeTab?.id;

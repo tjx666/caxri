@@ -17,6 +17,7 @@ import { resolveAgentIcon } from '../../icons/agents/agent-icon-registry';
 import { AgentIdentityIcon } from '../../icons/agents/agent-identity-icon';
 import { isRestoringPickerFocus } from '../../lib/picker-final-focus';
 import { cn } from '../../lib/utilities';
+import { BotSessionCardDescription, BotSessionCardRow } from '../caxri-bot/bot-session-marker';
 import { sessionTitleForDisplay } from '../session/session-title';
 import { pullRequestUnavailableHint } from '../status-bar/pull-request-status-label';
 import { useSidebarDetailCard } from './hooks/use-sidebar-detail-card';
@@ -217,6 +218,7 @@ export function SessionActivityCard({
                 {unreadSentence ? ` ${unreadSentence}` : undefined}
                 {visible && <SessionCardMetricsDescription sessionId={session.id} />}
                 <SessionSignalDescription sessionId={session.id} />
+                <BotSessionCardDescription sessionId={session.id} />
             </span>
             {/*
              * A glance, after the Codex app's thread list: which Session, which Agent, how recently, which Project, and
@@ -262,6 +264,7 @@ export function SessionActivityCard({
                 {pullRequest && <SessionCardPullRequest pullRequest={pullRequest} />}
                 <SessionCardMetrics reserveSpace={agent !== 'shell'} sessionId={session.id} />
                 <SessionCardSignals sessionId={session.id} />
+                <BotSessionCardRow sessionId={session.id} />
                 {statusLine && (
                     <p className="mt-1 mb-0 min-w-0 truncate text-[12px] text-muted">
                         {statusLine}

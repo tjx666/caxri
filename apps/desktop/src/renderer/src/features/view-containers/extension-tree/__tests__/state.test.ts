@@ -1,11 +1,13 @@
-import type { TreeItemDto } from '@caxri/protocol';
+import type { ExtensionTreeViewState, TreeItemDto } from '@caxri/protocol';
 import { MAX_VIEW_TREE_PERSISTED_IDS } from '@caxri/protocol';
 import { describe, expect, it } from 'vitest';
 
 import type { ExtensionFailureReason } from '../../extension-failure';
 import {
+    buildLatchedExtensionTreeInput,
     createExtensionTreeState,
     focusTreeItem,
+    isSameExtensionTreeScope,
     isTreeItemExpanded,
     isTreeSnapshotReady,
     keyboardTreeRowAction,
@@ -13,6 +15,7 @@ import {
     pointerTreeRowAction,
     reconcileTreeItems,
     replaceTreeChildren,
+    resolveLatchedExtensionTreeInput,
     serializeExtensionTreeState,
     toggleTreeItem,
     toggleTreeItemSubtree,
@@ -307,5 +310,137 @@ describe('extension tree interaction gate', () => {
         expect(keyboardTreeRowAction(branch, 'Enter')).toBe('activate');
         expect(keyboardTreeRowAction(branch, ' ')).toBe('toggle');
         expect(keyboardTreeRowAction(leaf, ' ')).toBe('none');
+    });
+});
+
+describe('resolveLatchedExtensionTreeInput', () => {
+    function latchedInput(
+        sessionId: string | undefined,
+        workbenchRootProjectId: string | undefined,
+        options?: {
+            extensionGeneration?: number;
+            persisted?: ExtensionTreeViewState;
+            viewId?: string;
+        },
+    ) {
+        return buildLatchedExtensionTreeInput(
+            {
+                persisted: options?.persisted,
+                sessionId,
+                workbenchRootProjectId,
+            },
+            options?.extensionGeneration ?? 1,
+            options?.viewId ?? 'ext.tree',
+        );
+    }
+
+    it('holds the previous complete scope and persisted state while hidden across Session switches', () => {
+        const persistedA: ExtensionTreeViewState = {
+            expandedItemIds: ['a'],
+            focusedItemId: 'a',
+            initializedItemIds: ['a'],
+        };
+        const persistedB: ExtensionTreeViewState = {
+            expandedItemIds: ['b'],
+            focusedItemId: 'b',
+            initializedItemIds: ['b'],
+        };
+        const sessionA = latchedInput('session-a', 'project-a', { persisted: persistedA });
+        const sessionB = latchedInput('session-b', 'project-b', { persisted: persistedB });
+
+        expect(resolveLatchedExtensionTreeInput(false, sessionA, sessionB)).toBe(sessionA);
+        expect(resolveLatchedExtensionTreeInput(false, sessionA, undefined)).toBe(sessionA);
+        expect(
+            resolveLatchedExtensionTreeInput(false, sessionA, latchedInput(undefined, undefined)),
+        ).toBe(sessionA);
+    });
+
+    it('snaps to the latest scope and persisted state as soon as the container becomes visible again', () => {
+        const persistedA: ExtensionTreeViewState = {
+            expandedItemIds: ['a'],
+            initializedItemIds: ['a'],
+        };
+        const persistedB: ExtensionTreeViewState = {
+            expandedItemIds: ['b'],
+            focusedItemId: 'b-1',
+            initializedItemIds: ['b'],
+        };
+        const sessionA = latchedInput('session-a', 'project-a', { persisted: persistedA });
+        const sessionB = latchedInput('session-b', 'project-b', { persisted: persistedB });
+
+        const held = resolveLatchedExtensionTreeInput(false, sessionA, sessionB);
+        expect(held).toBe(sessionA);
+
+        const revealed = resolveLatchedExtensionTreeInput(true, held, sessionB);
+        expect(revealed).toBe(sessionB);
+        expect(revealed.scope?.sessionId).toBe('session-b');
+        expect(revealed.persisted).toBe(persistedB);
+    });
+
+    it('updates immediately on visible Session, root, or extension generation switches', () => {
+        const sessionA = latchedInput('session-a', 'project-a', { extensionGeneration: 1 });
+        const rootSwitched = latchedInput('session-a', 'project-worktree', {
+            extensionGeneration: 1,
+        });
+        const generationBumped = latchedInput('session-a', 'project-worktree', {
+            extensionGeneration: 2,
+        });
+
+        expect(resolveLatchedExtensionTreeInput(true, sessionA, rootSwitched)).toBe(rootSwitched);
+        expect(resolveLatchedExtensionTreeInput(true, rootSwitched, generationBumped)).toBe(
+            generationBumped,
+        );
+    });
+
+    it('preserves scope object identity when visible with unchanged scope fields', () => {
+        const persisted1: ExtensionTreeViewState = {
+            expandedItemIds: ['a'],
+            initializedItemIds: ['a'],
+        };
+        const persisted2: ExtensionTreeViewState = {
+            expandedItemIds: ['a', 'b'],
+            initializedItemIds: ['a', 'b'],
+        };
+        const initial = latchedInput('session-a', 'project-a', { persisted: persisted1 });
+        const sameFields = latchedInput('session-a', 'project-a', { persisted: persisted1 });
+        const updatedPersisted = latchedInput('session-a', 'project-a', { persisted: persisted2 });
+
+        expect(resolveLatchedExtensionTreeInput(true, initial, sameFields)).toBe(initial);
+
+        const withNewPersisted = resolveLatchedExtensionTreeInput(true, initial, updatedPersisted);
+        expect(withNewPersisted.scope).toBe(initial.scope);
+        expect(withNewPersisted.persisted).toBe(persisted2);
+    });
+
+    it('clears cleanly when visible and no Session is open', () => {
+        const sessionA = latchedInput('session-a', 'project-a', {
+            persisted: { expandedItemIds: ['a'], initializedItemIds: ['a'] },
+        });
+        const empty = latchedInput(undefined, undefined);
+
+        const cleared = resolveLatchedExtensionTreeInput(true, sessionA, empty);
+        expect(cleared).toBe(empty);
+        expect(cleared.scope).toBeUndefined();
+        expect(cleared.persisted).toBeUndefined();
+
+        expect(
+            resolveLatchedExtensionTreeInput(true, cleared, latchedInput(undefined, undefined)),
+        ).toBe(cleared);
+    });
+
+    it('compares every scope key field in isSameExtensionTreeScope', () => {
+        const base = latchedInput('session-a', 'project-a', {
+            extensionGeneration: 1,
+            viewId: 'v1',
+        }).scope;
+        expect(isSameExtensionTreeScope(base, { ...base! })).toBe(true);
+        expect(isSameExtensionTreeScope(base, { ...base!, sessionId: 'session-b' })).toBe(false);
+        expect(
+            isSameExtensionTreeScope(base, { ...base!, workbenchRootProjectId: 'project-b' }),
+        ).toBe(false);
+        expect(isSameExtensionTreeScope(base, { ...base!, extensionGeneration: 2 })).toBe(false);
+        expect(isSameExtensionTreeScope(base, { ...base!, viewId: 'v2' })).toBe(false);
+        expect(isSameExtensionTreeScope(base, undefined)).toBe(false);
+        expect(isSameExtensionTreeScope(undefined, undefined)).toBe(true);
     });
 });

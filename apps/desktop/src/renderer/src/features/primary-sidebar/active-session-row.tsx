@@ -159,8 +159,9 @@ const HIDDEN_ON_ROW_HOVER =
  *
  * With no inline marker, the label span fills the `flex-1` track so short titles never touch the 16px fade and long
  * titles use every pixel of row width. When a marker is present, it shrinks to content so the marker sits closely after
- * the title (clear of the right-edge Pin/Archive cluster on hover), narrows its fade to 8px, and uses a trailing `w-2`
- * spacer that keeps short titles crisp while collapsing first (`shrink-[100]`) once the title or Project overflows.
+ * the title (clear of the right-edge Pin/Archive cluster on hover), narrows its fade to 14px, and uses a trailing
+ * `w-3.5` spacer that keeps short titles crisp while collapsing first (`shrink-[100]`) once the title or Project
+ * overflows.
  */
 function SessionRowCopy({
     approvalPending,
@@ -196,7 +197,7 @@ function SessionRowCopy({
     return (
         <span className="session-copy-track group/session-copy flex min-w-0 flex-1 items-center">
             <span
-                className="session-copy overflow-fade flex min-w-0 flex-1 items-center gap-1 [--overflow-fade-size:16px] group-has-[.session-signal-markers,.bot-session-marker]/session-copy:flex-initial group-has-[.session-signal-markers,.bot-session-marker]/session-copy:[--overflow-fade-size:8px]"
+                className="session-copy overflow-fade flex min-w-0 flex-1 items-center gap-1 [--overflow-fade-size:16px] group-has-[.session-signal-markers,.bot-session-marker]/session-copy:flex-initial group-has-[.session-signal-markers,.bot-session-marker]/session-copy:[--overflow-fade-size:14px]"
                 onPointerEnter={() => onMarkerHoverChange(false)}
             >
                 <strong
@@ -250,7 +251,7 @@ function SessionRowCopy({
                 )}
                 <span
                     aria-hidden="true"
-                    className="-ml-1 hidden w-2 shrink-[100] group-has-[.session-signal-markers,.bot-session-marker]/session-copy:block"
+                    className="-ml-1 hidden w-3.5 shrink-[100] group-has-[.session-signal-markers,.bot-session-marker]/session-copy:block"
                 />
             </span>
             <span
@@ -343,11 +344,13 @@ export function ActiveSessionRow({
      */
     const { pullRequest, unavailable: pullRequestUnavailable } = useSessionPullRequest(session.id);
     /**
-     * The HoverCard opens on a hover delay and would otherwise pop over an open context menu or a hovered inline
-     * marker's own Tooltip; closing it while either owns the pointer keeps one popup on screen at a time.
+     * The HoverCard opens on a hover delay and would otherwise pop over an open context menu, a hovered inline marker's
+     * own Tooltip, or the right-edge Pin/Archive cluster; closing it while any of them owns the pointer keeps one popup
+     * on screen at a time.
      */
     const [menuOpen, setMenuOpen] = useState(false);
     const [markerHovered, setMarkerHovered] = useState(false);
+    const [actionsHovered, setActionsHovered] = useState(false);
     /**
      * A host row folds its child rows: its subagents and the Sessions it delegated (issue #4065). A nested row never
      * hosts either, so it has no disclosure.
@@ -448,7 +451,10 @@ export function ActiveSessionRow({
     const row = (
         <div
             className="session-row group/session-row relative [--session-hover-actions:2.875rem]"
-            onPointerLeave={() => setMarkerHovered(false)}
+            onPointerLeave={() => {
+                setMarkerHovered(false);
+                setActionsHovered(false);
+            }}
         >
             {sessionOrder.dropTarget?.anchorSessionId === session.id && (
                 <div
@@ -472,7 +478,12 @@ export function ActiveSessionRow({
                     pullRequest={pullRequest}
                     pullRequestUnavailable={pullRequestUnavailable}
                     session={session}
-                    suppressed={menuOpen || markerHovered || sessionOrder.draggedId !== undefined}
+                    suppressed={
+                        menuOpen ||
+                        markerHovered ||
+                        actionsHovered ||
+                        sessionOrder.draggedId !== undefined
+                    }
                     terminal={terminal}
                     trigger={sessionCard}
                     worktreeProject={worktreeProject}
@@ -485,7 +496,7 @@ export function ActiveSessionRow({
                 title={title}
             />
             {/* The editor's own AI button takes the right edge while renaming; hover actions would cover it. */}
-            {!renaming && <SessionRowActions session={session} />}
+            {!renaming && <SessionRowActions onHoverChange={setActionsHovered} session={session} />}
         </div>
     );
     // A nested Session lists no subagents: a delegation chain is one level deep, and the host's group stays short.

@@ -6,12 +6,14 @@ import { FolderTree, Sparkles } from 'lucide-react';
 import type { Translate } from '../../i18n';
 import { AgentIdentityIcon } from '../../icons/agents/agent-identity-icon';
 import { cn } from '../../lib/utilities';
+import { BotSessionMarker } from '../caxri-bot/bot-session-marker';
 import type { SessionRenameController } from '../primary-sidebar/hooks/use-session-rename';
 import type { SessionTitleScroll } from '../primary-sidebar/hooks/use-session-title-scroll';
 import { SessionPullRequestIndicator } from '../primary-sidebar/session-pull-request-indicator';
 import { canSuggestSessionTitle } from '../primary-sidebar/session-rename-draft';
+import { SessionSignalMarkers } from '../primary-sidebar/session-signal-markers';
 import { SessionStatusIndicator } from '../primary-sidebar/session-status-indicator';
-import { activateSessionRow } from '../session/session-commands';
+import { activateSessionRow, warmSessionSelection } from '../session/session-commands';
 import { sessionTitleForDisplay } from '../session/session-title';
 import { AgentActivityRowTitle } from './agent-activity-row-title';
 import type { AgentActivityRow } from './agent-activity-rows';
@@ -174,6 +176,7 @@ export function AgentActivityRowTrigger({
     isRenaming,
     onFocusChange,
     onMarkDone,
+    onMarkerHoverChange,
     excerpt,
     relativeTime,
     roving,
@@ -197,6 +200,7 @@ export function AgentActivityRowTrigger({
      * Resolves the row's Pending Attention without opening it.
      */
     onMarkDone: () => void;
+    onMarkerHoverChange: (isHovered: boolean) => void;
     relativeTime: string | undefined;
     /**
      * What the Agent last asked or said, clamped to two lines under the metadata. User content: shown locally only.
@@ -249,6 +253,10 @@ export function AgentActivityRowTrigger({
                 // lands focus here does not also start scrolling the title.
                 setFocused(event.currentTarget.matches(':focus-visible'));
             }}
+            onPointerDown={(event) => {
+                if (!isRenaming && !selected && !event.altKey && event.button === 0)
+                    warmSessionSelection(session.id);
+            }}
             onClick={() => {
                 // The sidebar row's gesture: selects the Session, or on the selected row brings its Agent tab forward.
                 if (!isRenaming) activateSessionRow(session.id);
@@ -271,6 +279,15 @@ export function AgentActivityRowTrigger({
                     canSuggest={canSuggest}
                     isRenaming={isRenaming}
                     isUnread={session.hasUnread}
+                    markers={
+                        isRenaming ? undefined : (
+                            <>
+                                <SessionSignalMarkers sessionId={session.id} />
+                                <BotSessionMarker sessionId={session.id} />
+                            </>
+                        )
+                    }
+                    onMarkerHoverChange={onMarkerHoverChange}
                     // The same glyph the Project tree shows at its right edge. Here the right edge belongs to the pull
                     // request and the row actions, so the glyph leads the title instead. Every row reserves the slot,
                     // so titles keep one left edge across groups (an Idle row's slot stays blank).

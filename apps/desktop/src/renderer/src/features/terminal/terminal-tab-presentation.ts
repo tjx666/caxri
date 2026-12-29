@@ -22,19 +22,38 @@ export function terminalTabTooltip(
 }
 
 /**
- * The Workbench Root can change while an existing Terminal keeps its original cwd.
+ * Abbreviates a macOS (`/Users/<name>`) or Linux (`/home/<name>`) home prefix to `~` for compact tab tooltips while
+ * leaving system paths (`/tmp/...`, macOS Shared folder) untouched.
+ */
+export function abbreviateHomePath(path: string): string {
+    return path.replace(/^\/(?:Users\/(?!Shared(?:\/|$))[^/]+|home\/[^/]+)(?=\/|$)/u, '~');
+}
+
+/**
+ * Resolves the label detail and tooltip for a Terminal tab. Pinned Sessions show the active Workbench Root path when
+ * the Session has switched away from its owning Project root, abbreviated with `~` for scannability.
  */
 export function terminalTabPresentation(
     title: string,
     terminal: Pick<TerminalRecord, 'provider' | 'surface'>,
     t: Translate,
-    session: Pick<SessionRecord, 'pinnedAt' | 'rootPath'> | undefined,
+    session:
+        | (Pick<SessionRecord, 'pinnedAt' | 'rootPath'> &
+              Partial<Pick<SessionRecord, 'projectId' | 'workbenchRootProjectId'>>)
+        | undefined,
+    workbenchRootPath?: string,
 ) {
     const tooltip = terminalTabTooltip(title, terminal, t);
     if (!session || !isPinnedSession(session)) return { labelTooltip: tooltip };
+    const effectiveRootPath =
+        workbenchRootPath &&
+        session.workbenchRootProjectId !== undefined &&
+        session.workbenchRootProjectId !== session.projectId
+            ? workbenchRootPath
+            : session.rootPath;
     return {
         accessibleLabel: tooltip,
-        detail: pathBasename(session.rootPath),
-        labelTooltip: `${tooltip}\n${session.rootPath}`,
+        detail: pathBasename(effectiveRootPath),
+        labelTooltip: `${tooltip}\n${abbreviateHomePath(effectiveRootPath)}`,
     };
 }

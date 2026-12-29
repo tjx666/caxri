@@ -404,7 +404,9 @@ setInterval(() => {
         await running.page.locator('.project-disclosure').first().click();
         await expect(agentSummary).toBeVisible();
         await expect(agentSummary).toHaveAttribute('data-project-running', '1');
-        await expect(projectTitle).toHaveAccessibleName('project (1 Session), 1 running');
+        await expect(projectTitle).toHaveAccessibleName(
+            'project (1 Session), contains the open Session, 1 running',
+        );
         await running.page.locator('.project-disclosure').first().click();
         await expect(agentSummary).toHaveCount(0);
         await expect(status).toBeVisible();

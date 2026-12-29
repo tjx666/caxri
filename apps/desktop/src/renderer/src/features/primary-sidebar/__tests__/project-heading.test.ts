@@ -71,6 +71,15 @@ describe('describeProjectSessionCount with an Agent summary', () => {
             describeProjectSessionCount('caxri', 2, { attention: 0, running: 0 }, translate),
         ).toBe('caxri (2 Sessions)');
     });
+
+    it('announces when a collapsed Project heading holds the open Session', () => {
+        expect(
+            describeProjectSessionCount('caxri', 2, { attention: 1, running: 0 }, translate, true),
+        ).toBe('caxri (2 Sessions), contains the open Session, 1 needs attention');
+        expect(describeProjectSessionCount('caxri', 1, undefined, translate, true)).toBe(
+            'caxri (1 Session), contains the open Session',
+        );
+    });
 });
 
 describe('describePinnedHeading', () => {

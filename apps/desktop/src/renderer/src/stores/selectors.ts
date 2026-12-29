@@ -6,6 +6,7 @@ import type {
     ArchivedTerminal,
     BootstrapState,
     ExtensionTreeViewState,
+    PaneLayout,
     ProjectRecord,
     SessionRecord,
     SessionState,
@@ -131,13 +132,27 @@ export function selectSelectedWorkbenchProject(
         : undefined;
 }
 
-function selectSessionState(
+export function selectSessionState(
     bootstrap?: BootstrapState,
     sessionId?: string,
 ): SessionState | undefined {
     if (!bootstrap) return undefined;
     const targetId = sessionId ?? selectSelectedSession(bootstrap)?.id;
     return targetId ? sessionStatesBySessionId(bootstrap.sessionStates).get(targetId) : undefined;
+}
+
+export function selectSessionPaneLayout(
+    bootstrap?: BootstrapState,
+    sessionId?: string,
+): PaneLayout | undefined {
+    return selectSessionState(bootstrap, sessionId)?.paneLayout;
+}
+
+export function selectSessionActivePaneId(
+    bootstrap?: BootstrapState,
+    sessionId?: string,
+): string | undefined {
+    return selectSessionState(bootstrap, sessionId)?.paneLayout.activePaneId;
 }
 
 function selectSessionTerminals(bootstrap?: BootstrapState): TerminalRecord[] {
@@ -276,6 +291,23 @@ export function useSelectedWorkbenchProject(): ProjectRecord | undefined {
  */
 export function useSessionState(sessionId?: string): SessionState | undefined {
     return useWorkbenchStore((state) => selectSessionState(state.bootstrap, sessionId));
+}
+
+/**
+ * The selected Session's pane layout, or a named Session's when the caller owns more than one at a time. Subscribing to
+ * `paneLayout` rather than the whole `SessionState` keeps Workbench panes and tabs quiet when unrelated
+ * secondary-sidebar or view-state fields change on the Session.
+ */
+export function useSessionPaneLayout(sessionId?: string): PaneLayout | undefined {
+    return useWorkbenchStore((state) => selectSessionPaneLayout(state.bootstrap, sessionId));
+}
+
+/**
+ * The active pane id of the selected (or named) Session's layout. Returns a primitive string so pane tab bars only
+ * re-render when pane focus moves rather than on secondary-sidebar or sibling-pane updates.
+ */
+export function useSessionActivePaneId(sessionId?: string): string | undefined {
+    return useWorkbenchStore((state) => selectSessionActivePaneId(state.bootstrap, sessionId));
 }
 
 /**

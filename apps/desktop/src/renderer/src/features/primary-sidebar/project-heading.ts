@@ -46,6 +46,7 @@ export function describeProjectSessionCount(
     sessionCount: number,
     agentSummary: SessionStatusSummary | undefined,
     t: Translate,
+    isHoldingSelection = false,
 ): string {
     const name = t(
         sessionCount === 1
@@ -53,10 +54,7 @@ export function describeProjectSessionCount(
             : 'primarySidebar.projectHeading.nameOther',
         { count: sessionCount, title },
     );
-    const agentStatus = agentSummary && describeProjectAgentStatus(agentSummary, t);
-    return agentStatus
-        ? t('primarySidebar.projectHeading.withStatus', { name, status: agentStatus })
-        : name;
+    return describeGroupHeadingWithDetails(name, agentSummary, t, isHoldingSelection);
 }
 
 /**
@@ -76,6 +74,15 @@ export function describePinnedHeading(
             : 'primarySidebar.pinned.headingAriaLabelOther',
         { count: sessionCount },
     );
+    return describeGroupHeadingWithDetails(name, agentSummary, t, isHoldingSelection);
+}
+
+function describeGroupHeadingWithDetails(
+    name: string,
+    agentSummary: SessionStatusSummary | undefined,
+    t: Translate,
+    isHoldingSelection: boolean,
+): string {
     const agentStatus = agentSummary && describeProjectAgentStatus(agentSummary, t);
     const details = [
         isHoldingSelection && t('primarySidebar.pinned.holdsSelection'),
