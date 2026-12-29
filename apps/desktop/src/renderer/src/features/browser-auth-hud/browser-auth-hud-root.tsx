@@ -47,7 +47,7 @@ function BrowserAuthCard({ card }: { card: BrowserAuthHudCard }) {
                 </span>
                 <div className="browser-auth-hud-target flex min-w-0 flex-1 items-baseline gap-1.5 truncate font-semibold">
                     <span className="min-w-0 truncate">{copy.targetHost}</span>
-                    {copy.codeValue && (
+                    {copy.codeValue ? (
                         <>
                             <span className="browser-auth-hud-separator flex-none">·</span>
                             <span className="browser-auth-hud-code-label flex-none font-medium">
@@ -60,6 +60,18 @@ function BrowserAuthCard({ card }: { card: BrowserAuthHudCard }) {
                                 {copy.codeValue}
                             </span>
                         </>
+                    ) : (
+                        copy.processName && (
+                            <>
+                                <span className="browser-auth-hud-separator flex-none">·</span>
+                                <span
+                                    className="browser-auth-hud-code-value flex-none font-mono font-semibold"
+                                    data-browser-auth-process="true"
+                                >
+                                    {copy.processName}
+                                </span>
+                            </>
+                        )
                     )}
                 </div>
             </div>

@@ -1,4 +1,4 @@
-import type { SessionBrowserAuth, SessionSignals } from '@caxri/protocol';
+import type { SessionBrowserAuth, SessionKeychainPrompt, SessionSignals } from '@caxri/protocol';
 import { describe, expect, it } from 'vitest';
 
 import { BROWSER_AUTH_HUD_LAYOUT } from '../../../shared/browser-auth-hud';
@@ -22,6 +22,19 @@ function auth(overrides: Partial<SessionBrowserAuth> & { id: string }): SessionB
         projectTitle: 'demo',
         pid: 123,
         isRequesterAlive: true,
+        since: 1_000,
+        ...overrides,
+    };
+}
+
+function keychain(overrides?: Partial<SessionKeychainPrompt>): SessionKeychainPrompt {
+    return {
+        command: 'bun run cli login',
+        executable: 'bun',
+        pid: 456,
+        projectTitle: 'demo',
+        provider: 'claude',
+        sessionTitle: 'Deploy',
         since: 1_000,
         ...overrides,
     };
@@ -176,6 +189,7 @@ describe('selectVisibleHudCards', () => {
         const signals: SessionSignals = {
             sessions: {
                 other: { browserAuth: auth({ id: 'other', since: 1_000 }) },
+                blocked: { keychainPrompt: keychain({ since: 1_500 }) },
             },
         };
         expect(
@@ -185,5 +199,62 @@ describe('selectVisibleHudCards', () => {
                 isSessionShown: () => false,
             }),
         ).toEqual({ cards: [] });
+    });
+
+    it('includes keychain cards without a 120s cutoff, stacks with browserAuth on the same Session, and hides shown Sessions', () => {
+        const signals: SessionSignals = {
+            sessions: {
+                shared: {
+                    keychainPrompt: keychain({ pid: 456, since: 1_000 }),
+                    browserAuth: auth({ id: 'auth-shared', since: 2_000 }),
+                },
+                shown: {
+                    keychainPrompt: keychain({ pid: 789, since: 500 }),
+                },
+            },
+        };
+        const result = selectVisibleHudCards(signals, {
+            now: 3_000,
+            isSessionShown: (id) => id === 'shown',
+        });
+        expect(result.cards.map((card) => ({ id: card.id, kind: card.kind }))).toEqual([
+            { id: 'keychain:shared:456:1000', kind: 'keychain' },
+            { id: 'auth-shared', kind: 'login' },
+        ]);
+        expect(result.cards[0]).toMatchObject({
+            executable: 'bun',
+            command: 'bun run cli login',
+            projectTitle: 'demo',
+            provider: 'claude',
+            sessionTitle: 'Deploy',
+        });
+        expect(result.nextExpiryMs).toBe(2_000 + HUD_ALIVE_MAX_MS - 3_000);
+
+        const afterBrowserCap = selectVisibleHudCards(signals, {
+            now: 2_000 + HUD_ALIVE_MAX_MS + 10_000,
+            isSessionShown: (id) => id === 'shown',
+        });
+        expect(afterBrowserCap.cards.map((card) => card.kind)).toEqual(['keychain']);
+        expect(afterBrowserCap.nextExpiryMs).toBeUndefined();
+    });
+
+    it('ranks active keychain prompts ahead of login, approval, and open cards when truncating', () => {
+        const signals: SessionSignals = {
+            sessions: {
+                open: { browserAuth: auth({ id: 'open', kind: 'open', since: 5_000 }) },
+                login: { browserAuth: auth({ id: 'login', kind: 'login', since: 3_000 }) },
+                approval: { browserAuth: auth({ id: 'approval', kind: 'approval', since: 4_000 }) },
+                keychain: { keychainPrompt: keychain({ pid: 99, since: 1_000 }) },
+            },
+        };
+        const result = selectVisibleHudCards(signals, {
+            now: 6_000,
+            isSessionShown: () => false,
+            maxVisibleCards: 2,
+        });
+        expect(result.cards.map((card) => card.id)).toEqual([
+            'keychain:keychain:99:1000',
+            'approval',
+        ]);
     });
 });

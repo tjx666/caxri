@@ -32,8 +32,10 @@ export function maxVisibleHudCardsForWorkArea(workArea: Rectangle): number {
     return Math.max(1, Math.min(fittingCount, BROWSER_AUTH_HUD_LAYOUT.maxVisibleCards));
 }
 
-function isActionableHudCard(card: BrowserAuthHudCard): boolean {
-    return card.kind === 'login' || card.kind === 'approval' || Boolean(card.userCode);
+function hudCardPriority(card: BrowserAuthHudCard): number {
+    if (card.kind === 'keychain') return 2;
+    if (card.kind === 'login' || card.kind === 'approval' || Boolean(card.userCode)) return 1;
+    return 0;
 }
 
 /**
@@ -128,36 +130,55 @@ export function selectVisibleHudCards(
             BROWSER_AUTH_HUD_LAYOUT.maxVisibleCards,
         ),
     );
-    const candidates: Array<{ card: BrowserAuthHudCard; expiresAt: number }> = [];
+    const candidates: Array<{ card: BrowserAuthHudCard; expiresAt?: number }> = [];
     for (const [sessionId, signal] of Object.entries(signals.sessions)) {
+        if (options.isSessionShown(sessionId)) continue;
         const auth = signal.browserAuth;
-        if (!auth || options.isSessionShown(sessionId)) continue;
-        const expiresAt = auth.since + (auth.isRequesterAlive ? aliveMaxMs : exitedHoldMs);
-        if (options.now >= expiresAt) continue;
-        candidates.push({
-            expiresAt,
-            card: {
-                id: auth.id,
-                sessionId,
-                kind: auth.kind,
-                host: auth.host,
-                ...(auth.userCode && { userCode: auth.userCode }),
-                command: auth.command,
-                cwd: auth.cwd,
-                sessionTitle: auth.sessionTitle,
-                projectTitle: auth.projectTitle,
-                ...(auth.provider && { provider: auth.provider }),
-                since: auth.since,
-            },
-        });
+        if (auth) {
+            const expiresAt = auth.since + (auth.isRequesterAlive ? aliveMaxMs : exitedHoldMs);
+            if (options.now < expiresAt) {
+                candidates.push({
+                    expiresAt,
+                    card: {
+                        id: auth.id,
+                        sessionId,
+                        kind: auth.kind,
+                        host: auth.host,
+                        ...(auth.userCode && { userCode: auth.userCode }),
+                        command: auth.command,
+                        cwd: auth.cwd,
+                        sessionTitle: auth.sessionTitle,
+                        projectTitle: auth.projectTitle,
+                        ...(auth.provider && { provider: auth.provider }),
+                        since: auth.since,
+                    },
+                });
+            }
+        }
+        const keychain = signal.keychainPrompt;
+        if (keychain) {
+            candidates.push({
+                card: {
+                    id: `keychain:${sessionId}:${keychain.pid}:${keychain.since}`,
+                    sessionId,
+                    kind: 'keychain',
+                    ...(keychain.executable && { executable: keychain.executable }),
+                    command: keychain.command,
+                    cwd: '',
+                    sessionTitle: keychain.sessionTitle,
+                    projectTitle: keychain.projectTitle,
+                    ...(keychain.provider && { provider: keychain.provider }),
+                    since: keychain.since,
+                },
+            });
+        }
     }
     const visible =
         candidates.length > limit
             ? candidates
                   .toSorted(
                       (left, right) =>
-                          Number(isActionableHudCard(right.card)) -
-                              Number(isActionableHudCard(left.card)) ||
+                          hudCardPriority(right.card) - hudCardPriority(left.card) ||
                           right.card.since - left.card.since ||
                           right.card.id.localeCompare(left.card.id),
                   )
@@ -168,7 +189,11 @@ export function selectVisibleHudCards(
             left.card.since - right.card.since || left.card.id.localeCompare(right.card.id),
     );
     if (visible.length === 0) return { cards: [] };
-    const nextExpiryAt = Math.min(...visible.map((item) => item.expiresAt));
+    const expiryTimes = visible
+        .map((item) => item.expiresAt)
+        .filter((expiresAt): expiresAt is number => expiresAt !== undefined);
+    if (expiryTimes.length === 0) return { cards: visible.map((item) => item.card) };
+    const nextExpiryAt = Math.min(...expiryTimes);
     return {
         cards: visible.map((item) => item.card),
         nextExpiryMs: Math.max(0, nextExpiryAt - options.now),

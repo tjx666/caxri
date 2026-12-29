@@ -135,6 +135,29 @@ export function createTerminalSupervision({
         terminals,
         watchHub,
     });
+    const readPromptOwners = () =>
+        new Map(
+            resourceMonitor.processes().map((entry) => [
+                entry.processId,
+                {
+                    sessionId: entry.sessionId,
+                    ...(entry.provider && { provider: entry.provider }),
+                },
+            ]),
+        );
+    const resolveSessionMetadata = (sessionId: string) => {
+        const session = database.getSession(sessionId);
+        if (!session) return;
+        const project = database.getProject(session.projectId);
+        const primaryTerminal = session.primaryAgentTerminalId
+            ? database.getTerminal(session.primaryAgentTerminalId)
+            : undefined;
+        return {
+            sessionTitle: session.title,
+            projectTitle: project?.title ?? '',
+            ...(primaryTerminal?.provider && { provider: primaryTerminal.provider }),
+        };
+    };
     /**
      * MacOS only, and never under E2E: a hermetic run must not depend on the host's unified log.
      */
@@ -143,16 +166,8 @@ export function createTerminalSupervision({
             ? new KeychainPromptWatcher({
                   logger,
                   onChange: (prompts) => sessionSignals.updateKeychainPrompts(prompts),
-                  owners: () =>
-                      new Map(
-                          resourceMonitor.processes().map((entry) => [
-                              entry.processId,
-                              {
-                                  sessionId: entry.sessionId,
-                                  ...(entry.provider && { provider: entry.provider }),
-                              },
-                          ]),
-                      ),
+                  owners: readPromptOwners,
+                  resolveSession: resolveSessionMetadata,
               })
             : undefined;
     const browserAuthTracker =
@@ -160,35 +175,14 @@ export function createTerminalSupervision({
             ? new BrowserAuthTracker({
                   logger,
                   onChange: (entries) => sessionSignals.updateBrowserAuth(entries),
-                  resolveSession: (sessionId) => {
-                      const session = database.getSession(sessionId);
-                      if (!session) return;
-                      const project = database.getProject(session.projectId);
-                      const primaryTerminal = session.primaryAgentTerminalId
-                          ? database.getTerminal(session.primaryAgentTerminalId)
-                          : undefined;
-                      return {
-                          sessionTitle: session.title,
-                          projectTitle: project?.title ?? '',
-                          ...(primaryTerminal?.provider && { provider: primaryTerminal.provider }),
-                      };
-                  },
+                  resolveSession: resolveSessionMetadata,
               })
             : undefined;
     const browserOpenServer = browserAuthTracker
         ? new BrowserOpenServer({
               hasSession: (sessionId) => database.getSession(sessionId) !== undefined,
               logger,
-              owners: () =>
-                  new Map(
-                      resourceMonitor.processes().map((entry) => [
-                          entry.processId,
-                          {
-                              sessionId: entry.sessionId,
-                              ...(entry.provider && { provider: entry.provider }),
-                          },
-                      ]),
-                  ),
+              owners: readPromptOwners,
               tracker: browserAuthTracker,
               userDataPath: dependencies.userDataPath,
           })

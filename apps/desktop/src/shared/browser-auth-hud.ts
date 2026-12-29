@@ -26,11 +26,14 @@ export const BROWSER_AUTH_HUD_CHANNELS = {
     themeChanged: 'caxri:browser-auth-hud:theme-changed',
 } as const;
 
+type BrowserAuthHudCardKind = SessionBrowserAuthKind | 'keychain';
+
 export interface BrowserAuthHudCard {
     id: string;
     sessionId: string;
-    kind: SessionBrowserAuthKind;
-    host: string;
+    kind: BrowserAuthHudCardKind;
+    host?: string;
+    executable?: string;
     userCode?: string;
     command: string;
     cwd: string;

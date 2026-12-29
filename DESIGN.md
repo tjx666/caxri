@@ -546,7 +546,9 @@ Two live signals sit just before that slot and hide with it on row hover; neithe
 they only answer "which Session is it?" when the user goes looking (see
 [Session signals](docs/process-explorer.md#session-signals)). A `KeyRound` in the row's own
 `--foreground` marks a Session whose process waits on a macOS Keychain dialog: a decision for the
-user, not a degradation, so it is neither muted nor warning-colored. A `GlobeLock` in
+user, not a degradation, so it is neither muted nor warning-colored. On macOS, while Caxri is
+unfocused, that active Keychain prompt also surfaces in the bottom-left non-activating,
+click-through attribution HUD alongside external browser login and approval cards. A `GlobeLock` in
 `--foreground` marks a browser login or approval waiting outside Caxri, while a plain opened link
 uses `ExternalLink` in `--muted`. A `Flame` in `--muted` marks a
 Session that has held a core for a minute; the louder warning stays with the resource alert. The

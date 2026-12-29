@@ -3,8 +3,10 @@ import type { ProcessTable } from '@caxri/system';
 export type KeychainPromptOutcome = 'allowed' | 'alwaysAllowed' | 'denied';
 
 export type KeychainLogEvent =
-    | { kind: 'shown'; pid: number }
+    | { executable?: string; kind: 'shown'; pid: number }
     | { kind: 'resolved'; outcome: KeychainPromptOutcome; pid: number };
+
+const MAX_EXECUTABLE_LENGTH = 128;
 
 /**
  * Securityd's `kcacl` messages around a Keychain access dialog, as macOS 26 writes them:
@@ -15,13 +17,26 @@ export type KeychainLogEvent =
  *
  * The path may itself contain parentheses, so the PID is the last `(<digits>)` before the end, a `;`, or a `:`.
  */
-const SHOWN = /^displaying keychain prompt for .+\((\d+)\)(?:;|$)/;
+const SHOWN = /^displaying keychain prompt for ([^;]+)\((\d+)\)(?:;|$)/;
 const APPROVED = /^user approved '(allow|always allow)' for .+\((\d+)\)\s*$/;
 const DENIED = /^user did not approve '[^']*' for .+\((\d+)\)(?::|$)/;
 
+function executableBasename(rawPath: string): string | undefined {
+    const trimmed = rawPath.trim().replace(/\/+$/, '');
+    if (!trimmed) return undefined;
+    const base = trimmed.slice(trimmed.lastIndexOf('/') + 1).trim();
+    if (!base) return undefined;
+    return base.length > MAX_EXECUTABLE_LENGTH
+        ? `${base.slice(0, MAX_EXECUTABLE_LENGTH - 1)}…`
+        : base;
+}
+
 export function parseKeychainLogMessage(message: string): KeychainLogEvent | undefined {
     const shown = SHOWN.exec(message);
-    if (shown) return { kind: 'shown', pid: Number(shown[1]) };
+    if (shown) {
+        const executable = executableBasename(shown[1]);
+        return { ...(executable && { executable }), kind: 'shown', pid: Number(shown[2]) };
+    }
     const approved = APPROVED.exec(message);
     if (approved)
         return {
@@ -76,16 +91,4 @@ export function findOwningRoot<T>(
         current = table.get(current)?.parentPid;
     }
     return undefined;
-}
-
-const MAX_COMMAND_LENGTH = 240;
-
-/**
- * The requester's command line as the row's tooltip shows it: the home directory folded to `~`, whitespace collapsed,
- * and cut to a readable length.
- */
-export function displayCommand(command: string, homeDirectory: string): string {
-    let text = command.replaceAll(/\s+/g, ' ').trim();
-    if (homeDirectory.length > 1) text = text.replaceAll(homeDirectory, '~');
-    return text.length > MAX_COMMAND_LENGTH ? `${text.slice(0, MAX_COMMAND_LENGTH - 1)}…` : text;
 }

@@ -8,7 +8,23 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { KeychainPromptWatcher } from '../keychain-prompt-watcher';
 
-function createWatcher({ spawnStream }: { spawnStream?: () => ChildProcess } = {}) {
+function createWatcher({
+    command = 'node /home/dev/cli.js list',
+    ownerProvider = 'claude',
+    resolveSession = () => ({
+        projectTitle: 'demo',
+        provider: 'claude',
+        sessionTitle: 'Deploy',
+    }),
+    spawnStream,
+}: {
+    command?: string;
+    ownerProvider?: string | null;
+    resolveSession?: (
+        sessionId: string,
+    ) => { projectTitle: string; provider?: string; sessionTitle: string } | undefined;
+    spawnStream?: () => ChildProcess;
+} = {}) {
     const alive = new Set([300, 500]);
     const changes: Array<ReadonlyMap<string, SessionKeychainPrompt>> = [];
     const write = vi.fn();
@@ -20,7 +36,7 @@ function createWatcher({ spawnStream }: { spawnStream?: () => ChildProcess } = {
             parentPid: 100,
             cpuPercent: 0,
             rssKb: 0,
-            command: 'node /home/dev/cli.js list',
+            command,
         },
         { pid: 500, parentPid: 1, cpuPercent: 0, rssKb: 0, command: 'gh auth status' },
     ]);
@@ -30,7 +46,14 @@ function createWatcher({ spawnStream }: { spawnStream?: () => ChildProcess } = {
         logger: { write } as never,
         now: () => now,
         onChange: (prompts) => changes.push(prompts),
-        owners: () => new Map([[100, { provider: 'claude', sessionId: 'session-a' }]]),
+        owners: () =>
+            new Map([
+                [
+                    100,
+                    { ...(ownerProvider && { provider: ownerProvider }), sessionId: 'session-a' },
+                ],
+            ]),
+        resolveSession,
         sampleProcessTable: () => Promise.resolve(table),
         spawnStream,
     });
@@ -44,13 +67,29 @@ function createWatcher({ spawnStream }: { spawnStream?: () => ChildProcess } = {
 }
 
 describe('KeychainPromptWatcher', () => {
-    it('attributes a prompt to the Session whose Terminal started the requester, then clears it on the answer', async () => {
+    it('attributes a prompt with display metadata to its Session, then clears it on the answer', async () => {
         const { changes, watcher, write } = createWatcher();
 
-        await watcher.handle({ kind: 'shown', pid: 300 });
+        await watcher.handle({ executable: 'node', kind: 'shown', pid: 300 });
         expect(changes.at(-1)).toEqual(
-            new Map([['session-a', { command: 'node ~/cli.js list', pid: 300, since: 1_000 }]]),
+            new Map([
+                [
+                    'session-a',
+                    {
+                        command: 'node ~/cli.js list',
+                        executable: 'node',
+                        pid: 300,
+                        projectTitle: 'demo',
+                        provider: 'claude',
+                        sessionTitle: 'Deploy',
+                        since: 1_000,
+                    },
+                ],
+            ]),
         );
+        expect(write).toHaveBeenCalledWith('info', 'terminal.keychain_prompt_shown', {
+            fields: { attributed: true, provider: 'claude' },
+        });
 
         await watcher.handle({ kind: 'resolved', outcome: 'denied', pid: 300 });
         expect(changes.at(-1)).toEqual(new Map());
@@ -59,6 +98,46 @@ describe('KeychainPromptWatcher', () => {
             'terminal.keychain_prompt_resolved',
             expect.objectContaining({ fields: { attributed: true, outcome: 'denied' } }),
         );
+        watcher.close();
+    });
+
+    it('redacts secret flags in the command and falls back to resolveSession provider', async () => {
+        const { changes, watcher, write } = createWatcher({
+            command: 'bun /home/dev/cli.js login --token=secret-value',
+            ownerProvider: null,
+            resolveSession: () => ({
+                projectTitle: 'demo',
+                provider: 'codex',
+                sessionTitle: 'Auth check',
+            }),
+        });
+
+        await watcher.handle({ executable: 'bun', kind: 'shown', pid: 300 });
+        expect(changes.at(-1)?.get('session-a')).toEqual({
+            command: 'bun ~/cli.js login --token=[redacted]',
+            executable: 'bun',
+            pid: 300,
+            projectTitle: 'demo',
+            provider: 'codex',
+            sessionTitle: 'Auth check',
+            since: 1_000,
+        });
+        expect(write).toHaveBeenCalledWith('info', 'terminal.keychain_prompt_shown', {
+            fields: { attributed: true, provider: 'codex' },
+        });
+        watcher.close();
+    });
+
+    it('treats a prompt whose Session disappeared during attribution as unattributed', async () => {
+        const { changes, watcher, write } = createWatcher({
+            resolveSession: () => {},
+        });
+
+        await watcher.handle({ executable: 'bun', kind: 'shown', pid: 300 });
+        expect(changes).toEqual([]);
+        expect(write).toHaveBeenCalledWith('info', 'terminal.keychain_prompt_shown', {
+            fields: { attributed: false, provider: null },
+        });
         watcher.close();
     });
 

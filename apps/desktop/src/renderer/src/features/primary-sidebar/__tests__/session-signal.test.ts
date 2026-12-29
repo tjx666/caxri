@@ -12,7 +12,15 @@ describe('sessionSignalPresentation', () => {
 
     it('names the command asking for Keychain access', () => {
         const { keychain } = sessionSignalPresentation(
-            { keychainPrompt: { command: 'node cli.js list', pid: 7, since: 0 } },
+            {
+                keychainPrompt: {
+                    command: 'node cli.js list',
+                    pid: 7,
+                    projectTitle: 'demo',
+                    sessionTitle: 'Deploy',
+                    since: 0,
+                },
+            },
             0,
             t,
         );
@@ -22,8 +30,19 @@ describe('sessionSignalPresentation', () => {
 
     it('falls back to a generic sentence when the command is unknown', () => {
         expect(
-            sessionSignalPresentation({ keychainPrompt: { command: '', pid: 7, since: 0 } }, 0, t)
-                .keychain?.sentence,
+            sessionSignalPresentation(
+                {
+                    keychainPrompt: {
+                        command: '',
+                        pid: 7,
+                        projectTitle: 'demo',
+                        sessionTitle: 'Deploy',
+                        since: 0,
+                    },
+                },
+                0,
+                t,
+            ).keychain?.sentence,
         ).toBe('primarySidebar.signal.keychain.sentenceUnknown');
     });
 
