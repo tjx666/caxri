@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 import type { MobileClientCloseReason } from '@caxri/mobile-transport';
 
@@ -83,50 +83,117 @@ export const useMobileReconnect = ({
  */
 export const useMobileRecoveryActions = ({
     acceptReconnection,
+    appStateRef,
     connection,
     credentialReference,
     isHedging,
     onHedgeChange,
     reconnect,
-    rejectReconnection,
+    recordRouteUpgrade,
     setStatus,
 }: {
     acceptReconnection: (
         next: MobileGatewayConnection,
         replacedReason?: MobileClientCloseReason,
     ) => void;
+    appStateRef: RefObject<string | null | undefined>;
     connection: RefObject<MobileGatewayConnection | null>;
     credentialReference: RefObject<MobileCredential | null>;
     isHedging: (suspect: MobileGatewayConnection) => boolean;
     onHedgeChange: (suspect: MobileGatewayConnection | null) => void;
     reconnect: (
         credential: MobileCredential,
-        options?: { directGraceMs?: number; signal?: AbortSignal },
+        options?: { directGraceMs?: number; directOnly?: boolean; signal?: AbortSignal },
     ) => Promise<MobileGatewayConnection>;
-    rejectReconnection: (error: unknown) => void;
+    recordRouteUpgrade: () => void;
     setStatus: (status: MobileConnectionStatus) => void;
 }): {
-    runRouteUpgrade: () => void;
+    abortRecoveryActions: () => void;
+    runRouteUpgrade: (source: MobileGatewayConnection) => void;
     runSuspectHedge: (suspect: MobileGatewayConnection) => void;
 } => {
-    const runRouteUpgrade = useCallback(() => {
-        const stored = credentialReference.current;
-        if (!stored) return;
-        void runReconnectAttempt({
-            // The direct-route probe just confirmed a direct path; give it the full grace instead of the 300 ms
-            // Relay-last hint so a Tailscale direct socket is not beaten back by the Relay.
-            connect: (signal) =>
-                reconnect(stored, { directGraceMs: DIRECT_ROUTE_GRACE_MS, signal }),
-            // A newer connection, a reset, or a forgotten pairing makes this hand-over obsolete.
-            isActive: () => connection.current === null && credentialReference.current === stored,
-            onConnected: acceptReconnection,
-            onFailed: rejectReconnection,
-        });
-    }, [acceptReconnection, connection, credentialReference, reconnect, rejectReconnection]);
+    const routeUpgradeController = useRef<AbortController | null>(null);
+    const hedgeController = useRef<AbortController | null>(null);
+    const abortRecoveryActions = useCallback(() => {
+        routeUpgradeController.current?.abort();
+        routeUpgradeController.current = null;
+        hedgeController.current?.abort();
+        hedgeController.current = null;
+    }, []);
+    const runRouteUpgrade = useCallback(
+        (source: MobileGatewayConnection) => {
+            const stored = credentialReference.current;
+            if (
+                !stored ||
+                appStateRef.current !== 'active' ||
+                connection.current !== source ||
+                routeUpgradeController.current ||
+                source.hasOutstandingMutation()
+            )
+                return;
+            const controller = new AbortController();
+            routeUpgradeController.current = controller;
+            void (async () => {
+                try {
+                    // Make-before-break: keep Relay live until the direct socket confirms `ready`.
+                    const next = await reconnect(stored, {
+                        directGraceMs: DIRECT_ROUTE_GRACE_MS,
+                        directOnly: true,
+                        signal: controller.signal,
+                    });
+                    try {
+                        await next.waitForReady();
+                    } catch (error) {
+                        next.close('superseded');
+                        throw error;
+                    }
+                    if (
+                        controller.signal.aborted ||
+                        appStateRef.current !== 'active' ||
+                        credentialReference.current !== stored
+                    ) {
+                        next.close('superseded');
+                        return;
+                    }
+                    if (connection.current === source && !source.hasOutstandingMutation()) {
+                        recordRouteUpgrade();
+                        acceptReconnection(next, 'route-upgrade');
+                        return;
+                    }
+                    if (connection.current === null) {
+                        acceptReconnection(next, 'route-upgrade');
+                        return;
+                    }
+                    next.close('superseded');
+                    if (connection.current === source) source.resumeDirectRouteProbe();
+                } catch {
+                    if (
+                        !controller.signal.aborted &&
+                        connection.current === source &&
+                        credentialReference.current === stored
+                    )
+                        source.resumeDirectRouteProbe();
+                } finally {
+                    if (routeUpgradeController.current === controller)
+                        routeUpgradeController.current = null;
+                }
+            })();
+        },
+        [
+            acceptReconnection,
+            appStateRef,
+            connection,
+            credentialReference,
+            reconnect,
+            recordRouteUpgrade,
+        ],
+    );
     const runSuspectHedge = useCallback(
         (suspect: MobileGatewayConnection) => {
             const stored = credentialReference.current;
             if (!stored || isHedging(suspect)) return;
+            const controller = new AbortController();
+            hedgeController.current = controller;
             onHedgeChange(suspect);
             void hedgeSuspectConnection({
                 connect: (signal) => reconnect(stored, { signal }),
@@ -137,8 +204,10 @@ export const useMobileRecoveryActions = ({
                     (connection.current === null ||
                         (connection.current === suspect && !suspect.hasOutstandingMutation())),
                 onReplaced: (next) => acceptReconnection(next, 'probe-failed'),
+                signal: controller.signal,
                 suspect,
             }).then((outcome) => {
+                if (hedgeController.current === controller) hedgeController.current = null;
                 const wasHedging = isHedging(suspect);
                 if (wasHedging) onHedgeChange(null);
                 // If the suspect ended mid-hedge and the hedge itself failed, hand back to `useMobileReconnect` only
@@ -147,7 +216,8 @@ export const useMobileRecoveryActions = ({
                     wasHedging &&
                     outcome === 'kept' &&
                     connection.current === null &&
-                    credentialReference.current === stored
+                    credentialReference.current === stored &&
+                    !controller.signal.aborted
                 )
                     setStatus('stale');
             });
@@ -162,7 +232,7 @@ export const useMobileRecoveryActions = ({
             setStatus,
         ],
     );
-    return { runRouteUpgrade, runSuspectHedge };
+    return { abortRecoveryActions, runRouteUpgrade, runSuspectHedge };
 };
 
 /**

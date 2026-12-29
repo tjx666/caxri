@@ -130,23 +130,39 @@ older work before it can become the active connection. Credential writes share o
 if a native write finishes after invalidation, the previous value is restored inside that queue
 before another credential operation can run. Obsolete attempts cannot overwrite a newer pairing.
 
-The gateway serializes decrypt and replay-counter checks, then dispatches up to eight commands or
+The gateway serializes decrypt and replay-counter checks, then dispatches up to 32 commands or
 subscription operations per socket concurrently. A slow command cannot block heartbeat or another
 reply. Outbound sealing assigns counters on one synchronous path, preserving replay order even when
 command replies finish out of order. Before sending a completed operation, the gateway rechecks
-that the same authenticated device and generation are still active.
+that the same authenticated device and generation are still active. Sends attempted while a socket
+or session is already closing raise `MobileSocketClosingError`, so normal close races are not
+misreported as `sendFailed`.
+
+The client keeps up to 32 requests in flight and buffers overflow in a bounded 64-entry FIFO wait
+queue (`mobile-frame-router.ts`); requests past the queue cap fail individually with `CAPACITY`,
+and queued requests that expire before dispatch reject only themselves without closing the socket.
+Per-request errors and timeouts never tear down a healthy connection. Active subscriptions are
+capped at 32 client-side with a fast `CAPACITY` error, and listener exceptions are isolated from the
+read loop.
 
 The client sends a heartbeat every three seconds while foregrounded and treats a missing answer
-after eight seconds as a connection failure; late answers to heartbeats sent before background
-pauses or timed-out probes are ignored. A foreground heartbeat probe that waits more than 1.5 seconds
-(4 seconds over the Relay), or an idempotent read that waits more than three seconds (8 seconds over
-the Relay), fails only itself: the connection stays open and the phone dials a replacement, aborting
-that dial at once if any authenticated frame arrives on the old connection before the replacement is
-ready. A computer whose Server is briefly starved of CPU therefore never costs the phone its
-connection, and the heartbeat alone decides that a path is gone. The Server closes a direct socket
-after 12 seconds (30 seconds over the Relay) without a valid authenticated client frame. The client
-considers its view stale after eight seconds without a valid authenticated Server observation,
-retains the last snapshot, and disables mutations until fresh data arrives. On reconnect, a visible view sends its subscribe and then its snapshot read
+after eight seconds on direct routes (12 seconds over the Relay) as a connection failure;
+authenticated inbound frames defer that deadline (up to twice the window) while outbound heartbeats
+keep running so Terminal size leases stay renewed. Late answers to heartbeats sent before background
+pauses or timed-out probes are ignored (up to 64 abandoned nonces, and 256 expired reply or retired
+subscription IDs). A foreground heartbeat probe that waits more than 1.5 seconds (4 seconds over the
+Relay), or an idempotent read that waits more than three seconds (8 seconds over the Relay), fails
+only itself: the connection stays open and the phone dials a replacement, aborting that dial at once
+if any authenticated frame arrives on the old connection before the replacement is ready. Returning
+to the foreground probes only after up to 5 seconds in background, probes and hedges in parallel up
+to 15 seconds (25 seconds over the Relay), and restarts after longer gaps; an actual network type
+switch while connected also probes and hedges in parallel, and any in-flight recovery action is
+aborted on backgrounding, restart, pairing, or forgetting the device. The Server closes a direct
+socket after 20 seconds (30 seconds over the Relay) without a valid authenticated client frame, and
+tunes accepted LAN sockets with TCP `noDelay` and 10 second `keepAlive`. The per-source LAN
+admission window allows 40 attempts per minute. The client considers its view stale after eight
+seconds without a valid authenticated Server observation, retains the last snapshot, and disables
+mutations until fresh data arrives. On reconnect, a visible view sends its subscribe and then its snapshot read
 right behind it, without waiting for the acknowledgement, so the two cost one round trip instead of
 two; several subscribes may await acknowledgement at once. The gateway registers a non-Terminal
 subscription while it dispatches the subscribe frame, before the asynchronous authorization check,
@@ -174,10 +190,14 @@ Desktop receives current state from its new attachment instead of replaying an e
 
 Each socket has a bounded inbound frame queue and at most 32 subscriptions. Outbound queues have
 both per-subscription and per-socket byte limits, so duplicate subscriptions cannot multiply one
-slow socket's backlog without bound. When a queue overflows, the Server
-sends one `resync-required` event with `reason:'capacity'`, removes that subscription, and expects
-the client to subscribe and query again. One slow subscription does not delay another. If the
-socket itself cannot accept a sealed frame, the Server ends that socket for recovery.
+slow socket's backlog without bound. When a queue overflows, the Server serializes one `resync-required` event with `reason:'capacity'`
+behind any in-flight send on that subscription (allocating its sequence number inside the tail
+continuation so sequences stay strictly monotonic), removes that subscription, and expects the
+client to subscribe and query again. Content-free `dashboard.changed` hints coalesce over a 750 ms
+window, concurrent `mobile.dashboard` reads with the same principal and normalized query share one
+in-flight read (re-checking authority before and after awaiting), and mobile dashboard invalidations
+debounce for 150 ms. One slow subscription does not delay another. If the socket itself cannot
+accept a sealed frame, the Server ends that socket for recovery.
 Snapshot chunks are sent one completed WebSocket write at a time, so a normal 2 MiB snapshot
 does not consume the queued output budget. Host output buffered behind a snapshot remains bounded
 per subscription and per socket. A Host source gap uses `reason:'source-gap'`; a restart or lost
@@ -196,8 +216,8 @@ after a minute, and pending counts are flushed when access is disabled. This bou
 without hiding repeated admission, authentication, frame, or capacity failures.
 
 Every `mobile_gateway.connection_ended` record carries a closed `cause`: `peer-closed` (the phone
-sent a close frame), `peer-dropped` (the socket ended with no close frame), `heartbeat-idle` (no
-client frame for 12 seconds, usually a phone in the background), `server-terminated` (with the
+sent a close frame), `peer-dropped` (the socket ended with no close frame), `heartbeat-idle` (no client frame for 20 seconds on direct routes or 30 seconds over the Relay,
+usually a phone in the background), `server-terminated` (with the
 Server's `failureReason`), `revoked`, or `gateway-disabled`. An `outboundCapacity` end also records
 the refused frame's `bufferedBytes`, `frameBytes`, and closed `payloadKind` (such as `reply` or
 `event:dashboard.changed`), so a large reply can be told from a push burst on a slow link. The Server records its own decision

@@ -19,6 +19,7 @@ import type { MobileAppOptions } from './frame-router';
 import { MobileGatewayFrameRouter, RELAY_HEARTBEAT_IDLE_MS } from './frame-router';
 import type { MobileGatewayOptions } from './gateway-options';
 import type { GatewaySession } from './gateway-session';
+import { MobileSocketClosingError } from './sealed-payload';
 
 export interface AuthenticateConnectionDependencies {
     context: (session: GatewaySession) => CommandExecutionContext;
@@ -150,8 +151,8 @@ export async function authenticateConnection(
             }),
         send: (payload) =>
             new Promise<void>((resolve, reject) => {
-                if (!isAcceptingMessages() || session.revoking) {
-                    reject(new Error('Mobile session is no longer active'));
+                if (!isAcceptingMessages() || session.revoking || socket.readyState !== 1) {
+                    reject(new MobileSocketClosingError('Mobile session is no longer active'));
                     return;
                 }
                 dependencies.context(session);

@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { createServer } from 'node:http';
+import type { Socket } from 'node:net';
 import process from 'node:process';
 import type { Duplex } from 'node:stream';
 
@@ -133,6 +134,10 @@ export class RelayServer {
                 const state = this.#sockets.get(socket);
                 return state && (() => state.endCause);
             },
+            isSocketHealthy: (socket) => {
+                const state = this.#sockets.get(socket);
+                return socket.readyState === WebSocket.OPEN && state?.missedPongs === 0;
+            },
             logger: this.#logger,
             now: this.#now,
             random: this.#random,
@@ -228,6 +233,10 @@ export class RelayServer {
         if (refusal) {
             refuse(429, refusal);
             return;
+        }
+        if (typeof (socket as Socket).setKeepAlive === 'function') {
+            (socket as Socket).setNoDelay(true);
+            (socket as Socket).setKeepAlive(true, 15_000);
         }
         socket.off('error', onError);
         // `ws.handleUpgrade` aborts synchronously without calling its callback on malformed handshakes, so release

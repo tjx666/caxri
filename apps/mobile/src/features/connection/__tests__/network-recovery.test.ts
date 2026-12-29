@@ -62,7 +62,27 @@ describe('mobile network recovery', () => {
                 hasOutstandingMutation: false,
                 previousType: 'WIFI',
             }),
-        ).toBe('probe');
+        ).toBe('probe-and-hedge');
+        expect(
+            mobileNetworkWakeAction({
+                network,
+                isForeground: true,
+                status: 'connecting',
+                isHedging: true,
+                hasOutstandingMutation: false,
+                previousType: 'WIFI',
+            }),
+        ).toBe('reconnect');
+        expect(
+            mobileNetworkWakeAction({
+                network,
+                isForeground: true,
+                status: 'connecting',
+                isHedging: true,
+                hasOutstandingMutation: false,
+                previousType: 'CELLULAR',
+            }),
+        ).toBe('ignore');
         expect(
             mobileNetworkWakeAction({
                 network,

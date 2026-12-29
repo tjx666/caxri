@@ -1,4 +1,4 @@
-export const MAXIMUM_SOURCE_ATTEMPTS = 10;
+export const MAXIMUM_SOURCE_ATTEMPTS = 40;
 export const SOURCE_ATTEMPT_WINDOW_MS = 60_000;
 /**
  * Distinct remote addresses remembered at once. The per-source window already bounds retries; this bound stops the map

@@ -15,17 +15,15 @@ import {
     relayHostPublicKey,
     relayHostRegisteredSchema,
     relayHostRegisterSchema,
-    relayHostStandbySchema,
     relayPaths,
-    relayStandbySplicedSchema,
     signRelayHostChallenge,
 } from '@caxri/mobile-transport';
 import type { StructuredLogger } from '@caxri/system';
 import { logEventCatalog } from '@caxri/system';
-import type { RawData } from 'ws';
 import WebSocket from 'ws';
 
 import { messageText } from '../gateway/socket-message';
+import { attachStandbySocketLifecycle } from './standby-socket';
 import type {
     RelayConnectorState,
     RelayConnectorTiming,
@@ -38,6 +36,7 @@ import {
     defaultRelayConnectorTiming,
     grantList,
     RelayConnectorTelemetry,
+    tuneRelayClientSocket,
 } from './telemetry';
 
 export type {
@@ -102,6 +101,7 @@ export class RelayHostConnector {
     #registeredAt?: number;
     #sentGrants = new Map<string, number | undefined>();
     #stableTimer?: ReturnType<typeof setTimeout>;
+    #cleanupStandby?: () => void;
     #standby?: WebSocket;
     #standbyAttempt = 0;
     #standbyTicket?: string;
@@ -220,15 +220,19 @@ export class RelayHostConnector {
             closeCause ??= 'network-error';
         });
         this.#failControl = fail;
-        control.on('pong', () => {
+        const markControlAlive = (isPong = false): void => {
             const now = this.#now();
             this.#lastPongAt = now;
-            this.#telemetry.recordPong(now);
+            if (isPong) this.#telemetry.recordPong(now);
             clearTimeout(this.#controlProbeTimer);
             this.#controlProbeTimer = undefined;
-        });
+        };
+        control.once('open', () => tuneRelayClientSocket(control));
+        control.on('pong', () => markControlAlive(true));
+        control.on('ping', () => markControlAlive());
         control.on('message', (data, isBinary) => {
             if (this.#control !== control) return;
+            markControlAlive();
             try {
                 if (isBinary) throw new Error('Relay control frames are text');
                 const raw = JSON.parse(messageText(data)) as unknown;
@@ -308,14 +312,26 @@ export class RelayHostConnector {
     #heartbeat(control: WebSocket, onTimeout: () => void): void {
         clearInterval(this.#pingTimer);
         this.#lastPongAt = this.#now();
+        let lastTickAt = this.#lastPongAt;
+        const sleepJumpMs =
+            this.#timing.pingIntervalMs +
+            Math.max(5_000, Math.floor(this.#timing.pingIntervalMs / 2));
         this.#pingTimer = setInterval(() => {
             if (this.#control !== control) return;
-            if (this.#now() - this.#lastPongAt > this.#timing.pongTimeoutMs) {
+            const now = this.#now();
+            const elapsed = now - lastTickAt;
+            lastTickAt = now;
+            if (now - this.#lastPongAt > this.#timing.pongTimeoutMs) {
                 onTimeout();
                 return;
             }
+            if (elapsed > sleepJumpMs) {
+                // Wall clock jumped past sleep; probe now instead of waiting for pongTimeoutMs.
+                this.#probeControlOnStandbyDrop();
+                return;
+            }
             if (control.readyState === WebSocket.OPEN) {
-                this.#telemetry.markPingSent(this.#now());
+                this.#telemetry.markPingSent(now);
                 control.ping();
             }
         }, this.#timing.pingIntervalMs);
@@ -351,6 +367,7 @@ export class RelayHostConnector {
         });
         socket.once('open', () => {
             clearTimeout(timeout);
+            tuneRelayClientSocket(socket);
             if (!this.#isStarted || !this.#options.canAccept()) {
                 isHandedOff = true;
                 socket.close();
@@ -388,86 +405,36 @@ export class RelayHostConnector {
             this.#timing.dialTimeoutMs,
         );
         this.#standby = socket;
-        // The dial deadline until the park opens; then the stable timer that forgives earlier failed parks, so an idle
-        // Server whose standby drops now and then never drifts toward the maximum backoff.
-        let timer = setTimeout(() => socket.terminate(), this.#timing.dialTimeoutMs);
-        timer.unref();
-        // Server-side liveness: a one-sided path failure leaves a parked socket open here while the Relay already
-        // dropped it, so without our own pong deadline every later phone reconnect falls back to a dial-back.
-        let pingTimer: ReturnType<typeof setInterval> | undefined;
-        let lastPongAt = this.#now();
-        let openedAt: number | undefined;
-        const onPong = (): void => {
-            lastPongAt = this.#now();
-        };
-        const onClose = (code: number): void => {
-            clearTimeout(timer);
-            clearInterval(pingTimer);
-            if (this.#standby !== socket) return;
-            this.#standby = undefined;
-            this.#telemetry.setStandbyReady(false);
-            this.#dialFailed('standby-failed', {
-                closeCode: code,
-                ...(openedAt !== undefined && { connectedMs: this.#now() - openedAt }),
-            });
-            this.#probeControlOnStandbyDrop();
-            this.#scheduleStandby();
-        };
-        const onMessage = (data: RawData, isBinary: boolean): void => {
-            try {
-                if (isBinary) throw new Error('Relay standby frames are text');
-                relayStandbySplicedSchema.parse(JSON.parse(messageText(data)));
-            } catch {
-                socket.terminate();
-                return;
-            }
-            clearTimeout(timer);
-            clearInterval(pingTimer);
-            socket.off('pong', onPong);
-            socket.off('message', onMessage);
-            socket.off('close', onClose);
-            socket.removeAllListeners('error');
-            this.#standby = undefined;
-            this.#standbyAttempt = 0;
-            this.#telemetry.setStandbyReady(false);
-            if (this.#options.canAccept()) this.#options.onConnection(socket, 0);
-            else {
-                socket.close();
-                this.#dialFailed('capacity');
-            }
-            this.#parkStandby();
-        };
-        socket.on('error', () => {});
-        socket.on('message', onMessage);
-        socket.on('close', onClose);
-        socket.on('pong', onPong);
-        socket.once('open', () => {
-            clearTimeout(timer);
-            openedAt = this.#now();
-            lastPongAt = openedAt;
-            pingTimer = setInterval(() => {
-                if (this.#standby !== socket) return;
-                if (this.#now() - lastPongAt > this.#timing.pongTimeoutMs) {
-                    socket.terminate();
-                    return;
+        this.#cleanupStandby = attachStandbySocketLifecycle({
+            hostId: this.hostId,
+            ticket,
+            socket,
+            timing: this.#timing,
+            now: this.#now,
+            isCurrent: () => this.#standby === socket,
+            onStable: () => {
+                this.#standbyAttempt = 0;
+            },
+            onReady: (isReady) => this.#telemetry.setStandbyReady(isReady),
+            onSpliced: () => {
+                this.#standby = undefined;
+                this.#cleanupStandby = undefined;
+                this.#standbyAttempt = 0;
+                if (this.#options.canAccept()) this.#options.onConnection(socket, 0);
+                else {
+                    socket.close();
+                    this.#dialFailed('capacity');
                 }
-                if (socket.readyState === WebSocket.OPEN) socket.ping();
-            }, this.#timing.pingIntervalMs);
-            pingTimer.unref();
-            timer = setTimeout(() => {
-                if (this.#standby === socket) this.#standbyAttempt = 0;
-            }, this.#timing.stableAfterMs);
-            timer.unref();
-            this.#send(
-                socket,
-                relayHostStandbySchema.parse({
-                    type: 'host-standby',
-                    version: RELAY_PROTOCOL_VERSION,
-                    hostId: this.hostId,
-                    ticket,
-                }),
-            );
-            this.#telemetry.setStandbyReady(true);
+                this.#parkStandby();
+            },
+            onClosed: (info) => {
+                this.#standby = undefined;
+                this.#cleanupStandby = undefined;
+                this.#dialFailed('standby-failed', info);
+                this.#probeControlOnStandbyDrop();
+                this.#scheduleStandby();
+            },
+            send: (target, payload) => this.#send(target, payload),
         });
     }
 
@@ -533,6 +500,8 @@ export class RelayHostConnector {
         clearTimeout(this.#registrationTimer);
         clearTimeout(this.#stableTimer);
         clearTimeout(this.#standbyTimer);
+        this.#cleanupStandby?.();
+        this.#cleanupStandby = undefined;
         const standby = this.#standby;
         this.#standby = undefined;
         this.#standbyTicket = undefined;

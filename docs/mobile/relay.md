@@ -67,9 +67,12 @@ or when the phone is on cellular data and no stored address is on a tailnet: a L
 answers at all opens well inside 300 ms, so a phone back home still connects directly. While a session is on
 the Relay and the app is in the foreground, the phone probes the direct addresses every 30 seconds
 (skipping the probe on cellular data when no stored address is on a tailnet);
-after three consecutive successes, with the Relay session at least 60 seconds old and no request in
-flight, it closes with `route-upgrade` and reconnects directly with the full 1 second direct grace. Recovery after any switch uses the
-transport's subscribe-then-snapshot rule, so a running Agent is unaffected.
+after three consecutive successes, with the Relay session at least 60 seconds old and no mutation in
+flight, it upgrades make-before-break: the phone dials a `directOnly` replacement with the full
+1 second direct grace while keeping the Relay connection live, awaits `ready`, and swaps atomically
+only if no mutation started meanwhile (otherwise it closes the replacement and resumes direct
+probing). Recovery after any switch uses the transport's subscribe-then-snapshot rule, so a running
+Agent is unaffected.
 
 The direct addresses a pairing link carries are the ones the computer had at pairing time, and they go
 stale once it joins another network. After every connection, over either route, the phone reads the
@@ -133,8 +136,15 @@ one region; add regions as separate deployments rather than clustering.
 | `CAXRI_RELAY_IDLE_SUMMARY_INTERVAL_MS`   | `3600000` | Summary interval while no counters moved or sockets active |
 
 Each spliced direction pauses its source above 256 KiB queued, resumes below 64 KiB, and closes
-with `capacity` when one direction stays above 8 MiB or paused for 30 seconds. The 20 second ping
-also keeps idle mappings alive on carrier NATs that drop quiet TCP flows.
+with `capacity` when one direction stays above 8 MiB or paused for 30 seconds. A send error while
+forwarding closes the splice with `peer-gone`. The 20 second ping also keeps idle mappings alive on
+carrier NATs that drop quiet TCP flows; Relay sockets and the Server's outbound Relay client sockets
+(`control`, `dial-back`, `standby`) enable TCP `noDelay` and 15 second `keepAlive`. The Server treats
+incoming `ping` and `message` frames as liveness alongside `pong`, probes control immediately after
+a sleep/wake wall-clock jump, and isolates parked standby lifecycle in
+`apps/server/src/core/mobile/relay/standby-socket.ts`. Before splicing a parked standby, the Relay
+verifies that it is still open with zero missed pongs and falls back to `relay-incoming` dial-back if
+it is unhealthy or `relay-spliced` throws.
 
 ## Extending the Relay
 

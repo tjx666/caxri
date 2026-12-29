@@ -17,6 +17,7 @@ export type RelayEndCause =
     | 'heartbeat-timeout'
     | 'host-closed'
     | 'client-closed'
+    | 'peer-gone'
     | 'replaced'
     | 'revoked'
     | 'shutting-down';

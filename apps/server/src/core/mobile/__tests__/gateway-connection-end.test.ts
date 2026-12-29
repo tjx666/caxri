@@ -2,6 +2,7 @@ import { mobileClientCloseReasons } from '@caxri/mobile-transport';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MobileGateway } from '../gateway';
+import { HEARTBEAT_IDLE_MS } from '../gateway/frame-router';
 import {
     authorizeMethod,
     connectDevice,
@@ -92,11 +93,12 @@ describe('MobileGateway connection end cause', () => {
         const { clock, ended, gateway, record, write } = await setup();
         try {
             await connectDevice(gateway, record);
-            clock.now += 13_000;
+            const idleMs = HEARTBEAT_IDLE_MS + 1_000;
+            clock.now += idleMs;
             vi.advanceTimersByTime(3_000);
             expect(await ended()).toEqual({
                 deviceId: record.deviceId,
-                durationMs: 13_000,
+                durationMs: idleMs,
                 route: 'lan',
                 cause: 'heartbeat-idle',
             });

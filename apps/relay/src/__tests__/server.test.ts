@@ -488,4 +488,36 @@ describe('relay health', () => {
         await relay.close();
         expect(await hostClose).toMatchObject({ code: relayCloseCodes['shutting-down'] });
     });
+
+    it('terminates a standby that missed a heartbeat and falls through to dial-back', async () => {
+        const { baseUrl, lines, relay } = await relayUp({
+            heartbeatIntervalMs: 30,
+            heartbeatMissLimit: 4,
+        });
+        const host = new FakeHost(baseUrl);
+        await host.register([{ keyHash: device.keyHash }], undefined, { standby: true });
+        // Park a silent standby socket so its missedPongs rises above 0 without being terminated yet.
+        const standbySocket = new WebSocket(relayEndpoint(baseUrl, relayPaths.hostData), {
+            autoPong: false,
+        });
+        await opened(standbySocket);
+        standbySocket.send(
+            JSON.stringify({
+                type: 'host-standby',
+                version: 1,
+                hostId: host.hostId,
+                ticket: host.standbyTicket,
+            }),
+        );
+        await waitFor(() => relay.stats().standbys === 1);
+        await new Promise((resolve) => setTimeout(resolve, 60));
+
+        const standbyClose = closed(standbySocket);
+        const { frames } = await connectClient(baseUrl, host.hostId, device.accessKey);
+        expect(await frames.next()).toEqual({ type: 'relay-ready', version: 1 });
+        await standbyClose;
+        expect(lines.find((line) => line.event === 'relay.connection_spliced')).toMatchObject({
+            standby: false,
+        });
+    });
 });

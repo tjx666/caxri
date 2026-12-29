@@ -35,7 +35,6 @@ import { DEFAULT_MOBILE_ROUTE_PREFERENCE, routesForPreference } from './route-pr
 
 export {
     MobileGatewayRequestError,
-    MobileGatewayTimeoutError,
     MobilePairingError,
     MobileReconnectError,
     MobileVersionMismatchError,
@@ -231,7 +230,7 @@ export const reconnectMobileGateway = async (
     credential: MobileCredential,
     runtime: MobileGatewayRuntime,
     store: MobileCredentialStore,
-    options: { directGraceMs?: number; signal?: AbortSignal } = {},
+    options: { directGraceMs?: number; directOnly?: boolean; signal?: AbortSignal } = {},
 ): Promise<MobileGatewayConnection> => {
     const clientSecretKey = runtime.randomBytes(X25519_KEY_BYTES);
     const clientPublicKey = mobilePublicKey(clientSecretKey);
@@ -243,19 +242,21 @@ export const reconnectMobileGateway = async (
             : reconnectDirectGrace({ ...runtime, ...credential, ...endpoint }),
         loadRoutePreference(runtime),
     ]);
+    const availableRoutes = pairedGatewayRoutes({
+        ...credential,
+        ...endpoint,
+        purpose: 'device',
+        secret: credential.credential,
+    });
+    const routes = options.directOnly
+        ? availableRoutes.filter((route) => route.kind === 'direct')
+        : routesForPreference(availableRoutes, preference);
+    if (options.directOnly && routes.length === 0) throw new Error('No direct route is available.');
     let session: EstablishedSession;
     try {
         session = await establish({
             directGraceMs,
-            routes: routesForPreference(
-                pairedGatewayRoutes({
-                    ...credential,
-                    ...endpoint,
-                    purpose: 'device',
-                    secret: credential.credential,
-                }),
-                preference,
-            ),
+            routes,
             mode: 'connect',
             expectedServerId: credential.serverId,
             clientPublicKey,

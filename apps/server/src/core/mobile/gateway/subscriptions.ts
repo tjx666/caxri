@@ -1,9 +1,10 @@
-import type { MobileEventPayload, MobileSubscriptionResource } from '@caxri/mobile-transport';
+import type { MobileSubscriptionResource } from '@caxri/mobile-transport';
 import { MOBILE_GATEWAY_MAX_WIRE_BYTES } from '@caxri/mobile-transport';
 import type { ServerEvent } from '@caxri/protocol';
 import { assertNever, CaxriError, clipAgentChatPatchForMobile } from '@caxri/protocol';
 
 import type { TerminalObserverEvent } from '../../../domains/terminal';
+import { MobileSocketClosingError } from './sealed-payload';
 import type {
     MobileSubscriptionOptions,
     PushPayload,
@@ -21,7 +22,7 @@ const MAXIMUM_CONNECTION_PENDING_BYTES = MOBILE_GATEWAY_MAX_WIRE_BYTES * 16;
  * Leading-plus-trailing window for content-free `dashboard.changed` hints so rapid state bursts do not trigger
  * redundant full `mobile.dashboard` refetches over high-RTT links.
  */
-const DASHBOARD_COALESCE_MS = 250;
+export const DASHBOARD_COALESCE_MS = 750;
 
 /**
  * Owns one socket's subscriptions and isolates each subscription's output budget.
@@ -344,8 +345,9 @@ export class MobileGatewaySubscriptions {
                     kind,
                     request,
                 });
-            } catch {
-                this.#options.terminate('sendFailed');
+            } catch (error) {
+                if (!(error instanceof MobileSocketClosingError))
+                    this.#options.terminate('sendFailed');
             }
         })(subscription.tail);
         return true;
@@ -538,8 +540,8 @@ export class MobileGatewaySubscriptions {
                 ...body,
             };
             await this.#options.send(payload);
-        } catch {
-            this.#options.terminate('sendFailed');
+        } catch (error) {
+            if (!(error instanceof MobileSocketClosingError)) this.#options.terminate('sendFailed');
         } finally {
             subscription.pendingFrames -= 1;
             subscription.pendingBytes -= estimatedBytes;
@@ -550,14 +552,7 @@ export class MobileGatewaySubscriptions {
     #overflow(subscription: Subscription): void {
         if (!subscription.active || this.#closed) return;
         this.unsubscribe(subscription.id);
-        const payload: MobileEventPayload = {
-            type: 'event',
-            subscriptionId: subscription.id,
-            sequence: subscription.sequence++,
-            kind: 'resync-required',
-            reason: 'capacity',
-        };
-        void this.#sendResync(subscription, payload);
+        subscription.tail = this.#sendResync(subscription.tail, subscription);
     }
 
     #assertOpen(): void {
@@ -568,12 +563,21 @@ export class MobileGatewaySubscriptions {
         return subscription.active && !this.#closed;
     }
 
-    async #sendResync(subscription: Subscription, payload: MobileEventPayload): Promise<void> {
+    async #sendResync(previous: Promise<void>, subscription: Subscription): Promise<void> {
         try {
+            // Serialize after any in-flight push so `resync-required` always carries the next sequence number.
+            await previous;
             await this.#options.authorize(this.#options.currentPrincipal(), subscription.resource);
-            if (!this.#closed) await this.#options.send(payload);
-        } catch {
-            this.#options.terminate('sendFailed');
+            if (!this.#closed)
+                await this.#options.send({
+                    type: 'event',
+                    subscriptionId: subscription.id,
+                    sequence: subscription.sequence++,
+                    kind: 'resync-required',
+                    reason: 'capacity',
+                });
+        } catch (error) {
+            if (!(error instanceof MobileSocketClosingError)) this.#options.terminate('sendFailed');
         }
     }
 }

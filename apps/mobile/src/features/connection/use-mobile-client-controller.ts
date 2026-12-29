@@ -15,8 +15,6 @@ import type { MobileGatewayRouteKind } from './gateway-routes';
 import type { MobileClientContextValue } from './mobile-client-context-value';
 import type { MobileSubscriptionListener } from './mobile-frame-router';
 import {
-    MobileGatewayRequestError,
-    MobileGatewayTimeoutError,
     MobileReconnectError,
     MobileVersionMismatchError,
     pairMobileGateway,
@@ -31,8 +29,8 @@ import { createPairingAttemptOwner } from './pairing-attempt';
 import {
     countWhileDialing,
     observeMobileConnectionTermination,
+    requestFailureAction,
     retryAttemptAfterConnectionEnded,
-    shouldHedgeReadTimeout,
     terminationOutcome,
 } from './reconnect-lifecycle';
 import { recoverMobileUpdate } from './recover-mobile-update';
@@ -76,16 +74,11 @@ export const useMobileClientController = (): MobileClientContextValue => {
     const deferredNetworkWake = useRef(false);
     const removeTerminationListener = useRef<() => void>(() => {});
     const removeObservationListener = useRef<() => void>(() => {});
+    const removeRouteUpgradeListener = useRef<() => void>(() => {});
     const detachTelemetry = useRef<() => void>(() => {});
-    /**
-     * Reconnects after a planned Relay to direct hand-over; assigned once the reconnect callbacks exist.
-     */
-    const startRouteUpgrade = useRef<() => void>(() => {});
-    /**
-     * Dials a replacement for a connection that missed a probe or read deadline while it keeps serving; assigned once
-     * the reconnect callbacks exist. See `hedgeSuspectConnection`.
-     */
+    const startRouteUpgrade = useRef<(source: MobileGatewayConnection) => void>(() => {});
     const hedgeSuspect = useRef<(suspect: MobileGatewayConnection) => void>(() => {});
+    const abortRecovery = useRef<() => void>(() => {});
     const hedgingSuspect = useRef<MobileGatewayConnection | null>(null);
     const readCache = useReadCache();
 
@@ -106,6 +99,8 @@ export const useMobileClientController = (): MobileClientContextValue => {
             removeTerminationListener.current = () => {};
             removeObservationListener.current();
             removeObservationListener.current = () => {};
+            removeRouteUpgradeListener.current();
+            removeRouteUpgradeListener.current = () => {};
             detachTelemetry.current();
             detachTelemetry.current = () => {};
             if (connection.current !== next) {
@@ -126,6 +121,7 @@ export const useMobileClientController = (): MobileClientContextValue => {
      */
     const restartConnection = useCallback(
         (reason: MobileClientCloseReason): void => {
+            abortRecovery.current();
             telemetry.recordReconnecting(reason);
             replaceConnection(null, reason);
             setLastSeenAt(null);
@@ -164,6 +160,15 @@ export const useMobileClientController = (): MobileClientContextValue => {
         [setLastSeenAt],
     );
 
+    const probeAndHedgeCurrentConnection = useCallback(
+        (current: MobileGatewayConnection): void => {
+            probeCurrentConnection(current);
+            if (connection.current === current && !current.hasOutstandingMutation())
+                hedgeSuspect.current(current);
+        },
+        [probeCurrentConnection],
+    );
+
     const adoptConnection = useCallback(
         (
             next: MobileGatewayConnection,
@@ -175,16 +180,15 @@ export const useMobileClientController = (): MobileClientContextValue => {
             removeObservationListener.current = next.onObservation(() => {
                 if (connection.current === next) setLastSeenAt(Date.now());
             });
+            removeRouteUpgradeListener.current = next.onRouteUpgrade(() => {
+                if (connection.current === next) startRouteUpgrade.current(next);
+            });
             const observation = observeMobileConnectionTermination(next, (reason) => {
                 if (connection.current !== next) return;
                 // Already terminated, so this close sends nothing; the reason only satisfies the signature.
                 replaceConnection(null, 'superseded');
                 const outcome = terminationOutcome(reason);
-                if (outcome.kind === 'route-upgrade') {
-                    // Planned route change: status and freshness stay "connected" while the direct route opens.
-                    startRouteUpgrade.current();
-                    return;
-                }
+                if (outcome.kind === 'route-upgrade') return;
                 setLastSeenAt(null);
                 backOffAfterConnectionEnded();
                 if (outcome.kind === 'revoked') {
@@ -227,7 +231,7 @@ export const useMobileClientController = (): MobileClientContextValue => {
     const reconnect = useCallback(
         (
             storedCredential: MobileCredential,
-            options?: { directGraceMs?: number; signal?: AbortSignal },
+            options?: { directGraceMs?: number; directOnly?: boolean; signal?: AbortSignal },
         ) =>
             countWhileDialing(dialingReconnects, () =>
                 reconnectMobileGateway(
@@ -283,20 +287,26 @@ export const useMobileClientController = (): MobileClientContextValue => {
     const onHedgeChange = useCallback((suspect: MobileGatewayConnection | null) => {
         hedgingSuspect.current = suspect;
     }, []);
-    const { runRouteUpgrade, runSuspectHedge } = useMobileRecoveryActions({
+    const recordRouteUpgrade = useCallback(
+        () => telemetry.recordDisconnected('route-upgrade', 'route-upgrade'),
+        [telemetry],
+    );
+    const { abortRecoveryActions, runRouteUpgrade, runSuspectHedge } = useMobileRecoveryActions({
         acceptReconnection,
+        appStateRef: appState,
         connection,
         credentialReference,
         isHedging,
         onHedgeChange,
         reconnect,
-        rejectReconnection,
+        recordRouteUpgrade,
         setStatus,
     });
     useEffect(() => {
+        abortRecovery.current = abortRecoveryActions;
         startRouteUpgrade.current = runRouteUpgrade;
         hedgeSuspect.current = runSuspectHedge;
-    }, [runRouteUpgrade, runSuspectHedge]);
+    }, [abortRecoveryActions, runRouteUpgrade, runSuspectHedge]);
     const reconnectWithSignal = useCallback(
         (storedCredential: MobileCredential, signal?: AbortSignal) =>
             reconnect(storedCredential, { signal }),
@@ -317,7 +327,9 @@ export const useMobileClientController = (): MobileClientContextValue => {
         readCache.flush();
     }, [readCache]);
     const cancelPairingAttempt = useCallback(() => pairingAttempts.cancel(), [pairingAttempts]);
+    const isAnyHedging = useCallback(() => hedgingSuspect.current !== null, []);
     useConnectionLifecycleEffects({
+        abortRecoveryActions,
         appStateRef: appState,
         backgroundedAtRef: backgroundedAt,
         cancelPairingAttempt,
@@ -328,6 +340,8 @@ export const useMobileClientController = (): MobileClientContextValue => {
         dialingReconnectsRef: dialingReconnects,
         flushReadCache,
         isForeground,
+        isHedging: isAnyHedging,
+        probeAndHedgeCurrentConnection,
         probeCurrentConnection,
         restartConnection,
         setIsForeground,
@@ -352,6 +366,7 @@ export const useMobileClientController = (): MobileClientContextValue => {
                 throw new Error('Pairing is unavailable while Caxri is in the background.');
             const attempt = pairingAttempts.begin();
             const isCurrent = () => attempt.isCurrent() && appState.current === 'active';
+            abortRecovery.current();
             hedgingSuspect.current = null;
             replaceConnection(null, 'superseded');
             setStatus('connecting');
@@ -401,6 +416,7 @@ export const useMobileClientController = (): MobileClientContextValue => {
 
     const forgetDevice = useCallback(async (): Promise<void> => {
         pairingAttempts.invalidate();
+        abortRecovery.current();
         hedgingSuspect.current = null;
         replaceConnection(null, 'forgotten');
         // Cleared first, so a failing secure store cannot leave the forgotten computer's content behind.
@@ -460,26 +476,14 @@ export const useMobileClientController = (): MobileClientContextValue => {
                 setLastSeenAt(Date.now());
                 return result;
             } catch (error) {
-                if (
-                    error instanceof MobileGatewayTimeoutError &&
-                    current.hasOutstandingMutation()
-                ) {
-                    deferredNetworkWake.current = true;
-                } else if (
-                    shouldHedgeReadTimeout(method) &&
-                    error instanceof MobileGatewayTimeoutError &&
-                    connection.current === current
-                ) {
-                    // A late read leaves its connection open; a replacement takes over only if it answers first.
-                    hedgeSuspect.current(current);
-                } else if (
-                    !(error instanceof MobileGatewayRequestError) &&
-                    connection.current === current
-                ) {
-                    replaceConnection(null, 'request-failed');
-                    backOffAfterConnectionEnded();
-                    setStatus('stale');
-                }
+                const action = requestFailureAction({
+                    error,
+                    hasOutstandingMutation: current.hasOutstandingMutation(),
+                    isCurrentConnection: connection.current === current,
+                    method,
+                });
+                if (action === 'defer-wake') deferredNetworkWake.current = true;
+                else if (action === 'hedge') hedgeSuspect.current(current);
                 throw error;
             } finally {
                 if (
@@ -497,14 +501,7 @@ export const useMobileClientController = (): MobileClientContextValue => {
                 }
             }
         },
-        [
-            backOffAfterConnectionEnded,
-            isForeground,
-            probeCurrentConnection,
-            replaceConnection,
-            restartConnection,
-            setLastSeenAt,
-        ],
+        [isForeground, probeCurrentConnection, restartConnection, setLastSeenAt],
     );
 
     const recoverUpdate = useMemo(

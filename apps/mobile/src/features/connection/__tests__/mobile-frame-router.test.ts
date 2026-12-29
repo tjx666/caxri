@@ -261,4 +261,38 @@ describe('mobile frame router', () => {
             vi.useRealTimers();
         }
     });
+
+    it('isolates exceptions thrown by subscription listeners and reports active counts', () => {
+        const router = new MobileFrameRouter();
+        const listener = vi
+            .fn()
+            .mockImplementationOnce(() => {
+                throw new Error('screen crash');
+            })
+            .mockImplementationOnce(() => {});
+        router.addSubscription('sub-1', { kind: 'dashboard' }, listener);
+        expect(router.activeSubscriptionCount).toBe(1);
+        const pending = router.waitForReply('req-1', 1_000, vi.fn());
+        expect(router.activeReplyCount).toBe(1);
+        expect(() =>
+            router.receiveSubscriptionMessage({
+                type: 'event',
+                subscriptionId: 'sub-1',
+                sequence: 0,
+                kind: 'dashboard.changed',
+            }),
+        ).not.toThrow();
+        expect(() =>
+            router.receiveSubscriptionMessage({
+                type: 'event',
+                subscriptionId: 'sub-1',
+                sequence: 1,
+                kind: 'dashboard.changed',
+            }),
+        ).not.toThrow();
+        expect(listener).toHaveBeenCalledTimes(2);
+        router.receiveReply(reply('req-1', {}));
+        expect(router.activeReplyCount).toBe(0);
+        return expect(pending).resolves.toMatchObject({ id: 'req-1' });
+    });
 });

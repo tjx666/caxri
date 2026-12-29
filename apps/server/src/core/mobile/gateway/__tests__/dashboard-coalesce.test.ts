@@ -3,7 +3,7 @@
 import type { Principal } from '@caxri/protocol';
 import { describe, expect, it, vi } from 'vitest';
 
-import { MobileGatewaySubscriptions } from '../subscriptions';
+import { DASHBOARD_COALESCE_MS, MobileGatewaySubscriptions } from '../subscriptions';
 
 const principal: Principal = {
     kind: 'paired-device',
@@ -43,8 +43,8 @@ describe('MobileGatewaySubscriptions dashboard coalescing', () => {
             }
             await vi.advanceTimersByTimeAsync(0);
             expect(sent).toHaveLength(1);
-            now += 250;
-            await vi.advanceTimersByTimeAsync(250);
+            now += DASHBOARD_COALESCE_MS;
+            await vi.advanceTimersByTimeAsync(DASHBOARD_COALESCE_MS);
             expect(sent).toHaveLength(2);
             expect(sent[0]).toMatchObject({ kind: 'dashboard.changed', sequence: 0 });
             expect(sent[1]).toMatchObject({ kind: 'dashboard.changed', sequence: 1 });
