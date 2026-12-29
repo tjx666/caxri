@@ -96,6 +96,7 @@ export const statusBar = {
     'statusBar.usage.limitMax': 'max {{percent}}%',
     'statusBar.usage.maxLimits': 'Max limits',
     'statusBar.usage.chipLimitWindow': '{{window}} {{percent}}% left',
+    'statusBar.usage.chipLimitWindowWithReset': '{{window}} {{percent}}% left ({{reset}})',
     'statusBar.usage.paceNote': '{{window}} limit runs out before it resets at this rate.',
     'statusBar.usage.resetCredits': 'Reset credits',
     'statusBar.usage.resetCreditsValue': '{{count}} · next {{expiry}}',

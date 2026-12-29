@@ -94,6 +94,7 @@ export const statusBar: TranslatedNamespace<typeof source> = {
     'statusBar.usage.limitMax': '上限 {{percent}}%',
     'statusBar.usage.maxLimits': '额度上限',
     'statusBar.usage.chipLimitWindow': '{{window}}剩余 {{percent}}%',
+    'statusBar.usage.chipLimitWindowWithReset': '{{window}}剩余 {{percent}}%（{{reset}}）',
     'statusBar.usage.paceNote': '按当前速度，{{window}}限额会在重置前用完。',
     'statusBar.usage.resetCredits': '重置卡',
     'statusBar.usage.resetCreditsValue': '{{count}} 张 · 最近一张{{expiry}}',

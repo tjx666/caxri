@@ -1,7 +1,7 @@
 import type { AgentUsageReadout, UsageLimit } from '@caxri/protocol';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
-import { translate } from '../../../i18n';
+import { translate, useLocaleStore } from '../../../i18n';
 import {
     agentUsageClockSignature,
     agentUsageLabel,
@@ -104,6 +104,8 @@ describe('agent usage hover card limit rows', () => {
 });
 
 describe('agent usage chip label', () => {
+    afterEach(() => useLocaleStore.setState({ locale: 'en' }));
+
     it('shows tokens, cost, and every live rate-limit window shortest first', () => {
         const label = agentUsageLabel(
             readout({
@@ -144,6 +146,51 @@ describe('agent usage chip label', () => {
     it('shows the priced cost without a >= prefix when some models are unpriced', () => {
         const partial = readout({ models: ['gpt-5.5', 'mystery'], unpricedModels: ['mystery'] });
         expect(agentUsageLabel(partial, NOW, DEFAULT_WINDOWS, translate)).toBe('1.2M · $3.40');
+    });
+
+    it('appends a minute reset countdown on the chip when a displayed window resets in under an hour', () => {
+        const imminent = readout({
+            provider: 'antigravity',
+            models: ['gemini-4-carbon'],
+            limit: {
+                provider: 'antigravity',
+                observedAt: NOW,
+                windows: [
+                    {
+                        group: 'Gemini',
+                        windowMinutes: 10_080,
+                        usedPercent: 65,
+                        resetsAt: NOW + 10 * 60_000,
+                    },
+                    {
+                        group: 'Gemini',
+                        windowMinutes: 300,
+                        usedPercent: 3,
+                        resetsAt: NOW + 4 * 3_600_000,
+                    },
+                ],
+            },
+        });
+        expect(agentUsageLabel(imminent, NOW, DEFAULT_WINDOWS, translate)).toBe(
+            '1.2M · $3.40 · Gemini wk 35% left (resets in 10m)',
+        );
+        const both = readout({
+            limit: {
+                provider: 'codex',
+                observedAt: NOW,
+                windows: [
+                    { windowMinutes: 10_080, usedPercent: 12, resetsAt: NOW + 86_400_000 },
+                    { windowMinutes: 300, usedPercent: 61.6, resetsAt: NOW + 10 * 60_000 },
+                ],
+            },
+        });
+        expect(agentUsageLabel(both, NOW, ALL_WINDOWS, translate)).toBe(
+            '1.2M · $3.40 · 5h 38% left (resets in 10m) · wk 88% left',
+        );
+        useLocaleStore.setState({ locale: 'zh-CN' });
+        expect(agentUsageLabel(imminent, NOW, DEFAULT_WINDOWS, translate)).toBe(
+            '1.2M · $3.40 · Gemini 本周剩余 35%（10 分钟后重置）',
+        );
     });
 
     describe('limit windows Setting', () => {

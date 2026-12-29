@@ -28,6 +28,7 @@ import type { Translate, TranslationKey } from '../../i18n';
 import { formatCount } from '../../lib/locale-format';
 import {
     limitWindowKey,
+    localizedImminentLimitReset,
     localizedLimitReset,
     localizedLimitWindowLabel,
     localizedResetCreditExpiry,
@@ -178,10 +179,8 @@ function pickChipWindows(
 
 /**
  * The chip text: conversation tokens, estimated cost, and every live rate-limit window shortest first, e.g. `1.2M ·
- * $3.40 · 5h 38% left · wk 88% left` (windows per {@link agentUsageChipWindows}), so the 5-hour and weekly plan limits
- * read apart and never as context or token use. Cost follows {@link agentUsageCostLabel}. The limit is the newest
- * account-wide reading the Server has seen, which may come from another conversation, so the hover card states its age
- * and each window's reset.
+ * $3.40 · 5h 38% left · wk 88% left` (windows per {@link agentUsageChipWindows}). Any displayed window resetting in
+ * under an hour appends its minute countdown (`wk 35% left (resets in 10m)`). Cost follows {@link agentUsageCostLabel}.
  */
 export function agentUsageLabel(
     readout: AgentUsageReadout,
@@ -196,12 +195,21 @@ export function agentUsageLabel(
     if (windows.length > 0)
         parts.push(
             windows
-                .map((window) =>
-                    t('statusBar.usage.chipLimitWindow', {
-                        window: localizedShortLimitWindowLabel(window, t),
-                        percent: remainingLimitPercent(window.usedPercent),
-                    }),
-                )
+                .map((window) => {
+                    const shortWindow = localizedShortLimitWindowLabel(window, t);
+                    const percent = remainingLimitPercent(window.usedPercent);
+                    const reset = localizedImminentLimitReset(window.resetsAt, now, t);
+                    return reset
+                        ? t('statusBar.usage.chipLimitWindowWithReset', {
+                              window: shortWindow,
+                              percent,
+                              reset,
+                          })
+                        : t('statusBar.usage.chipLimitWindow', {
+                              window: shortWindow,
+                              percent,
+                          });
+                })
                 .join(' · '),
         );
     return parts.join(' · ');
