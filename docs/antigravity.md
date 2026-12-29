@@ -118,9 +118,10 @@ structural probe. A layout change degrades to missing values, never a throw.
   blobs during usage and throughput scans. When `response_model` (field 19) is empty, usage falls
   back to normalizing `model_display_name` (field 21, e.g. `"Gemini Neon (High)"` to
   `"gemini-neon"`). Cost uses the Gemini API list price of the model family (`gemini/` LiteLLM
-  prefix, `gemini-3.8-flash-n` pricing as `gemini-3.8-flash`, and Orchestrator/versionless Gemini
-  aliases mapping to their underlying family IDs), which the bundled price snapshot includes for
-  offline use.
+  prefix, `gemini-3.8-flash-n` pricing as `gemini-3.8-flash`, Orchestrator planner/worker IDs such
+  as `gemini-flash-worker-agy`, `gemini-4-helium`, and versionless Gemini display slugs mapping to
+  their underlying LiteLLM family IDs such as `gemini-helium`), which the bundled price snapshot
+  includes for offline use.
 
 The Bot handover's external conversation list does not include Antigravity yet.
 

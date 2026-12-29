@@ -182,8 +182,8 @@ const PROVIDER_PREFIXES = ['', 'anthropic/', 'openai/', 'xai/', 'gemini/'];
 const DATE_SUFFIX_PATTERN = /-(?:\d{8}|\d{4}-\d{2}-\d{2})$/;
 
 /**
- * Antigravity Orchestrator IDs and versionless Gemini display slugs mapped to their LiteLLM family IDs so billing
- * matches the underlying planner model instead of falling back to unpriced.
+ * Antigravity Orchestrator planner/worker IDs, Helium family variants, and versionless Gemini display slugs mapped to
+ * their LiteLLM family IDs so billing matches the underlying model instead of falling back to unpriced.
  */
 const MODEL_PRICE_ALIASES: Readonly<Record<string, string>> = {
     'gemini-pro-orchestrator-neon': 'gemini-4-neon',
@@ -191,6 +191,8 @@ const MODEL_PRICE_ALIASES: Readonly<Record<string, string>> = {
     'gemini-pro-orchestrator-argon': 'gemini-4-argon',
     'gemini-pro-orchestrator-g1-pro': 'gemini-4-argon',
     'gemini-4-hydrogen-orchestrator': 'gemini-4-hydrogen',
+    'gemini-flash-worker-agy': 'gemini-helium',
+    'gemini-4-helium': 'gemini-helium',
     'gemini-neon': 'gemini-4-neon',
     'gemini-carbon': 'gemini-4-carbon',
     'gemini-hydrogen': 'gemini-4-hydrogen',

@@ -36,6 +36,12 @@ describe('modelPriceCandidates', () => {
         expect(candidates).toContain('xai/grok-4.7');
         expect(candidates).not.toContain('grok');
     });
+
+    it('expands Antigravity Orchestrator worker and Gemini 4 Helium aliases to gemini-helium', () => {
+        expect(modelPriceCandidates('gemini-flash-worker-agy')).toContain('gemini/gemini-helium');
+        expect(modelPriceCandidates('gemini-4-helium')).toContain('gemini/gemini-helium');
+        expect(modelPriceCandidates('gemini-helium')).toContain('gemini/gemini-helium');
+    });
 });
 
 describe('projectLiteLlmPrices', () => {
@@ -234,12 +240,19 @@ describe('cache rewrite estimates', () => {
         for (const model of [
             'gemini-4-neon',
             'gemini-4-neon-b',
+            'gemini-helium',
             'gemini-helium-low',
+            'gemini-helium-tiered-xhigh',
+            'gemini-4-helium',
+            'gemini-flash-worker-agy',
             'gemini-pro-orchestrator-neon',
             'gemini-pro-orchestrator',
             'gemini-neon-high',
         ]) {
             expect(estimateResponseUsd(inputOnly, model), model).toBeGreaterThan(0);
         }
+        const heliumUsd = estimateResponseUsd(inputOnly, 'gemini-helium');
+        expect(estimateResponseUsd(inputOnly, 'gemini-4-helium')).toBe(heliumUsd);
+        expect(estimateResponseUsd(inputOnly, 'gemini-flash-worker-agy')).toBe(heliumUsd);
     });
 });
