@@ -4,6 +4,7 @@ import {
     activeConversationMessage,
     conversationMessageMarks,
     conversationMessagePreview,
+    conversationMessageSearchMarks,
     isConversationMessageIndexShown,
 } from '../conversation-message-index';
 
@@ -18,12 +19,29 @@ const entries = [
 const previewOf = (entry: { user?: string }): string | undefined => entry.user;
 
 describe('conversationMessageMarks', () => {
-    it('lists only user messages with their row index and a one-line preview', () => {
+    it('lists only user messages with their row index, one-line preview, and full search text', () => {
         expect(conversationMessageMarks(entries, previewOf)).toEqual([
-            { id: 'u1', index: 0, preview: 'Fix the login bug' },
-            { id: 'u2', index: 3, preview: 'Now add a test' },
-            { id: 'u3', index: 5, preview: '' },
+            { id: 'u1', index: 0, preview: 'Fix the login bug', searchText: 'Fix the login bug' },
+            { id: 'u2', index: 3, preview: 'Now add a test', searchText: 'Now add a test' },
+            { id: 'u3', index: 5, preview: '', searchText: '' },
         ]);
+    });
+});
+
+describe('conversationMessageSearchMarks', () => {
+    it('filters user messages past the preview cutoff and matches attachment-only rows by fallback label', () => {
+        const longText = `${'intro '.repeat(40)}deepKeyword in mobile message`;
+        const marks = conversationMessageMarks(
+            [...entries, { id: 'u4', user: longText }],
+            previewOf,
+        );
+        const deepHits = conversationMessageSearchMarks(marks, 'mobile deepkeyword', 'Attachments');
+        expect(deepHits.map(({ mark }) => mark.id)).toEqual(['u4']);
+        expect(deepHits[0].snippet.text).toContain('deepKeyword');
+        expect(deepHits[0].snippet.highlights.length).toBeGreaterThan(0);
+
+        const attachmentHits = conversationMessageSearchMarks(marks, '附件', '附件');
+        expect(attachmentHits.map(({ mark }) => mark.id)).toEqual(['u3']);
     });
 });
 

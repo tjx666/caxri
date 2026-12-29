@@ -219,7 +219,7 @@ function AgentChatPaneContent({
     });
     const olderItems = history.history.items;
     const fileLinks = useAgentChatFileLinks(terminalId, [olderItems, snapshot?.items ?? []]);
-    const { settledChunks, timeline, dayBreaks, railMarks } = useAgentChatTimelines(
+    const { settledChunks, timeline, dayBreaks, railMarks, allRailMarks } = useAgentChatTimelines(
         versionView.snapshot,
         history.history,
     );
@@ -337,7 +337,9 @@ function AgentChatPaneContent({
                             onScroll={onTranscriptScroll}
                         />
                         <AgentChatPaneOverlays
+                            allRailMarks={allRailMarks}
                             contentReference={contentReference}
+                            earlierStatus={history.history.status}
                             inputReference={inputReference}
                             isLatestInView={isLatestInView}
                             rail={rail}
@@ -349,6 +351,7 @@ function AgentChatPaneContent({
                             terminalId={terminalId}
                             onFocusComposer={focusComposer}
                             onJumpToLatest={jumpToLatest}
+                            onLoadEarlier={history.hasMore ? history.loadOlder : undefined}
                         />
                     </AgentChatFindScope>
                 </div>
@@ -411,7 +414,9 @@ function AgentChatPaneContent({
 }
 
 function AgentChatPaneOverlays({
+    allRailMarks,
     contentReference,
+    earlierStatus,
     inputReference,
     isLatestInView,
     rail,
@@ -423,8 +428,11 @@ function AgentChatPaneOverlays({
     terminalId,
     onFocusComposer,
     onJumpToLatest,
+    onLoadEarlier,
 }: {
+    allRailMarks: Parameters<typeof AgentChatMessageRail>[0]['allMarks'];
     contentReference: Parameters<typeof AgentChatSelectionToolbar>[0]['contentReference'];
+    earlierStatus: Parameters<typeof AgentChatMessageRail>[0]['earlierStatus'];
     inputReference: Parameters<typeof AgentChatJumpToLatestWithRecap>[0]['focusTarget'];
     isLatestInView: boolean;
     rail: ReturnType<typeof useAgentChatMessageRail>;
@@ -436,6 +444,7 @@ function AgentChatPaneOverlays({
     terminalId: string;
     onFocusComposer: () => void;
     onJumpToLatest: () => void;
+    onLoadEarlier?: () => void;
 }) {
     return (
         <>
@@ -454,8 +463,11 @@ function AgentChatPaneOverlays({
             />
             <AgentChatMessageRail
                 activeIndex={rail.activeIndex}
+                allMarks={allRailMarks}
+                earlierStatus={earlierStatus}
                 marks={railMarks}
                 onJump={rail.jumpTo}
+                onLoadEarlier={onLoadEarlier}
             />
             <AgentChatJumpToLatestWithRecap
                 focusTarget={inputReference}
