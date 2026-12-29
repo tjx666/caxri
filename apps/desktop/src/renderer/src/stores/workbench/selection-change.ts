@@ -38,21 +38,40 @@ function didApplyLocalSelectionPayload(
     return true;
 }
 
+interface WorkbenchStateChangeActions {
+    readBootstrap: () => BootstrapState | undefined;
+    updateBootstrap: (updater: (current: BootstrapState) => BootstrapState) => void;
+    refreshWorkbench: () => Promise<void>;
+    enqueueRecords: (
+        sessionIds: readonly string[],
+        terminalIds: readonly string[],
+        options?: { joinInFlightUnknownSessions?: boolean },
+    ) => Promise<void>;
+}
+
+async function applySelectionAfterRecordRead(
+    payload: SelectionStateChangedPayload,
+    actions: WorkbenchStateChangeActions,
+): Promise<void> {
+    /**
+     * A newly created Session announces `kind: 'records'` right before `kind: 'selection'`. Joining the targeted
+     * `app.records` read populates the Session and its `SessionState` without issuing a full `app.bootstrap`; if the
+     * Session still lacks `SessionState` afterwards (for example a previously slimmed Session), fall back to
+     * `refreshWorkbench`.
+     */
+    await actions.enqueueRecords([payload.sessionId], [], { joinInFlightUnknownSessions: true });
+    if (didApplyLocalSelectionPayload(payload, actions.readBootstrap, actions.updateBootstrap))
+        return;
+    await actions.refreshWorkbench();
+}
+
 /**
  * Applies a `state.changed` Server event using incremental selection or record refreshes when possible, and wires
  * session-command convergence listeners to the resulting refresh promise.
  */
 export function handleWorkbenchStateChange(
     payload: StateChangedPayload,
-    actions: {
-        readBootstrap: () => BootstrapState | undefined;
-        updateBootstrap: (updater: (current: BootstrapState) => BootstrapState) => void;
-        refreshWorkbench: () => Promise<void>;
-        enqueueRecords: (
-            sessionIds: readonly string[],
-            terminalIds: readonly string[],
-        ) => Promise<void>;
-    },
+    actions: WorkbenchStateChangeActions,
 ): void {
     const refresh =
         payload.kind === 'full'
@@ -64,7 +83,7 @@ export function handleWorkbenchStateChange(
                     actions.updateBootstrap,
                 )
                   ? Promise.resolve()
-                  : actions.refreshWorkbench()
+                  : applySelectionAfterRecordRead(payload, actions)
               : actions.enqueueRecords(payload.sessionIds, payload.terminalIds);
     if (payload.kind === 'selection')
         resolveNextSessionCommandConvergence('session.select', refresh);

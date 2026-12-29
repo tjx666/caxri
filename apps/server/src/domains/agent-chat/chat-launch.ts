@@ -92,33 +92,43 @@ export async function prepareChatLaunch(
     environment: NodeJS.ProcessEnv;
     isRealAgentE2E: boolean;
 }> {
-    let expectedWorkingDirectory: TerminalWorkingDirectoryIdentity;
-    try {
-        expectedWorkingDirectory = await terminalDirectoryIdentity(cwd);
-    } catch {
-        throw new AgentChatStartError('spawn_failed', WORKING_DIRECTORY_CHANGED);
-    }
     /**
      * Real-Agent E2E may start a Chat only when the run was authorized for the Chat surface; the thread then ignores
      * the user's launch settings for a fixed read-only, approval-free configuration.
      */
     const e2ePolicy = readE2EAgentPolicy();
+    let isE2EBlocked = false;
     try {
         assertE2EAgentChatLaunch(e2ePolicy, provider, launch);
     } catch {
+        isE2EBlocked = true;
+    }
+    if (isE2EBlocked) {
+        try {
+            await terminalDirectoryIdentity(cwd);
+        } catch {
+            throw new AgentChatStartError('spawn_failed', WORKING_DIRECTORY_CHANGED);
+        }
         throw new AgentChatStartError('spawn_failed', 'Chat is unavailable in this real-Agent E2E');
     }
-    let executable: string;
-    try {
-        executable = await resolveTerminalExecutable(provider, launch, options.resolveExecutable);
-    } catch {
+    const [directoryResult, executableResult, environmentResult] = await Promise.allSettled([
+        terminalDirectoryIdentity(cwd),
+        resolveTerminalExecutable(provider, launch, options.resolveExecutable),
+        Promise.try(
+            () => options.environment?.() ?? agentCommandEnvironment(options.agentEnvironment),
+        ),
+    ]);
+    if (directoryResult.status === 'rejected')
+        throw new AgentChatStartError('spawn_failed', WORKING_DIRECTORY_CHANGED);
+    if (executableResult.status === 'rejected')
         throw new AgentChatStartError(
             'executable_not_found',
             `${agentProviderCatalog[provider].displayName} CLI was not found`,
         );
-    }
-    const baseEnvironment = await (options.environment?.() ??
-        agentCommandEnvironment(options.agentEnvironment));
+    if (environmentResult.status === 'rejected') throw environmentResult.reason;
+    const expectedWorkingDirectory: TerminalWorkingDirectoryIdentity = directoryResult.value;
+    const executable = executableResult.value;
+    const baseEnvironment = environmentResult.value;
     // Prevent `agy acp` from triggering background self-updates mid-session (Orca / Paseo).
     const environment: NodeJS.ProcessEnv =
         provider === 'antigravity' && baseEnvironment.AGY_CLI_DISABLE_AUTO_UPDATE === undefined

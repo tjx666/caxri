@@ -48,6 +48,7 @@ import { deleteProjectMetadata, projectDeletionScope } from './project-deletion'
 import { reorderProject } from './project-ordering';
 import { reconcileProjectRunningOrder } from './project-running-order';
 import {
+    createVisibleRecordQueries,
     hideProject,
     isRestorableProjectRoot,
     listVisibleProjects,
@@ -71,7 +72,7 @@ import {
     listActiveWorktreeBindings,
     selectWorkbenchProject as selectSessionWorkbenchProject,
 } from './session-workbench-binding';
-import { applyTerminalExitState } from './terminal/exit';
+import { applyAgentProcessExitState, applyTerminalExitState } from './terminal/exit';
 import { terminalIdsBySession } from './terminal-ids-by-session';
 import { insertSessionTerminal } from './terminal-insert';
 import { moveTerminalToNewSession } from './terminal-move';
@@ -98,6 +99,7 @@ export class CaxriDatabase {
     readonly terminalSurfaces: TerminalSurfaces;
     readonly windowOpenSessions: WindowOpenSessionsStore;
     readonly attentionMarks: SessionAttentionMarks;
+    readonly visibleRecords: ReturnType<typeof createVisibleRecordQueries>;
     readonly listActiveWorktreeBindings = () => listActiveWorktreeBindings(this.db.db);
     readonly listWorkSummaryRows = () => listWorkSummaryRows(this.db);
     readonly listTerminalsBySessionIds = (sessionIds: readonly string[]) =>
@@ -119,6 +121,7 @@ export class CaxriDatabase {
         this.terminalSurfaces = new TerminalSurfaces(this.db);
         this.windowOpenSessions = new WindowOpenSessionsStore(this.db);
         this.attentionMarks = new SessionAttentionMarks(this.db);
+        this.visibleRecords = createVisibleRecordQueries(this.db);
     }
 
     /**
@@ -466,9 +469,10 @@ export class CaxriDatabase {
         kind: TerminalKind,
         cwd?: string,
         surface?: TerminalSurface,
+        id?: string,
     ): TerminalRecord {
         return this.db.transaction(() =>
-            insertSessionTerminal(this.db, sessionId, kind, cwd, surface),
+            insertSessionTerminal(this.db, sessionId, kind, cwd, surface, id),
         );
     }
 
@@ -541,11 +545,7 @@ export class CaxriDatabase {
     }
 
     updateAgentProcessExitState(id: string, state: 'dead' | 'stopped'): string | undefined {
-        return this.db.transaction(() => {
-            if (!this.db.terminals.get(id)) return;
-            this.db.terminals.updateAgentProcessState(id, state);
-            return promoteLivePrimaryAgentSuccessor(this.db, id);
-        });
+        return this.db.transaction(() => applyAgentProcessExitState(this.db, id, state));
     }
 
     markAgentProcessesShutdown(reason: ShutdownReason): void {

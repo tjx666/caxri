@@ -20,6 +20,7 @@ import { createStore } from '../../lib/store';
 import { getBootstrap } from '../../stores/selectors';
 import { pushToast, tryCommand } from '../../stores/toasts';
 import { refreshWorkbench } from '../../stores/workbench';
+import { pendingOptimisticTerminalCreation } from '../../stores/workbench/session-creation';
 import { didSelectSession } from '../session/session-commands';
 import { sessionTitleForDisplay } from '../session/session-title';
 import {
@@ -62,6 +63,8 @@ export async function didSendAgentChatMessage(
 ): Promise<boolean> {
     let isSent = false;
     await tryCommand(translate('agentChat.commands.sendFailed'), async () => {
+        const pendingCreation = pendingOptimisticTerminalCreation(terminalId);
+        if (pendingCreation && !(await pendingCreation)) return;
         await caxri.request('agentChat.send', {
             terminalId,
             ...message,
@@ -80,11 +83,14 @@ export function saveAgentChatLongPaste(
     terminalId: string,
     content: string,
 ): Promise<string | undefined> {
-    return tryCommand(translate('agentChat.commands.longPasteFailed'), async () =>
-        formatLongPasteReference(
+    return tryCommand(translate('agentChat.commands.longPasteFailed'), async () => {
+        const pendingCreation = pendingOptimisticTerminalCreation(terminalId);
+        if (pendingCreation && !(await pendingCreation))
+            throw new Error(translate('session.errors.createFailed'));
+        return formatLongPasteReference(
             await caxri.request('agentChat.saveLongPaste', { terminalId, content }),
-        ),
-    );
+        );
+    });
 }
 
 /**
@@ -232,6 +238,8 @@ export async function didRunAgentChatCommand(
     await tryCommand(
         translate('agentChat.commands.runCommandFailed', { name: command.name }),
         async () => {
+            const pendingCreation = pendingOptimisticTerminalCreation(terminalId);
+            if (pendingCreation && !(await pendingCreation)) return;
             await caxri.request('agentChat.runCommand', { terminalId, ...command });
             isRun = true;
         },

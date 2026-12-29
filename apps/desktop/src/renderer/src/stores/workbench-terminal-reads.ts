@@ -3,6 +3,11 @@ import type { BootstrapState, SessionRecord, SessionState, TerminalRecord } from
 import { mergeExternalEditorTabs } from '../features/editor/external-editor-state';
 import { caxri } from '../lib/caxri';
 import { environmentOfSession, environmentOfTerminal } from '../lib/environment-routing';
+import {
+    pendingOptimisticSessionCreation,
+    pendingOptimisticTerminalCreation,
+    preserveSingleTerminalPaneLayout,
+} from './workbench/optimistic-session-registry';
 import { markEnvironmentChanged } from './workbench-environments';
 import { applyPendingSessionStatePatches, sessionStateWrites } from './workbench-session-patches';
 import { withPendingSessionTitles } from './workbench-session-titles';
@@ -151,7 +156,16 @@ function replaceRequestedSessionStates(
     requestedSessionIds: ReadonlySet<string>,
     updates: readonly SessionState[],
 ): SessionState[] {
-    return replaceRequestedByKey(current, requestedSessionIds, updates, (s) => s.sessionId);
+    const existingBySessionId = new Map(current.map((state) => [state.sessionId, state]));
+    const preservedUpdates = updates.map((state) =>
+        preserveSingleTerminalPaneLayout(existingBySessionId.get(state.sessionId), state),
+    );
+    return replaceRequestedByKey(
+        current,
+        requestedSessionIds,
+        preservedUpdates,
+        (s) => s.sessionId,
+    );
 }
 
 function applyFullTrackedSnapshot<Record>(
@@ -348,12 +362,48 @@ export function createWorkbenchRecordRefresh(dependencies: {
     }
 
     return {
-        applyRecordsChange(sessionIds: readonly string[], terminalIds: readonly string[]) {
-            for (const sessionId of sessionIds) pendingSessionRecordIds.add(sessionId);
-            for (const terminalId of terminalIds) pendingTerminalRecordIds.add(terminalId);
+        applyRecordsChange(
+            this: void,
+            sessionIds: readonly string[],
+            terminalIds: readonly string[],
+            options: { joinInFlightUnknownSessions?: boolean } = {},
+        ) {
+            if (
+                options.joinInFlightUnknownSessions &&
+                recordRefresh.inFlight !== undefined &&
+                terminalIds.length === 0 &&
+                sessionIds.length > 0
+            ) {
+                const bootstrap = dependencies.getBootstrap();
+                const knownSessionIds = new Set(bootstrap?.sessions.map((session) => session.id));
+                const canJoinInFlight = sessionIds.every(
+                    (id) =>
+                        !knownSessionIds.has(id) &&
+                        recordRefresh.sessionIds.has(id) &&
+                        !pendingSessionRecordIds.has(id),
+                );
+                if (canJoinInFlight) return recordRefresh.inFlight;
+            }
+            /**
+             * An in-flight optimistic `session.create` receives its authoritative Session, Terminal, and `SessionState`
+             * inline in the RPC reply right after the Server's `state.changed` (`kind: 'records'`) broadcast, so skip
+             * issuing a duplicate `app.records` read for those IDs while creation is settling.
+             */
+            for (const sessionId of sessionIds)
+                if (pendingOptimisticSessionCreation(sessionId) === undefined)
+                    pendingSessionRecordIds.add(sessionId);
+            for (const terminalId of terminalIds)
+                if (pendingOptimisticTerminalCreation(terminalId) === undefined)
+                    pendingTerminalRecordIds.add(terminalId);
+            if (
+                pendingSessionRecordIds.size === 0 &&
+                pendingTerminalRecordIds.size === 0 &&
+                !recordRefresh.inFlight
+            )
+                return Promise.resolve();
             return scheduleRecordRefresh();
         },
-        refreshRecords(sessionIds: readonly string[], terminalIds: readonly string[]) {
+        refreshRecords(this: void, sessionIds: readonly string[], terminalIds: readonly string[]) {
             const bootstrap = dependencies.getBootstrap();
             if (!bootstrap || !dependencies.supportsRecordReads())
                 return dependencies.refreshWorkbench();

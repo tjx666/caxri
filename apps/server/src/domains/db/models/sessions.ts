@@ -51,10 +51,18 @@ import {
     reconcileOwnedTerminalTabs,
     resolveSessionPaneLayout,
 } from './session-terminal-layout';
-import type { WorkbenchEditorStates } from './workbench-editor-state';
-import { parseWorkbenchEditorStates, pruneWorkbenchEditorState } from './workbench-editor-state';
+import type { SessionWorkbenchBinding, WorkbenchEditorStates } from './workbench-editor-state';
+import {
+    didWriteSessionWorkbenchProject,
+    parseWorkbenchEditorStates,
+    readSessionWorkbenchBinding,
+    resetSessionWorkbenchProject,
+} from './workbench-editor-state';
+
+export type { SessionWorkbenchBinding } from './workbench-editor-state';
 
 export interface NewSessionInput {
+    id?: string;
     projectId: string;
     title: string;
     createdBySessionId?: string;
@@ -62,13 +70,6 @@ export interface NewSessionInput {
      * How `createdBySessionId` started the Session; stored only together with it.
      */
     createdByRelation?: SessionRelation;
-}
-
-export interface SessionWorkbenchBinding {
-    projectId: string;
-    workbenchRootProjectId: string;
-    rootDevice?: string;
-    rootInode?: string;
 }
 
 /**
@@ -168,23 +169,7 @@ export class SessionsModel {
     }
 
     getWorkbenchBinding(id: string): SessionWorkbenchBinding | undefined {
-        const row = this.database
-            .select({
-                projectId: sessions.projectId,
-                workbenchRootProjectId: sessions.workbenchRootProjectId,
-                rootDevice: sessions.workbenchRootDevice,
-                rootInode: sessions.workbenchRootInode,
-            })
-            .from(sessions)
-            .where(eq(sessions.id, id))
-            .get();
-        if (!row) return undefined;
-        return {
-            projectId: row.projectId,
-            workbenchRootProjectId: row.workbenchRootProjectId ?? row.projectId,
-            rootDevice: row.rootDevice ?? undefined,
-            rootInode: row.rootInode ?? undefined,
-        };
+        return readSessionWorkbenchBinding(this.database, id);
     }
 
     /**
@@ -195,24 +180,7 @@ export class SessionsModel {
         projectId: string,
         identity?: { device: string; inode: string },
     ): boolean {
-        const owner = this.database
-            .select({ projectId: sessions.projectId })
-            .from(sessions)
-            .where(eq(sessions.id, sessionId))
-            .get();
-        if (!owner) return false;
-        const isAlternate = projectId !== owner.projectId;
-        return (
-            this.database
-                .update(sessions)
-                .set({
-                    workbenchRootProjectId: isAlternate ? projectId : null,
-                    workbenchRootDevice: isAlternate ? (identity?.device ?? null) : null,
-                    workbenchRootInode: isAlternate ? (identity?.inode ?? null) : null,
-                })
-                .where(eq(sessions.id, sessionId))
-                .run().changes === 1
-        );
+        return didWriteSessionWorkbenchProject(this.database, sessionId, projectId, identity);
     }
 
     listUsingWorkbenchProject(projectId: string): SessionRecord[] {
@@ -231,42 +199,16 @@ export class SessionsModel {
      * Clears explicit bindings before an authorized Project row can be deleted.
      */
     resetWorkbenchProject(projectId: string): string[] {
-        const stateRows = this.database
-            .select({
-                sessionId: sessionViewsTable.sessionId,
-                rootsJson: sessionViewsTable.rootsJson,
-            })
-            .from(sessionViewsTable)
-            .all();
-        for (const row of stateRows) {
-            const pruned = pruneWorkbenchEditorState(row.rootsJson, projectId);
-            if (pruned !== undefined)
-                this.revisions.rewriteRootStates(row.sessionId, pruned, 'projectPruned');
-        }
-        const sessionIds = this.database
-            .select({ id: sessions.id })
-            .from(sessions)
-            .where(eq(sessions.workbenchRootProjectId, projectId))
-            .all()
-            .map(({ id }) => id);
-        if (sessionIds.length > 0)
-            this.database
-                .update(sessions)
-                .set({
-                    workbenchRootProjectId: null,
-                    workbenchRootDevice: null,
-                    workbenchRootInode: null,
-                })
-                .where(eq(sessions.workbenchRootProjectId, projectId))
-                .run();
-        return sessionIds;
+        return resetSessionWorkbenchProject(this.database, this.revisions, projectId);
     }
 
     /**
      * A new Session never starts with a primary Agent Terminal; the caller assigns one afterward.
      */
     insert(input: NewSessionInput): SessionRecord {
-        const id = randomUUID();
+        if (input.id !== undefined && this.get(input.id) !== undefined)
+            throw new CaxriError('CONFLICT', 'Session already exists');
+        const id = input.id ?? randomUUID();
         const now = Date.now();
         this.database
             .insert(sessions)

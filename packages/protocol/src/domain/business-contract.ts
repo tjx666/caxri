@@ -45,12 +45,18 @@ export const projectQuerySchema = z.discriminatedUnion('mode', [
     currentQuerySchema,
 ]);
 const sessionQuerySchema = z.discriminatedUnion('mode', [
-    listQuerySchema.extend({ projectId: identifierSchema.optional() }),
+    listQuerySchema.extend({
+        projectId: identifierSchema.optional(),
+        activeWithArchivedCreators: z.boolean().optional(),
+    }),
     showQuerySchema.extend({ projectId: identifierSchema.optional() }),
     currentQuerySchema,
 ]);
 export const terminalQuerySchema = z.discriminatedUnion('mode', [
-    listQuerySchema.extend({ sessionId: identifierSchema.optional() }),
+    listQuerySchema.extend({
+        sessionId: identifierSchema.optional(),
+        activeSessionsOnly: z.boolean().optional(),
+    }),
     showQuerySchema.extend({ sessionId: identifierSchema.optional() }),
 ]);
 

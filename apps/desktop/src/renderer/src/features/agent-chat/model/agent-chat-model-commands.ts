@@ -3,6 +3,7 @@ import type { AgentChatModelRequest } from '@caxri/protocol';
 import { translate } from '../../../i18n';
 import { caxri } from '../../../lib/caxri';
 import { tryCommand } from '../../../stores/toasts';
+import { pendingOptimisticTerminalCreation } from '../../../stores/workbench/session-creation';
 import { agentChatConfigureFailureMessage } from './agent-chat-model-selection';
 
 /**
@@ -16,6 +17,8 @@ export async function didConfigureAgentChat(
 ): Promise<boolean> {
     let isConfigured = false;
     await tryCommand(agentChatConfigureFailureMessage(change), async () => {
+        const pendingCreation = pendingOptimisticTerminalCreation(terminalId);
+        if (pendingCreation && !(await pendingCreation)) return;
         await caxri.request('agentChat.configure', { terminalId, ...change });
         isConfigured = true;
     });
@@ -27,7 +30,9 @@ export async function didConfigureAgentChat(
  * arguments, then the Agent's own config file (Settings › Agents › Default model). The snapshot reports the result.
  */
 export async function resetAgentChatChoice(terminalId: string): Promise<void> {
-    await tryCommand(translate('agentChat.model.resetChoiceFailed'), () =>
-        caxri.request('agentChat.configure', { terminalId, resetChoice: true }),
-    );
+    await tryCommand(translate('agentChat.model.resetChoiceFailed'), async () => {
+        const pendingCreation = pendingOptimisticTerminalCreation(terminalId);
+        if (pendingCreation && !(await pendingCreation)) return;
+        await caxri.request('agentChat.configure', { terminalId, resetChoice: true });
+    });
 }

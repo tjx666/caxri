@@ -68,7 +68,12 @@ vi.mock('../../../lib/copy-file-path', () => ({ copyFilePath: mocks.copyFilePath
 vi.mock('../../../lib/external-link', () => ({ openExternalUrl: mocks.openExternalUrl }));
 vi.mock('../../../queries/client', () => ({
     caxriQueryKey: (method: string, parameters: unknown) => [method, parameters],
-    queryClient: { getQueryData: mocks.getQueryData },
+    queryClient: {
+        getQueryData: mocks.getQueryData,
+        invalidateQueries: vi.fn(() => Promise.resolve()),
+        removeQueries: vi.fn(),
+        setQueryData: vi.fn(),
+    },
 }));
 vi.mock('../../../stores/chrome-layout', () => ({
     isPrimarySidebarShown: (state: { primarySidebarVisible: boolean }) =>
@@ -108,7 +113,7 @@ vi.mock('../../../stores/session-command-convergence', () => ({
 }));
 vi.mock('../../../stores/workbench', () => ({
     refreshWorkbench: mocks.refreshWorkbench,
-    useWorkbenchStore: { getState: () => ({ bootstrap: undefined }) },
+    useWorkbenchStore: { getState: () => ({ bootstrap: undefined }), setState: vi.fn() },
 }));
 
 import type { CreateSessionAnchor } from '../../../stores/dialogs';

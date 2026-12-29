@@ -15,6 +15,7 @@ export function insertSessionTerminal(
     kind: TerminalKind,
     cwd?: string,
     surface?: TerminalSurface,
+    id?: string,
 ): TerminalRecord {
     const session = database.sessions.get(sessionId);
     if (!session) throw new CaxriError('NOT_FOUND', 'Session not found');
@@ -22,6 +23,7 @@ export function insertSessionTerminal(
     if (!ownerProject) throw new CaxriError('NOT_FOUND', 'Project not found');
     assertTerminalCapacity(database.terminals, sessionId);
     const terminal = database.terminals.insert({
+        ...(id !== undefined && { id }),
         sessionId,
         kind,
         cwd: cwd ?? ownerProject.rootPath,

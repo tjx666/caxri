@@ -9,7 +9,7 @@ import type {
     TerminalRecord,
     TerminalSurface,
 } from '@caxri/protocol';
-import { agentChatPermissionModeSchema } from '@caxri/protocol';
+import { agentChatPermissionModeSchema, CaxriError } from '@caxri/protocol';
 import { and, asc, eq, inArray, notInArray, sql } from 'drizzle-orm';
 
 import type { CaxriDrizzleDatabase } from '../connection';
@@ -65,6 +65,7 @@ export function mapTerminal(row: TerminalRow): TerminalRecord {
 }
 
 export interface NewTerminalInput {
+    id?: string;
     sessionId: string;
     kind: TerminalKind;
     cwd: string;
@@ -178,7 +179,9 @@ export class TerminalsModel {
     }
 
     insert(input: NewTerminalInput): TerminalRecord {
-        const id = randomUUID();
+        if (input.id !== undefined && this.get(input.id) !== undefined)
+            throw new CaxriError('CONFLICT', 'Terminal already exists');
+        const id = input.id ?? randomUUID();
         const now = Date.now();
         /**
          * Mirrors the original `COALESCE((SELECT MAX(order_index) + 1 FROM terminals WHERE session_id = ?), 0)`

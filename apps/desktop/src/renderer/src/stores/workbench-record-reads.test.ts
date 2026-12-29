@@ -1,4 +1,5 @@
 import type { BootstrapState, ServerEvent } from '@caxri/protocol';
+import { createPaneLayout, openResource } from '@caxri/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
@@ -353,6 +354,166 @@ describe('workbench targeted record reads', () => {
             sessions: [{ id: 'session-1', title: 'Scoped refresh' }],
             terminals: [{ id: 'terminal-1', agentSessionId: 'agent-session-1' }],
         });
+        unsubscribe();
+    });
+
+    it('converges back-to-back records and selection broadcasts for a newly created Session without app.bootstrap', async () => {
+        const existingSession = { id: 'session-1', projectId: 'project-1', title: 'First' };
+        const createdSession = { id: 'session-2', projectId: 'project-1', title: 'New Chat' };
+        const createdTerminal = { id: 'terminal-2', sessionId: 'session-2', kind: 'codex' };
+        useWorkbenchStore.setState({
+            bootstrap: {
+                windowKey: 'window-1',
+                configurationErrors: [],
+                projects: [{ id: 'project-1', lastVisitedAt: 1 }],
+                sessions: [existingSession],
+                sessionStates: [],
+                terminals: [],
+                selectedProjectId: 'project-1',
+                selectedSessionId: 'session-1',
+                openSessionIds: ['session-1'],
+                otherWindowOpenSessionIds: [],
+            } as unknown as BootstrapState,
+        });
+        mocks.request.mockImplementation((method: unknown) => {
+            if (method === 'app.records')
+                return Promise.resolve({
+                    sessions: [createdSession],
+                    terminals: [createdTerminal],
+                    sessionStates: [
+                        {
+                            sessionId: 'session-2',
+                            revision: 0,
+                            workbenchRootProjectId: 'project-1',
+                            desiredSecondarySidebarViewContainerId: 'caxri.files',
+                            paneLayout: createPaneLayout(),
+                        },
+                    ],
+                });
+            return Promise.reject(new Error(`Unexpected method: ${String(method)}`));
+        });
+        const unsubscribe = subscribeWorkbenchEvents(eventHandlers());
+
+        mocks.emit({
+            event: 'state.changed',
+            payload: {
+                kind: 'records',
+                sessionIds: ['session-2'],
+                terminalIds: ['terminal-2'],
+            },
+        });
+        mocks.emit({
+            event: 'state.changed',
+            payload: {
+                kind: 'selection',
+                projectId: 'project-1',
+                sessionId: 'session-2',
+                lastVisitedAt: 500,
+                windowKey: 'window-1',
+                windowOpenSessions: { 'window-1': ['session-1', 'session-2'] },
+            },
+        });
+
+        await vi.waitFor(() =>
+            expect(useWorkbenchStore.getState().bootstrap?.selectedSessionId).toBe('session-2'),
+        );
+        expect(mocks.request).toHaveBeenCalledTimes(1);
+        expect(mocks.request.mock.calls.every(([method]) => method === 'app.records')).toBe(true);
+        expect(useWorkbenchStore.getState().bootstrap).toMatchObject({
+            selectedSessionId: 'session-2',
+            openSessionIds: ['session-1', 'session-2'],
+            sessions: [existingSession, createdSession],
+            terminals: [createdTerminal],
+        });
+        unsubscribe();
+    });
+
+    it('skips duplicate app.records during in-flight optimistic creation and preserves single-Terminal pane IDs on later reads', async () => {
+        const { registerOptimisticCreation } =
+            await import('./workbench/optimistic-session-registry');
+        const optimisticPaneLayout = openResource(createPaneLayout(), {
+            kind: 'terminal',
+            terminalId: 'terminal-opt',
+        });
+        const serverPaneLayout = openResource(createPaneLayout(), {
+            kind: 'terminal',
+            terminalId: 'terminal-opt',
+        });
+        useWorkbenchStore.setState({
+            bootstrap: {
+                windowKey: 'window-1',
+                configurationErrors: [],
+                projects: [{ id: 'project-1', lastVisitedAt: 100 }],
+                sessions: [{ id: 'session-opt', projectId: 'project-1', lastVisitedAt: 100 }],
+                sessionStates: [
+                    {
+                        sessionId: 'session-opt',
+                        revision: 1,
+                        workbenchRootProjectId: 'project-1',
+                        desiredSecondarySidebarViewContainerId: 'caxri.files',
+                        paneLayout: optimisticPaneLayout,
+                    },
+                ],
+                terminals: [
+                    {
+                        id: 'terminal-opt',
+                        sessionId: 'session-opt',
+                        lastProcessState: 'starting',
+                    },
+                ],
+            } as unknown as BootstrapState,
+        });
+
+        const clearPending = registerOptimisticCreation('session-opt', 'terminal-opt');
+        const unsubscribe = subscribeWorkbenchEvents(eventHandlers());
+
+        mocks.emit({
+            event: 'state.changed',
+            payload: {
+                kind: 'records',
+                sessionIds: ['session-opt'],
+                terminalIds: ['terminal-opt'],
+            },
+        });
+        expect(mocks.request).not.toHaveBeenCalled();
+
+        clearPending(true);
+        mocks.request.mockResolvedValueOnce({
+            sessions: [{ id: 'session-opt', projectId: 'project-1', lastVisitedAt: 200 }],
+            terminals: [
+                {
+                    id: 'terminal-opt',
+                    sessionId: 'session-opt',
+                    lastProcessState: 'running',
+                },
+            ],
+            sessionStates: [
+                {
+                    sessionId: 'session-opt',
+                    revision: 1,
+                    workbenchRootProjectId: 'project-1',
+                    desiredSecondarySidebarViewContainerId: 'caxri.files',
+                    paneLayout: serverPaneLayout,
+                },
+            ],
+        });
+
+        mocks.emit({
+            event: 'state.changed',
+            payload: {
+                kind: 'records',
+                sessionIds: [],
+                terminalIds: ['terminal-opt'],
+            },
+        });
+        await vi.waitFor(() =>
+            expect(useWorkbenchStore.getState().bootstrap?.terminals[0]?.lastProcessState).toBe(
+                'running',
+            ),
+        );
+        expect(useWorkbenchStore.getState().bootstrap?.sessionStates[0]?.paneLayout).toBe(
+            optimisticPaneLayout,
+        );
         unsubscribe();
     });
 });

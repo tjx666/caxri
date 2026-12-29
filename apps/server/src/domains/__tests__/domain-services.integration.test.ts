@@ -310,7 +310,7 @@ describe('domain-service composition root', () => {
                     .map((event) =>
                         event.payload.kind === 'full' ? event.payload.reason : event.payload.kind,
                     ),
-            ).toEqual(['project.create', 'session.create', 'session.delete']);
+            ).toEqual(['project.create', 'records', 'selection', 'session.delete']);
 
             expect(
                 await handlers['app.records']({

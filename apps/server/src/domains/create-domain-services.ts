@@ -316,7 +316,7 @@ export async function createDomainServices(
         coordinator,
         database,
         noteWindowViewing: presenceEffects.noteWindowViewing,
-        sendFullStateChange: () => sendFullStateChange('session.create'),
+        send,
         startChat: (terminalId) => agentChat.read(terminalId),
         terminalSuspension,
         terminalWorkingDirectory,

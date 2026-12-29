@@ -1,6 +1,6 @@
 import type { Principal } from '@caxri/protocol';
 import { parseServerOperationResult } from '@caxri/protocol';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { RecordQuerySource } from '../records';
 import { RecordQueryService } from '../records';
@@ -375,5 +375,74 @@ describe('Runtime record queries', () => {
         expect(() => service.session({ mode: 'current' }, agent)).toThrow(
             expect.objectContaining({ code: 'FORBIDDEN' }) as Error,
         );
+    });
+
+    it('uses point lookups and scoped list readers without scanning full tables', () => {
+        const projectsFull = vi.fn(() => {
+            throw new Error('full projects() scan should not be called');
+        });
+        const sessionsFull = vi.fn(() => {
+            throw new Error('full sessions() scan should not be called');
+        });
+        const terminalsFull = vi.fn(() => {
+            throw new Error('full terminals() scan should not be called');
+        });
+        const [project1, project2] = source.projects();
+        const [session1, session2] = source.sessions();
+        const [terminal1] = source.terminals();
+        const archivedCreator = { ...session1, archivedAt: 10 };
+        const activeChild = {
+            ...session2,
+            createdBySessionId: archivedCreator.id,
+            createdByRelation: 'delegated' as const,
+        };
+        const fastSource: RecordQuerySource = {
+            currentProjectId: () => project2.id,
+            currentSessionId: () => activeChild.id,
+            projects: projectsFull,
+            topLevelProjects: () => [project1, project2],
+            projectById: (id) => [project1, project2].find((project) => project.id === id),
+            sessions: sessionsFull,
+            sessionById: (id) =>
+                [archivedCreator, activeChild].find((session) => session.id === id),
+            activeSessionsWithArchivedCreators: () => [activeChild, archivedCreator],
+            terminals: terminalsFull,
+            terminalById: (id) => (id === terminal1.id ? terminal1 : undefined),
+            terminalsBySessionId: (sessionId) => (sessionId === session1.id ? [terminal1] : []),
+            activeTerminals: () => [terminal1],
+        };
+        const device: Principal = {
+            kind: 'paired-device',
+            id: 'device-1',
+            deviceId: 'device-1',
+            role: 'control',
+            generation: 1,
+            projectIds: [project1.id, project2.id],
+        };
+        const service = new RecordQueryService(fastSource, '/Users/test');
+
+        expect(service.project({ mode: 'current' }, human).projects[0]?.id).toBe(project2.id);
+        expect(service.project({ mode: 'show', selector: project1.id }, device).projects).toEqual([
+            { id: project1.id, title: project1.title },
+        ]);
+        expect(service.project({ mode: 'list' }, device).projects).toHaveLength(2);
+        expect(service.session({ mode: 'current' }, human).sessions[0]?.id).toBe(activeChild.id);
+        expect(
+            service.session({ mode: 'show', selector: activeChild.id }, device).sessions[0]?.id,
+        ).toBe(activeChild.id);
+        expect(
+            service
+                .session({ mode: 'list', activeWithArchivedCreators: true }, device)
+                .sessions.map(({ id }) => id),
+        ).toEqual([activeChild.id, archivedCreator.id]);
+        expect(
+            service.terminal({ mode: 'show', selector: terminal1.id }, device).terminals[0]?.id,
+        ).toBe(terminal1.id);
+        expect(
+            service.terminal({ mode: 'list', sessionId: session1.id }, device).terminals[0]?.id,
+        ).toBe(terminal1.id);
+        expect(projectsFull).not.toHaveBeenCalled();
+        expect(sessionsFull).not.toHaveBeenCalled();
+        expect(terminalsFull).not.toHaveBeenCalled();
     });
 });
