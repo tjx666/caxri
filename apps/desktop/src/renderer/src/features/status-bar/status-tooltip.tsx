@@ -24,7 +24,7 @@ export function StatusTooltip({
             {/* A slightly longer close delay than the Tooltip's 80ms gives the pointer time to cross the gap. */}
             <HoverCardTrigger closeDelay={150} delay={500} render={children} />
             <HoverCardContent
-                className="tooltip-popup w-auto max-w-80 rounded-md border-0 px-2.5 py-1.5 text-[12px] shadow-[0_0_0_1px_var(--border),0_8px_24px_var(--shadow)]"
+                className="tooltip-popup w-auto max-w-md rounded-md border-0 px-2.5 py-1.5 text-[12px] shadow-[0_0_0_1px_var(--border),0_8px_24px_var(--shadow)]"
                 collisionPadding={8}
             >
                 {content}
