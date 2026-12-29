@@ -69,7 +69,7 @@ function ThresholdChipInput({
     };
 
     return (
-        <label className="inline-flex items-center gap-1 text-[11px] text-muted">
+        <label className="inline-flex items-center gap-1 text-[11px] whitespace-nowrap text-muted">
             <span className="shrink-0">{label}</span>
             <span className="relative inline-flex items-center">
                 <Input
@@ -151,9 +151,9 @@ export function UsageGuardQuickControl({
                 />
                 {isModified && (
                     <Button
-                        className="h-5 px-1.5 text-[11px] text-muted hover:text-foreground"
+                        className="h-5 shrink-0 rounded-sm px-1.5 text-[11px] whitespace-nowrap text-muted hover:text-foreground"
                         data-usage-guard-reset={provider}
-                        size="sm"
+                        size="inline"
                         variant="ghost"
                         onClick={() => {
                             setErrors({});

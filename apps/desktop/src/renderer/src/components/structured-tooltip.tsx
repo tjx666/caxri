@@ -11,6 +11,10 @@ interface StructuredTooltipRow {
      * Paths and addresses: monospace, and allowed to break anywhere because they have no word boundaries to wait for.
      */
     isCode?: boolean;
+    /**
+     * Aligns the row's label with a single-line compact control (`h-5`) instead of plain text height.
+     */
+    isControl?: boolean;
 }
 
 /**
@@ -75,10 +79,12 @@ export function StructuredTooltip({
             {eyebrow && <span className="text-[11px] text-muted">{eyebrow}</span>}
             <span className="font-semibold">{title}</span>
             {rows && rows.length > 0 && (
-                <span className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[11px]">
+                <span className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[11px] tabular-nums">
                     {rows.map((row) => (
                         <span key={row.label} className="contents">
-                            <span className="text-muted">{row.label}</span>
+                            <span className={cn('text-muted', row.isControl && 'leading-5')}>
+                                {row.label}
+                            </span>
                             <span className={cn(row.isCode && 'font-mono wrap-anywhere')}>
                                 {row.value}
                             </span>

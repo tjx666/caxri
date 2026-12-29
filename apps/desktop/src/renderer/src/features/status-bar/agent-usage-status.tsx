@@ -144,6 +144,7 @@ function buildAgentUsageRows({
             ? [
                   {
                       label: t('statusBar.usage.maxLimits'),
+                      isControl: true,
                       value: (
                           <UsageGuardQuickControl
                               provider={readout.provider}
