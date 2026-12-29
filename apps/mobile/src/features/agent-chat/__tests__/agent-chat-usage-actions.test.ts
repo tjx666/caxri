@@ -180,6 +180,20 @@ describe('agentChatUsageGuardButtons', () => {
         ]);
     });
 
+    it('differentiates Allow this Chat (secondary) from Continue all (outline)', () => {
+        const buttons = agentChatUsageGuardButtons(
+            { window: 'weekly', group: 'Sonnet' },
+            { generate: false },
+        );
+        expect(buttons.map(({ action, variant }) => ({ action, variant }))).toEqual([
+            { action: 'allowChatUsageGuard', variant: 'secondary' },
+            { action: 'bypassUsageGuard', variant: 'outline' },
+        ]);
+        expect(
+            translate(buttons[1]?.hint ?? 'chat.usageGuard.continueAll', buttons[1]?.params),
+        ).toBe('Resumes all requests on Sonnet until the weekly limit resets.');
+    });
+
     it('offers Cancel for the stopped turn that waits to continue, and never Continue now', () => {
         const guard = {
             autoContinue: { status: 'waiting', at: AT },

@@ -1,6 +1,6 @@
 /* eslint-disable no-use-before-define, @typescript-eslint/no-use-before-define -- React Native styles stay after the component they describe. */
 import type { ReactNode } from 'react';
-import type { StyleProp, ViewStyle } from 'react-native';
+import type { AccessibilityRole, StyleProp, ViewStyle } from 'react-native';
 import { StyleSheet, View } from 'react-native';
 
 import { mobileRadius, mobileSpace } from '../theme/scale';
@@ -27,6 +27,7 @@ export type CardTone = 'attention' | 'danger' | 'default';
  */
 export const Card = ({
     accessibilityLabel,
+    accessibilityRole,
     children,
     padded = true,
     style,
@@ -38,6 +39,7 @@ export const Card = ({
      * Names the card for a screen reader when its content alone does not, such as a docked queue.
      */
     accessibilityLabel?: string;
+    accessibilityRole?: AccessibilityRole;
     children: ReactNode;
     /**
      * Inner padding of `md` (12dp). A card of full-width rows turns it off so each row owns its own inset and divider.
@@ -53,6 +55,7 @@ export const Card = ({
 }) => (
     <View
         accessibilityLabel={accessibilityLabel}
+        accessibilityRole={accessibilityRole}
         style={[
             styles.card,
             padded ? styles.padded : null,

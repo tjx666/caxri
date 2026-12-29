@@ -27,6 +27,7 @@ export const NoticeIsland = ({
     label,
     testID,
     theme,
+    topOffset = 0,
     wrapperTestID,
 }: {
     /**
@@ -44,6 +45,11 @@ export const NoticeIsland = ({
     label: string;
     testID: string;
     theme: MobileTheme;
+    /**
+     * Extra vertical offset below the safe-area top so the capsule clears headers and filter rows without shifting
+     * layout.
+     */
+    topOffset?: number;
     /**
      * An extra id on the floating host for a fact the label carries, such as the saved copy's age.
      */
@@ -65,6 +71,7 @@ export const NoticeIsland = ({
             isInteractive={Boolean(action)}
             testID={testID}
             theme={theme}
+            topOffset={topOffset}
             wrapperTestID={wrapperTestID}
         >
             {action ? (

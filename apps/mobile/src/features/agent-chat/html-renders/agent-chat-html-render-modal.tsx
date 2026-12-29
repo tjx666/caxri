@@ -18,20 +18,17 @@ import type { MobileTheme } from '../../../theme/tokens';
 import { useMobileClient } from '../../connection/mobile-client-provider';
 import {
     bytesToHex,
+    htmlRenderCacheKey,
     loadMobileChatHtmlRender,
     mobileHtmlRenderCache,
 } from './agent-chat-html-render-loader';
+import type { HtmlRenderLoadState } from './agent-chat-html-render-state';
+import {
+    nextHtmlRenderCrashOutcome,
+    resolveHtmlRenderModalState,
+    resolveHtmlRenderRetryMode,
+} from './agent-chat-html-render-state';
 import { buildMobileHtmlRenderThemePayload } from './mobile-html-render-theme';
-
-type LoadState =
-    | { status: 'idle' }
-    | { status: 'loading' }
-    | { status: 'offline' }
-    | { status: 'missing' }
-    | { status: 'error' }
-    | { status: 'ready'; html: string; instanceId: string };
-
-const MAX_RENDER_PROCESS_RELOADS = 1;
 
 const sha256Hex = async (bytes: Uint8Array): Promise<string> => {
     const buffer = await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, new Uint8Array(bytes));
@@ -66,6 +63,7 @@ const resolveHtmlRenderStateCopy = (status: 'error' | 'missing' | 'offline') => 
 
 const HtmlRenderModalBody = ({
     generation,
+    isReconnecting,
     onReconnect,
     onRenderProcessGone,
     onRetry,
@@ -74,11 +72,12 @@ const HtmlRenderModalBody = ({
     theme,
 }: {
     generation: number;
+    isReconnecting: boolean;
     onReconnect: () => void;
     onRenderProcessGone: () => void;
     onRetry: () => void;
     outerDocument: string | null;
-    state: LoadState;
+    state: HtmlRenderLoadState;
     theme: MobileTheme;
 }) => {
     const { t } = useTranslation();
@@ -119,6 +118,7 @@ const HtmlRenderModalBody = ({
             <ScreenState
                 actionLabel={copy.actionKey ? t(copy.actionKey) : undefined}
                 detail={t(copy.detailKey)}
+                isActionBusy={copy.kind === 'offline' && isReconnecting}
                 kind={copy.kind}
                 onAction={onAction}
                 testID="agent-chat-html-render-state"
@@ -148,18 +148,18 @@ const HtmlRenderModalContent = ({
     const { connectionScopeKey, request, retryConnection, status } = useMobileClient();
     const [attempt, setAttempt] = useState(0);
     const [generation, setGeneration] = useState(0);
+    const [hasRenderCrashed, setHasRenderCrashed] = useState(false);
     const crashCountReference = useRef(0);
-    const [asyncState, setAsyncState] = useState<{ key: string; state: LoadState }>();
+    const [asyncState, setAsyncState] = useState<{ key: string; state: HtmlRenderLoadState }>();
 
     const { renderId } = render;
     const canFetch = Boolean(terminalId && connectionScopeKey !== null && status === 'connected');
-    const cacheKey =
-        connectionScopeKey !== null && terminalId
-            ? `${connectionScopeKey}:${terminalId}:${renderId}`
-            : null;
+    const cacheKey = htmlRenderCacheKey(connectionScopeKey, terminalId, renderId);
     const cached = useMemo(
         () => (attempt === 0 && cacheKey ? mobileHtmlRenderCache.get(cacheKey) : undefined),
-        [attempt, cacheKey],
+        // Re-check the cache after a live fetch writes to it, so going offline or retrying keeps using the cached HTML.
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- `asyncState` signals when the effect populated `mobileHtmlRenderCache`.
+        [attempt, asyncState, cacheKey],
     );
     const requestKey = canFetch
         ? `${connectionScopeKey}:${terminalId}:${renderId}:${attempt}`
@@ -201,20 +201,16 @@ const HtmlRenderModalContent = ({
         return () => controller.abort();
     }, [cacheKey, cached, renderId, request, requestKey, terminalId]);
 
-    const state = useMemo<LoadState>(
+    const state = useMemo<HtmlRenderLoadState>(
         () =>
-            cached
-                ? {
-                      status: 'ready',
-                      html: cached.html,
-                      instanceId: `${cached.renderId}-cached`,
-                  }
-                : !canFetch || requestKey === null
-                  ? { status: 'offline' }
-                  : asyncState?.key === requestKey
-                    ? asyncState.state
-                    : { status: 'loading' },
-        [asyncState, cached, canFetch, requestKey],
+            resolveHtmlRenderModalState({
+                asyncState,
+                cached,
+                canFetch,
+                hasRenderCrashed,
+                requestKey,
+            }),
+        [asyncState, cached, canFetch, hasRenderCrashed, requestKey],
     );
 
     const outerDocument = useMemo(() => {
@@ -228,16 +224,23 @@ const HtmlRenderModalContent = ({
     }, [render.title, state, theme]);
 
     const handleRenderProcessGone = (): void => {
-        if (crashCountReference.current < MAX_RENDER_PROCESS_RELOADS) {
-            crashCountReference.current += 1;
+        const outcome = nextHtmlRenderCrashOutcome(crashCountReference.current);
+        crashCountReference.current = outcome.nextCrashCount;
+        if (outcome.shouldReload) {
             setGeneration((current) => current + 1);
             return;
         }
-        if (requestKey) setAsyncState({ key: requestKey, state: { status: 'error' } });
+        if (outcome.hasCrashed) setHasRenderCrashed(true);
     };
 
     const handleRetry = (): void => {
         crashCountReference.current = 0;
+        setHasRenderCrashed(false);
+        const mode = resolveHtmlRenderRetryMode({ hasCached: cached !== undefined });
+        if (mode === 'rebuild-webview') {
+            setGeneration((current) => current + 1);
+            return;
+        }
         setGeneration(0);
         setAttempt((current) => current + 1);
     };
@@ -267,6 +270,7 @@ const HtmlRenderModalContent = ({
             </View>
             <HtmlRenderModalBody
                 generation={generation}
+                isReconnecting={status === 'connecting'}
                 onReconnect={retryConnection}
                 onRenderProcessGone={handleRenderProcessGone}
                 onRetry={handleRetry}

@@ -62,6 +62,6 @@ export const NewSessionChoice = ({
                 </Text>
             ) : null}
         </View>
-        {selected && !isCompact ? <Check color={theme.primary} size={18} /> : null}
+        {selected ? <Check color={theme.primary} size={isCompact ? 16 : 18} /> : null}
     </Pressable>
 );

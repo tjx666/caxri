@@ -12,8 +12,11 @@ import {
     homeNoticeSettleDelay,
     isConnectionBannerShown,
     isSessionListErrorShown,
+    noticeIslandTopOffset,
     pinnedRouteOf,
     selectHomeNotice,
+    SESSION_DETAIL_ISLAND_TOP_OFFSET,
+    SESSION_HOME_ISLAND_TOP_OFFSET,
     waitingHomeNotice,
 } from '../session-notices';
 
@@ -199,6 +202,13 @@ describe('connection island label', () => {
         expect(connectionIslandLabel('saved 5m ago', undefined, 'busy')).toBe(
             'Relay busy, retrying…',
         );
+    });
+
+    it('clears the Session Detail header and the Session Home header + Project filter strip', () => {
+        expect(noticeIslandTopOffset(false)).toBe(SESSION_DETAIL_ISLAND_TOP_OFFSET);
+        expect(noticeIslandTopOffset(true)).toBe(SESSION_HOME_ISLAND_TOP_OFFSET);
+        expect(SESSION_HOME_ISLAND_TOP_OFFSET).toBeGreaterThan(SESSION_DETAIL_ISLAND_TOP_OFFSET);
+        expect(SESSION_DETAIL_ISLAND_TOP_OFFSET).toBeGreaterThanOrEqual(61);
     });
 });
 

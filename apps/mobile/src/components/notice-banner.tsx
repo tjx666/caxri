@@ -16,6 +16,22 @@ const styles = StyleSheet.create({
         paddingHorizontal: mobileSpace.lg,
         paddingVertical: mobileSpace.sm,
     },
+    bannerStacked: {
+        alignItems: 'stretch',
+        flexDirection: 'column',
+        gap: mobileSpace.sm,
+    },
+    messageRow: {
+        alignItems: 'center',
+        flexDirection: 'row',
+        gap: mobileSpace.md,
+    },
+    actionsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: mobileSpace.sm,
+        justifyContent: 'flex-end',
+    },
     text: { ...mobileType.meta, flex: 1 },
     button: { minWidth: 72 },
 });
@@ -24,7 +40,8 @@ const styles = StyleSheet.create({
  * The one state notice across the top of a screen or Session segment (stale connection, failed or handed-off Agent,
  * usage guard, update available), with an optional separate action button. The sentence itself is never the button, so
  * the action keeps a full touch target and a short accessible name. A screen shows at most one at a time: the most
- * severe state wins and the rest wait, so notices never stack above the content.
+ * severe state wins and the rest wait, so notices never stack above the content. When two actions are present, the
+ * message spans the full width above right-aligned buttons so narrow screens never wrap text into orphan characters.
  */
 export const NoticeBanner = ({
     actionLabel,
@@ -66,36 +83,61 @@ export const NoticeBanner = ({
     testID: string;
     theme: MobileTheme;
     tone: 'danger' | 'muted' | 'warning';
-}) => (
-    <View
-        accessibilityRole={tone === 'muted' ? undefined : 'alert'}
-        onLayout={onLayout}
-        ref={bannerRef}
-        style={[styles.banner, { borderColor: theme.border }]}
-        testID={testID}
-    >
-        {isBusy && !actionLabel ? <Spinner color={theme[tone]} /> : null}
-        <Text style={[styles.text, { color: theme[tone] }]}>{message}</Text>
-        {secondaryActionLabel && onSecondaryAction ? (
-            <Button
-                label={secondaryActionLabel}
-                onPress={onSecondaryAction}
-                style={styles.button}
-                testID={secondaryActionTestID ?? `${testID}-secondary-action`}
-                theme={theme}
-                variant="outline"
-            />
-        ) : null}
-        {actionLabel && onAction ? (
-            <Button
-                isBusy={isBusy}
-                label={actionLabel}
-                onPress={onAction}
-                style={styles.button}
-                testID={actionTestID ?? `${testID}-action`}
-                theme={theme}
-                variant="secondary"
-            />
-        ) : null}
-    </View>
-);
+}) => {
+    const hasSecondaryAction = Boolean(secondaryActionLabel && onSecondaryAction);
+    const hasPrimaryAction = Boolean(actionLabel && onAction);
+    const isStacked = hasSecondaryAction && hasPrimaryAction;
+    const secondaryButton = hasSecondaryAction ? (
+        <Button
+            label={secondaryActionLabel!}
+            onPress={onSecondaryAction!}
+            style={styles.button}
+            testID={secondaryActionTestID ?? `${testID}-secondary-action`}
+            theme={theme}
+            variant="outline"
+        />
+    ) : null;
+    const primaryButton = hasPrimaryAction ? (
+        <Button
+            isBusy={isBusy}
+            label={actionLabel!}
+            onPress={onAction!}
+            style={styles.button}
+            testID={actionTestID ?? `${testID}-action`}
+            theme={theme}
+            variant="secondary"
+        />
+    ) : null;
+    return (
+        <View
+            accessibilityRole={tone === 'muted' ? undefined : 'alert'}
+            onLayout={onLayout}
+            ref={bannerRef}
+            style={[
+                styles.banner,
+                isStacked ? styles.bannerStacked : null,
+                { borderColor: theme.border },
+            ]}
+            testID={testID}
+        >
+            {isStacked ? (
+                <>
+                    <View style={styles.messageRow}>
+                        <Text style={[styles.text, { color: theme[tone] }]}>{message}</Text>
+                    </View>
+                    <View style={styles.actionsRow}>
+                        {secondaryButton}
+                        {primaryButton}
+                    </View>
+                </>
+            ) : (
+                <>
+                    {isBusy && !actionLabel ? <Spinner color={theme[tone]} /> : null}
+                    <Text style={[styles.text, { color: theme[tone] }]}>{message}</Text>
+                    {secondaryButton}
+                    {primaryButton}
+                </>
+            )}
+        </View>
+    );
+};

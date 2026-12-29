@@ -11,7 +11,9 @@ import { mobileType } from '../../../theme/scale';
 import type { MobileTheme } from '../../../theme/tokens';
 import { useMobileClient } from '../../connection/mobile-client-provider';
 import { AgentChatResultRow } from '../agent-chat-result-row';
+import { htmlRenderCacheKey, mobileHtmlRenderCache } from './agent-chat-html-render-loader';
 import { AgentChatHtmlRenderModal } from './agent-chat-html-render-modal';
+import { htmlRenderListSubtitleKey } from './agent-chat-html-render-state';
 
 /**
  * Lightweight tap-to-open HTML card rows rendered inside the scrolling timeline with zero inline WebViews. Selecting a
@@ -27,35 +29,45 @@ export const AgentChatHtmlRenderList = ({
     theme: MobileTheme;
 }) => {
     const { t } = useTranslation();
-    const isConnected = useMobileClient().status === 'connected';
+    const { connectionScopeKey, status } = useMobileClient();
+    const isConnected = status === 'connected';
     const [selected, setSelected] = useState<AgentChatHtmlRenderReference | null>(null);
     if (!htmlRenders || htmlRenders.length === 0) return null;
     return (
         <>
-            {htmlRenders.map((render) => (
-                <Card key={render.renderId} padded={false} theme={theme}>
-                    <AgentChatResultRow
-                        accessibilityLabel={t('chat.htmlRender.openCard', { title: render.title })}
-                        accessibilityRole="button"
-                        onPress={() => setSelected(render)}
-                        testID={`agent-chat-html-render-${render.renderId}`}
-                        theme={theme}
-                        tile={<LayoutTemplate color={theme.text} size={16} />}
-                        trailing={<Maximize2 color={theme.muted} size={16} />}
-                    >
-                        <Text numberOfLines={2} style={[styles.title, { color: theme.text }]}>
-                            {render.title}
-                        </Text>
-                        <Text numberOfLines={1} style={[styles.subtitle, { color: theme.muted }]}>
-                            {t(
-                                isConnected
-                                    ? 'chat.htmlRender.tapToView'
-                                    : 'chat.htmlRender.cardOffline',
-                            )}
-                        </Text>
-                    </AgentChatResultRow>
-                </Card>
-            ))}
+            {htmlRenders.map((render) => {
+                const cacheKey = htmlRenderCacheKey(
+                    connectionScopeKey,
+                    terminalId,
+                    render.renderId,
+                );
+                const isCached = cacheKey !== null && mobileHtmlRenderCache.has(cacheKey);
+                return (
+                    <Card key={render.renderId} padded={false} theme={theme}>
+                        <AgentChatResultRow
+                            accessibilityLabel={t('chat.htmlRender.openCard', {
+                                title: render.title,
+                            })}
+                            accessibilityRole="button"
+                            onPress={() => setSelected(render)}
+                            testID={`agent-chat-html-render-${render.renderId}`}
+                            theme={theme}
+                            tile={<LayoutTemplate color={theme.text} size={16} />}
+                            trailing={<Maximize2 color={theme.muted} size={16} />}
+                        >
+                            <Text numberOfLines={2} style={[styles.title, { color: theme.text }]}>
+                                {render.title}
+                            </Text>
+                            <Text
+                                numberOfLines={1}
+                                style={[styles.subtitle, { color: theme.muted }]}
+                            >
+                                {t(htmlRenderListSubtitleKey({ isCached, isConnected }))}
+                            </Text>
+                        </AgentChatResultRow>
+                    </Card>
+                );
+            })}
             <AgentChatHtmlRenderModal
                 onClose={() => setSelected(null)}
                 render={selected}

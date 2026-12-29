@@ -62,7 +62,12 @@ export const DiagnosisCard = ({
               : theme.success;
     const tone = diagnosis.severity === 'error' ? 'danger' : 'default';
     return (
-        <Card testID="connection-diagnosis-card" theme={theme} tone={tone}>
+        <Card
+            accessibilityRole={diagnosis.severity === 'error' ? 'alert' : undefined}
+            testID="connection-diagnosis-card"
+            theme={theme}
+            tone={tone}
+        >
             <View style={styles.diagHeader}>
                 <Icon color={iconColor} size={20} strokeWidth={2.2} />
                 <Text style={[styles.diagTitle, { color: theme.text }]}>
@@ -78,6 +83,7 @@ export const DiagnosisCard = ({
 };
 
 export const OverviewCard = ({
+    canReconnect = true,
     currentDownBps,
     currentUpBps,
     endpoint,
@@ -91,6 +97,7 @@ export const OverviewCard = ({
     theme,
     uptimeMs,
 }: {
+    canReconnect?: boolean;
     currentDownBps: number;
     currentUpBps: number;
     endpoint: string | null;
@@ -196,15 +203,17 @@ export const OverviewCard = ({
                     />
                 </View>
 
-                <Button
-                    icon={RefreshCw}
-                    isBusy={isReconnecting}
-                    label={t('connectionStatus.reconnect')}
-                    onPress={onReconnect}
-                    testID="connection-reconnect-button"
-                    theme={theme}
-                    variant={isConnected ? 'outline' : 'primary'}
-                />
+                {canReconnect ? (
+                    <Button
+                        icon={RefreshCw}
+                        isBusy={isReconnecting}
+                        label={t('connectionStatus.reconnect')}
+                        onPress={onReconnect}
+                        testID="connection-reconnect-button"
+                        theme={theme}
+                        variant={isConnected ? 'outline' : 'primary'}
+                    />
+                ) : null}
             </View>
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
             <RoutePreferenceRow isLast theme={theme} />

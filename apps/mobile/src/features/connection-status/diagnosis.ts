@@ -1,6 +1,7 @@
 import type { MobileConnectionDiagnostics } from '@caxri/protocol';
 
 import type { MobileConnectionStatus } from '../connection/connection-state';
+import { manualRetryAction } from '../connection/reconnect-lifecycle';
 import type { MobileRelayFailureKind } from '../connection/relay-failure';
 import type { MobileConnectionEvent } from '../connection/telemetry';
 import type { RttStats } from './chart-geometry';
@@ -252,6 +253,21 @@ export function connectionEventTag(
     if (event.route === 'direct') return { key: 'connectionStatus.route.direct' };
     if (event.route === 'relay') return { key: 'connectionStatus.route.relay' };
     return null;
+}
+
+/**
+ * Whether tapping "Reconnect now" on the Connection Status screen will actually trigger a retry rather than being
+ * ignored (`version-mismatch`, `unpaired`, `revoked`).
+ */
+export function canManualReconnect(status: MobileConnectionStatus, isPaired: boolean): boolean {
+    return (
+        manualRetryAction({
+            hasConnection: status === 'connected',
+            hasCredential: isPaired && status !== 'revoked' && status !== 'unpaired',
+            hasOutstandingMutation: false,
+            status,
+        }) !== 'ignore'
+    );
 }
 
 export function formatEventClock(timestamp: number): string {

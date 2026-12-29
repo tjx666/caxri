@@ -291,11 +291,13 @@ export const newSessionAgentReason = (
     {
         agent,
         isConnected,
+        isDefault = false,
         isError,
         isLoading,
     }: {
         agent: { available: boolean; reason?: string } | undefined;
         isConnected: boolean;
+        isDefault?: boolean;
         isError: boolean;
         isLoading: boolean;
     },
@@ -304,7 +306,7 @@ export const newSessionAgentReason = (
     if (isError) return t('sessions.new.availabilityUnknown');
     if (!agent && !isConnected) return t('sessions.new.availabilityReconnect');
     if (isLoading) return t('sessions.new.availabilityChecking');
-    if (agent?.available) return undefined;
+    if (agent?.available) return isDefault ? t('sessions.new.defaultLabel') : undefined;
     return agent?.reason ?? t('sessions.new.unavailable');
 };
 

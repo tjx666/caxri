@@ -9,8 +9,8 @@ import type { useSessionPreviews } from './use-session-previews';
 export type SessionPreviews = ReturnType<typeof useSessionPreviews>;
 
 /**
- * Opens one previewable port in the in-app browser, saying so in a Toast when the computer refused or the server
- * stopped. Shared by the inline chip and the header menu's Open preview rows, so both fail the same way.
+ * Opens one previewable port in the in-app browser. Failures after pushing `/browser` render inline with a Retry button
+ * inside `InAppBrowserScreen`; only a refusal before navigation falls back to a Toast.
  */
 export const useOpenPreview = (
     previews: SessionPreviews,
@@ -19,14 +19,13 @@ export const useOpenPreview = (
     const { open } = previews;
     return useCallback(
         async (target) => {
-            const reportFailure = (): void => {
+            if (!(await open(target))) {
                 showToast(
                     'error',
                     t('browser.preview.openFailedTitle'),
                     t('browser.preview.openFailedBody'),
                 );
-            };
-            if (!(await open(target, { onFailed: reportFailure }))) reportFailure();
+            }
         },
         [open, t],
     );

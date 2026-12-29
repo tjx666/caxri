@@ -105,4 +105,29 @@ describe('createPendingPreviewOpenStore', () => {
             url: 'http://127.0.0.1:40002/',
         });
     });
+
+    it('re-invokes open via handle.retry() after an initial failure and stops retrying after release', async () => {
+        let attempts = 0;
+        const onFailed = vi.fn();
+        const store = createPendingPreviewOpenStore();
+        const id = store.start({
+            onFailed,
+            open: () => {
+                attempts += 1;
+                if (attempts === 1) return Promise.reject(new Error('port starting'));
+                return Promise.resolve({ url: 'http://127.0.0.1:43210/' });
+            },
+        });
+
+        const handle = store.acquire(id!);
+        await expect(handle.promise).resolves.toBeNull();
+        expect(onFailed).toHaveBeenCalledTimes(1);
+
+        await expect(handle.retry()).resolves.toEqual({ url: 'http://127.0.0.1:43210/' });
+        expect(attempts).toBe(2);
+
+        handle.release();
+        await expect(handle.retry()).resolves.toBeNull();
+        expect(attempts).toBe(2);
+    });
 });

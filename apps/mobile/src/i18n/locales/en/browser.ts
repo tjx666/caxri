@@ -20,6 +20,7 @@ export const browser = {
         'The page may have stopped on your computer. Check the dev server, then try again.',
     'browser.preview.openFailedTitle': "Couldn't open the preview",
     'browser.preview.pageLabel': 'Preview · :{{port}}',
+    'browser.preview.starting': 'Starting preview…',
     'browser.reload': 'Reload',
     'browser.share': 'Share',
     'browser.stop': 'Stop loading',

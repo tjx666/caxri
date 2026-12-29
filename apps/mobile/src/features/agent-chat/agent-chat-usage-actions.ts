@@ -37,6 +37,11 @@ export interface AgentChatUsageButton {
     label: TranslationKey;
     model?: string;
     params?: { group?: string; model?: string };
+    /**
+     * Visual hierarchy of the button: `primary` for the recommended forward action, `secondary` for single-Chat
+     * continuation, `outline` for quieter or broader-impact actions such as `Continue all` and `Cancel`.
+     */
+    variant?: 'outline' | 'primary' | 'secondary';
 }
 
 /**
@@ -186,6 +191,7 @@ export const agentChatUsageGuardButtons = (
         hint: 'chat.usageGuard.allowChatHint',
         isPrimary: false,
         label: 'chat.usageGuard.allowChat',
+        variant: 'secondary',
     },
     {
         action: 'bypassUsageGuard',
@@ -198,6 +204,7 @@ export const agentChatUsageGuardButtons = (
         isPrimary: false,
         label: 'chat.usageGuard.continueAll',
         ...(guard.group && { params: { group: guard.group } }),
+        variant: 'outline',
     },
 ];
 

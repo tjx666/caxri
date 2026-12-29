@@ -241,7 +241,8 @@ export const SheetAction = ({
 }) => (
     <Pressable
         accessibilityRole={selected === undefined ? 'button' : 'radio'}
-        accessibilityState={{ busy, disabled: busy || disabled, selected }}
+        // Omit `busy` to match `Button`: Android appends "busy" to the native content description and never clears it.
+        accessibilityState={{ disabled: busy || disabled, selected }}
         disabled={busy || disabled}
         onPress={onPress}
         style={({ pressed }) => [

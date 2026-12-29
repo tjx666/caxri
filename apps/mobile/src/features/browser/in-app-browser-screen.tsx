@@ -24,6 +24,7 @@ import {
 import { IconButton } from '../../components/icon-button';
 import { PopoverMenu } from '../../components/popover-menu';
 import { ScreenState } from '../../components/screen-state';
+import { Spinner } from '../../components/spinner';
 import { showToast } from '../../components/toast-store';
 import { usePopoverAnchor } from '../../components/use-popover-anchor';
 import { useTranslation } from '../../i18n';
@@ -138,6 +139,7 @@ const BrowserToolbar = ({
     title: string;
 }) => {
     const { t } = useTranslation();
+    const isStopAction = isReady && isPageLoading;
     return (
         <View
             pointerEvents="box-none"
@@ -170,10 +172,10 @@ const BrowserToolbar = ({
                     accessibilityHint={t('browser.menuHint')}
                     accessibilityLabel={`${t('browser.menu')}: ${title}`}
                     accessibilityRole="button"
-                    accessibilityState={{ expanded: isMenuOpen }}
+                    accessibilityState={{ disabled: !isReady, expanded: isMenuOpen }}
                     disabled={!isReady}
                     onPress={onOpenMenu}
-                    style={styles.pillButton}
+                    style={[styles.pillButton, !isReady && styles.pillDisabled]}
                     testID="in-app-browser-menu"
                 >
                     {isSecurePage(currentUrl) ? <Lock color={theme.muted} size={14} /> : null}
@@ -206,9 +208,9 @@ const BrowserToolbar = ({
                 ]}
             >
                 <IconButton
-                    accessibilityLabel={t(isPageLoading ? 'browser.stop' : 'browser.reload')}
+                    accessibilityLabel={t(isStopAction ? 'browser.stop' : 'browser.reload')}
                     disabled={!isReady}
-                    icon={isPageLoading ? X : RotateCw}
+                    icon={isStopAction ? X : RotateCw}
                     onPress={onReloadOrStop}
                     testID="in-app-browser-reload"
                     theme={theme}
@@ -245,7 +247,6 @@ export const InAppBrowserScreen = () => {
     }, []);
     const initialTarget = useBrowserInitialTarget({
         initialUrl: routeUrl,
-        onPreviewFailed: close,
         previewOpenId,
     });
     const isReady = initialTarget.status === 'ready';
@@ -270,7 +271,7 @@ export const InAppBrowserScreen = () => {
      * Override URL loaded after a renderer death; otherwise the WebView loads `initialUrl` once resolved.
      */
     const [recoveredUrl, setRecoveredUrl] = useState<string | null>(null);
-    const isPageLoading = initialTarget.status === 'pending' || page.isLoading;
+    const isPageLoading = initialTarget.status === 'pending' || (isReady && page.isLoading);
     const { currentUrl, host, sourceUrl, title } = resolveBrowserChrome({
         hasLoadFailed,
         initialUrl,
@@ -380,8 +381,31 @@ export const InAppBrowserScreen = () => {
                     style={[styles.webview, { backgroundColor: PAGE_CANVAS }]}
                     testID="in-app-browser-webview"
                 />
+            ) : initialTarget.status === 'pending' ? (
+                <View
+                    style={[styles.stateCenter, { backgroundColor: theme.background }]}
+                    testID="in-app-browser-starting"
+                >
+                    <Spinner color={theme.primary} size={28} />
+                    <Text style={[styles.stateText, { color: theme.muted }]}>
+                        {t('browser.preview.starting')}
+                    </Text>
+                </View>
             ) : (
-                <View style={[styles.webview, { backgroundColor: theme.background }]} />
+                <View
+                    style={[styles.stateCenter, { backgroundColor: theme.background }]}
+                    testID="in-app-browser-preview-error"
+                >
+                    <ScreenState
+                        actionLabel={initialTarget.retry ? t('common.retry') : undefined}
+                        detail={t('browser.preview.openFailedBody')}
+                        kind="error"
+                        onAction={initialTarget.retry}
+                        testID="in-app-browser-preview-error-state"
+                        theme={theme}
+                        title={t('browser.preview.openFailedTitle')}
+                    />
+                </View>
             )}
             <BrowserToolbar
                 bottomOffset={insets.bottom + 12}
@@ -469,6 +493,7 @@ const styles = StyleSheet.create({
         gap: 6,
         paddingHorizontal: mobileSpace.lg,
     },
+    pillDisabled: { opacity: 0.5 },
     pillText: { ...mobileType.meta, flex: 1 },
     progress: { height: 2 },
     progressTrack: { left: 0, position: 'absolute', right: 0, zIndex: 1 },
@@ -481,6 +506,14 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         width: 48,
     },
+    stateCenter: {
+        alignItems: 'center',
+        flex: 1,
+        gap: mobileSpace.md,
+        justifyContent: 'center',
+        paddingBottom: 72,
+    },
+    stateText: mobileType.caption,
     toolbar: {
         alignItems: 'center',
         flexDirection: 'row',

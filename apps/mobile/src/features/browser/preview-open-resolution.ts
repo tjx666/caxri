@@ -20,12 +20,19 @@ export interface PendingPreviewOpenInput {
 export interface PendingPreviewOpenHandle {
     promise: Promise<{ url: string } | null>;
     release: () => void;
+    /**
+     * Re-invokes `mobile.preview.open` for this preview while the browser screen stays mounted, returning `null` if the
+     * entry was already released or the retry itself fails.
+     */
+    retry: () => Promise<{ url: string } | null>;
 }
 
 interface PendingPreviewEntry {
     cancelled: boolean;
     consumers: number;
     createdAt: number;
+    onFailed?: () => void;
+    open: () => Promise<{ url: string }>;
     releaseGeneration: number;
     settledPromise: Promise<{ url: string } | null>;
 }
@@ -57,6 +64,17 @@ export const createPendingPreviewOpenStore = (options: { now?: () => number } = 
         }
     };
 
+    const runOpen = (entry: PendingPreviewEntry): Promise<{ url: string } | null> =>
+        (async () => {
+            try {
+                const resolved = await entry.open();
+                return entry.cancelled ? null : resolved;
+            } catch {
+                if (!entry.cancelled) entry.onFailed?.();
+                return null;
+            }
+        })();
+
     return {
         /**
          * Binds a `/browser` screen mount to the in-flight preview open. Cancellation is deferred to a microtask when
@@ -66,7 +84,11 @@ export const createPendingPreviewOpenStore = (options: { now?: () => number } = 
         acquire: (id: string): PendingPreviewOpenHandle => {
             const entry = entries.get(id);
             if (!entry || entry.cancelled)
-                return { promise: Promise.resolve(null), release: () => {} };
+                return {
+                    promise: Promise.resolve(null),
+                    release: () => {},
+                    retry: () => Promise.resolve(null),
+                };
             entry.consumers += 1;
             entry.releaseGeneration += 1;
             let isReleased = false;
@@ -84,6 +106,11 @@ export const createPendingPreviewOpenStore = (options: { now?: () => number } = 
                         entry.cancelled = true;
                         entries.delete(id);
                     });
+                },
+                retry: () => {
+                    if (isReleased || entry.cancelled) return Promise.resolve(null);
+                    entry.settledPromise = runOpen(entry);
+                    return entry.settledPromise;
                 },
             };
         },
@@ -116,18 +143,12 @@ export const createPendingPreviewOpenStore = (options: { now?: () => number } = 
                 cancelled: false,
                 consumers: 0,
                 createdAt: currentTime,
+                onFailed: input.onFailed,
+                open: input.open,
                 releaseGeneration: 0,
                 settledPromise: Promise.resolve(null),
             };
-            entry.settledPromise = (async () => {
-                try {
-                    const resolved = await input.open();
-                    return entry.cancelled ? null : resolved;
-                } catch {
-                    if (!entry.cancelled) input.onFailed?.();
-                    return null;
-                }
-            })();
+            entry.settledPromise = runOpen(entry);
             entries.set(id, entry);
             return id;
         },

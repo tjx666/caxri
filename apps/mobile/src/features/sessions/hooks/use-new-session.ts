@@ -31,7 +31,8 @@ import { NEW_SESSION_ENTRY, SESSION_ENTRY_PARAM } from '../session-route-entry';
 export const useNewSession = () => {
     const router = useRouter();
     const { t } = useTranslation();
-    const { connectionScopeKey, isForeground, request, status } = useMobileClient();
+    const { connectionScopeKey, isForeground, request, retryConnection, status } =
+        useMobileClient();
     const {
         clearNewSessionAgent,
         hostId,
@@ -267,6 +268,7 @@ export const useNewSession = () => {
         checkSessions,
         create,
         createState: newSessionCreateState,
+        defaultAgent,
         defaultSurface,
         deviceRole: sessions.deviceRole,
         hostId,
@@ -279,6 +281,7 @@ export const useNewSession = () => {
         projects,
         refreshAvailability: availability.refetch,
         refreshDashboard: sessions.refresh,
+        retryConnection,
         selectedAgent,
         selectedProjectId,
         selectedSurface,

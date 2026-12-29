@@ -77,12 +77,13 @@ export async function executeMobileToastScenario(
         const stopped = inside.stop();
         await tapMobileCheck(serial, 'preview-chip');
         await stopped;
+        await waitForCheck(serial, 'in-app-browser-preview-error', 15_000);
         if (!(await waitForNativeText(serial, "Couldn't open the preview")))
-            throw new Error('A failed preview did not show a Toast');
+            throw new Error('A failed preview did not show the inline preview error state');
         await capture(environment, 'preview-failed', artifacts);
         await finish(environment, artifacts, {
             linkCopied: 'toast',
-            previewFailed: 'toast-without-system-dialog',
+            previewFailed: 'inline-error-without-system-dialog',
             status: 'passed',
         });
     } finally {

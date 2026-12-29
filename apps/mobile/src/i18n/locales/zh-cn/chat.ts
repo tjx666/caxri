@@ -173,6 +173,8 @@ export const chat: TranslatedNamespace<typeof source> = {
     'chat.usageGuard.allowChat': '仅当前会话继续',
     'chat.usageGuard.allowChatHint':
         '仅允许当前会话在重置前使用预留额度；其他已暂停的会话、队列和委派仍保持暂停。',
+    'chat.usageGuard.bypassScope': '{{action}}：{{detail}}',
+    'chat.usageGuard.collapse': '收起额度保护详情',
     'chat.usageGuard.continueAll': '全部继续',
     'chat.usageGuard.continueAllHint': '在每周额度重置前恢复此 {{provider}} 账号的全部请求。',
     'chat.usageGuard.continueAllSessionHint': '在 5 小时额度重置前恢复 {{group}} 的全部请求。',
@@ -183,6 +185,7 @@ export const chat: TranslatedNamespace<typeof source> = {
     'chat.usageGuard.copyFailed': '无法复制交接文档',
     'chat.usageGuard.detail': 'Caxri 已暂停新请求，以便你在额度用完前交接这项工作。',
     'chat.usageGuard.document': '交接文档',
+    'chat.usageGuard.expand': '展开额度保护详情',
     'chat.usageGuard.failed.empty': '交接文档为空。在其他 Agent 中继续仍会带上这段对话。',
     'chat.usageGuard.failed.rejected': '交接请求被拒绝。在其他 Agent 中继续仍会带上这段对话。',
     'chat.usageGuard.failed.timeout': '交接超时。在其他 Agent 中继续仍会带上这段对话。',
