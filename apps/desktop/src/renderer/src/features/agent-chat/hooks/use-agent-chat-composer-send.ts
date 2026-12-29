@@ -4,19 +4,23 @@ import type { AgentAction, AgentChatCommand } from '@caxri/protocol';
 import {
     AGENT_CHAT_GOAL_COMMAND,
     agentChatDraftWithReturnedMessage,
+    agentProviderCatalog,
     completeAgentChatAction,
 } from '@caxri/protocol';
 
 import { useTranslation } from '../../../i18n';
+import { useTerminal } from '../../../stores/selectors';
 import { recordRecentAgentAction } from '../../agent-actions/agent-actions-commands';
 import { setAgentChatGoalMode, useAgentChatGoalModeStore } from '../activity/agent-chat-goal-mode';
 import type { AgentChatComposerKeyEvent } from '../composer/agent-chat-composer-view';
 import { isAgentChatResumeOffered } from '../composer/send/agent-chat-resume';
 import { agentChatSubmitterDelivery } from '../composer/send/agent-chat-submitter-delivery';
+import { isAgentChatImageAttachment } from '../composer-input/agent-chat-drafts';
 import {
     agentChatGoalModeDraft,
     isAgentChatGoalAction,
     isAgentChatGoalOffered,
+    isAgentChatQueuedControlCommand,
 } from '../composer-input/agent-chat-slash-commands';
 import { agentChatCompactCommand } from '../context/agent-chat-context';
 import type { useAgentChatAttachments } from './use-agent-chat-attachments';
@@ -94,6 +98,12 @@ export function useAgentChatComposerSend({
     terminalId: string;
 }) {
     const { t } = useTranslation();
+    const terminal = useTerminal(terminalId);
+    const hasSideChat =
+        terminal !== undefined &&
+        terminal.kind !== 'shell' &&
+        agentProviderCatalog[terminal.kind].capabilities.chatSideQuestion;
+    const isGoalModeOn = useAgentChatGoalModeStore((state) => state.terminalIds.has(terminalId));
     const sideChatNotice = useAgentChatComposerNotice();
     const {
         isSending,
@@ -115,17 +125,25 @@ export function useAgentChatComposerSend({
         if (text) setDraft((current) => agentChatDraftWithReturnedMessage(current, text));
         images.restoreUnsent(attachments);
     });
+    const isQueuedCommand =
+        !isGoalModeOn &&
+        isAgentChatQueuedControlCommand(draft, {
+            commands,
+            hasImages: images.attachments.some(isAgentChatImageAttachment),
+            hasSideChat,
+            isAppCommand: appCommandFor(draft) !== undefined,
+        });
     const edit = useAgentChatComposerEdit({
         ...editInput,
         attachments: images,
         canSend,
         draft,
         focusInput,
+        isQueuedCommand,
         setDraft,
         submitEdit,
         terminalId,
     });
-    const isGoalModeOn = useAgentChatGoalModeStore((state) => state.terminalIds.has(terminalId));
     const isGoalOffered = isAgentChatGoalOffered(commands) && !edit.isEditing;
     const isGoalMode = isGoalModeOn && isGoalOffered;
     const enterGoalMode = (): void => {

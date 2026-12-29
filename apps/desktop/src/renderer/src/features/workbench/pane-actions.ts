@@ -18,7 +18,7 @@ import {
     splitTabIntoPane,
 } from '@caxri/protocol';
 
-import { getSessionState, useSessionState } from '../../stores/selectors';
+import { getSessionState, useSessionPaneLayout } from '../../stores/selectors';
 import { patchSessionState } from '../../stores/workbench';
 import { supersedePendingFileOpens } from '../editor/editor-open-intent';
 import { workTabId } from '../tabs/work-tab-accessibility';
@@ -108,7 +108,7 @@ export function getActivePaneTab(): PaneTab | undefined {
  * Reactive counterpart of {@link getActivePaneTab}, for surfaces that follow the focused tab (Status Bar, Git panel).
  */
 export function useActivePaneTab(): PaneTab | undefined {
-    const layout = useSessionState()?.paneLayout;
+    const layout = useSessionPaneLayout();
     return layout ? activeTab(layout) : undefined;
 }
 

@@ -17,7 +17,7 @@ import { cn } from '../../../lib/utilities';
 import { countLabel } from '../usage-metrics';
 import { UsageModelName } from '../usage-model-name';
 import { formatCacheTtl, formatCacheTtlTooltip } from '../usage-presentation';
-import { formatTps, formatTtft } from './format';
+import { formatTps, formatTtft, hasValidTtft, visibleSessionModels } from './format';
 
 /**
  * Per-model breakdown showing requests, input/output/cache tokens, weighted TPS (with peak on hover), p50/avg TTFT, and
@@ -25,12 +25,13 @@ import { formatTps, formatTtft } from './format';
  */
 export function ModelsCard({ report }: { report: SessionUsageReport }) {
     const { t } = useTranslation();
+    const models = visibleSessionModels(report.models);
     return (
         <ReportCard
             title={t('usage.session.models.title')}
-            caption={countLabel(t, report.models.length, 'model')}
+            caption={countLabel(t, models.length, 'model')}
         >
-            {report.models.length === 0 ? (
+            {models.length === 0 ? (
                 <p className="m-0 text-[12px] text-muted">{t('usage.models.empty')}</p>
             ) : (
                 <HorizontalScrollArea>
@@ -54,10 +55,18 @@ export function ModelsCard({ report }: { report: SessionUsageReport }) {
                                     {t('usage.session.models.cacheTtl')}
                                 </th>
                                 <th className={cn(numericHeadClass, 'w-20')}>
-                                    {t('usage.session.models.tps')}
+                                    <Tooltip content={t('usage.session.models.tpsHeaderTooltip')}>
+                                        <span className="cursor-default">
+                                            {t('usage.session.models.tps')}
+                                        </span>
+                                    </Tooltip>
                                 </th>
                                 <th className={cn(numericHeadClass, 'w-16')}>
-                                    {t('usage.session.models.ttft')}
+                                    <Tooltip content={t('usage.session.models.ttftHeaderTooltip')}>
+                                        <span className="cursor-default">
+                                            {t('usage.session.models.ttft')}
+                                        </span>
+                                    </Tooltip>
                                 </th>
                                 <th className={cn(numericHeadClass, 'w-16')}>
                                     {t('usage.cost.title')}
@@ -65,8 +74,9 @@ export function ModelsCard({ report }: { report: SessionUsageReport }) {
                             </tr>
                         </thead>
                         <tbody>
-                            {report.models.map((row) => {
+                            {models.map((row) => {
                                 const tpsLabel = formatTps(row.tps);
+                                const isTtftValid = hasValidTtft(row);
                                 const ttftLabel = formatTtft(row.p50TtftMs ?? row.avgTtftMs);
                                 return (
                                     <tr key={`${row.provider}:${row.model}`}>
@@ -133,7 +143,7 @@ export function ModelsCard({ report }: { report: SessionUsageReport }) {
                                             )}
                                         </td>
                                         <td className={numericCellClass}>
-                                            {row.ttftSamples > 0 ? (
+                                            {isTtftValid ? (
                                                 <Tooltip
                                                     content={t('usage.session.models.ttftTooltip', {
                                                         p50: formatTtft(row.p50TtftMs),

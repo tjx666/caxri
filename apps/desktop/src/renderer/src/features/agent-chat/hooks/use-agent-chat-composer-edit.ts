@@ -57,6 +57,7 @@ export function useAgentChatComposerEdit({
     focusInput,
     inputReference,
     isBusy,
+    isQueuedCommand = false,
     isTurnRunning,
     options,
     providerName,
@@ -74,6 +75,10 @@ export function useAgentChatComposerEdit({
     focusInput: () => void;
     inputReference: RefObject<AgentChatComposerInput | null>;
     isBusy: boolean;
+    /**
+     * Whether the current draft is a non-steerable provider control command that queues behind a running turn.
+     */
+    isQueuedCommand?: boolean;
     isTurnRunning: boolean;
     options: AgentChatComposerEditOptions;
     providerName: string;
@@ -150,8 +155,22 @@ export function useAgentChatComposerEdit({
             focusInput();
         },
     };
+    const sendAction = active
+        ? agentChatEditSendAction(isTurnRunning, providerName, t)
+        : agentChatSendAction(
+              {
+                  isTurnRunning,
+                  isBusy,
+                  isPlanMode: snapshot?.planMode === true,
+                  isGoalActive: snapshot?.goal?.status === 'active',
+                  isQueuedCommand,
+              },
+              providerName,
+              t,
+          );
     return {
         isEditing: active !== undefined,
+        isQueueing: 'kind' in sendAction && sendAction.kind === 'queue',
         /**
          * The edit bar's props while an edit is in progress.
          */
@@ -159,18 +178,7 @@ export function useAgentChatComposerEdit({
         /**
          * The Send button: "Send edit" while editing, and a planning placeholder while plan mode is on.
          */
-        sendAction: active
-            ? agentChatEditSendAction(isTurnRunning, providerName, t)
-            : agentChatSendAction(
-                  {
-                      isTurnRunning,
-                      isBusy,
-                      isPlanMode: snapshot?.planMode === true,
-                      isGoalActive: snapshot?.goal?.status === 'active',
-                  },
-                  providerName,
-                  t,
-              ),
+        sendAction,
         /**
          * Whether Send is available as far as the Chat goes (`canSend`). A provider rewinds only a settled
          * conversation, so an edit also waits for the running turn to end or be stopped.

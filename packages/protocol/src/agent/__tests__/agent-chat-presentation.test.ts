@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AgentChatFailureReason, AgentChatSnapshot } from '../agent-chat-contract.js';
+import type { AgentChatSnapshot } from '../agent-chat-contract.js';
 import {
     agentChatActivity,
     agentChatDockedPlan,
@@ -21,6 +21,7 @@ import {
 } from '../agent-chat-presentation.js';
 import { emptyAgentChatSnapshot } from '../agent-chat-reducer.js';
 import type { AgentChatRequest } from '../agent-chat-requests.js';
+import type { AgentChatFailureReason } from '../failure/agent-chat-failure-contract.js';
 
 describe('agentChatFailureMessage', () => {
     it('keeps the Desktop copy, which names the next step on the same machine', () => {
@@ -39,6 +40,9 @@ describe('agentChatFailureMessage', () => {
             'Codex stopped unexpectedly. Retry to resume the conversation.',
         );
         expect(desktop('resume_failed')).toBe('The previous conversation could not be resumed.');
+        expect(desktop('resume_timed_out')).toBe(
+            'Resuming this conversation timed out. Retry, or open it as a Terminal.',
+        );
         expect(desktop('conversation_in_use')).toBe(
             'This conversation is open in another Codex app or window.',
         );
@@ -59,6 +63,7 @@ describe('agentChatFailureMessage', () => {
             'Codex stopped unexpectedly. Retry to resume the conversation.',
         );
         expect(mobile('resume_failed')).toBe('The previous conversation could not be resumed.');
+        expect(mobile('resume_timed_out')).toBe('Resuming this conversation timed out.');
         expect(mobile('conversation_in_use')).toBe(
             'This conversation is open in another Codex app or window on your computer.',
         );

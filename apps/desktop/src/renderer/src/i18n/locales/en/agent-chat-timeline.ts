@@ -13,6 +13,8 @@ export const agentChatTimeline = {
     'agentChat.timeline.emptyHintPaths': 'drop files to insert paths',
     'agentChat.timeline.resumeFailureDetail':
         '{{provider}} could not reopen its saved record of this conversation. Retry, or open it as a Terminal to see what {{provider}} reports.',
+    'agentChat.timeline.resumeProcessExitedDetail':
+        '{{provider}} stopped while resuming this conversation. Retry, or open it as a Terminal.',
     'agentChat.timeline.detached': 'Detached',
     'agentChat.timeline.loadFailed': 'The conversation could not be loaded.',
     'agentChat.timeline.inUseDetail': 'Close it there, then retry.',

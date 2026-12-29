@@ -18,9 +18,9 @@ import {
     dismissAgentChatPlan,
     useDismissedAgentChatPlanId,
 } from './permissions/agent-chat-plan-dismissals';
-import type { AgentChatRecoveryNotice } from './transcript/agent-chat-presentation';
-import { agentChatRecoveryActions } from './transcript/agent-chat-presentation';
 import { AgentChatRequestCard } from './transcript/agent-chat-request-card';
+import type { AgentChatRecoveryNotice } from './transcript/recovery/agent-chat-recovery';
+import { agentChatRecoveryActions } from './transcript/recovery/agent-chat-recovery';
 
 /**
  * Opens Settings at the Chat's Agent Executable row, the target the Terminal recovery bar uses. It resolves the Agent

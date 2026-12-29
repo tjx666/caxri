@@ -137,12 +137,12 @@ function openSession(
 }
 
 describe('connectAndOpenAcpSession session/load', () => {
-    it('classifies a timeout as handshake_failed and records phase timings', async () => {
+    it('classifies a timeout as resume_timed_out and records phase timings', async () => {
         const { promise, timings } = openSession(() => {}, { sessionOpenTimeoutMs: 60 });
         await expect(promise).rejects.toSatisfy((error: unknown) => {
             expect(error).toBeInstanceOf(AgentChatStartError);
             expect(error).toMatchObject({
-                reason: 'handshake_failed',
+                reason: 'resume_timed_out',
                 diagnostics: { phase: 'session_load', cause: 'timeout' },
             });
             return true;
@@ -225,7 +225,7 @@ describe('connectAndOpenAcpSession session/load', () => {
             { sessionOpenTimeoutMs: 70 },
         );
         await expect(mismatched.promise).rejects.toMatchObject({
-            reason: 'handshake_failed',
+            reason: 'resume_timed_out',
             diagnostics: { phase: 'session_load', cause: 'timeout' },
         });
     });
@@ -249,7 +249,7 @@ describe('connectAndOpenAcpSession session/load', () => {
             { sessionOpenTimeoutMs: 60 },
         );
         await expect(run.promise).rejects.toMatchObject({
-            reason: 'handshake_failed',
+            reason: 'resume_timed_out',
             diagnostics: { phase: 'session_load', cause: 'timeout' },
         });
     });

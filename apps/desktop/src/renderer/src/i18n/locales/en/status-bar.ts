@@ -67,6 +67,7 @@ export const statusBar = {
     'statusBar.usage.ariaLabelWarning':
         'Open Usage — {{agent}} conversation usage: {{label}}. Warning: {{reason}}',
     'statusBar.usage.warningReason.nearlySpent': 'a rate limit is nearly used up',
+    'statusBar.usage.warningReason.customCap': 'reached your {{threshold}}% {{window}} cap',
     'statusBar.usage.warningReason.pace': 'a rate limit will run out before it resets',
     'statusBar.usage.warningReason.creditExpiring': 'a banked reset is about to expire',
     'statusBar.usage.eyebrow': '{{agent}} conversation usage',
@@ -300,6 +301,18 @@ export const statusBar = {
     'statusBar.file.type': 'File type',
     'statusBar.file.tokens.tokenizerClaude': 'Claude (v4.8/v5)',
     'statusBar.file.tokens.tokenizerOpenAI': 'OpenAI (o200k_base)',
+    'statusBar.file.tokens.shortClaude': 'Claude',
+    'statusBar.file.tokens.shortOpenAI': 'OpenAI',
+    'statusBar.file.tokens.chipOne': '{{count}} token',
+    'statusBar.file.tokens.chipOther': '{{count}} tokens',
+    'statusBar.file.tokens.chipSelected': '{{selected}} / {{total}} tokens',
+    'statusBar.file.tokens.chipOverride': '{{label}} · {{tokenizer}}',
+    'statusBar.file.tokens.skippedChip': 'Tokens skipped',
+    'statusBar.file.tokens.skippedTitle': 'Token count skipped',
+    'statusBar.file.tokens.skippedNote':
+        'Files larger than 10M characters skip offline tokenization to keep the editor responsive.',
+    'statusBar.file.tokens.skippedAriaLabel':
+        'File tokens skipped: file exceeds 10M character offline limit',
     'statusBar.file.tokens.eyebrow': 'File tokens · {{tokenizer}}',
     'statusBar.file.tokens.titleOne': '{{count}} token',
     'statusBar.file.tokens.titleOther': '{{count}} tokens',

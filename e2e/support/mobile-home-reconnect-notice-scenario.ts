@@ -159,7 +159,7 @@ export async function executeMobileHomeReconnectNoticeScenario(
                     throw new Error(
                         `The Reconnecting notice moved the Project filter row from ${band.top} to ${shifted.top}`,
                     );
-                if (capsule.bottom > band.top)
+                if (capsule.bottom > band.top && capsule.top < band.bottom)
                     throw new Error('The Reconnecting notice covers the Project filter row');
                 await capture(environment, 'sustained-outage', artifacts);
                 await setOnline(true);

@@ -21,10 +21,20 @@ import { PERFORMANCE_MONITOR_CHANNELS } from '../../shared/performance-monitor-c
 import {
     createAuxiliaryWindow,
     isAuxiliaryWindowRevealed,
+    notifyAuxiliaryWindowCrashLoop,
     trackAuxiliaryWindowBounds,
 } from '../auxiliary-window/auxiliary-window';
 import { AuxiliaryWindowBoundsMemory } from '../auxiliary-window/bounds';
-import { mainLocale } from '../locale';
+import {
+    auxiliaryWindowBackgroundColor,
+    rememberEffectiveThemeBackground,
+} from '../auxiliary-window/effective-theme';
+import {
+    mainLocale,
+    mainLocaleForPreference,
+    translateMain,
+    translateMainForLocale,
+} from '../locale';
 import { assertTrustedProcessExplorerSender } from '../process-explorer/window-helpers';
 import { resolveRendererEntryUrl } from '../renderer-entry';
 import { trafficLightPositionForZoom, zoomFactorForLevel } from '../window-chrome';
@@ -46,6 +56,7 @@ interface PerformanceMonitorWindowOptions {
      * `workbenchProcessId` names the Renderer to report as the Workbench; omitted, it is the monitored window's.
      */
     metrics: (workbenchProcessId?: number) => Promise<PerformanceMonitorMetrics>;
+    onCrashLoop?: () => void;
     rendererUrl?: string;
     theme: () => Promise<ThemeTokens>;
     /**
@@ -66,6 +77,7 @@ interface PerformanceMonitorWindowOptions {
  */
 export class PerformanceMonitorWindowController {
     private window?: BrowserWindow;
+    private lastTheme?: ThemeTokens;
     private attached?: { detach: () => void; webContents: WebContents };
     private tick?: ReturnType<typeof setInterval>;
     private alwaysOnTop = true;
@@ -294,9 +306,12 @@ export class PerformanceMonitorWindowController {
             this.assertTrusted(event.sender);
             this.setAlwaysOnTop(value === true);
         });
-        ipcMain.handle(PERFORMANCE_MONITOR_CHANNELS.theme, (event) => {
+        ipcMain.handle(PERFORMANCE_MONITOR_CHANNELS.theme, async (event) => {
             this.assertTrusted(event.sender);
-            return this.options.theme();
+            const theme = await this.options.theme();
+            this.lastTheme = theme;
+            rememberEffectiveThemeBackground(theme);
+            return theme;
         });
         ipcMain.handle(PERFORMANCE_MONITOR_CHANNELS.language, (event) => {
             this.assertTrusted(event.sender);
@@ -316,8 +331,14 @@ export class PerformanceMonitorWindowController {
         } catch {
             return;
         }
-        if (!window.isDestroyed())
+        this.lastTheme = theme;
+        rememberEffectiveThemeBackground(theme);
+        if (!window.isDestroyed()) {
+            if (typeof window.setBackgroundColor === 'function') {
+                window.setBackgroundColor(auxiliaryWindowBackgroundColor(theme));
+            }
             window.webContents.send(PERFORMANCE_MONITOR_CHANNELS.themeChanged, theme);
+        }
     }
 
     /**
@@ -332,8 +353,15 @@ export class PerformanceMonitorWindowController {
         } catch {
             return;
         }
-        if (!window.isDestroyed())
+        if (!window.isDestroyed()) {
+            window.setTitle(
+                translateMainForLocale(
+                    'desktop.window.performanceMonitorTitle',
+                    mainLocaleForPreference(preference),
+                ),
+            );
             window.webContents.send(PERFORMANCE_MONITOR_CHANNELS.languageChanged, preference);
+        }
     }
 
     processId(): number | undefined {
@@ -395,13 +423,14 @@ export class PerformanceMonitorWindowController {
     open(): void {
         if (isAuxiliaryWindowRevealed(this.window, this.options.windowMode === 'visible')) return;
         const zoomFactor = zoomFactorForLevel(this.options.zoomLevel());
+        const isVisibleMode = this.options.windowMode === 'visible';
         const window = createAuxiliaryWindow({
             browserWindow: {
                 ...this.boundsMemory.boundsForOpen(),
                 minWidth: 300,
                 minHeight: 380,
-                title: 'Performance Monitor — Caxri',
-                backgroundColor: '#282a36',
+                title: translateMain('desktop.window.performanceMonitorTitle'),
+                backgroundColor: auxiliaryWindowBackgroundColor(this.lastTheme),
                 titleBarStyle: 'hiddenInset',
                 trafficLightPosition: trafficLightPositionForZoom(zoomFactor),
                 alwaysOnTop: this.alwaysOnTop,
@@ -419,8 +448,15 @@ export class PerformanceMonitorWindowController {
             events: logEventCatalog.performanceMonitor,
             isQuitting: this.options.isQuitting,
             logger: this.options.logger,
+            onCrashLoop: () => {
+                this.options.onCrashLoop?.();
+                notifyAuxiliaryWindowCrashLoop(
+                    translateMain('desktop.window.performanceMonitorTitle'),
+                    isVisibleMode,
+                );
+            },
             rendererUrl: this.rendererUrl(),
-            showOnReady: this.options.windowMode === 'visible',
+            showOnReady: isVisibleMode,
         });
         if (this.alwaysOnTop) window.setAlwaysOnTop(true, 'floating');
         this.window = window;

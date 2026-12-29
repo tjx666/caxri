@@ -293,6 +293,7 @@ export const sessions = {
     'sessions.new.createUncertain':
         'Caxri did not confirm whether the Session was created. Check Sessions before trying again.',
     'sessions.new.creating': 'Creating Session…',
+    'sessions.new.defaultLabel': 'Default',
     'sessions.new.defaultSuffix': '{{description}} · Default',
     'sessions.new.filterProjects': 'Filter Projects',
     'sessions.new.needsControl': 'This device needs control access to create Sessions.',

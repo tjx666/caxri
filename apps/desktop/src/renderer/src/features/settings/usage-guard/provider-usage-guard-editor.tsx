@@ -13,6 +13,7 @@ import { FieldDescription } from '../../../components/ui/field';
 import { Input } from '../../../components/ui/input';
 import { useTranslation } from '../../../i18n';
 import { isImeComposing } from '../../../lib/ime';
+import { cn } from '../../../lib/utilities';
 
 interface FieldDraft {
     canonical: string;
@@ -65,6 +66,7 @@ function UsageGuardPercentField({
 
     const preview = parseUsageGuardPercentInput(draft.value);
     const previewValue = preview.ok ? preview.value : value;
+    const hasValue = draft.value.trim() !== '';
 
     return (
         <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] text-muted" htmlFor={id}>
@@ -76,7 +78,7 @@ function UsageGuardPercentField({
                         provider: providerName,
                         label,
                     })}
-                    className="bg-background pr-7 text-foreground tabular-nums"
+                    className={cn('bg-background text-foreground tabular-nums', hasValue && 'pr-7')}
                     id={id}
                     inputMode="numeric"
                     placeholder={t('settings.providerUsageGuard.noLimit')}
@@ -85,16 +87,22 @@ function UsageGuardPercentField({
                     onBlur={commit}
                     onChange={(event) => setDraftState({ canonical, value: event.target.value })}
                     onKeyDown={(event) => {
-                        if (event.key === 'Enter' && !isImeComposing(event))
+                        if (event.key === 'Enter' && !isImeComposing(event)) {
                             event.currentTarget.blur();
+                        } else if (event.key === 'Escape' && !isImeComposing(event)) {
+                            event.stopPropagation();
+                            setDraftState({ canonical, value: canonical });
+                        }
                     }}
                 />
-                <span
-                    aria-hidden
-                    className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-[11px] text-muted"
-                >
-                    %
-                </span>
+                {hasValue && (
+                    <span
+                        aria-hidden
+                        className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-[11px] text-muted"
+                    >
+                        %
+                    </span>
+                )}
             </span>
             {draft.error ? (
                 <span className="text-danger" role="alert">

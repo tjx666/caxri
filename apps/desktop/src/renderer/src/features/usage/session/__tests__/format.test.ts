@@ -4,14 +4,18 @@ import { describe, expect, it } from 'vitest';
 
 import { translate } from '../../../../i18n';
 import {
+    didSessionUsageRefreshFail,
     formatClockTime,
     formatLoopDuration,
     formatTps,
     formatTtft,
+    hasValidTtft,
     isSessionReportUnpriced,
     sessionCostSegments,
     sessionCoverageNotes,
     sessionHighlightFacts,
+    sessionUsageBodyState,
+    visibleSessionModels,
 } from '../format';
 
 function sampleReport(): SessionUsageReport {
@@ -180,6 +184,8 @@ describe('session-usage-format', () => {
         expect(formatTps(84.26)).toBe('84.3 tok/s');
         expect(formatTps(142.8)).toBe('143 tok/s');
         expect(formatTtft(undefined)).toBe('—');
+        expect(formatTtft(0)).toBe('—');
+        expect(formatTtft(-10)).toBe('—');
         expect(formatTtft(420.4)).toBe('420ms');
         expect(formatTtft(1_460)).toBe('1.5s');
         expect(formatClockTime(Date.parse('2026-12-20T09:05:06Z'), 'UTC', 'en-US')).toBe(
@@ -204,10 +210,55 @@ describe('session-usage-format', () => {
         ]);
         const uncached = segments.find((item) => item.key === 'uncachedInput');
         const cacheRead = segments.find((item) => item.key === 'cacheRead');
+        const output = segments.find((item) => item.key === 'output');
         expect(uncached?.barClass).toBe('bg-muted');
         expect(cacheRead?.barClass).toBe('bg-success');
+        expect(output?.barClass).toBe('bg-chart');
+        expect(segments.every((item) => !item.barClass.includes('accent'))).toBe(true);
         expect(segments.reduce((sum, item) => sum + item.share, 0)).toBeCloseTo(1);
         expect(isSessionReportUnpriced(report)).toBe(false);
+    });
+
+    it('detects manual refresh failures and initial scan skeletons cleanly', () => {
+        expect(
+            didSessionUsageRefreshFail(
+                { data: {}, isError: false, dataUpdatedAt: 100 },
+                { isError: true, submittedAt: 200 },
+            ),
+        ).toBe(true);
+        expect(
+            didSessionUsageRefreshFail(
+                { data: {}, isError: false, dataUpdatedAt: 300 },
+                { isError: true, submittedAt: 200 },
+            ),
+        ).toBe(false);
+        expect(
+            didSessionUsageRefreshFail(
+                { data: undefined, isError: false },
+                { isError: true, submittedAt: 200 },
+            ),
+        ).toBe(false);
+
+        const scanning = sampleReport();
+        scanning.totals.tokens.total = 0;
+        scanning.coverage.isScanPending = true;
+        scanning.pullRequests = [];
+        scanning.delegated.children = [];
+        expect(sessionUsageBodyState(scanning)).toBe('scanning');
+
+        const empty = sampleReport();
+        empty.totals.tokens.total = 0;
+        empty.coverage.isScanPending = false;
+        empty.tools.isAvailable = false;
+        expect(sessionUsageBodyState(empty)).toBe('empty');
+
+        const model = sampleReport().models[0];
+        const ghost = { ...model, model: 'unknown', tokens: { ...model.tokens, total: 0 } };
+        expect(visibleSessionModels([ghost, model]).map((item) => item.model)).toEqual([
+            'claude-sonnet',
+        ]);
+        expect(hasValidTtft({ ttftSamples: 1, p50TtftMs: 0, avgTtftMs: 0 })).toBe(false);
+        expect(hasValidTtft({ ttftSamples: 1, p50TtftMs: 250, avgTtftMs: 250 })).toBe(true);
     });
 
     it('builds singular/plural highlights and coverage notes', () => {
@@ -215,22 +266,36 @@ describe('session-usage-format', () => {
         report.models[0].resolvedModel = 'claude-sonnet-canonical';
         const facts = sessionHighlightFacts(translate, report);
         expect(facts.some((line) => line.includes('claude-sonnet-canonical'))).toBe(true);
-        expect(facts.some((line) => line.includes('Loop #2 ran 3m'))).toBe(true);
+        expect(
+            facts.some((line) =>
+                line.includes('Longest loop: Loop #2 ran 3m across 4 steps and 3 tool calls.'),
+            ),
+        ).toBe(true);
         expect(facts.some((line) => line.includes('Cache broke 1 time'))).toBe(true);
         expect(facts.some((line) => line.includes('1 delegated Session added'))).toBe(true);
         expect(facts.some((line) => line.includes('not counted as waste'))).toBe(true);
 
         const pluralReport = sampleReport();
+        pluralReport.execution.longestLoop = {
+            ...pluralReport.execution.longestLoop!,
+            steps: 1,
+            toolCalls: 1,
+        };
         pluralReport.tools.tools[0].count = 1;
         pluralReport.cache.misses = 3;
         pluralReport.delegated.totalSessions = 2;
         const pluralFacts = sessionHighlightFacts(translate, pluralReport);
+        expect(
+            pluralFacts.some((line) =>
+                line.includes('Longest loop: Loop #2 ran 3m across 1 step and 1 tool call.'),
+            ),
+        ).toBe(true);
         expect(pluralFacts.some((line) => line.includes('bash (1 call).'))).toBe(true);
         expect(pluralFacts.some((line) => line.includes('Cache broke 3 times'))).toBe(true);
         expect(pluralFacts.some((line) => line.includes('2 delegated Sessions added'))).toBe(true);
 
         const notes = sessionCoverageNotes(translate, report);
         expect(notes.some((line) => line.includes('TTFT is not recorded by Grok'))).toBe(true);
-        expect(notes.some((line) => line.includes('UTF-8 bytes'))).toBe(true);
+        expect(notes.some((line) => line.includes('text size'))).toBe(true);
     });
 });

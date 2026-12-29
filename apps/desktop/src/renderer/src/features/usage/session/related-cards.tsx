@@ -3,12 +3,14 @@ import { formatLineCount, formatTokens, formatUsd } from '@caxri/protocol';
 import { GitMerge, GitPullRequest, GitPullRequestClosed } from 'lucide-react';
 
 import { ReportCard } from '../../../components/report-card';
+import { FOCUS_RING_CLASS_NAME } from '../../../components/ui/button';
 import { Tooltip } from '../../../components/ui/tooltip';
 import { useTranslation } from '../../../i18n';
 import { AgentIdentityIcon } from '../../../icons/agents/agent-identity-icon';
 import { openExternalUrl } from '../../../lib/external-link';
 import { formatCount } from '../../../lib/locale-format';
 import { localizedDuration } from '../../../lib/usage-format';
+import { cn } from '../../../lib/utilities';
 import { pushToast } from '../../../stores/toasts';
 import { sessionTitleForDisplay } from '../../session/session-title';
 
@@ -36,7 +38,10 @@ function SessionPullRequestsCard({ report }: { report: SessionUsageReport }) {
                 {report.pullRequests.map((row) => (
                     <li key={row.url}>
                         <button
-                            className="grid w-full cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-2 rounded-sm px-1.5 py-1 text-left text-[12px] hover:bg-list-hover-background hover:text-list-hover-foreground focus-visible:ring-1 focus-visible:ring-foreground focus-visible:outline-none"
+                            className={cn(
+                                'grid w-full cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-2 rounded-sm border border-transparent px-1.5 py-1 text-left text-[12px] hover:bg-list-hover-background hover:text-list-hover-foreground',
+                                FOCUS_RING_CLASS_NAME,
+                            )}
                             type="button"
                             onClick={() => {
                                 openPullRequest(row.url);

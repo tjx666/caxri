@@ -1,5 +1,8 @@
+import { useRef } from 'react';
+
 import { ListTodo } from 'lucide-react';
 
+import { useScrollEdge } from '../../../../hooks/use-scroll-edge';
 import { useTranslation } from '../../../../i18n';
 import { AgentChatPlanSteps } from '../../tools/agent-chat-plan-steps';
 import { AgentChatStripSection } from './agent-chat-strip-section';
@@ -21,6 +24,8 @@ export function AgentChatPlanSection({
     terminalId: string;
 }) {
     const { t } = useTranslation();
+    const scrollReference = useRef<HTMLDivElement>(null);
+    useScrollEdge(scrollReference);
     const { plan, progress } = section;
     return (
         <AgentChatStripSection
@@ -32,8 +37,13 @@ export function AgentChatPlanSection({
             summary={progress.current}
             terminalId={terminalId}
         >
-            <div className="max-h-48 overflow-y-auto overscroll-contain px-2 text-[12px] leading-5">
-                <AgentChatPlanSteps isTurnRunning={isTurnRunning} plan={plan} />
+            <div className="scroll-edge-shell relative">
+                <div
+                    className="max-h-48 overflow-y-auto overscroll-contain px-2 text-[12px] leading-5"
+                    ref={scrollReference}
+                >
+                    <AgentChatPlanSteps isTurnRunning={isTurnRunning} plan={plan} />
+                </div>
             </div>
         </AgentChatStripSection>
     );

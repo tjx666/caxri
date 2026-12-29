@@ -3,6 +3,7 @@ import { MAX_VIEW_TREE_HANDLES, MAX_VIEW_TREE_PERSISTED_IDS } from '@caxri/proto
 import { collectTreeSubtree } from '@caxri/utils';
 
 import type { ExtensionFailureReason } from '../extension-failure';
+import type { ExtensionTreeScope } from './extension-tree-client';
 
 const STABLE_KEY_PREFIX = 'id\0';
 const TRANSIENT_KEY_PREFIX = 'handle\0';
@@ -328,4 +329,64 @@ export function keyboardTreeRowAction(item: TreeItemDto, key: string): TreeRowAc
     if (key !== 'Enter') return 'none';
     if (item.command) return 'activate';
     return isCollapsible ? 'toggle' : 'none';
+}
+
+export interface ExtensionTreeSlice {
+    persisted: ExtensionTreeViewState | undefined;
+    sessionId: string | undefined;
+    workbenchRootProjectId: string | undefined;
+}
+
+export interface LatchedExtensionTreeInput {
+    persisted: ExtensionTreeViewState | undefined;
+    scope: ExtensionTreeScope | undefined;
+}
+
+export function buildLatchedExtensionTreeInput(
+    slice: ExtensionTreeSlice,
+    extensionGeneration: number,
+    viewId: string,
+): LatchedExtensionTreeInput {
+    if (!slice.sessionId || !slice.workbenchRootProjectId)
+        return { persisted: undefined, scope: undefined };
+    return {
+        persisted: slice.persisted,
+        scope: {
+            extensionGeneration,
+            sessionId: slice.sessionId,
+            viewId,
+            workbenchRootProjectId: slice.workbenchRootProjectId,
+        },
+    };
+}
+
+export function isSameExtensionTreeScope(
+    left: ExtensionTreeScope | undefined,
+    right: ExtensionTreeScope | undefined,
+): boolean {
+    if (left === right) return true;
+    if (!left || !right) return false;
+    return (
+        left.sessionId === right.sessionId &&
+        left.workbenchRootProjectId === right.workbenchRootProjectId &&
+        left.extensionGeneration === right.extensionGeneration &&
+        left.viewId === right.viewId
+    );
+}
+
+/**
+ * Resolves the scope and persisted state an Extension Tree View renders from. While its keep-alive view container is
+ * hidden, the previous complete `{ scope, persisted }` stays latched so retained Session switches neither unmount and
+ * remount the hidden tree nor bleed one Session's persisted state into another. Once the container becomes active
+ * again, the latched input snaps immediately to the live scope, or clears cleanly when no Session is open.
+ */
+export function resolveLatchedExtensionTreeInput(
+    isActive: boolean,
+    latched: LatchedExtensionTreeInput,
+    live: LatchedExtensionTreeInput | undefined,
+): LatchedExtensionTreeInput {
+    if (!isActive || live === undefined) return latched;
+    if (!isSameExtensionTreeScope(latched.scope, live.scope)) return live;
+    if (Object.is(latched.persisted, live.persisted)) return latched;
+    return { persisted: live.persisted, scope: latched.scope };
 }

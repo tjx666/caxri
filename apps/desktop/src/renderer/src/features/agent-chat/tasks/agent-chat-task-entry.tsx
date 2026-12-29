@@ -2,7 +2,7 @@ import type { AgentChatTask } from '@caxri/protocol';
 import { agentChatTaskGlyphStatus, canStopAgentChatTask } from '@caxri/protocol';
 import { Square } from 'lucide-react';
 
-import { Button } from '../../../components/ui/button';
+import { Button, FOCUS_RING_CLASS_NAME } from '../../../components/ui/button';
 import { Spinner } from '../../../components/ui/spinner';
 import { Tooltip } from '../../../components/ui/tooltip';
 import { useTranslation } from '../../../i18n';
@@ -125,7 +125,8 @@ export function AgentChatTaskEntry({
                     aria-label={t('agentChat.tasks.openTask', { title })}
                     className={cn(
                         TASK_ENTRY_CLASS_NAME,
-                        'cursor-pointer hover:text-list-hover-foreground focus-visible:outline focus-visible:outline-accent',
+                        'cursor-pointer hover:text-list-hover-foreground',
+                        FOCUS_RING_CLASS_NAME,
                     )}
                     type="button"
                     onClick={() => onOpenTask(task.id)}

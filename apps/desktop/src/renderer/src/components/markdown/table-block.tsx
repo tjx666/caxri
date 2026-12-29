@@ -61,19 +61,19 @@ export function TableBlock({
     const frame = (
         <div
             className={cn(
-                'group/table relative',
+                'group/table relative pt-1',
                 isBreakout && 'pointer-events-auto max-w-full min-w-0 flex-initial',
             )}
             data-markdown-table-breakout={isBreakout ? '' : undefined}
         >
-            <Table block={block} isBreakout={isBreakout} isTranscript />
-            <div className="pointer-events-none absolute top-0 right-0 z-10 flex items-center gap-0.5 rounded-md border border-border bg-elevated p-0.5 opacity-0 transition-opacity duration-(--motion-feedback) group-focus-within/table:pointer-events-auto group-focus-within/table:opacity-100 group-hover/table:pointer-events-auto group-hover/table:opacity-100">
+            <Table block={block} isTranscript />
+            <div className="pointer-events-none absolute -top-3 right-0 z-10 flex items-center gap-0.5 rounded-md border border-border bg-elevated p-0.5 opacity-0 transition-opacity duration-(--motion-feedback) group-focus-within/table:pointer-events-auto group-focus-within/table:opacity-100 group-hover/table:pointer-events-auto group-hover/table:opacity-100">
                 {copy}
                 <BlockFullscreenButton onOpen={fullscreen.open} />
             </div>
             <BlockFullscreenDialog
                 actions={copy}
-                bodyClassName="px-4 py-2"
+                bodyClassName="px-4 pt-0 pb-2"
                 isOpen={fullscreen.isOpen}
                 title={t('core.block.table')}
                 onOpenChange={fullscreen.setOpen}
@@ -101,12 +101,10 @@ export function TableBlock({
 
 function Table({
     block,
-    isBreakout = false,
     isFullscreen = false,
     isTranscript,
 }: {
     block: TableBlockNode;
-    isBreakout?: boolean;
     isFullscreen?: boolean;
     isTranscript: boolean;
 }) {
@@ -140,6 +138,8 @@ function Table({
                                     cellClassName(column),
                                     'font-semibold text-foreground',
                                     isTranscript && 'whitespace-nowrap',
+                                    isFullscreen &&
+                                        'sticky top-0 z-[1] bg-elevated shadow-[inset_0_-1px_0_var(--border)]',
                                 )}
                                 key={column}
                                 scope="col"
@@ -162,7 +162,11 @@ function Table({
                 </tbody>
             </table>
         );
-    if (isBreakout && !isFullscreen)
-        return <HorizontalScrollArea fill="background">{table}</HorizontalScrollArea>;
-    return <div className="overflow-x-auto">{table}</div>;
+    // In fullscreen, return the table directly so BlockFullscreenDialog's focused body scrolls both axes on open.
+    if (isFullscreen) return table;
+    return (
+        <HorizontalScrollArea fill={isTranscript ? 'background' : 'surface'}>
+            {table}
+        </HorizontalScrollArea>
+    );
 }

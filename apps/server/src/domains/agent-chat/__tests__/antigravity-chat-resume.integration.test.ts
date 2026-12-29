@@ -25,7 +25,7 @@ describe('AgentChatService resuming a fake Antigravity ACP agent', () => {
         });
     });
 
-    it('fails with handshake_failed and structured diagnostics when session/load times out', async () => {
+    it('fails with resume_timed_out and structured diagnostics when session/load times out', async () => {
         const { database, service, terminal, logWrite, until } = await fixture({
             provider: 'antigravity',
             sessionOpenTimeoutMs: 100,
@@ -37,10 +37,13 @@ describe('AgentChatService resuming a fake Antigravity ACP agent', () => {
         await service.restart(terminal.id);
         const snapshot = service.read(terminal.id);
         expect(snapshot.status).toBe('failed');
-        expect(snapshot.failure?.reason).toBe('handshake_failed');
+        expect(snapshot.failure).toMatchObject({
+            reason: 'resume_timed_out',
+            phase: 'session_load',
+        });
         expect(database.getTerminal(terminal.id)).toMatchObject({
             lastProcessState: 'failed',
-            failureReason: 'spawn_failed',
+            failureReason: 'agent_session_unavailable',
         });
         const failedLog = logWrite.mock.calls.find(
             ([level, event, options]) =>
@@ -52,7 +55,7 @@ describe('AgentChatService resuming a fake Antigravity ACP agent', () => {
             terminalId: terminal.id,
             provider: 'antigravity',
             outcome: 'failed',
-            reason: 'handshake_failed',
+            reason: 'resume_timed_out',
             phase: 'session_load',
             cause: 'timeout',
             initializeMs: expect.any(Number) as number,

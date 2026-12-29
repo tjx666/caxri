@@ -1,11 +1,14 @@
+import process from 'node:process';
+
 import type { LogEventName } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 import type { BrowserWindowConstructorOptions, Rectangle } from 'electron';
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, Notification } from 'electron';
 
 import { isBenignRendererErrorMessage } from '../../shared/renderer-error-policy';
 import { consoleErrorLogFields } from '../console-error-fields';
 import { decideCrashRecovery } from '../crash-policy';
+import { translateMain } from '../locale';
 import { observeRendererHangs } from '../renderer-hang-observer';
 
 /**
@@ -29,6 +32,11 @@ export interface AuxiliaryWindowOptions {
      */
     isQuitting?: () => boolean;
     logger: Pick<StructuredLogger, 'write'>;
+    /**
+     * Optional hook called when the Renderer enters a crash loop right before the failed window is destroyed, so
+     * callers can surface a notice instead of silently vanishing.
+     */
+    onCrashLoop?: () => void;
     /**
      * Immutable entry URL; navigation to anything else is refused and crash recovery reloads exactly this URL.
      */
@@ -107,7 +115,11 @@ export function createAuxiliaryWindow(options: AuxiliaryWindowOptions): BrowserW
          * An auxiliary window is optional, so stop only its failed window. Creating the next window starts a fresh
          * crash history and leaves the healthy Workbench untouched.
          */
-        window.destroy();
+        try {
+            options.onCrashLoop?.();
+        } finally {
+            window.destroy();
+        }
     });
     // The window is created synchronously and returned before navigation settles; load failures surface through the
     // 'render-process-gone'/'preload-error' handlers above, so this is deliberately fire-and-forget.
@@ -149,4 +161,21 @@ export function isAuxiliaryWindowRevealed(
         window.focus();
     }
     return true;
+}
+
+/**
+ * Surfaces a non-blocking OS notice when an auxiliary window stops after repeated Renderer crashes so it does not
+ * vanish without explanation. Suppressed in hidden/E2E launches and when OS notifications are unsupported.
+ */
+export function notifyAuxiliaryWindowCrashLoop(windowTitle: string, isVisibleMode: boolean): void {
+    if (!isVisibleMode || process.env.CAXRI_E2E === '1') return;
+    try {
+        if (!Notification.isSupported()) return;
+        new Notification({
+            title: translateMain('desktop.window.crashLoopTitle', { window: windowTitle }),
+            body: translateMain('desktop.window.crashLoopBody'),
+        }).show();
+    } catch {
+        // Unit tests that mock `electron` without `Notification` throw on the missing mock export.
+    }
 }

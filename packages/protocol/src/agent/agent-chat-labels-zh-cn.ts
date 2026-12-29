@@ -102,7 +102,7 @@ export const agentChatLabelsZhCN: TranslatedNamespace<typeof agentChatLabelsEn> 
     'agentChat.fold.worked': '已完成工作',
     'agentChat.fold.stopped': '已停止',
     'agentChat.fold.failed': '失败',
-    'agentChat.fold.stoppedByYouAfter': '你在 {{duration}}后手动停止',
+    'agentChat.fold.stoppedByYouAfter': '你在 {{duration}} 后手动停止',
     'agentChat.fold.stoppedByYou': '你已手动停止',
     'agentChat.fold.stoppedByAgentAfter': '{{duration}}后被 Agent 停止',
     'agentChat.fold.stoppedByAgent': '已被 Agent 停止',
@@ -422,6 +422,7 @@ export const agentChatLabelsZhCN: TranslatedNamespace<typeof agentChatLabelsEn> 
         '{{provider}} 已启动但没有响应。请重试，或更新 {{provider}} CLI。',
     'agentChat.failure.processExited': '{{provider}} 意外停止。重试即可恢复对话。',
     'agentChat.failure.resumeFailed': '无法恢复之前的对话。',
+    'agentChat.failure.resumeTimedOut': '恢复此对话超时。请重试，或改为以 Terminal 打开。',
     'agentChat.failure.conversationInUse': '此对话已在另一个 {{provider}} 应用或窗口中打开。',
     'agentChat.failure.unsupportedVersion':
         '此 {{provider}} 版本不支持对话。请更新 {{provider}} CLI。',
@@ -431,6 +432,7 @@ export const agentChatLabelsZhCN: TranslatedNamespace<typeof agentChatLabelsEn> 
         '{{provider}} 未安装或不在电脑的 PATH 中。请在电脑上安装。',
     'agentChat.failure.mobile.spawnFailed': '无法在电脑上启动 {{provider}}。',
     'agentChat.failure.mobile.handshakeFailed': '{{provider}} 已启动但没有响应。',
+    'agentChat.failure.mobile.resumeTimedOut': '恢复此对话超时。',
     'agentChat.failure.mobile.processExitedNoRetry':
         '{{provider}} 意外停止。需要回复权限才能重试。',
     'agentChat.failure.mobile.conversationInUse':

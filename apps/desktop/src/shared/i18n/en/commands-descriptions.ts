@@ -159,6 +159,8 @@ export const commandDescriptions = {
     'commands.description.view.resetZoom': 'Return the interface to its original size',
     'commands.description.usage.open':
         'Show token usage, estimated cost, and delivery stats for Caxri Sessions',
+    'commands.description.usage.openCurrentSession':
+        'Show models, speed, cache breaks, loops, tools, and cost for the current Session',
     'commands.description.environment.open':
         'Show the current public exit, system time zone, and monitored Mihomo routes',
     'commands.description.benchmark.open':

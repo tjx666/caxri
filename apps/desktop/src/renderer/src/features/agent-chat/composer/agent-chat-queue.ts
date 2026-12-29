@@ -5,7 +5,7 @@ import type {
 } from '@caxri/protocol';
 import { agentChatQueueEntry } from '@caxri/protocol';
 
-import type { Translate } from '../../../i18n';
+import type { Translate, TranslationKey } from '../../../i18n';
 import type { AgentChatPendingMessage } from '../transcript/agent-chat-pending';
 
 /**
@@ -121,10 +121,39 @@ export interface AgentChatQueueCardLabels {
     sendAriaLabel: string;
 }
 
+/**
+ * Why a queued message cannot be sent or steered immediately.
+ */
+export type AgentChatQueueSendBlockReason = 'compacting' | 'sessionGuard' | 'usageGuard';
+
+/**
+ * Resolves the active queue send block from compaction state and the snapshot's usage guard pause.
+ */
+export function agentChatQueueSendBlockReason({
+    isCompacting,
+    queuePauseReason,
+    usageGuardWindow,
+}: {
+    isCompacting: boolean;
+    queuePauseReason: AgentChatSnapshot['queuePauseReason'];
+    usageGuardWindow: NonNullable<AgentChatSnapshot['usageGuard']>['window'] | undefined;
+}): AgentChatQueueSendBlockReason | undefined {
+    if (queuePauseReason === 'usageGuard')
+        return usageGuardWindow === 'session' ? 'sessionGuard' : 'usageGuard';
+    return isCompacting ? 'compacting' : undefined;
+}
+
+const QUEUE_SEND_BLOCK_KEYS: Record<AgentChatQueueSendBlockReason, TranslationKey> = {
+    compacting: 'agentChat.message.sendingAfterCompaction',
+    sessionGuard: 'agentChat.message.sendBlockedSessionGuard',
+    usageGuard: 'agentChat.message.sendBlockedUsageGuard',
+};
+
 export function agentChatQueueCardLabels(
     entry: Pick<AgentChatQueueEntryView, 'isPending' | 'sendNowLabel'>,
     t: Translate,
     deleteOutcome: AgentChatQueueDeleteOutcome = 'drop',
+    sendBlockReason?: AgentChatQueueSendBlockReason,
 ): AgentChatQueueCardLabels {
     const isSteer = entry.sendNowLabel === 'Steer';
     const sendLabels = {
@@ -149,7 +178,13 @@ export function agentChatQueueCardLabels(
             deleteOutcome === 'restore' ? 'agentChat.queue.deleteRestoreTooltip' : 'common.delete',
         ),
         editTooltip: t('common.edit'),
-        sendTooltip: t(isSteer ? 'agentChat.queue.steerTooltip' : 'agentChat.queue.sendNow'),
+        sendTooltip: t(
+            sendBlockReason !== undefined
+                ? QUEUE_SEND_BLOCK_KEYS[sendBlockReason]
+                : isSteer
+                  ? 'agentChat.queue.steerTooltip'
+                  : 'agentChat.queue.sendNow',
+        ),
         ...sendLabels,
     };
 }

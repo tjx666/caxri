@@ -9,6 +9,7 @@ import {
     createHtmlRenderCache,
     decodeBase64ToBytes,
     HTML_RENDER_CHUNK_CONCURRENCY,
+    htmlRenderCacheKey,
     loadMobileChatHtmlRender,
 } from '../agent-chat-html-render-loader';
 
@@ -189,5 +190,31 @@ describe('createHtmlRenderCache', () => {
         expect(cache.get('two')).toBeUndefined();
         expect(cache.get('one')?.html).toBe('<p>one</p>');
         expect(cache.get('three')?.html).toBe('<p>three</p>');
+    });
+
+    it('checks presence via has() without mutating LRU eviction order', () => {
+        const cache = createHtmlRenderCache(2);
+        const card = (id: string) => ({
+            height: 240,
+            html: `<p>${id}</p>`,
+            renderId: id,
+            title: id,
+        });
+        cache.set('one', card('one'));
+        cache.set('two', card('two'));
+
+        expect(cache.has('one')).toBe(true);
+        expect(cache.has('missing')).toBe(false);
+        // `one` stayed oldest because `has()` did not refresh recency.
+        cache.set('three', card('three'));
+        expect(cache.has('one')).toBe(false);
+        expect(cache.has('two')).toBe(true);
+        expect(cache.has('three')).toBe(true);
+    });
+
+    it('builds scoped cache keys only when scope and terminal exist', () => {
+        expect(htmlRenderCacheKey('scope-1', 'term-1', 'render-1')).toBe('scope-1:term-1:render-1');
+        expect(htmlRenderCacheKey(null, 'term-1', 'render-1')).toBeNull();
+        expect(htmlRenderCacheKey('scope-1', undefined, 'render-1')).toBeNull();
     });
 });

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { computeRttStats } from '../chart-geometry';
-import { buildStabilitySegments, connectionEventTag, diagnoseConnection } from '../diagnosis';
+import {
+    buildStabilitySegments,
+    canManualReconnect,
+    connectionEventTag,
+    diagnoseConnection,
+} from '../diagnosis';
 
 const healthyStats = computeRttStats([{ rttMs: 40 }, { rttMs: 45 }, { rttMs: 50 }]);
 
@@ -328,5 +333,16 @@ describe('diagnoseConnection', () => {
             'connected',
             'connected',
         ]);
+    });
+
+    it('hides manual reconnect whenever manualRetryAction ignores the current state', () => {
+        expect(canManualReconnect('connected', true)).toBe(true);
+        expect(canManualReconnect('stale', true)).toBe(true);
+        expect(canManualReconnect('connecting', true)).toBe(true);
+        expect(canManualReconnect('version-mismatch', true)).toBe(false);
+        expect(canManualReconnect('unpaired', false)).toBe(false);
+        expect(canManualReconnect('unpaired', true)).toBe(false);
+        expect(canManualReconnect('revoked', false)).toBe(false);
+        expect(canManualReconnect('revoked', true)).toBe(false);
     });
 });

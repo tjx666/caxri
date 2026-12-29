@@ -82,10 +82,13 @@ export function AgentActivityRowItem({
     const { pullRequest, unavailable: pullRequestUnavailable } = useSessionPullRequest(session.id);
     const visiblePullRequest = pullRequestUnavailable ? undefined : pullRequest;
     /**
-     * The hover card opens on a delay and would otherwise pop over an open context menu; closing it while the menu is
-     * open keeps one popup on screen at a time, the same as a Project tree row.
+     * The hover card opens on a delay and would otherwise pop over an open context menu, a hovered inline marker's own
+     * Tooltip, or the trailing hover actions; closing it while any of them owns the pointer keeps one popup on screen
+     * at a time, matching `ActiveSessionRow`.
      */
     const [menuOpen, setMenuOpen] = useState(false);
+    const [markerHovered, setMarkerHovered] = useState(false);
+    const [actionsHovered, setActionsHovered] = useState(false);
     // Same title-reveal hook `active-session-row.tsx` uses (DESIGN.md: "Hovered or keyboard-focused clipped sidebar
     // titles may scroll solely to reveal their text"), so a clipped title behaves the same in either body of the side
     // bar. Called here because `AgentActivityRowTrigger` is invoked as a plain function and cannot own hooks.
@@ -100,6 +103,7 @@ export function AgentActivityRowItem({
         isRenaming,
         onFocusChange,
         onMarkDone,
+        onMarkerHoverChange: setMarkerHovered,
         relativeTime,
         roving,
         row,
@@ -123,7 +127,13 @@ export function AgentActivityRowItem({
             pullRequest={visiblePullRequest}
             session={session}
         >
-            <div className="agent-activity-row-shell group/activity-row relative">
+            <div
+                className="agent-activity-row-shell group/activity-row relative"
+                onPointerLeave={() => {
+                    setMarkerHovered(false);
+                    setActionsHovered(false);
+                }}
+            >
                 <SessionActivityCard
                     inPinnedGroup={inPinnedGroup}
                     pendingAttention
@@ -131,7 +141,7 @@ export function AgentActivityRowItem({
                     pullRequest={pullRequest}
                     pullRequestUnavailable={pullRequestUnavailable}
                     session={session}
-                    suppressed={menuOpen || isRenaming}
+                    suppressed={menuOpen || isRenaming || markerHovered || actionsHovered}
                     terminal={terminal}
                     trigger={trigger}
                     worktreeProject={worktreeProject}
@@ -140,6 +150,7 @@ export function AgentActivityRowItem({
                     <AgentActivityRowActions
                         selected={selected}
                         session={session}
+                        onHoverChange={setActionsHovered}
                         onMarkDone={onMarkDone}
                     />
                 )}
@@ -162,10 +173,12 @@ export function AgentActivityRowItem({
  * the row and archives through the context menu.
  */
 function AgentActivityRowActions({
+    onHoverChange,
     onMarkDone,
     selected,
     session,
 }: {
+    onHoverChange?: (isHovered: boolean) => void;
     onMarkDone: () => void;
     selected: boolean;
     session: SessionRecord;
@@ -178,6 +191,8 @@ function AgentActivityRowActions({
                 'agent-activity-mark-done-slot absolute top-1/2 right-2 z-10 flex -translate-y-1/2 items-center gap-0.5 transition-opacity group-focus-within/activity-row:pointer-events-auto group-focus-within/activity-row:opacity-100 group-hover/activity-row:pointer-events-auto group-hover/activity-row:opacity-100',
                 selected ? 'opacity-100' : 'pointer-events-none opacity-0',
             )}
+            onPointerEnter={() => onHoverChange?.(true)}
+            onPointerLeave={() => onHoverChange?.(false)}
         >
             <SessionArchiveButton session={session} />
             <Tooltip content={t('agentActivity.markDone')} shortcut="delete">

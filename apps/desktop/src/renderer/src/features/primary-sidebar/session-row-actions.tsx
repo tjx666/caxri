@@ -24,9 +24,19 @@ export const sessionRowActionButton = `grid size-5 cursor-pointer place-items-ce
  * `--session-hover-actions`, and the card reserves it on hover so overflowing titles fade before this cluster instead
  * of painting through the transparent Lucide strokes.
  */
-export function SessionRowActions({ session }: { session: SessionRecord }) {
+export function SessionRowActions({
+    onHoverChange,
+    session,
+}: {
+    onHoverChange?: (isHovered: boolean) => void;
+    session: SessionRecord;
+}) {
     return (
-        <div className="session-row-actions pointer-events-none absolute top-1/2 right-1 z-10 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-hover/session-row:pointer-events-auto group-hover/session-row:opacity-100">
+        <div
+            className="session-row-actions pointer-events-none absolute top-1/2 right-1 z-10 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-hover/session-row:pointer-events-auto group-hover/session-row:opacity-100"
+            onPointerEnter={() => onHoverChange?.(true)}
+            onPointerLeave={() => onHoverChange?.(false)}
+        >
             <SessionPinButton session={session} />
             <SessionArchiveButton deleteArchives session={session} />
         </div>

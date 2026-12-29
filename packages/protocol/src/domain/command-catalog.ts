@@ -324,6 +324,14 @@ export const commandDefinitions: CommandDefinition[] = [
         nativeMenu: { menu: 'view', group: 3, order: 0 },
     },
     {
+        id: 'usage.openCurrentSession',
+        title: 'Open Current Session Usage',
+        category: 'View',
+        description:
+            'Show models, speed, cache breaks, loops, tools, and cost for the current Session',
+        keywords: ['usage', 'session', 'tokens', 'cost', 'cache', 'loops', 'speed', 'tps', 'ttft'],
+    },
+    {
         id: 'environment.open',
         title: 'Open Environment',
         category: 'View',

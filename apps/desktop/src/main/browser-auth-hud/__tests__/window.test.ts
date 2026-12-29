@@ -8,6 +8,7 @@ const harness = vi.hoisted(() => {
     let currentNativeThemeTarget = new EventTarget();
     let currentScreenTarget = new EventTarget();
     let currentWorkArea = { x: 0, y: 25, width: 1440, height: 875 };
+    let secondaryWorkArea: { x: number; y: number; width: number; height: number } | undefined;
     const listenerMap = new WeakMap<(...arguments_: unknown[]) => void, EventListener>();
     let cursor = { x: 100, y: 100 };
     let isWindowFocused = false;
@@ -71,6 +72,18 @@ const harness = vi.hoisted(() => {
             currentNativeThemeTarget.dispatchEvent(new Event(event)),
         emitScreen: (event: string) => currentScreenTarget.dispatchEvent(new Event(event)),
         getCursor: () => cursor,
+        getDisplayForBounds: (bounds: { x: number; y: number }) => {
+            if (secondaryWorkArea && bounds.x >= secondaryWorkArea.x) {
+                return { workArea: secondaryWorkArea };
+            }
+            return { workArea: currentWorkArea };
+        },
+        getDisplayForPoint: (point: { x: number; y: number }) => {
+            if (secondaryWorkArea && point.x >= secondaryWorkArea.x) {
+                return { workArea: secondaryWorkArea };
+            }
+            return { workArea: currentWorkArea };
+        },
         getFocusedWindow: () => (isWindowFocused ? {} : null),
         getWorkArea: () => currentWorkArea,
         ipcMain: {
@@ -96,6 +109,7 @@ const harness = vi.hoisted(() => {
             currentNativeThemeTarget = new EventTarget();
             currentScreenTarget = new EventTarget();
             currentWorkArea = { x: 0, y: 25, width: 1440, height: 875 };
+            secondaryWorkArea = undefined;
             cursor = { x: 100, y: 100 };
             isWindowFocused = false;
             windows.length = 0;
@@ -112,6 +126,11 @@ const harness = vi.hoisted(() => {
         },
         setWorkArea: (next: { x: number; y: number; width: number; height: number }) => {
             currentWorkArea = next;
+        },
+        setSecondaryWorkArea: (
+            next: { x: number; y: number; width: number; height: number } | undefined,
+        ) => {
+            secondaryWorkArea = next;
         },
         windows,
     };
@@ -137,8 +156,10 @@ vi.mock('electron', () => ({
     },
     screen: {
         getCursorScreenPoint: () => harness.getCursor(),
-        getDisplayMatching: () => ({ workArea: harness.getWorkArea() }),
-        getDisplayNearestPoint: () => ({ workArea: harness.getWorkArea() }),
+        getDisplayMatching: (bounds: { x: number; y: number }) =>
+            harness.getDisplayForBounds(bounds),
+        getDisplayNearestPoint: (point: { x: number; y: number }) =>
+            harness.getDisplayForPoint(point),
         on: (event: string, listener: (...arguments_: unknown[]) => void) =>
             harness.onScreen(event, listener),
         removeListener: (event: string, listener: (...arguments_: unknown[]) => void) =>
@@ -402,14 +423,58 @@ describe('createBrowserAuthHudController', () => {
         expect(win.setBounds).toHaveBeenCalledTimes(1);
         const lastCall = win.webContents.send.mock.calls.at(-1);
         expect(lastCall?.[0]).toBe(BROWSER_AUTH_HUD_CHANNELS.stateChanged);
-        const sentState = lastCall?.[1] as { cards: unknown[] };
+        const sentState = lastCall?.[1] as { cards: unknown[]; hiddenCount: number };
         expect(sentState.cards.length).toBeGreaterThan(0);
         expect(sentState.cards.length).toBeLessThan(3);
+        expect(sentState.hiddenCount).toBe(3 - sentState.cards.length);
 
         controller.dispose();
         win.setBounds.mockClear();
         harness.emitScreen('display-metrics-changed');
         expect(win.setBounds).not.toHaveBeenCalled();
+    });
+
+    it('re-anchors to the cursor display when a newly arrived card enters the visible stack', () => {
+        const secondDisplay = { x: 1440, y: 25, width: 1920, height: 1055 };
+        harness.setSecondaryWorkArea(secondDisplay);
+        const controller = createBrowserAuthHudController({
+            currentDirectory: '/caxri/out/main',
+            enabled: true,
+            isPackaged: false,
+            isSessionShown: () => false,
+            loadLanguage: () => Promise.resolve(null),
+            loadTheme: () => Promise.resolve({} as never),
+            logger: () => {},
+            rendererUrl: 'http://localhost:5173',
+        });
+
+        controller.observe(signalEvent({ s1: auth('c1', 9_000) }));
+        const win = harness.windows[0];
+        win.emit('ready-to-show');
+        expect(win.setBounds).toHaveBeenLastCalledWith(
+            computeBrowserAuthHudBounds(defaultWorkArea, 1),
+            false,
+        );
+
+        // Moving cursor to display 2 without a new card keeps the HUD on display 1.
+        harness.setCursor({ x: 1800, y: 200 });
+        win.setBounds.mockClear();
+        controller.observe(signalEvent({ s1: auth('c1', 9_000) }));
+        expect(win.setBounds).not.toHaveBeenCalled();
+
+        // A newly arrived card re-anchors the HUD to the cursor's display.
+        controller.observe(
+            signalEvent({
+                s1: auth('c1', 9_000),
+                s2: auth('c2', 9_500),
+            }),
+        );
+        expect(win.setBounds).toHaveBeenLastCalledWith(
+            computeBrowserAuthHudBounds(secondDisplay, 2),
+            false,
+        );
+
+        controller.dispose();
     });
 
     it('shows active keychain prompts stacked with browser auth and destroys after idle once resolved', () => {

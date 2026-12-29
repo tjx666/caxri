@@ -71,7 +71,7 @@ describe('openCodexThread resume', () => {
             {
                 error: new CaxriError('TIMEOUT', 'timed out'),
                 expected: {
-                    reason: 'handshake_failed',
+                    reason: 'resume_timed_out',
                     diagnostics: { phase: 'thread_resume', cause: 'timeout' },
                 },
             },
@@ -124,7 +124,7 @@ describe('openCodexThread resume', () => {
             {
                 error: new CaxriError('TIMEOUT', 'timed out'),
                 expected: {
-                    reason: 'handshake_failed',
+                    reason: 'resume_timed_out',
                     diagnostics: { phase: 'thread_turns_read', cause: 'timeout' },
                 },
             },

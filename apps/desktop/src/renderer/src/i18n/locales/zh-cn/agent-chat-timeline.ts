@@ -11,6 +11,8 @@ export const agentChatTimeline: TranslatedNamespace<typeof source> = {
     'agentChat.timeline.emptyHintPaths': '拖入文件以插入路径',
     'agentChat.timeline.resumeFailureDetail':
         '{{provider}} 无法重新打开此对话的保存记录。请重试，或在终端中打开，查看 {{provider}} 的报告。',
+    'agentChat.timeline.resumeProcessExitedDetail':
+        '{{provider}} 在恢复此对话时停止。请重试，或改为以 Terminal 打开。',
     'agentChat.timeline.detached': '已分离',
     'agentChat.timeline.loadFailed': '无法加载此对话。',
     'agentChat.timeline.inUseDetail': '请先在那里关闭，然后重试。',

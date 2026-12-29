@@ -10,10 +10,13 @@ import { screen } from 'electron';
 import {
     createAuxiliaryWindow,
     isAuxiliaryWindowRevealed,
+    notifyAuxiliaryWindowCrashLoop,
     trackAuxiliaryWindowBounds,
 } from './auxiliary-window/auxiliary-window';
 import { AuxiliaryWindowBoundsMemory } from './auxiliary-window/bounds';
+import { auxiliaryWindowBackgroundColor } from './auxiliary-window/effective-theme';
 import { CaxriBotRendererPolicy } from './caxri-bot-policy';
+import { onMainLanguageChanged, translateMain } from './locale';
 import type { AppMenuOptions } from './menu/template';
 import { resolveRendererEntryUrl } from './renderer-entry';
 import {
@@ -36,6 +39,7 @@ interface CaxriBotWindowOptions {
      */
     loadWindowState: () => Promise<AuxiliaryWindowState['caxriBot']>;
     logger: () => StructuredLogger | undefined;
+    onCrashLoop?: () => void;
     rendererUrl?: string;
     /**
      * Persists bounds/open state; called once, from quit.
@@ -122,13 +126,14 @@ export class CaxriBotWindowController {
         const logger = this.options.logger();
         if (!logger) return;
         const zoomFactor = zoomFactorForLevel(this.options.zoomLevel());
+        const isVisibleMode = this.options.windowMode === 'visible';
         const window = createAuxiliaryWindow({
             browserWindow: {
                 ...this.boundsMemory.boundsForOpen(),
                 minWidth: 760,
                 minHeight: 480,
-                title: 'Caxri Bot — Caxri',
-                backgroundColor: '#282a36',
+                title: translateMain('desktop.window.caxriBotTitle'),
+                backgroundColor: auxiliaryWindowBackgroundColor(),
                 titleBarStyle: 'hiddenInset',
                 /**
                  * The header is the Workbench's 36px drag header, so the traffic lights sit where they do there, and
@@ -146,16 +151,24 @@ export class CaxriBotWindowController {
             events: logEventCatalog.caxriBot,
             isQuitting: this.options.isQuitting,
             logger,
+            onCrashLoop: () => {
+                this.options.onCrashLoop?.();
+                notifyAuxiliaryWindowCrashLoop(
+                    translateMain('desktop.window.caxriBotTitle'),
+                    isVisibleMode,
+                );
+            },
             rendererUrl: resolveRendererEntryUrl({
                 currentDirectory: this.options.currentDirectory,
                 isPackaged: this.options.isPackaged,
                 page: 'caxri-bot.html',
                 rendererUrl: this.options.rendererUrl,
             }),
-            showOnReady: this.options.windowMode === 'visible',
+            showOnReady: isVisibleMode,
         });
         this.window = window;
         this.isEventsReady = false;
+        const unsubscribeLanguage = onMainLanguageChanged(() => this.refreshLanguage());
         installChatRenderWindowGuards(window);
         /**
          * A reload (crash recovery) starts a new preload generation that must re-announce readiness and re-learn its
@@ -169,11 +182,22 @@ export class CaxriBotWindowController {
         trackAuxiliaryWindowBounds(window, (bounds) => this.boundsMemory.remember(bounds));
         publishFullScreenState(window, 'caxriBot', this.options.sendEvent);
         window.on('closed', () => {
+            unsubscribeLanguage();
             if (this.window !== window) return;
             this.window = undefined;
             this.isEventsReady = false;
             this.releaseTerminal(true);
         });
+    }
+
+    /**
+     * Updates the open window's native OS title after a language change.
+     */
+    refreshLanguage(): void {
+        const window = this.openWindow();
+        if (window && typeof window.setTitle === 'function') {
+            window.setTitle(translateMain('desktop.window.caxriBotTitle'));
+        }
     }
 
     /**

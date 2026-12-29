@@ -91,13 +91,14 @@ export function AgentChatHistoryHead({
                         {t('agentChat.history.loading')}
                     </p>
                 ) : (
-                    <button
-                        className="cursor-pointer rounded border-0 bg-transparent px-1 text-[11px] text-muted hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-accent"
-                        type="button"
+                    <Button
+                        className="px-1 text-[11px] text-muted hover:text-foreground"
+                        size="inline"
+                        variant="link"
                         onClick={onLoad}
                     >
                         {t('agentChat.history.loadEarlier')}
-                    </button>
+                    </Button>
                 )}
             </div>
         );

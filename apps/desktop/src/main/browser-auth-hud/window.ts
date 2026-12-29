@@ -71,8 +71,14 @@ export function createBrowserAuthHudController(
     let isShown = false;
     let lastBounds: Rectangle | undefined;
     let lastCardCount = 0;
+    let isLastHasOverflow = false;
+    let previousCardIds = new Set<string>();
     let lastSignals: SessionSignals | undefined;
-    let currentState: BrowserAuthHudState = { cards: [], isCursorNear: false };
+    let currentState: BrowserAuthHudState = {
+        cards: [],
+        hiddenCount: 0,
+        isCursorNear: false,
+    };
     let expiryTimer: ReturnType<typeof setTimeout> | undefined;
     let destroyTimer: ReturnType<typeof setTimeout> | undefined;
     let blurTimer: ReturnType<typeof setTimeout> | undefined;
@@ -222,13 +228,18 @@ export function createBrowserAuthHudController(
         return url.href;
     };
 
-    const applyBoundsAndShow = (target: BrowserWindow, cardCount: number): void => {
+    const applyBoundsAndShow = (
+        target: BrowserWindow,
+        cardCount: number,
+        hasOverflowPill: boolean,
+        display = currentDisplay(),
+    ): void => {
         if (target.isDestroyed()) return;
         const cursor = screen.getCursorScreenPoint();
-        const display = currentDisplay();
-        const bounds = computeBrowserAuthHudBounds(display.workArea, cardCount);
+        const bounds = computeBrowserAuthHudBounds(display.workArea, cardCount, hasOverflowPill);
         lastBounds = bounds;
         lastCardCount = cardCount;
+        isLastHasOverflow = hasOverflowPill;
         const isCursorNear = isCursorNearHudCards(cursor, bounds);
         if (isCursorNear !== currentState.isCursorNear) {
             currentState = { ...currentState, isCursorNear };
@@ -255,6 +266,7 @@ export function createBrowserAuthHudController(
         const initialBounds = computeBrowserAuthHudBounds(
             display.workArea,
             Math.max(1, currentState.cards.length),
+            (currentState.hiddenCount ?? 0) > 0,
         );
         const created = createAuxiliaryWindow({
             browserWindow: {
@@ -309,16 +321,18 @@ export function createBrowserAuthHudController(
             if (!isDisposed && currentState.cards.length > 0) {
                 const cursor = screen.getCursorScreenPoint();
                 const display = screen.getDisplayNearestPoint(cursor);
+                const hasOverflow = (currentState.hiddenCount ?? 0) > 0;
                 const bounds = computeBrowserAuthHudBounds(
                     display.workArea,
                     currentState.cards.length,
+                    hasOverflow,
                 );
                 currentState = {
                     ...currentState,
                     isCursorNear: isCursorNearHudCards(cursor, bounds),
                 };
                 created.webContents.send(BROWSER_AUTH_HUD_CHANNELS.stateChanged, currentState);
-                applyBoundsAndShow(created, currentState.cards.length);
+                applyBoundsAndShow(created, currentState.cards.length, hasOverflow, display);
                 return;
             }
             created.webContents.send(BROWSER_AUTH_HUD_CHANNELS.stateChanged, currentState);
@@ -332,6 +346,8 @@ export function createBrowserAuthHudController(
             isShown = false;
             lastBounds = undefined;
             lastCardCount = 0;
+            isLastHasOverflow = false;
+            previousCardIds = new Set();
         });
         subscribeScreen();
         window = created;
@@ -351,32 +367,60 @@ export function createBrowserAuthHudController(
             isShown = false;
             lastBounds = undefined;
             lastCardCount = 0;
+            isLastHasOverflow = false;
+            previousCardIds = new Set();
             target.destroy();
         }, IDLE_DESTROY_DELAY_MS);
+    };
+
+    const selectForWorkArea = (workArea: Rectangle) => {
+        const now = Date.now();
+        const initial = selectVisibleHudCards(lastSignals, {
+            now,
+            isAppFocused,
+            isSessionShown: options.isSessionShown,
+            maxVisibleCards: maxVisibleHudCardsForWorkArea(workArea),
+        });
+        if (initial.hiddenCount === 0) return initial;
+        const overflowCap = maxVisibleHudCardsForWorkArea(workArea, true);
+        if (overflowCap >= initial.cards.length) return initial;
+        return selectVisibleHudCards(lastSignals, {
+            now,
+            isAppFocused,
+            isSessionShown: options.isSessionShown,
+            maxVisibleCards: overflowCap,
+        });
     };
 
     const sync = (isDisplayChange = false): void => {
         if (isDisposed) return;
         clearExpiryTimer();
-        const selection = selectVisibleHudCards(lastSignals, {
-            now: Date.now(),
-            isAppFocused,
-            isSessionShown: options.isSessionShown,
-            maxVisibleCards: maxVisibleHudCardsForWorkArea(currentDisplay().workArea),
-        });
+        const cursorDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+        let targetDisplay =
+            isShown && lastBounds ? screen.getDisplayMatching(lastBounds) : cursorDisplay;
+        let selection = selectForWorkArea(targetDisplay.workArea);
+        const hasNewCard = selection.cards.some((card) => !previousCardIds.has(card.id));
+        if (hasNewCard && !isDisplayChange && isShown && lastBounds) {
+            targetDisplay = cursorDisplay;
+            selection = selectForWorkArea(targetDisplay.workArea);
+        }
         const isEmpty = selection.cards.length === 0;
+        const hasOverflow = selection.hiddenCount > 0;
         const nextCursorNear = isEmpty ? false : (currentState.isCursorNear ?? false);
         const nextState: BrowserAuthHudState = {
             cards: selection.cards,
+            hiddenCount: selection.hiddenCount,
             isCursorNear: nextCursorNear,
         };
         const isChanged = !areHudStatesEqual(nextState, currentState);
         currentState = nextState;
         if (isEmpty) {
+            previousCardIds = new Set();
             stopCursorTimer();
             isShown = false;
             lastBounds = undefined;
             lastCardCount = 0;
+            isLastHasOverflow = false;
             if (window && !window.isDestroyed()) {
                 if (isWindowReady && isChanged)
                     window.webContents.send(BROWSER_AUTH_HUD_CHANNELS.stateChanged, currentState);
@@ -385,13 +429,21 @@ export function createBrowserAuthHudController(
             }
             return;
         }
+        previousCardIds = new Set(selection.cards.map((card) => card.id));
         clearDestroyTimer();
         const target = ensureWindow();
         if (isWindowReady) {
-            if (isDisplayChange || !isShown || lastCardCount !== currentState.cards.length) {
+            const nextCardCount = currentState.cards.length;
+            if (
+                isDisplayChange ||
+                !isShown ||
+                hasNewCard ||
+                isLastHasOverflow !== hasOverflow ||
+                lastCardCount !== nextCardCount
+            ) {
                 if (isChanged)
                     target.webContents.send(BROWSER_AUTH_HUD_CHANNELS.stateChanged, currentState);
-                applyBoundsAndShow(target, currentState.cards.length);
+                applyBoundsAndShow(target, nextCardCount, hasOverflow, targetDisplay);
             } else if (isChanged) {
                 target.webContents.send(BROWSER_AUTH_HUD_CHANNELS.stateChanged, currentState);
             }
@@ -479,6 +531,8 @@ export function createBrowserAuthHudController(
             isShown = false;
             lastBounds = undefined;
             lastCardCount = 0;
+            isLastHasOverflow = false;
+            previousCardIds = new Set();
         },
         observe: (event) => {
             if (isDisposed) return;

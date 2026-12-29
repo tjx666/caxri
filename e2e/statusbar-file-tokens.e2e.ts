@@ -55,9 +55,9 @@ test('Status Bar counts file tokens offline, tracks edits and selection, and tog
         await running.page.mouse.move(0, 0);
         await expect(tooltip).toHaveCount(0);
 
-        // Clicking toggles between OpenAI (`o200k_base`) and Claude (`v4.8/v5`).
+        // Clicking toggles between OpenAI (`o200k_base`) and Claude (`v4.8/v5`), showing the override suffix.
         await tokensChip.click();
-        await expect(tokensChip).toHaveText('29 tokens');
+        await expect(tokensChip).toHaveText('29 tokens · Claude');
         await tokensChip.click();
         await expect(tokensChip).toHaveText('19 tokens');
 

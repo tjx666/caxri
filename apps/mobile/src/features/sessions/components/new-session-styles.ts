@@ -42,7 +42,17 @@ export const newSessionStyles = StyleSheet.create({
     },
     filterInput: { ...mobileType.body, flex: 1, paddingVertical: mobileSpace.sm },
     agentGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: mobileSpace.sm },
-    agentChoice: { minWidth: '47%', flexGrow: 1, flexBasis: '47%' },
+    agentChoice: {
+        flexBasis: '47%',
+        flexGrow: 1,
+        gap: mobileSpace.sm,
+        minWidth: '47%',
+        paddingHorizontal: mobileSpace.sm,
+    },
+    offlineNotice: { marginTop: mobileSpace.sm },
+    offlineNoticeRow: { alignItems: 'center', flexDirection: 'row', gap: mobileSpace.sm },
+    offlineNoticeText: { ...mobileType.meta, flex: 1 },
+    offlineNoticeAction: { alignSelf: 'flex-start', minWidth: 120 },
     message: { ...mobileType.body, paddingVertical: mobileSpace.md },
     footer: {
         alignSelf: 'center',

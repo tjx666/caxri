@@ -215,6 +215,10 @@
         transparent
     ); /* Resize handle focus halo. */
 
+    /* Shared motion primitives available to every Renderer entry, including auxiliary windows. */
+    --motion-overlay-enter: 150ms;
+    --motion-ease-enter: cubic-bezier(0.23, 1, 0.32, 1);
+
     color: var(--foreground);
     background: var(--background);
     /* `--workbench-font-family` is set from the `workbench.fontFamily` setting (see `app.tsx`). */

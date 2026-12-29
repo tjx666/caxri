@@ -242,6 +242,24 @@ describe('New Session choices', () => {
                 isLoading: false,
             }),
         ).toBeUndefined();
+        expect(
+            newSessionAgentReason({
+                ...base,
+                agent: { available: true },
+                isConnected: true,
+                isDefault: true,
+                isLoading: false,
+            }),
+        ).toBe('Default');
+        expect(
+            newSessionAgentReason({
+                ...base,
+                agent: { available: false, reason: 'Not installed' },
+                isConnected: true,
+                isDefault: true,
+                isLoading: false,
+            }),
+        ).toBe('Not installed');
     });
 });
 

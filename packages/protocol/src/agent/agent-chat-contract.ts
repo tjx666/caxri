@@ -40,6 +40,7 @@ import {
     agentChatDelegatedTaskSchema,
     agentChatDelegationNoticeSchema,
 } from './delegation/agent-delegated-task.js';
+import { agentChatFailureSchema } from './failure/agent-chat-failure-contract.js';
 import { agentChatTurnHtmlRendersSchema } from './html-renders/contract.js';
 import { agentChatPathTargetSchema } from './path-targets/agent-chat-path-targets.js';
 import { agentChatWebSourcesSchema } from './web-sources/agent-chat-web-source-schema.js';
@@ -410,23 +411,6 @@ const agentChatPlanSchema = z.strictObject({
         .max(MAX_AGENT_CHAT_PLAN_STEPS),
 });
 
-/**
- * Why a Chat cannot currently run. Closed so the Renderer maps each to actionable copy; provider text never selects UI.
- */
-const agentChatFailureReasonSchema = z.enum([
-    'executable_not_found',
-    'spawn_failed',
-    'handshake_failed',
-    'process_exited',
-    'resume_failed',
-    /**
-     * The bound conversation is open in another client of the same provider (for example the Codex app), which holds
-     * its only writer. Closing it there and retrying resumes it here.
-     */
-    'conversation_in_use',
-    'unsupported_version',
-]);
-
 const agentChatStatusSchema = z.enum([
     /**
      * No provider process is running; the next read or message resumes the Agent Session.
@@ -444,12 +428,7 @@ export const agentChatSnapshotSchema = z.strictObject({
      */
     revision: z.number().int().nonnegative(),
     status: agentChatStatusSchema,
-    failure: z
-        .strictObject({
-            reason: agentChatFailureReasonSchema,
-            detail: z.string().max(300).optional(),
-        })
-        .optional(),
+    failure: agentChatFailureSchema.optional(),
     /**
      * True when older history exists than `items` holds; `agentChat.readHistory` pages through it.
      */
@@ -585,6 +564,5 @@ export type AgentChatTask = z.infer<typeof agentChatTaskSchema>;
 export type AgentChatItemStatus = z.infer<typeof agentChatItemStatusSchema>;
 export type AgentChatTurn = z.infer<typeof agentChatTurnSchema>;
 export type AgentChatPlan = z.infer<typeof agentChatPlanSchema>;
-export type AgentChatFailureReason = z.infer<typeof agentChatFailureReasonSchema>;
 export type AgentChatSnapshot = z.infer<typeof agentChatSnapshotSchema>;
 /* eslint-enable unicorn/max-nested-calls */

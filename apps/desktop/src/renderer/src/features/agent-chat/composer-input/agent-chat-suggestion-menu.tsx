@@ -35,6 +35,7 @@ interface SuggestionMenuState {
 export function AgentChatSuggestionMenu({
     commandMenu,
     historyMenu,
+    isTurnRunning = false,
     onChooseCommand,
     sessionMenu,
 }: {
@@ -47,6 +48,10 @@ export function AgentChatSuggestionMenu({
      * The prompts this Chat sent, opened by ArrowUp in an empty input; it opens only while the other two are closed.
      */
     historyMenu: SuggestionMenuState & { chooseAt: (index: number) => void };
+    /**
+     * Whether a turn is running right now, so the commands footer honestly previews steer vs. queue vs. local run.
+     */
+    isTurnRunning?: boolean;
     onChooseCommand: (index: number) => void;
     sessionMenu: SuggestionMenuState & {
         chooseAt: (index: number) => void;
@@ -86,6 +91,7 @@ export function AgentChatSuggestionMenu({
                     commandMenu.suggestions.length > 0,
                     commandMenu.matches[commandMenu.activeIndex],
                     t,
+                    { isTurnRunning },
                 )}
                 headingAt={(index) => {
                     const heading = agentChatMenuGroupHeading(

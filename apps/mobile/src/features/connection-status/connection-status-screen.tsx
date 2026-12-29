@@ -74,6 +74,7 @@ export const ConnectionStatusScreen = () => {
             >
                 <DiagnosisCard diagnosis={state.diagnosis} theme={theme} />
                 <OverviewCard
+                    canReconnect={state.canReconnect}
                     currentDownBps={state.currentDownBps}
                     currentUpBps={state.currentUpBps}
                     endpoint={state.endpoint}

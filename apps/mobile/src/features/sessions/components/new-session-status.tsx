@@ -1,5 +1,3 @@
-import { useRouter } from 'expo-router';
-
 import { ScreenState } from '../../../components/screen-state';
 import { useTranslation } from '../../../i18n';
 import type { MobileTheme } from '../../../theme/tokens';
@@ -13,7 +11,6 @@ export const NewSessionStatus = ({
     theme: MobileTheme;
 }) => {
     const { t } = useTranslation();
-    const router = useRouter();
     if (state.dashboardError)
         return (
             <ScreenState
@@ -26,7 +23,7 @@ export const NewSessionStatus = ({
             />
         );
     if (!state.isDashboardLoaded)
-        // The Project list only loads while connected; offline, a spinner would never end, so it offers the way out.
+        // The Project list only loads while connected; offline, a spinner would never end, so it offers Reconnect now.
         return state.status === 'connected' ? (
             <ScreenState
                 kind="loading"
@@ -36,9 +33,10 @@ export const NewSessionStatus = ({
             />
         ) : (
             <ScreenState
-                actionLabel={t('common.close')}
+                actionLabel={t('sessions.banner.reconnectNow')}
+                isActionBusy={state.status === 'connecting'}
                 kind="offline"
-                onAction={() => router.back()}
+                onAction={state.retryConnection}
                 testID="new-session-projects-pending"
                 theme={theme}
                 title={t('sessions.new.projectsReconnect')}

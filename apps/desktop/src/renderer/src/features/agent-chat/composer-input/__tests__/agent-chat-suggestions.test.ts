@@ -1,7 +1,7 @@
-import type { AgentAction } from '@caxri/protocol';
+import type { AgentAction, AppLocale } from '@caxri/protocol';
 import { describe, expect, it } from 'vitest';
 
-import { translate } from '../../../../i18n';
+import { translate, useLocaleStore, withLocale } from '../../../../i18n';
 import {
     agentChatActionSuggestion,
     agentChatSelectionCaret,
@@ -85,6 +85,39 @@ describe('Agent Chat suggestion list copy', () => {
         expect(enter(action('command', '/model', '<name>'))).toBe('to run');
         expect(enter(action('skill', '$review'))).toBe('to run');
         expect(enter(action('command', '/goal', '<objective>'))).toBe('to insert');
+    });
+
+    it('distinguishes steer, queue, and local run hints while a turn is running', () => {
+        const translateIn = (locale: AppLocale): typeof translate =>
+            withLocale((...parameters) => {
+                const previous = useLocaleStore.getState().locale;
+                useLocaleStore.setState({ locale });
+                try {
+                    return translate(...parameters);
+                } finally {
+                    useLocaleStore.setState({ locale: previous });
+                }
+            }, locale);
+        const action = (kind: 'command' | 'skill', invocation: string): AgentAction => ({
+            invocation,
+            kind,
+            requiresArguments: false,
+            source: 'builtIn',
+        });
+        const enterRunning = (highlighted: AgentAction, t = translate) =>
+            agentChatSuggestionFooter('commands', true, highlighted, t, {
+                isTurnRunning: true,
+            }).find(({ keys }) => keys === 'Enter')?.action;
+        const zh = translateIn('zh-CN');
+
+        expect(enterRunning(action('skill', '$review'))).toBe('to steer');
+        expect(enterRunning(action('skill', '$review'), zh)).toBe('插入本轮');
+        expect(enterRunning(action('command', '/new-session'))).toBe('to steer');
+        expect(enterRunning(action('command', '/compact'))).toBe('to queue');
+        expect(enterRunning(action('command', '/compact'), zh)).toBe('排队运行');
+        expect(enterRunning(action('command', '/status'))).toBe('to run');
+        expect(enterRunning(action('command', '/status'), zh)).toBe('运行');
+        expect(enterRunning(action('command', '/goal'))).toBe('to insert');
     });
 
     it('names the Session whose reference is being prepared', () => {

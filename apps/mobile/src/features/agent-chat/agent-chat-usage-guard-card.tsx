@@ -1,5 +1,6 @@
 /* eslint-disable no-use-before-define, @typescript-eslint/no-use-before-define -- React Native styles stay after the component they describe. */
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type {
     AgentChatHandoff,
@@ -12,7 +13,7 @@ import {
     usageGuardReservePercent,
 } from '@caxri/protocol';
 import * as Clipboard from 'expo-clipboard';
-import { Clock, Copy, FileText, Gauge } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, Clock, Copy, FileText, Gauge } from 'lucide-react-native';
 
 import { Card } from '../../components/card';
 import { IconButton } from '../../components/icon-button';
@@ -129,6 +130,7 @@ export const AgentChatUsageGuardCard = ({
     const { locale, t } = useTranslation();
     const now = useMinuteClock();
     const { pending, run } = useAgentChatUsageAction(terminalId);
+    const [isCollapsed, setCollapsed] = useState(false);
     const offer = agentChatUsageGuardOffer(
         guard,
         agentProviderCatalog[guard.provider].capabilities.chatSideQuestion,
@@ -143,9 +145,20 @@ export const AgentChatUsageGuardCard = ({
             : guard.group !== undefined
               ? t('chat.usageGuard.sessionHeadline', { group: guard.group, percent })
               : t('chat.usageGuard.providerSessionHeadline', { provider, percent });
+    const Chevron = isCollapsed ? ChevronRight : ChevronDown;
     return (
         <Card style={styles.card} testID="agent-chat-usage-guard" theme={theme}>
-            <View style={styles.inline}>
+            <Pressable
+                accessibilityHint={t(
+                    isCollapsed ? 'chat.usageGuard.expand' : 'chat.usageGuard.collapse',
+                )}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: !isCollapsed }}
+                hitSlop={8}
+                onPress={() => setCollapsed((current) => !current)}
+                style={styles.inline}
+                testID="agent-chat-usage-guard-toggle"
+            >
                 <Gauge color={theme.warning} size={18} />
                 <Text
                     accessibilityRole="alert"
@@ -157,14 +170,22 @@ export const AgentChatUsageGuardCard = ({
                         {resetText(guard.resetsAt, now, t)}
                     </Text>
                 </Text>
-            </View>
-            <Text style={[styles.meta, { color: theme.muted }]}>
-                {t(agentChatUsageGuardDetailKey(guard), {
-                    reserve: usageGuardReservePercent(threshold),
-                    threshold,
-                })}
-                {offer.used ? ` ${t('chat.usageGuard.used')}` : ''}
-            </Text>
+                <Chevron color={theme.muted} size={16} />
+            </Pressable>
+            {isCollapsed ? null : (
+                <>
+                    <Text style={[styles.meta, { color: theme.muted }]}>
+                        {t(agentChatUsageGuardDetailKey(guard), {
+                            reserve: usageGuardReservePercent(threshold),
+                            threshold,
+                        })}
+                        {offer.used ? ` ${t('chat.usageGuard.used')}` : ''}
+                    </Text>
+                    {guard.document ? (
+                        <HandoffDocument document={guard.document} theme={theme} />
+                    ) : null}
+                </>
+            )}
             {guard.autoContinue ? (
                 <View style={styles.inline}>
                     <Clock color={theme.muted} size={14} />
@@ -179,7 +200,6 @@ export const AgentChatUsageGuardCard = ({
                     </Text>
                 </View>
             ) : null}
-            {guard.document ? <HandoffDocument document={guard.document} theme={theme} /> : null}
             <AgentChatUsageButtons
                 blockedReason={blockedReason}
                 buttons={agentChatUsageGuardButtons(guard, offer)}

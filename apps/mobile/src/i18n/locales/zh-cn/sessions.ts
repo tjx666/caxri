@@ -281,6 +281,7 @@ export const sessions: TranslatedNamespace<typeof source> = {
     'sessions.new.createOffline': '请先重新连接电脑，再创建会话。',
     'sessions.new.createUncertain': 'Caxri 未确认会话是否已创建。请先查看会话列表再重试。',
     'sessions.new.creating': '正在创建会话…',
+    'sessions.new.defaultLabel': '默认',
     'sessions.new.defaultSuffix': '{{description}} · 默认',
     'sessions.new.filterProjects': '筛选项目',
     'sessions.new.needsControl': '此设备需要控制权限才能创建会话。',

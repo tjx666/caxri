@@ -10,4 +10,5 @@ export const browserAuthHud: TranslatedNamespace<typeof source> = {
     'browserAuthHud.keychainTarget': 'macOS 钥匙串',
     'browserAuthHud.codeLabel': '验证码',
     'browserAuthHud.agent.shell': '终端',
+    'browserAuthHud.overflowMore': 'Caxri 中另有 {{count}} 项',
 };

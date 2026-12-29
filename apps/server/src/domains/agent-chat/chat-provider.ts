@@ -3,6 +3,7 @@ import type { ChildProcessWithoutNullStreams, SpawnOptionsWithoutStdio } from 'n
 import type {
     AgentChatContextChange,
     AgentChatContextComposition,
+    AgentChatFailurePhase,
     AgentChatFailureReason,
     AgentChatMessageInput,
     AgentChatModelChange,
@@ -53,14 +54,7 @@ export interface AgentChatExit {
 /**
  * Closed phase and cause values attached to start failures for content-free diagnostics.
  */
-export type AgentChatStartPhase =
-    | 'initialize'
-    | 'opening'
-    | 'session_load'
-    | 'session_new'
-    | 'thread_resume'
-    | 'thread_start'
-    | 'thread_turns_read';
+export type AgentChatStartPhase = AgentChatFailurePhase;
 
 export type AgentChatStartCause =
     | 'empty_models'

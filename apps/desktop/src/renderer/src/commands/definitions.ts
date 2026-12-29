@@ -405,6 +405,13 @@ export const commandDefinitions: CommandDefinition[] = [
     fromCatalog('usage.open', (context) => context.dialogs.openUsage(), {
         allowInEditable: true,
     }),
+    fromCatalog(
+        'usage.openCurrentSession',
+        (context) => context.dialogs.openCurrentSessionUsage(),
+        {
+            allowInEditable: true,
+        },
+    ),
     fromCatalog('environment.open', (context) => context.dialogs.openEnvironment(), {
         allowInEditable: true,
     }),

@@ -19,7 +19,7 @@ import {
 const HOVER_ACTION_CLASS_NAME = 'h-6 shrink-0 px-1.5 text-[11px] text-muted hover:text-foreground';
 
 const HOVER_ACTIONS_OVERLAY_CLASS_NAME =
-    'pointer-events-none absolute top-1/2 -translate-y-1/2 flex items-center gap-0.5 rounded bg-list-hover-background pl-2 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 has-[[aria-busy="true"]]:pointer-events-auto has-[[aria-busy="true"]]:opacity-100';
+    'pointer-events-none absolute top-1/2 -translate-y-1/2 flex items-center opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 has-[[aria-busy="true"]]:pointer-events-auto has-[[aria-busy="true"]]:opacity-100';
 
 /**
  * Stops every running background task that can be stopped. No confirmation, the same as each task's Stop. While every
@@ -142,6 +142,7 @@ export function AgentChatBackgroundHeaderActions({
     currentCount,
     dismissibleTaskIds,
     earlierCount,
+    hasBody,
     isEarlierShown,
     listId,
     stoppableTaskIds,
@@ -156,6 +157,10 @@ export function AgentChatBackgroundHeaderActions({
     currentCount: number;
     dismissibleTaskIds: readonly string[];
     earlierCount: number;
+    /**
+     * Whether the parent header takes the hover wash (`StripSectionHeader`), so the overlay matches it on hover.
+     */
+    hasBody: boolean;
     isEarlierShown: boolean;
     listId: string;
     stoppableTaskIds: readonly string[];
@@ -176,47 +181,72 @@ export function AgentChatBackgroundHeaderActions({
                     earlierCount > 0 ? 'right-full mr-0.5' : 'right-0',
                 )}
             >
-                {earlierCount > 0 && (
-                    <Tooltip content={t('agentChat.tasks.dismissInterruptedEarlierDetail')}>
-                        <Button
-                            aria-label={t('agentChat.tasks.dismissInterruptedEarlier')}
-                            className={HOVER_ACTION_CLASS_NAME}
-                            size="sm"
-                            variant="ghost"
-                            onClick={(event) => {
-                                focusAfterHeaderDismiss(event.currentTarget, currentCount, 0);
-                                onClearEarlier();
-                            }}
-                        >
-                            {t('agentChat.tasks.dismissAll')}
-                        </Button>
-                    </Tooltip>
-                )}
-                {dismissibleTaskIds.length >= 2 && (
-                    <Tooltip content={t('agentChat.tasks.dismissFailedDetail')}>
-                        <Button
-                            aria-label={t('agentChat.tasks.dismissFailedLabel', {
-                                count: dismissibleTaskIds.length,
-                            })}
-                            className={HOVER_ACTION_CLASS_NAME}
-                            size="sm"
-                            variant="ghost"
-                            onClick={(event) => {
-                                focusAfterHeaderDismiss(
-                                    event.currentTarget,
-                                    Math.max(0, currentCount - dismissibleTaskIds.length),
-                                    earlierCount,
-                                );
-                                onDismissFailedTasks();
-                            }}
-                        >
-                            {t('agentChat.tasks.dismissFailed')}
-                        </Button>
-                    </Tooltip>
-                )}
-                {stoppableTaskIds.length >= 2 && (
-                    <StopAllTasksButton taskIds={stoppableTaskIds} terminalId={terminalId} />
-                )}
+                <span
+                    aria-hidden="true"
+                    className="pointer-events-none relative h-7 w-3 shrink-0 bg-gradient-to-l from-surface to-transparent"
+                >
+                    {hasBody && (
+                        <span className="absolute inset-0 bg-gradient-to-l from-list-hover-background to-transparent opacity-0 group-hover:opacity-100" />
+                    )}
+                </span>
+                {/* Two-layer opaque backing: solid `bg-surface` prevents summary bleed-through under translucent list hover fills. */}
+                <div className="flex h-7 items-center rounded-r bg-surface">
+                    <div
+                        className={cn(
+                            'flex h-full items-center gap-0.5 rounded-r',
+                            hasBody && 'group-hover:bg-list-hover-background',
+                        )}
+                    >
+                        {earlierCount > 0 && (
+                            <Tooltip content={t('agentChat.tasks.dismissInterruptedEarlierDetail')}>
+                                <Button
+                                    aria-label={t('agentChat.tasks.dismissInterruptedEarlier')}
+                                    className={HOVER_ACTION_CLASS_NAME}
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={(event) => {
+                                        focusAfterHeaderDismiss(
+                                            event.currentTarget,
+                                            currentCount,
+                                            0,
+                                        );
+                                        onClearEarlier();
+                                    }}
+                                >
+                                    {t('agentChat.tasks.dismissAll')}
+                                </Button>
+                            </Tooltip>
+                        )}
+                        {dismissibleTaskIds.length >= 2 && (
+                            <Tooltip content={t('agentChat.tasks.dismissFailedDetail')}>
+                                <Button
+                                    aria-label={t('agentChat.tasks.dismissFailedLabel', {
+                                        count: dismissibleTaskIds.length,
+                                    })}
+                                    className={HOVER_ACTION_CLASS_NAME}
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={(event) => {
+                                        focusAfterHeaderDismiss(
+                                            event.currentTarget,
+                                            Math.max(0, currentCount - dismissibleTaskIds.length),
+                                            earlierCount,
+                                        );
+                                        onDismissFailedTasks();
+                                    }}
+                                >
+                                    {t('agentChat.tasks.dismissFailed')}
+                                </Button>
+                            </Tooltip>
+                        )}
+                        {stoppableTaskIds.length >= 2 && (
+                            <StopAllTasksButton
+                                taskIds={stoppableTaskIds}
+                                terminalId={terminalId}
+                            />
+                        )}
+                    </div>
+                </div>
             </div>
             {earlierCount > 0 && (
                 <EarlierInterruptionsToggle

@@ -46,6 +46,17 @@ export const AgentChatUsageButtons = ({
 }) => {
     const { t } = useTranslation();
     if (buttons.length === 0) return null;
+    const bypassButton = buttons.find((button) => button.action === 'bypassUsageGuard');
+    const bypassScope = bypassButton?.hint
+        ? t('chat.usageGuard.bypassScope', {
+              action: t(bypassButton.label),
+              detail: t(bypassButton.hint, {
+                  group: provider,
+                  provider,
+                  ...bypassButton.params,
+              }),
+          })
+        : undefined;
     return (
         <View style={styles.root}>
             <View style={styles.row}>
@@ -84,11 +95,19 @@ export const AgentChatUsageButtons = ({
                             }
                             testID={`${testID}-${AGENT_CHAT_USAGE_ACTION_IDS[button.action]}`}
                             theme={theme}
-                            variant={button.isPrimary ? 'primary' : 'outline'}
+                            variant={button.variant ?? (button.isPrimary ? 'primary' : 'outline')}
                         />
                     );
                 })}
             </View>
+            {bypassScope ? (
+                <Text
+                    style={[styles.reason, { color: theme.muted }]}
+                    testID={`${testID}-bypass-scope`}
+                >
+                    {bypassScope}
+                </Text>
+            ) : null}
             {blockedReason ? (
                 <Text style={[styles.reason, { color: theme.muted }]} testID={`${testID}-blocked`}>
                     {blockedReason}

@@ -213,7 +213,8 @@ export function recordTtftSample(
     model: string | undefined,
     ttftMs: number,
 ): void {
-    if (!Number.isFinite(ttftMs) || ttftMs < 0) return;
+    // A 0ms TTFT comes from same-millisecond transcript timestamps rather than a real model wait.
+    if (!Number.isFinite(ttftMs) || ttftMs <= 0) return;
     const trimmed = model?.trim();
     const key = trimmed && trimmed.length > 0 ? trimmed : 'unknown';
     const samples = analysis.ttftByModel.get(key) ?? [];

@@ -15,6 +15,7 @@ import {
     connectionBannerModel,
     connectionIslandLabel,
     connectionNoticeMessage,
+    noticeIslandTopOffset,
     PINNED_RECONNECT_PERSIST_MS,
     pinnedRouteOf,
 } from '../session-notices';
@@ -158,6 +159,7 @@ export const ConnectionBanner = ({
                 )}
                 testID="connection-stale-banner"
                 theme={theme}
+                topOffset={noticeIslandTopOffset(isListVisible)}
                 wrapperTestID={isSavedCopyShown ? 'session-list-saved' : undefined}
             />
         );
@@ -223,6 +225,7 @@ export const ListNotice = ({
                     label={message}
                     testID="session-list-saved"
                     theme={theme}
+                    topOffset={noticeIslandTopOffset(true)}
                 />
             );
         }

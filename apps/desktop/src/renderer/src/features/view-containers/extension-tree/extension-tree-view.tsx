@@ -1,18 +1,26 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import type { ExtensionTreeViewState, TreeItemDto, ViewActionDescriptor } from '@caxri/protocol';
+import type {
+    BootstrapState,
+    ExtensionTreeViewState,
+    TreeItemDto,
+    ViewActionDescriptor,
+} from '@caxri/protocol';
 import { projectStatusErrorLogsSchema } from '@caxri/protocol';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
+import { useShallow } from 'zustand/react/shallow';
 
 import { executeCommand } from '../../../commands/execute';
 import { LoadingSkeletonScope } from '../../../components/loading-skeleton';
 import { useScrollEdge } from '../../../hooks/use-scroll-edge';
 import { useTranslation } from '../../../i18n';
-import { useExtensionTreeViewState, useSessionViewScope } from '../../../stores/selectors';
+import { selectSessionState } from '../../../stores/selectors';
+import { useWorkbenchStore } from '../../../stores/workbench';
 import { useLogPrefillStore } from '../../panel/views/logs/log-prefill';
 import { useExtensionTreeChildren } from '../hooks/use-extension-tree-children';
 import { useExtensionTreeState } from '../hooks/use-extension-tree-state';
 import { runTreeItemCommand } from '../tree-item-actions';
+import { useIsViewContainerActive } from '../view-container-activity';
 import { dispatchExtensionViewAction } from '../view-container-commands';
 import { measureKeepAliveElement, observeKeepAliveElementRect } from '../virtual-tree-keep-alive';
 import { virtualTreeRenderedIndexes } from '../virtual-tree-range';
@@ -33,11 +41,13 @@ import type { PendingTreeRefresh } from './refresh-state';
 import { isMessageRefreshAction, reconcilePendingTreeRefresh } from './refresh-state';
 import type { VisibleItemRow, VisibleRow } from './rows';
 import { flattenVisibleRows, loadingPlaceholderRowCount, visibleRowKey } from './rows';
-import type { TreeRowAction } from './state';
+import type { ExtensionTreeSlice, LatchedExtensionTreeInput, TreeRowAction } from './state';
 import {
+    buildLatchedExtensionTreeInput,
     focusTreeItem,
     isTreeItemExpanded,
     isTreeItemFocused,
+    resolveLatchedExtensionTreeInput,
     toggleTreeItem,
     toggleTreeItemSubtree,
     treeItemSubtreeHandles,
@@ -86,6 +96,24 @@ function unloadedExpandedHandles(
     return handles;
 }
 
+/**
+ * Sentinel returned by the store selector while the view container is hidden so background Session switches never
+ * notify or re-render a hidden `ExtensionTreeView`.
+ */
+const HIDDEN_EXTENSION_TREE_SLICE = Symbol('hidden-extension-tree-slice');
+
+function readExtensionTreeSlice(
+    bootstrap: BootstrapState | undefined,
+    viewId: string,
+): ExtensionTreeSlice {
+    const sessionState = selectSessionState(bootstrap);
+    return {
+        persisted: sessionState?.extensionTreeViewStates?.[viewId],
+        sessionId: sessionState?.sessionId,
+        workbenchRootProjectId: sessionState?.workbenchRootProjectId,
+    };
+}
+
 export function ExtensionTreeView({
     actions,
     extensionGeneration,
@@ -98,20 +126,30 @@ export function ExtensionTreeView({
     viewId: string;
 }) {
     const { t } = useTranslation();
-    const { sessionId, workbenchRootProjectId } = useSessionViewScope();
-    const persisted = useExtensionTreeViewState(viewId);
-    const scope = useMemo(
-        () =>
-            sessionId && workbenchRootProjectId
-                ? {
-                      sessionId,
-                      workbenchRootProjectId,
-                      extensionGeneration,
-                      viewId,
-                  }
-                : undefined,
-        [extensionGeneration, sessionId, viewId, workbenchRootProjectId],
+    const isActive = useIsViewContainerActive();
+    const liveSlice = useWorkbenchStore(
+        useShallow((state) =>
+            isActive
+                ? readExtensionTreeSlice(state.bootstrap, viewId)
+                : HIDDEN_EXTENSION_TREE_SLICE,
+        ),
     );
+    const liveInput =
+        liveSlice === HIDDEN_EXTENSION_TREE_SLICE
+            ? undefined
+            : buildLatchedExtensionTreeInput(liveSlice, extensionGeneration, viewId);
+    const [latched, setLatched] = useState<LatchedExtensionTreeInput>(
+        () =>
+            liveInput ??
+            buildLatchedExtensionTreeInput(
+                readExtensionTreeSlice(useWorkbenchStore.getState().bootstrap, viewId),
+                extensionGeneration,
+                viewId,
+            ),
+    );
+    const shown = resolveLatchedExtensionTreeInput(isActive, latched, liveInput);
+    if (shown !== latched) setLatched(shown);
+    const { persisted, scope } = shown;
     const refreshAction = actions?.find(({ role }) => role === 'resource.refresh');
     if (!scope)
         return (
@@ -132,7 +170,7 @@ export function ExtensionTreeView({
     return (
         <LoadingSkeletonScope>
             <ExtensionTreeViewContent
-                key={`${scope.sessionId}\0${scope.workbenchRootProjectId}\0${scope.extensionGeneration}\0${viewId}`}
+                key={`${scope.sessionId}\0${scope.workbenchRootProjectId}\0${scope.extensionGeneration}\0${scope.viewId}`}
                 persisted={persisted}
                 refreshAction={refreshAction}
                 scope={scope}

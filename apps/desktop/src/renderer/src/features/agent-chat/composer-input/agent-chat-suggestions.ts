@@ -1,10 +1,14 @@
 import type { AgentAction } from '@caxri/protocol';
+import { AGENT_CHAT_SESSION_HANDOFF_COMMAND } from '@caxri/protocol';
 
-import type { Translate } from '../../../i18n';
+import type { Translate, TranslationKey } from '../../../i18n';
 import type { SuggestionKeyHint, SuggestionOption } from '../../../lib/suggestion-options';
 import type { SessionReferenceCandidate } from '../../session/session-reference';
 import { sessionTitleForDisplay } from '../../session/session-title';
-import { isAgentChatGoalAction } from './agent-chat-slash-commands';
+import {
+    isAgentChatAppCommandInvocation,
+    isAgentChatGoalAction,
+} from './agent-chat-slash-commands';
 
 /**
  * A command row. A Caxri-run row ends its description with a `Caxri` tag, so it reads apart from the provider's own
@@ -60,16 +64,34 @@ export function agentChatSessionSuggestions(
     });
 }
 
+function commandEnterHintKey(
+    highlighted: AgentAction | undefined,
+    isTurnRunning: boolean,
+): TranslationKey {
+    if (highlighted && isAgentChatGoalAction(highlighted)) return 'agentChat.slash.keyHintInsert';
+    if (!isTurnRunning || !highlighted) return 'agentChat.slash.keyHintRun';
+    if (isAgentChatAppCommandInvocation(highlighted.invocation))
+        return 'agentChat.slash.keyHintRun';
+    if (
+        highlighted.kind === 'skill' ||
+        highlighted.invocation === `/${AGENT_CHAT_SESSION_HANDOFF_COMMAND}`
+    )
+        return 'agentChat.slash.keyHintSteer';
+    return 'agentChat.slash.keyHintQueue';
+}
+
 /**
  * The keys a suggestion list's `meta` footer names, always ending in Escape. A list with no row to choose offers only
  * Escape, so it never promises an Enter that would send the draft instead. The commands list names what Enter does to
- * the `highlighted` row: "to run" for every row but `/goal`, which only switches the composer into Goal mode.
+ * the `highlighted` row: "to insert" for `/goal`, and while a turn runs, "to run" for local Caxri app commands, "to
+ * steer" for steerable skills and `/new-session`, and "to queue" for turn-exclusive provider control commands.
  */
 export function agentChatSuggestionFooter(
     list: 'commands' | 'history' | 'sessions',
     hasMatches: boolean,
     highlighted: AgentAction | undefined,
     t: Translate,
+    options?: { isTurnRunning?: boolean },
 ): SuggestionKeyHint[] {
     const dismiss = { keys: 'Esc', action: t('common.keyHint.dismiss') };
     if (!hasMatches) return [dismiss];
@@ -81,11 +103,7 @@ export function agentChatSuggestionFooter(
                 { keys: 'Tab', action: t('agentChat.slash.keyHintComplete') },
                 {
                     keys: 'Enter',
-                    action: t(
-                        highlighted && isAgentChatGoalAction(highlighted)
-                            ? 'agentChat.slash.keyHintInsert'
-                            : 'agentChat.slash.keyHintRun',
-                    ),
+                    action: t(commandEnterHintKey(highlighted, options?.isTurnRunning === true)),
                 },
                 dismiss,
             ];

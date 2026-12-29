@@ -180,6 +180,8 @@ export const chat = {
     'chat.usageGuard.allowChat': 'Allow this Chat',
     'chat.usageGuard.allowChatHint':
         'Lets only this Chat spend the reserved quota until reset. Other paused Chats, queues, and delegations stay paused.',
+    'chat.usageGuard.bypassScope': '{{action}}: {{detail}}',
+    'chat.usageGuard.collapse': 'Hide usage guard details',
     'chat.usageGuard.continueAll': 'Continue all',
     'chat.usageGuard.continueAllHint':
         'Resumes all requests on this {{provider}} account until the weekly limit resets.',
@@ -194,6 +196,7 @@ export const chat = {
     'chat.usageGuard.detail':
         'Caxri paused new requests so you can hand this work off before it runs out.',
     'chat.usageGuard.document': 'Hand-off document',
+    'chat.usageGuard.expand': 'Show usage guard details',
     'chat.usageGuard.failed.empty':
         'The hand-off came back empty. Continue in Another Agent still carries this conversation.',
     'chat.usageGuard.failed.rejected':

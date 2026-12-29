@@ -12,6 +12,7 @@ import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { useTranslation } from '../../../i18n';
 import { isImeComposing } from '../../../lib/ime';
+import { cn } from '../../../lib/utilities';
 import {
     resetProviderUsageGuard,
     saveProviderUsageGuardField,
@@ -68,6 +69,8 @@ function ThresholdChipInput({
         if (parsed.value !== value) saveProviderUsageGuardField(provider, field, parsed.value);
     };
 
+    const hasValue = draft.value.trim() !== '';
+
     return (
         <label className="inline-flex items-center gap-1 text-[11px] whitespace-nowrap text-muted">
             <span className="shrink-0">{label}</span>
@@ -75,7 +78,10 @@ function ThresholdChipInput({
                 <Input
                     aria-invalid={Boolean(draft.error)}
                     aria-label={`${providerName} ${label}`}
-                    className="h-5 w-12 rounded-sm bg-background px-1 pr-3.5 text-right text-[11px] text-foreground tabular-nums"
+                    className={cn(
+                        'h-6 w-14 rounded-sm bg-background text-right text-[11px] text-foreground tabular-nums',
+                        hasValue ? 'px-1 pr-3.5' : 'px-1.5',
+                    )}
                     inputMode="numeric"
                     max={MAX_USAGE_GUARD_PERCENT}
                     min={MIN_USAGE_GUARD_PERCENT}
@@ -88,16 +94,23 @@ function ThresholdChipInput({
                         onError(undefined);
                     }}
                     onKeyDown={(event) => {
-                        if (event.key === 'Enter' && !isImeComposing(event))
+                        if (event.key === 'Enter' && !isImeComposing(event)) {
                             event.currentTarget.blur();
+                        } else if (event.key === 'Escape' && !isImeComposing(event)) {
+                            event.stopPropagation();
+                            setDraftState({ canonical, value: canonical });
+                            onError(undefined);
+                        }
                     }}
                 />
-                <span
-                    aria-hidden
-                    className="pointer-events-none absolute right-1 text-[10px] text-muted"
-                >
-                    %
-                </span>
+                {hasValue && (
+                    <span
+                        aria-hidden
+                        className="pointer-events-none absolute right-1 text-[10px] text-muted"
+                    >
+                        %
+                    </span>
+                )}
             </span>
         </label>
     );
@@ -109,9 +122,14 @@ function ThresholdChipInput({
  */
 export function UsageGuardQuickControl({
     provider,
+    showLabel = false,
     value,
 }: {
     provider: AgentProvider;
+    /**
+     * Renders a muted leading label (`Max limits`) when the host surface does not already supply a row label.
+     */
+    showLabel?: boolean;
     value: AgentUsageGuardSettings;
 }) {
     const { t } = useTranslation();
@@ -131,6 +149,11 @@ export function UsageGuardQuickControl({
             onClick={(event) => event.stopPropagation()}
         >
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                {showLabel && (
+                    <span className="shrink-0 text-[11px] text-muted">
+                        {t('statusBar.usage.maxLimits')}
+                    </span>
+                )}
                 <ThresholdChipInput
                     field="fiveHourMaxPercent"
                     label={t('usage.limits.quick.fiveHour')}
@@ -151,7 +174,7 @@ export function UsageGuardQuickControl({
                 />
                 {isModified && (
                     <Button
-                        className="h-5 shrink-0 rounded-sm px-1.5 text-[11px] whitespace-nowrap text-muted hover:text-foreground"
+                        className="h-6 shrink-0 rounded-sm px-1.5 text-[11px] whitespace-nowrap text-muted hover:text-foreground"
                         data-usage-guard-reset={provider}
                         size="inline"
                         variant="ghost"
@@ -165,7 +188,7 @@ export function UsageGuardQuickControl({
                 )}
             </div>
             {error && (
-                <span className="text-[10px] leading-tight text-danger" role="alert">
+                <span className="text-[11px] leading-tight text-danger" role="alert">
                     {error}
                 </span>
             )}

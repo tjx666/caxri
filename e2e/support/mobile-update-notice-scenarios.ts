@@ -352,6 +352,7 @@ export async function executeMobileSessionIslandHeaderScenario(
             environment,
             artifacts,
             {
+                backBottomPx: back.bottom,
                 backTopPx: back.top,
                 coveredInk,
                 islandBottomPx: island.bottom,
@@ -359,7 +360,10 @@ export async function executeMobileSessionIslandHeaderScenario(
                 islandTopPx: island.top,
                 outageMs: OUTAGE_MS,
             },
-            { 'the Reconnecting capsule is drawn over the Session header title': coveredInk === 0 },
+            {
+                'the Reconnecting capsule clears the Session header and stays unobscured':
+                    coveredInk === 0 && island.top >= back.bottom,
+            },
         );
     } finally {
         if (isOffline) await setMobileNetworkAvailable(serial, true);

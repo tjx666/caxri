@@ -1,5 +1,6 @@
 import type { Translate } from '../../i18n';
 import { translate } from '../../i18n';
+import { mobileControl, mobileSpace } from '../../theme/scale';
 import type { MobileConnectionStatus } from '../connection/connection-state';
 import type { MobileRelayFailureKind } from '../connection/relay-failure';
 import type { MobileRoutePreference } from '../connection/route-preference';
@@ -99,6 +100,21 @@ export const connectionIslandLabel = (
     );
     return t('sessions.banner.pinned', { label, method });
 };
+
+/**
+ * Vertical clearance below the top safe area for floating `NoticeIsland` capsules so they never overlap the Session
+ * Detail header title or the Session Home host title and Project filter strip, while still taking zero layout height.
+ *
+ * - Detail header: `mobileControl.primary` (52) + `2 * mobileSpace.xs` (8) + 2dp border/slop = 62dp.
+ * - Home header + filters: `mobileSpace.sm` (8) + `mobileControl.row` (48) + `mobileControl.chip` (32) + `3 *
+ *   mobileSpace.xs` (12) = 100dp.
+ */
+export const SESSION_DETAIL_ISLAND_TOP_OFFSET = mobileControl.primary + mobileSpace.xs * 2 + 2;
+export const SESSION_HOME_ISLAND_TOP_OFFSET =
+    mobileSpace.sm + mobileControl.row + mobileControl.chip + mobileSpace.xs * 3;
+
+export const noticeIslandTopOffset = (isListVisible: boolean): number =>
+    isListVisible ? SESSION_HOME_ISLAND_TOP_OFFSET : SESSION_DETAIL_ISLAND_TOP_OFFSET;
 
 /**
  * Whether the Session list shows its own `Unable to load Sessions` notice with Retry. While the connection banner is up

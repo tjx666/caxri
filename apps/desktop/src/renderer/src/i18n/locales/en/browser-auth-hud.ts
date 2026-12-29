@@ -6,4 +6,5 @@ export const browserAuthHud = {
     'browserAuthHud.keychainTarget': 'macOS Keychain',
     'browserAuthHud.codeLabel': 'Code',
     'browserAuthHud.agent.shell': 'Terminal',
+    'browserAuthHud.overflowMore': '+{{count}} more in Caxri',
 };

@@ -16,9 +16,7 @@ import {
     agentChatDeliveryCaption,
     agentChatEmptyHint,
     agentChatEscapeAction,
-    agentChatRecoveryNotice,
     agentChatRequestPaths,
-    agentChatResumeFailureDetail,
     agentChatSendAction,
     agentChatSubmitDelivery,
     canSendAgentChatMessage,
@@ -27,6 +25,10 @@ import {
     isAgentChatTurnLive,
     withOccurrenceKeys,
 } from '../agent-chat-presentation';
+import {
+    agentChatRecoveryNotice,
+    agentChatResumeFailureDetail,
+} from '../recovery/agent-chat-recovery';
 
 function snapshot(status: AgentChatSnapshot['status']): AgentChatSnapshot {
     return { ...emptyAgentChatSnapshot('terminal-1'), status };
@@ -215,6 +217,22 @@ describe('agentChatSendAction', () => {
                 translate,
             ),
         ).toMatchObject({ placeholder: 'Add to this turn' });
+    });
+
+    it('switches to queue without Cmd-to-Queue keys when a running turn holds a queued control command', () => {
+        expect(
+            agentChatSendAction(
+                { isTurnRunning: true, isBusy: true, isQueuedCommand: true },
+                'Codex',
+                translate,
+            ),
+        ).toEqual({
+            kind: 'queue',
+            label: 'Queue message',
+            tooltip: 'Queue',
+            shortcut: 'enter',
+            placeholder: 'Queue a follow-up',
+        });
     });
 });
 

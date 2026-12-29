@@ -1,7 +1,7 @@
 import { useTranslation } from '../../i18n';
 import { useCaxriQuery } from '../../queries/client';
 import { useGitDecoration } from '../../stores/git-decorations';
-import { useProjectById, useSessionState } from '../../stores/selectors';
+import { useProjectById, useSessionPaneLayout } from '../../stores/selectors';
 import {
     readSessionDocument,
     sessionViewScope,
@@ -43,7 +43,7 @@ export function DocumentPaneTab({
     /**
      * Keep context-menu close actions in sync when other tabs open or close.
      */
-    const paneLayout = useSessionState(usePaneViewSessionId())?.paneLayout;
+    const paneLayout = useSessionPaneLayout(usePaneViewSessionId());
     const project = useProjectById(session?.workbenchRootProjectId);
     const overviewQuery = useCaxriQuery(
         'git.overview',

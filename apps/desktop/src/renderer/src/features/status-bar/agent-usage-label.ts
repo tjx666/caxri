@@ -241,7 +241,25 @@ export function agentUsageLimitTone(
  * Why the chip warns, in display order. {@link agentUsageLimitTone} and {@link agentUsageWarningReason} share it so the
  * colour and the screen-reader text can never disagree.
  */
-type AgentUsageWarningCause = 'nearlySpent' | 'pace' | 'creditExpiring';
+type AgentUsageWarningCause =
+    | { kind: 'customCap'; threshold: number; window: UsageLimit['windows'][number] }
+    | { kind: 'nearlySpent' }
+    | { kind: 'pace' }
+    | { kind: 'creditExpiring' };
+
+function customCapHit(
+    limit: UsageLimit | undefined,
+    window: UsageLimit['windows'][number],
+    usageGuard: AgentUsageGuardSettings | undefined,
+): number | undefined {
+    if (!limit || !usageGuard) return undefined;
+    const scope = usageWindowGuardScope(window);
+    if (!scope) return undefined;
+    const customThreshold = customWindowThresholdPercent(limit.provider, scope, usageGuard);
+    return customThreshold !== undefined && window.usedPercent >= customThreshold
+        ? customThreshold
+        : undefined;
+}
 
 function agentUsageWarningCauses(
     readout: AgentUsageReadout,
@@ -251,17 +269,25 @@ function agentUsageWarningCauses(
 ): AgentUsageWarningCause[] {
     const windows = agentUsageChipWindows(readout.limit, now, options, readout.models);
     const causes: AgentUsageWarningCause[] = [];
-    if (windows.some((window) => isNearlySpentWindow(window, options.usageGuard)))
-        causes.push('nearlySpent');
+    let hasNearlySpent = false;
+    for (const window of windows) {
+        const threshold = customCapHit(readout.limit, window, options.usageGuard);
+        if (threshold !== undefined) {
+            causes.push({ kind: 'customCap', threshold, window });
+        } else if (isNearlySpentWindow(window, options.usageGuard)) {
+            hasNearlySpent = true;
+        }
+    }
+    if (hasNearlySpent) causes.push({ kind: 'nearlySpent' });
     // Only a window the chip shows may colour it, so a 5-hour-only chip never warns about the week it does not show.
     const shortfall = isPaceDismissed ? undefined : limitPaceShortfall(readout.limit, now);
     if (
         shortfall !== undefined &&
         windows.some((window) => limitWindowKey(window) === limitWindowKey(shortfall.window))
     )
-        causes.push('pace');
+        causes.push({ kind: 'pace' });
     // A banked reset that is about to expire is lost unless the user acts, so the chip asks for a glance.
-    if (isResetCreditExpiringSoon(readout.limit, now)) causes.push('creditExpiring');
+    if (isResetCreditExpiringSoon(readout.limit, now)) causes.push({ kind: 'creditExpiring' });
     return causes;
 }
 
@@ -269,7 +295,7 @@ const WARNING_REASON_KEYS = {
     nearlySpent: 'statusBar.usage.warningReason.nearlySpent',
     pace: 'statusBar.usage.warningReason.pace',
     creditExpiring: 'statusBar.usage.warningReason.creditExpiring',
-} as const satisfies Record<AgentUsageWarningCause, TranslationKey>;
+} as const satisfies Record<Exclude<AgentUsageWarningCause['kind'], 'customCap'>, TranslationKey>;
 
 /**
  * The plain-words reason the chip is coloured, for its accessible name, since the colour alone reaches no screen
@@ -284,7 +310,16 @@ export function agentUsageWarningReason(
 ): string | undefined {
     const causes = agentUsageWarningCauses(readout, now, options, isPaceDismissed);
     if (causes.length === 0) return undefined;
-    return causes.map((cause) => t(WARNING_REASON_KEYS[cause])).join('; ');
+    return causes
+        .map((cause) =>
+            cause.kind === 'customCap'
+                ? t('statusBar.usage.warningReason.customCap', {
+                      threshold: cause.threshold,
+                      window: localizedLimitWindowLabel(cause.window, t),
+                  })
+                : t(WARNING_REASON_KEYS[cause.kind]),
+        )
+        .join('; ');
 }
 
 /**

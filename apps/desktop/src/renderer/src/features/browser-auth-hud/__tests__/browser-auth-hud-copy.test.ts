@@ -64,7 +64,27 @@ describe('formatBrowserAuthCardCopy', () => {
         });
     });
 
-    it('formats keychain cards with executable name and sensible fallbacks', () => {
+    it('omits footer on browser opens when both command and cwd are empty instead of repeating host', () => {
+        expect(
+            formatBrowserAuthCardCopy(
+                card({
+                    kind: 'open',
+                    command: '',
+                    cwd: '',
+                    userCode: undefined,
+                }),
+                t,
+            ),
+        ).toEqual({
+            badgeLabel: 'browserAuthHud.badge.open',
+            badgeTone: 'read',
+            meta: 'Claude · demo',
+            sessionTitle: 'Deploy check',
+            targetHost: 'auth.example.com',
+        });
+    });
+
+    it('formats keychain cards with executable name and omits empty command footer', () => {
         expect(
             formatBrowserAuthCardCopy(
                 card({
@@ -106,28 +126,25 @@ describe('formatBrowserAuthCardCopy', () => {
             meta: 'Claude · demo',
             targetHost: 'browserAuthHud.keychainTarget',
             processName: 'node',
-            footer: 'node',
         });
 
-        expect(
-            formatBrowserAuthCardCopy(
-                card({
-                    kind: 'keychain',
-                    host: undefined,
-                    userCode: undefined,
-                    executable: undefined,
-                    command: '',
-                    cwd: '',
-                }),
-                t,
-            ),
-        ).toEqual({
+        const blankKeychainCopy = formatBrowserAuthCardCopy(
+            card({
+                kind: 'keychain',
+                host: undefined,
+                userCode: undefined,
+                executable: undefined,
+                command: ' '.repeat(3),
+                cwd: '',
+            }),
+            t,
+        );
+        expect(blankKeychainCopy).toEqual({
             badgeLabel: 'browserAuthHud.badge.keychain',
             badgeTone: 'write',
             meta: 'Claude · demo',
             sessionTitle: 'Deploy check',
             targetHost: 'browserAuthHud.keychainTarget',
-            footer: 'browserAuthHud.keychainTarget',
         });
     });
 });

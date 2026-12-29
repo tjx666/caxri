@@ -7,6 +7,7 @@ import {
     agentChatQueueDeleteOutcome,
     agentChatQueueEntries,
     agentChatQueueHeader,
+    agentChatQueueSendBlockReason,
 } from '../agent-chat-queue';
 
 describe('agentChatQueueEntries', () => {
@@ -169,6 +170,8 @@ describe('agentChatQueueCardLabels', () => {
                     isPending: true,
                 },
                 translate,
+                'drop',
+                'compacting',
             ),
         ).toEqual({
             deleteAriaLabel: 'Delete queued message',
@@ -177,6 +180,47 @@ describe('agentChatQueueCardLabels', () => {
             sendTooltip: 'Sending…',
             sendAriaLabel: 'Steer now',
         });
+    });
+
+    it('reuses the localized blocked reason tooltip when send is blocked by compaction or usage guards', () => {
+        const sendNow = { sendNowLabel: 'Send now' as const };
+        expect(agentChatQueueCardLabels(sendNow, translate, 'drop', 'compacting').sendTooltip).toBe(
+            'Sends once the context finishes compacting',
+        );
+        expect(
+            agentChatQueueCardLabels(sendNow, translate, 'drop', 'sessionGuard').sendTooltip,
+        ).toBe('5-hour limit nearly reached. Use the usage notice to continue');
+        expect(agentChatQueueCardLabels(sendNow, translate, 'drop', 'usageGuard').sendTooltip).toBe(
+            'Weekly limit nearly reached. Use the usage notice to hand off',
+        );
+        expect(
+            agentChatQueueSendBlockReason({
+                isCompacting: true,
+                queuePauseReason: undefined,
+                usageGuardWindow: undefined,
+            }),
+        ).toBe('compacting');
+        expect(
+            agentChatQueueSendBlockReason({
+                isCompacting: true,
+                queuePauseReason: 'usageGuard',
+                usageGuardWindow: 'session',
+            }),
+        ).toBe('sessionGuard');
+        expect(
+            agentChatQueueSendBlockReason({
+                isCompacting: false,
+                queuePauseReason: 'usageGuard',
+                usageGuardWindow: 'weekly',
+            }),
+        ).toBe('usageGuard');
+        expect(
+            agentChatQueueSendBlockReason({
+                isCompacting: false,
+                queuePauseReason: 'stopped',
+                usageGuardWindow: undefined,
+            }),
+        ).toBeUndefined();
     });
 });
 

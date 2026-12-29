@@ -6,7 +6,7 @@ import { Spinner } from '../../components/ui/spinner';
 import { Tooltip } from '../../components/ui/tooltip';
 import { useTranslation } from '../../i18n';
 import { cn } from '../../lib/utilities';
-import { useSessionState } from '../../stores/selectors';
+import { useProjectById, useSessionPaneLayout } from '../../stores/selectors';
 import { WorkTab } from '../tabs/work-tab';
 import type { WorkTabNavigationKey } from '../tabs/work-tab-accessibility';
 import { workTabId } from '../tabs/work-tab-accessibility';
@@ -45,6 +45,61 @@ export interface PaneTabProperties {
     tab: PaneTab;
 }
 
+function TerminalPaneTabAccessory({
+    isCompacting,
+    progress,
+}: {
+    isCompacting: boolean;
+    progress: ReturnType<typeof useTerminalProgress>;
+}) {
+    const { t } = useTranslation();
+    if (isCompacting) {
+        return (
+            <Tooltip content={t('workbench.tab.compactingTooltip')}>
+                <span
+                    aria-label={t('workbench.tab.compacting')}
+                    aria-live="polite"
+                    className="terminal-agent-operation inline-flex flex-none items-center text-foreground"
+                    data-agent-operation="compacting"
+                    role="status"
+                >
+                    {t('workbench.tab.compactingBadge')}
+                </span>
+            </Tooltip>
+        );
+    }
+    if (!progress) return;
+    const ProgressIcon =
+        progress.kind === 'error' ? CircleAlert : progress.kind === 'paused' ? Pause : undefined;
+    const label = terminalProgressAriaLabel(progress, t);
+    return (
+        <Tooltip content={label}>
+            <span
+                aria-label={label}
+                className={cn(
+                    'terminal-progress-tab inline-flex flex-none items-center gap-1 tabular-nums',
+                    /**
+                     * `--accent` marks exactly one thing at a time: the focused pane/tab (DESIGN.md principle 2). This
+                     * badge renders on every tab with progress, active or not, so a background `npm install` must not
+                     * wear the same accent color the focused tab's ring already owns.
+                     */
+                    progress.kind === 'normal' && 'text-muted',
+                    progress.kind === 'error' && 'text-danger',
+                    progress.kind === 'paused' && 'text-warning',
+                )}
+                data-terminal-progress-state={progress.kind}
+            >
+                {progress.kind === 'indeterminate' ? (
+                    <Spinner aria-hidden="true" size={11} />
+                ) : (
+                    ProgressIcon && <ProgressIcon aria-hidden="true" size={11} />
+                )}
+                {progress.kind !== 'indeterminate' && terminalProgressLabel(progress, t)}
+            </span>
+        </Tooltip>
+    );
+}
+
 /**
  * A Terminal's pane tab: its title, progress or compaction accessory, and the Terminal tab context menu.
  */
@@ -61,17 +116,21 @@ export function TerminalPaneTab({
 }: PaneTabProperties & { isOnlySessionTerminal: boolean; terminal: TerminalRecord }) {
     const { t } = useTranslation();
     const session = usePaneViewSession();
-    const paneLayout = useSessionState(session?.id)?.paneLayout;
+    const paneLayout = useSessionPaneLayout(session?.id);
+    const workbenchRootProject = useProjectById(
+        session && session.workbenchRootProjectId !== session.projectId
+            ? session.workbenchRootProjectId
+            : undefined,
+    );
     const progress = useTerminalProgress(terminal.id);
     const isCompacting = terminal.agentOperation === 'compacting';
-    const ProgressIcon =
-        progress?.kind === 'error' ? CircleAlert : progress?.kind === 'paused' ? Pause : undefined;
     const title = terminalDisplayTitle(terminal);
     const { accessibleLabel, detail, labelTooltip } = terminalTabPresentation(
         title,
         terminal,
         t,
         session,
+        workbenchRootProject?.rootPath,
     );
     return (
         <WorkTab
@@ -79,42 +138,8 @@ export function TerminalPaneTab({
             active={active}
             fill
             accessory={
-                isCompacting ? (
-                    <Tooltip content={t('workbench.tab.compactingTooltip')}>
-                        <span
-                            aria-label={t('workbench.tab.compacting')}
-                            aria-live="polite"
-                            className="terminal-agent-operation inline-flex flex-none items-center text-foreground"
-                            data-agent-operation="compacting"
-                            role="status"
-                        >
-                            {t('workbench.tab.compactingBadge')}
-                        </span>
-                    </Tooltip>
-                ) : progress ? (
-                    <span
-                        aria-label={terminalProgressAriaLabel(progress, t)}
-                        className={cn(
-                            'terminal-progress-tab inline-flex flex-none items-center gap-1 tabular-nums',
-                            /**
-                             * `--accent` marks exactly one thing at a time: the focused pane/tab (DESIGN.md principle
-                             * 2). This badge renders on every tab with progress, active or not, so a background `npm
-                             * install` must not wear the same accent color the focused tab's ring already owns.
-                             */
-                            progress.kind === 'normal' && 'text-muted',
-                            progress.kind === 'error' && 'text-danger',
-                            progress.kind === 'paused' && 'text-warning',
-                        )}
-                        data-terminal-progress-state={progress.kind}
-                        title={terminalProgressAriaLabel(progress, t)}
-                    >
-                        {progress.kind === 'indeterminate' ? (
-                            <Spinner aria-hidden="true" size={11} />
-                        ) : (
-                            ProgressIcon && <ProgressIcon aria-hidden="true" size={11} />
-                        )}
-                        {progress.kind !== 'indeterminate' && terminalProgressLabel(progress, t)}
-                    </span>
+                isCompacting || progress ? (
+                    <TerminalPaneTabAccessory isCompacting={isCompacting} progress={progress} />
                 ) : undefined
             }
             closable={closable}

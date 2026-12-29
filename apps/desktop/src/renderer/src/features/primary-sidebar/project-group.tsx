@@ -409,6 +409,7 @@ export function ProjectGroup(properties: ProjectGroupProperties) {
                                     projectSessions.length,
                                     agentSummary,
                                     t,
+                                    holdsSelection,
                                 )}
                                 data-row-id={project.id}
                                 tabIndex={project.id === rovingRowId ? 0 : -1}

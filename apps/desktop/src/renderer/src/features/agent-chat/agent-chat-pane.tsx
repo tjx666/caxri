@@ -54,12 +54,12 @@ import { useAgentChatMessageRail } from './rail/hooks/use-agent-chat-message-rai
 import {
     agentChatEmptyHint,
     agentChatEmptyMessage,
-    agentChatRecoveryNotice,
     isAgentChatTurnLive,
 } from './transcript/agent-chat-presentation';
 import { AgentChatReturnHint } from './transcript/agent-chat-return-hint';
 import { AgentChatJumpToLatestWithRecap } from './transcript/away-recap/agent-chat-away-recap';
 import { useAgentChatTailFirstMount } from './transcript/mount/use-agent-chat-tail-first-mount';
+import { agentChatRecoveryNotice } from './transcript/recovery/agent-chat-recovery';
 import { AgentChatTranscriptViewport } from './transcript/viewport/agent-chat-transcript-viewport';
 import { AgentChatTurnAnnouncer } from './turns/agent-chat-turn-announcer';
 import { useAgentChatVersionView } from './versions/use-agent-chat-versions';

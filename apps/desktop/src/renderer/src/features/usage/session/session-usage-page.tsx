@@ -1,5 +1,5 @@
 import type { SessionUsageReport } from '@caxri/protocol';
-import { BarChart3, ChartColumn, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, BarChart3, ChartColumn, RefreshCw } from 'lucide-react';
 
 import { LoadingSkeleton } from '../../../components/loading-skeleton';
 import { Button } from '../../../components/ui/button';
@@ -9,11 +9,11 @@ import { useTranslation } from '../../../i18n';
 import { AgentIdentityIcon } from '../../../icons/agents/agent-identity-icon';
 import { useSessionById } from '../../../stores/selectors';
 import { sessionTitleForDisplay } from '../../session/session-title';
-import { didUsageRefreshFail, usageLoadFailureText } from '../usage-metrics';
-import { openUsagePage } from '../usage-page-request';
+import { usageLoadFailureText } from '../usage-metrics';
+import { openUsagePage, openUsageSession } from '../usage-page-request';
 import { CacheCard } from './cache-card';
 import { DelegatedCard } from './delegated-card';
-import { sessionCoverageNotes } from './format';
+import { didSessionUsageRefreshFail, sessionCoverageNotes, sessionUsageBodyState } from './format';
 import { LoopsCard } from './loops-card';
 import { ModelsCard } from './models-card';
 import { OverviewSection } from './overview-section';
@@ -38,14 +38,13 @@ function SessionCoverageNote({ report }: { report: SessionUsageReport }) {
 
 function SessionUsageBody({ report }: { report: SessionUsageReport }) {
     const { t } = useTranslation();
-    const isEmpty =
-        report.totals.tokens.total === 0 &&
-        !report.coverage.isScanPending &&
-        report.pullRequests.length === 0 &&
-        report.delegated.children.length === 0 &&
-        !report.tools.isAvailable;
+    const state = sessionUsageBodyState(report);
 
-    if (isEmpty) {
+    if (state === 'scanning') {
+        return <LoadingSkeleton variant="page" label={t('usage.session.scanning')} />;
+    }
+
+    if (state === 'empty') {
         return (
             <div className="@container mx-auto grid max-w-6xl gap-3 p-4">
                 <Empty className="py-12">
@@ -78,6 +77,109 @@ function SessionUsageBody({ report }: { report: SessionUsageReport }) {
     );
 }
 
+function SessionUsageHeader({
+    canOpenLiveSession,
+    forceRefresh,
+    hasRefreshError,
+    isBusy,
+    report,
+    sessionId,
+    title,
+}: {
+    canOpenLiveSession: boolean;
+    forceRefresh: () => void;
+    hasRefreshError: boolean;
+    isBusy: boolean;
+    report: SessionUsageReport | undefined;
+    sessionId: string;
+    title: string;
+}) {
+    const { t } = useTranslation();
+    return (
+        <div className="flex flex-wrap items-end justify-between gap-3 bg-surface pt-4 pr-4 pb-3 pl-4">
+            <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                    {report && report.session.providers.length > 0 && (
+                        <span className="flex flex-none items-center gap-1">
+                            {report.session.providers.map((provider) => (
+                                <AgentIdentityIcon key={provider} identity={provider} size={14} />
+                            ))}
+                        </span>
+                    )}
+                    <h1 className="m-0 truncate text-[15px] font-semibold">{title}</h1>
+                    {report?.session.isArchived && (
+                        <span className="inline-flex items-center rounded-sm border border-border bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-muted">
+                            {t('usage.sessions.archived')}
+                        </span>
+                    )}
+                    {report?.session.isDeleted && (
+                        <span className="inline-flex items-center rounded-sm border border-border bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-muted">
+                            {t('usage.rowStatus.deleted')}
+                        </span>
+                    )}
+                </div>
+                <p className="mt-1 mb-0 flex flex-wrap items-center gap-1.5 text-[11px] leading-[1.45] text-muted">
+                    <span>{t('usage.session.subtitle')}</span>
+                    {report?.session.projectTitle && (
+                        <>
+                            <span aria-hidden="true">·</span>
+                            <span>{report.session.projectTitle}</span>
+                            {report.session.isProjectRemoved && (
+                                <span className="inline-flex items-center rounded-sm border border-border bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-muted">
+                                    {t('usage.rowStatus.removed')}
+                                </span>
+                            )}
+                        </>
+                    )}
+                    {report?.coverage.isScanPending && (
+                        <>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1">
+                                {t('usage.session.scanning')}
+                                <Spinner aria-hidden="true" className="size-3" />
+                            </span>
+                        </>
+                    )}
+                    {hasRefreshError && (
+                        <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-danger">{t('usage.refreshFailed')}</span>
+                            <Button
+                                size="inline"
+                                variant="link"
+                                className="text-[11px] text-foreground underline-offset-2"
+                                onClick={forceRefresh}
+                            >
+                                {t('common.retry')}
+                            </Button>
+                        </>
+                    )}
+                </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="secondary" disabled={isBusy} onClick={forceRefresh}>
+                    {isBusy ? (
+                        <Spinner aria-hidden="true" className="size-3" />
+                    ) : (
+                        <RefreshCw aria-hidden="true" size={12} />
+                    )}
+                    {t('usage.session.refresh')}
+                </Button>
+                {canOpenLiveSession && (
+                    <Button size="sm" variant="ghost" onClick={() => openUsageSession(sessionId)}>
+                        <ArrowUpRight aria-hidden="true" size={12} />
+                        {t('usage.session.openSession')}
+                    </Button>
+                )}
+                <Button size="sm" variant="ghost" onClick={openUsagePage}>
+                    <BarChart3 aria-hidden="true" size={12} />
+                    {t('usage.session.openAllUsage')}
+                </Button>
+            </div>
+        </div>
+    );
+}
+
 /**
  * Dedicated single-Session Usage analysis page (`caxri-session-usage://<sessionId>`). Focuses on one Session's cost
  * breakdown, per-model TPS/TTFT, cache-break locator, context distribution, loops, tools/skills, output bytes, plan
@@ -86,7 +188,14 @@ function SessionUsageBody({ report }: { report: SessionUsageReport }) {
 export function SessionUsagePage({ sessionId }: { sessionId: string }) {
     const { t } = useTranslation();
     const liveSession = useSessionById(sessionId);
-    const { query, forceRefresh, isForceRefreshing } = useSessionUsageReport(sessionId);
+    const {
+        query,
+        forceRefresh,
+        isForceRefreshing,
+        isRefreshError,
+        refreshError,
+        refreshSubmittedAt,
+    } = useSessionUsageReport(sessionId);
     const report = query.data;
 
     const rawTitle = liveSession?.title ?? report?.session.title;
@@ -95,92 +204,29 @@ export function SessionUsagePage({ sessionId }: { sessionId: string }) {
         : rawTitle
           ? sessionTitleForDisplay(rawTitle, t)
           : t('editor.tab.sessionUsage');
-    const isBusy = isForceRefreshing;
+    const canOpenLiveSession = Boolean(liveSession && !liveSession.archivedAt);
+    const hasRefreshError = didSessionUsageRefreshFail(query, {
+        isError: isRefreshError,
+        submittedAt: refreshSubmittedAt,
+    });
+    const retryInitialLoad = () => {
+        void query.refetch();
+    };
 
     return (
         <div
             data-session-usage-page
             className="grid h-full grid-rows-[auto_minmax(0,1fr)] overflow-hidden p-px"
         >
-            <div className="flex flex-wrap items-end justify-between gap-3 bg-surface pt-4 pr-4 pb-3 pl-4">
-                <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                        {report && report.session.providers.length > 0 && (
-                            <span className="flex flex-none items-center gap-1">
-                                {report.session.providers.map((provider) => (
-                                    <AgentIdentityIcon
-                                        key={provider}
-                                        identity={provider}
-                                        size={14}
-                                    />
-                                ))}
-                            </span>
-                        )}
-                        <h1 className="m-0 truncate text-[15px] font-semibold">{title}</h1>
-                        {report?.session.isArchived && (
-                            <span className="inline-flex items-center rounded-sm border border-border bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-muted">
-                                {t('usage.sessions.archived')}
-                            </span>
-                        )}
-                        {report?.session.isDeleted && (
-                            <span className="inline-flex items-center rounded-sm border border-border bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-muted">
-                                {t('usage.rowStatus.deleted')}
-                            </span>
-                        )}
-                    </div>
-                    <p className="mt-1 mb-0 flex flex-wrap items-center gap-1.5 text-[11px] leading-[1.45] text-muted">
-                        <span>{t('usage.session.subtitle')}</span>
-                        {report?.session.projectTitle && (
-                            <>
-                                <span aria-hidden="true">·</span>
-                                <span>{report.session.projectTitle}</span>
-                                {report.session.isProjectRemoved && (
-                                    <span className="inline-flex items-center rounded-sm border border-border bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-muted">
-                                        {t('usage.rowStatus.removed')}
-                                    </span>
-                                )}
-                            </>
-                        )}
-                        {report?.coverage.isScanPending && (
-                            <>
-                                <span aria-hidden="true">·</span>
-                                <span className="inline-flex items-center gap-1">
-                                    {t('usage.session.scanning')}
-                                    <Spinner aria-hidden="true" className="size-3" />
-                                </span>
-                            </>
-                        )}
-                        {didUsageRefreshFail(query) && (
-                            <>
-                                <span aria-hidden="true">·</span>
-                                <span className="text-danger">{t('usage.refreshFailed')}</span>
-                                <Button
-                                    size="inline"
-                                    variant="link"
-                                    className="text-[11px] text-foreground underline-offset-2"
-                                    onClick={forceRefresh}
-                                >
-                                    {t('common.retry')}
-                                </Button>
-                            </>
-                        )}
-                    </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                    <Button size="sm" variant="secondary" disabled={isBusy} onClick={forceRefresh}>
-                        {isBusy ? (
-                            <Spinner aria-hidden="true" className="size-3" />
-                        ) : (
-                            <RefreshCw aria-hidden="true" size={12} />
-                        )}
-                        {t('usage.session.refresh')}
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={openUsagePage}>
-                        <BarChart3 aria-hidden="true" size={12} />
-                        {t('usage.session.openAllUsage')}
-                    </Button>
-                </div>
-            </div>
+            <SessionUsageHeader
+                canOpenLiveSession={canOpenLiveSession}
+                forceRefresh={forceRefresh}
+                hasRefreshError={hasRefreshError}
+                isBusy={isForceRefreshing}
+                report={report}
+                sessionId={sessionId}
+                title={title}
+            />
             <div className="min-h-0 overflow-y-auto" aria-busy={query.isFetching}>
                 {report ? (
                     <SessionUsageBody report={report} />
@@ -188,9 +234,9 @@ export function SessionUsagePage({ sessionId }: { sessionId: string }) {
                     <Empty className="h-full">
                         <EmptyTitle className="text-danger">{t('usage.loadFailed')}</EmptyTitle>
                         <p className="m-0 max-w-[420px] text-[12px] text-muted">
-                            {usageLoadFailureText(t, query.error)}
+                            {usageLoadFailureText(t, refreshError ?? query.error)}
                         </p>
-                        <Button size="sm" variant="secondary" onClick={forceRefresh}>
+                        <Button size="sm" variant="secondary" onClick={retryInitialLoad}>
                             <RefreshCw aria-hidden="true" size={12} />
                             {t('common.retry')}
                         </Button>

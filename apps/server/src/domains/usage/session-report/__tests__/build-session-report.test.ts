@@ -307,4 +307,45 @@ describe('buildSessionUsageReport', () => {
             kind: 'unlimited',
         });
     });
+
+    it('drops zero-token ghost model rows and ignores non-positive TTFT samples', () => {
+        const analysis = createEmptyAnalysis('codex', {
+            isToolDataAvailable: false,
+            isOutputBytesAvailable: false,
+            isPerRequestCacheAvailable: true,
+            isTpsAvailable: true,
+            isTtftAvailable: true,
+        });
+        // A ghost model row with TTFT=0 and no recorded tokens must not leak into report.models.
+        analysis.ttftByModel.set('unknown', [0]);
+        analysis.ttftByModel.set('codex-x', [0, 620]);
+
+        const report = buildSessionUsageReport({
+            sessionId: 'session-1',
+            timeZone: 'UTC',
+            now: NOW,
+            sessions: [],
+            projects: [],
+            entries: [
+                {
+                    row: usageRow({ provider: 'codex', agentSessionId: 'conv-1' }),
+                    record: record(NOW - 60_000, 'codex-x', 500, 100, 0),
+                },
+            ],
+            analyses: new Map([['codex:conv-1', analysis]]),
+            delegatedChildren: [],
+            pullRequests: [],
+            limits: [],
+            priceOf,
+            pricing: { source: 'bundled' },
+            isScanPending: false,
+        });
+
+        expect(report.models.map((item) => item.model)).toEqual(['codex-x']);
+        expect(report.models[0]).toMatchObject({
+            ttftSamples: 1,
+            p50TtftMs: 620,
+            avgTtftMs: 620,
+        });
+    });
 });

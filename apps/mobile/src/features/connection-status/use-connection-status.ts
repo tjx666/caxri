@@ -6,7 +6,7 @@ import { useIsFocused } from 'expo-router';
 
 import { useMobileClient } from '../connection/mobile-client-provider';
 import { computeRttStats } from './chart-geometry';
-import { buildStabilitySegments, diagnoseConnection } from './diagnosis';
+import { buildStabilitySegments, canManualReconnect, diagnoseConnection } from './diagnosis';
 import { probeRelayHealth } from './relay-health-probe';
 import type { SpeedTestProgress } from './speed-test';
 import { classifySpeedTestError, runConnectionSpeedTest } from './speed-test';
@@ -172,6 +172,7 @@ export const useConnectionStatus = () => {
     const {
         connectionScopeKey,
         isForeground,
+        paired,
         probeLatency,
         relayFailure,
         relayTarget,
@@ -200,6 +201,7 @@ export const useConnectionStatus = () => {
     const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const networkKey = useNetworkTypeKey();
     const isConnected = status === 'connected';
+    const canReconnect = canManualReconnect(status, paired);
     useEffect(
         () => () => {
             if (reconnectTimer.current !== null) clearTimeout(reconnectTimer.current);
@@ -207,6 +209,7 @@ export const useConnectionStatus = () => {
         [],
     );
     const handleReconnect = useCallback(() => {
+        if (!canReconnect) return;
         setIsReconnecting(true);
         if (reconnectTimer.current !== null) clearTimeout(reconnectTimer.current);
         reconnectTimer.current = setTimeout(() => {
@@ -214,7 +217,7 @@ export const useConnectionStatus = () => {
             setIsReconnecting(false);
         }, 1_200);
         retryConnection();
-    }, [retryConnection]);
+    }, [canReconnect, retryConnection]);
     const { isRunningSpeedTest, speedTest, startSpeedTest, stopSpeedTest } = useSpeedTestController(
         isConnected,
         request,
@@ -357,6 +360,7 @@ export const useConnectionStatus = () => {
             : null;
 
     return {
+        canReconnect,
         clientHandshake: snapshot.lastHandshake,
         currentDownBps,
         currentUpBps,

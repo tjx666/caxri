@@ -24,15 +24,59 @@ export function formatCompactTokenCount(count: number): string {
     return `${stripTrailingDecimals((rounded / 1_000_000).toFixed(2))}M`;
 }
 
+export interface FileTokenChipLabelInput {
+    activeEncoding: FileTokenEncoding;
+    isManualOverride: boolean;
+    isSelectionPending?: boolean;
+    selected?: number;
+    t: Translate;
+    total: number;
+}
+
+function fileTokenShortEncodingLabel(encoding: FileTokenEncoding, t: Translate): string {
+    return t(
+        encoding === 'claude'
+            ? 'statusBar.file.tokens.shortClaude'
+            : 'statusBar.file.tokens.shortOpenAI',
+    );
+}
+
 /**
- * Visible status-bar label: `5.06k tokens`, `1 token`, or `142 / 5.06k tokens` with a selection.
+ * Visible status-bar label routed through i18n, e.g. `5.06k tokens`, `5.06k Token`, `142 / 5.06k tokens`, or `… / 5.06k
+ * tokens` while a selection count is debouncing. Appends a compact tokenizer suffix only when a manual override differs
+ * from the Session default.
  */
-export function fileTokenChipLabel(total: number, selected?: number): string {
-    const noun = total === 1 ? 'token' : 'tokens';
+export function fileTokenChipLabel({
+    activeEncoding,
+    isManualOverride,
+    isSelectionPending = false,
+    selected,
+    t,
+    total,
+}: FileTokenChipLabelInput): string {
+    const compactTotal = formatCompactTokenCount(total);
+    let label: string;
     if (selected !== undefined) {
-        return `${formatCompactTokenCount(selected)} / ${formatCompactTokenCount(total)} ${noun}`;
+        label = t('statusBar.file.tokens.chipSelected', {
+            selected: formatCompactTokenCount(selected),
+            total: compactTotal,
+        });
+    } else if (isSelectionPending) {
+        label = t('statusBar.file.tokens.chipSelected', {
+            selected: '…',
+            total: compactTotal,
+        });
+    } else {
+        label = t(
+            total === 1 ? 'statusBar.file.tokens.chipOne' : 'statusBar.file.tokens.chipOther',
+            { count: compactTotal },
+        );
     }
-    return `${formatCompactTokenCount(total)} ${noun}`;
+    if (!isManualOverride) return label;
+    return t('statusBar.file.tokens.chipOverride', {
+        label,
+        tokenizer: fileTokenShortEncodingLabel(activeEncoding, t),
+    });
 }
 
 function fileTokenEncodingLabel(encoding: FileTokenEncoding, t: Translate): string {
@@ -54,13 +98,44 @@ function formatExactCountPair(total: number, selected: number | undefined, t: Tr
     return formatCount(total, t.locale);
 }
 
+function formatExactTokenPair(
+    total: number,
+    selected: number | undefined,
+    isSelectionPending: boolean,
+    t: Translate,
+): string {
+    if (selected !== undefined) {
+        return `${formatCount(selected, t.locale)} / ${formatCount(total, t.locale)}`;
+    }
+    if (isSelectionPending) return `… / ${formatCount(total, t.locale)}`;
+    return formatCount(total, t.locale);
+}
+
 export interface FileTokenPresentationInput {
     activeEncoding: FileTokenEncoding;
     counts: FileTokenCounts;
+    isSelectionPending?: boolean;
     metrics: FileTextMetrics;
     selectedCharacters: number;
     selectedCounts: FileTokenCounts | undefined;
+    selectedLines?: number;
     t: Translate;
+}
+
+export interface SkippedFileTokenTooltipInput {
+    metrics: FileTextMetrics;
+    selectedCharacters: number;
+    selectedLines?: number;
+    t: Translate;
+}
+
+function validSelectedLineCount(
+    selectedCharacters: number,
+    selectedLines: number | undefined,
+): number | undefined {
+    if (selectedLines === undefined) return undefined;
+    if (selectedCharacters <= 0 || selectedLines <= 0) return undefined;
+    return selectedLines;
 }
 
 /**
@@ -70,9 +145,11 @@ export interface FileTokenPresentationInput {
 export function fileTokenTooltipData({
     activeEncoding,
     counts,
+    isSelectionPending = false,
     metrics,
     selectedCharacters,
     selectedCounts,
+    selectedLines,
     t,
 }: FileTokenPresentationInput): StructuredTooltipData {
     const activeLabel = fileTokenEncodingLabel(activeEncoding, t);
@@ -82,29 +159,42 @@ export function fileTokenTooltipData({
     const activeSelected = selectedCounts?.[activeEncoding];
     const secondaryTotal = counts[secondary];
     const secondarySelected = selectedCounts?.[secondary];
-    const title =
-        activeSelected !== undefined
-            ? t('statusBar.file.tokens.titleSelected', {
-                  selected: formatCount(activeSelected, t.locale),
-                  total: formatCount(activeTotal, t.locale),
-              })
-            : t(
-                  activeTotal === 1
-                      ? 'statusBar.file.tokens.titleOne'
-                      : 'statusBar.file.tokens.titleOther',
-                  { count: formatCount(activeTotal, t.locale) },
-              );
+    const validSelectedLines = validSelectedLineCount(selectedCharacters, selectedLines);
+    let title: string;
+    if (activeSelected !== undefined) {
+        title = t('statusBar.file.tokens.titleSelected', {
+            selected: formatCount(activeSelected, t.locale),
+            total: formatCount(activeTotal, t.locale),
+        });
+    } else if (isSelectionPending) {
+        title = t('statusBar.file.tokens.titleSelected', {
+            selected: '…',
+            total: formatCount(activeTotal, t.locale),
+        });
+    } else {
+        title = t(
+            activeTotal === 1
+                ? 'statusBar.file.tokens.titleOne'
+                : 'statusBar.file.tokens.titleOther',
+            { count: formatCount(activeTotal, t.locale) },
+        );
+    }
     return {
         eyebrow: t('statusBar.file.tokens.eyebrow', { tokenizer: activeLabel }),
         title,
         rows: [
             {
                 label: activeLabel,
-                value: formatExactCountPair(activeTotal, activeSelected, t),
+                value: formatExactTokenPair(activeTotal, activeSelected, isSelectionPending, t),
             },
             {
                 label: secondaryLabel,
-                value: formatExactCountPair(secondaryTotal, secondarySelected, t),
+                value: formatExactTokenPair(
+                    secondaryTotal,
+                    secondarySelected,
+                    isSelectionPending,
+                    t,
+                ),
             },
             {
                 label: t('statusBar.file.tokens.characters'),
@@ -116,7 +206,7 @@ export function fileTokenTooltipData({
             },
             {
                 label: t('statusBar.file.tokens.lines'),
-                value: formatCount(metrics.lines, t.locale),
+                value: formatExactCountPair(metrics.lines, validSelectedLines, t),
             },
             {
                 label: t('statusBar.file.tokens.size'),
@@ -125,6 +215,41 @@ export function fileTokenTooltipData({
         ],
         notes: [t('statusBar.file.tokens.methodNote')],
         hint: t('statusBar.file.tokens.clickToSwitch', { tokenizer: secondaryLabel }),
+    };
+}
+
+/**
+ * Builds the `StructuredTooltip` content for files exceeding `MAX_TOKEN_COUNT_CHARS`, explaining why offline
+ * tokenization was skipped while still reporting exact character, line, and UTF-8 byte metrics.
+ */
+export function skippedFileTokenTooltipData({
+    metrics,
+    selectedCharacters,
+    selectedLines,
+    t,
+}: SkippedFileTokenTooltipInput): StructuredTooltipData {
+    const validSelectedLines = validSelectedLineCount(selectedCharacters, selectedLines);
+    return {
+        title: t('statusBar.file.tokens.skippedTitle'),
+        rows: [
+            {
+                label: t('statusBar.file.tokens.characters'),
+                value: formatExactCountPair(
+                    metrics.characters,
+                    selectedCharacters > 0 ? selectedCharacters : undefined,
+                    t,
+                ),
+            },
+            {
+                label: t('statusBar.file.tokens.lines'),
+                value: formatExactCountPair(metrics.lines, validSelectedLines, t),
+            },
+            {
+                label: t('statusBar.file.tokens.size'),
+                value: formatBytes(metrics.utf8Bytes),
+            },
+        ],
+        notes: [t('statusBar.file.tokens.skippedNote')],
     };
 }
 

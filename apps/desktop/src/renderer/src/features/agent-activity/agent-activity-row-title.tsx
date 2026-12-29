@@ -8,6 +8,8 @@ export function AgentActivityRowTitle({
     canSuggest,
     isRenaming,
     isUnread,
+    markers,
+    onMarkerHoverChange,
     onTitleHoverChange,
     rowId,
     sessionId,
@@ -28,6 +30,11 @@ export function AgentActivityRowTitle({
      */
     isUnread: boolean;
     /**
+     * Inline live signal and Caxri Bot markers rendered right after the title, matching `ActiveSessionRow`.
+     */
+    markers?: ReactNode;
+    onMarkerHoverChange: (isHovered: boolean) => void;
+    /**
      * The title's own hover state, distinct from the row's roving keyboard focus: `agent-activity-row-trigger.tsx` owns
      * the row-level focus half of the same `useSessionTitleScroll` reveal.
      */
@@ -47,18 +54,30 @@ export function AgentActivityRowTitle({
     return (
         <span className="agent-activity-title-line flex min-w-0 items-center gap-1.5">
             {status}
-            <AgentActivityRowTitleText
-                canSuggest={canSuggest}
-                isRenaming={isRenaming}
-                isUnread={isUnread}
-                onTitleHoverChange={onTitleHoverChange}
-                rowId={rowId}
-                sessionId={sessionId}
-                sessionRename={sessionRename}
-                textReference={textReference}
-                title={title}
-                viewportReference={viewportReference}
-            />
+            <span className="agent-activity-title-track group/activity-title flex min-w-0 flex-1 items-center">
+                <AgentActivityRowTitleText
+                    canSuggest={canSuggest}
+                    isRenaming={isRenaming}
+                    isUnread={isUnread}
+                    onMarkerHoverChange={onMarkerHoverChange}
+                    onTitleHoverChange={onTitleHoverChange}
+                    rowId={rowId}
+                    sessionId={sessionId}
+                    sessionRename={sessionRename}
+                    textReference={textReference}
+                    title={title}
+                    viewportReference={viewportReference}
+                />
+                {markers && (
+                    <span
+                        className="flex flex-none items-center gap-1 empty:hidden"
+                        onPointerEnter={() => onMarkerHoverChange(true)}
+                        onPointerLeave={() => onMarkerHoverChange(false)}
+                    >
+                        {markers}
+                    </span>
+                )}
+            </span>
         </span>
     );
 }
@@ -67,6 +86,7 @@ function AgentActivityRowTitleText({
     canSuggest,
     isRenaming,
     isUnread,
+    onMarkerHoverChange,
     onTitleHoverChange,
     rowId,
     sessionId,
@@ -74,14 +94,17 @@ function AgentActivityRowTitleText({
     textReference,
     title,
     viewportReference,
-}: Omit<Parameters<typeof AgentActivityRowTitle>[0], 'status'>) {
+}: Omit<Parameters<typeof AgentActivityRowTitle>[0], 'markers' | 'status'>) {
     return (
         <span
             className={cn(
                 'min-w-0 flex-1 text-xs text-foreground',
-                isRenaming ? 'flex' : 'overflow-fade',
+                isRenaming
+                    ? 'flex'
+                    : 'overflow-fade flex items-center [--overflow-fade-size:16px] group-has-[.session-signal-markers,.bot-session-marker]/activity-title:flex-initial group-has-[.session-signal-markers,.bot-session-marker]/activity-title:[--overflow-fade-size:14px]',
                 isUnread && 'font-medium',
             )}
+            onPointerEnter={isRenaming ? undefined : () => onMarkerHoverChange(false)}
         >
             {isRenaming ? (
                 <SessionRenameInput
@@ -99,16 +122,22 @@ function AgentActivityRowTitleText({
                     suggesting={sessionRename.renameSuggestingSessionId === sessionId}
                 />
             ) : (
-                <span
-                    ref={viewportReference}
-                    className="block max-w-full overflow-hidden whitespace-nowrap"
-                    onPointerEnter={() => onTitleHoverChange(true)}
-                    onPointerLeave={() => onTitleHoverChange(false)}
-                >
-                    <span ref={textReference} className="block w-max max-w-full">
-                        {title}
+                <>
+                    <span
+                        ref={viewportReference}
+                        className="block max-w-full min-w-0 flex-none overflow-hidden whitespace-nowrap"
+                        onPointerEnter={() => onTitleHoverChange(true)}
+                        onPointerLeave={() => onTitleHoverChange(false)}
+                    >
+                        <span ref={textReference} className="block w-max max-w-full">
+                            {title}
+                        </span>
                     </span>
-                </span>
+                    <span
+                        aria-hidden="true"
+                        className="hidden w-3.5 shrink-[100] group-has-[.session-signal-markers,.bot-session-marker]/activity-title:block"
+                    />
+                </>
             )}
         </span>
     );

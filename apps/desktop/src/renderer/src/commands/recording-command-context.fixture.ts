@@ -137,6 +137,7 @@ export function recordingContext(): { calls: string[]; context: CommandContext }
                 closeSettings: record('dialogs.closeSettings'),
                 openPalette: record('dialogs.openPalette'),
                 openUsage: record('dialogs.openUsage'),
+                openCurrentSessionUsage: record('dialogs.openCurrentSessionUsage'),
                 openEnvironment: record('dialogs.openEnvironment'),
                 openPathBrowser: record('dialogs.openPathBrowser'),
                 openProjectSearch: record('dialogs.openProjectSearch'),

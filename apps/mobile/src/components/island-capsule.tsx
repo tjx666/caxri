@@ -19,6 +19,7 @@ export const IslandCapsule = ({
     isInteractive,
     testID,
     theme,
+    topOffset = 0,
     wrapperTestID,
 }: {
     accessibilityLiveRegion?: 'none' | 'polite';
@@ -30,6 +31,11 @@ export const IslandCapsule = ({
     testID: string;
     theme: MobileTheme;
     /**
+     * Extra vertical clearance below the top safe area so persistent session notices clear headers and filter strips
+     * without taking layout height.
+     */
+    topOffset?: number;
+    /**
      * An extra id on the floating host, for a fact the capsule carries.
      */
     wrapperTestID?: string;
@@ -39,7 +45,7 @@ export const IslandCapsule = ({
         <View
             collapsable={false}
             pointerEvents="box-none"
-            style={[styles.host, { top: insets.top + mobileSpace.xs }]}
+            style={[styles.host, { top: insets.top + topOffset + mobileSpace.xs }]}
             testID={wrapperTestID}
         >
             <Animated.View

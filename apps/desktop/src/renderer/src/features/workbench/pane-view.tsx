@@ -19,7 +19,7 @@ import type { TranslationKey } from '../../i18n';
 import { useTranslation } from '../../i18n';
 import { hasTerminalDraggedPath } from '../../lib/file-drag';
 import { cn } from '../../lib/utilities';
-import { useSessionState, useTerminal } from '../../stores/selectors';
+import { useSessionPaneLayout, useTerminal } from '../../stores/selectors';
 import { agentChatHostCapabilities } from '../agent-chat/agent-chat-host';
 import { CanShowDelegatedSessionsContext } from '../agent-chat/delegation/hooks/use-can-show-delegated-sessions';
 import { useSessionDelegationOrigin } from '../agent-chat/delegation/hooks/use-delegation-origin';
@@ -482,7 +482,7 @@ function PaneNodeView({
  * #657).
  */
 export function PaneView({ isVisible, sessionId }: { isVisible: boolean; sessionId: string }) {
-    const layout = useSessionState(sessionId)?.paneLayout;
+    const layout = useSessionPaneLayout(sessionId);
     const [mounted, setMounted] = useState(() => ({
         layout,
         panes: reconcilePaneMounts([], layout ? listPanes(layout) : []),

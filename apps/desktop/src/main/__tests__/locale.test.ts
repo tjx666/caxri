@@ -1,11 +1,14 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
     formatTurnDuration,
     mainLocale,
+    mainLocaleForPreference,
+    onMainLanguageChanged,
     setMainLanguage,
     translateCommandTitle,
     translateMain,
+    translateMainForLocale,
 } from '../locale';
 
 describe('Main locale', () => {
@@ -31,6 +34,38 @@ describe('Main locale', () => {
     it('falls back to the English catalog title for an untranslated command', () => {
         setMainLanguage('zh-CN', []);
         expect(translateCommandTitle('example.missing', 'Example Title')).toBe('Example Title');
+    });
+
+    it('localizes auxiliary window titles in English and Simplified Chinese and notifies listeners on change', () => {
+        const onChange = vi.fn();
+        const unsubscribe = onMainLanguageChanged(onChange);
+        try {
+            setMainLanguage('en', ['zh-Hans-CN']);
+            expect(translateMain('desktop.window.caxriBotTitle')).toBe('Caxri Bot — Caxri');
+            expect(translateMain('desktop.window.processExplorerTitle')).toBe(
+                'Process Explorer — Caxri',
+            );
+            expect(translateMain('desktop.window.performanceMonitorTitle')).toBe(
+                'Performance Monitor — Caxri',
+            );
+            expect(
+                translateMainForLocale(
+                    'desktop.window.processExplorerTitle',
+                    mainLocaleForPreference(null),
+                ),
+            ).toBe('进程资源管理器 — Caxri');
+
+            setMainLanguage('zh-CN', ['zh-Hans-CN']);
+            expect(onChange).toHaveBeenCalledOnce();
+            expect(translateMain('desktop.window.processExplorerTitle')).toBe(
+                '进程资源管理器 — Caxri',
+            );
+            expect(translateMain('desktop.window.performanceMonitorTitle')).toBe(
+                '性能监视器 — Caxri',
+            );
+        } finally {
+            unsubscribe();
+        }
     });
 });
 

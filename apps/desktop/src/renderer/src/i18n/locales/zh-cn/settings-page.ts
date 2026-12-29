@@ -139,7 +139,7 @@ export const settingsPage: TranslatedNamespace<typeof source> = {
     'settings.row.providerRecovery.description':
         '当 Agent 因 Caxri 可识别的网络错误或你添加的额外模式而停止时，Caxri 会等待、按下 Esc、再次等待，然后发送“continue”。默认关闭。',
     'settings.row.providerRecovery.label': '{{provider}} 网络错误恢复',
-    'settings.row.providerUsageGuard.title': '额度保护线',
+    'settings.row.providerUsageGuard.title': '额度上限',
     'settings.row.providerUsageGuard.description':
         '在 5 小时或每周额度达到设定上限时暂停新请求，为正常使用预留剩余额度。修改后立即生效。',
     'settings.row.claudeWindows.title': '5 小时窗口',

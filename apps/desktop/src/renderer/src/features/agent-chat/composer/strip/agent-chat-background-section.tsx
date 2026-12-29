@@ -173,6 +173,7 @@ function BackgroundList({
                     currentCount={current.length}
                     dismissibleTaskIds={dismissibleTaskIds}
                     earlierCount={earlier.length}
+                    hasBody={rows.length > 0}
                     isEarlierShown={isEarlierShown}
                     listId={listId}
                     stoppableTaskIds={stoppableTaskIds}

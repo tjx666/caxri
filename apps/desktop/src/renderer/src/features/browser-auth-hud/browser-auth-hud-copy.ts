@@ -16,7 +16,7 @@ export interface BrowserAuthCardCopy {
     codeLabel?: string;
     codeValue?: string;
     processName?: string;
-    footer: string;
+    footer?: string;
 }
 
 const BADGE_BY_KIND: Record<
@@ -44,8 +44,9 @@ function agentDisplayName(provider: string | undefined, t: Translate): string {
 }
 
 /**
- * Formats one floating attribution card into its four-element layout: agent + project metadata, action badge, target
- * (host with optional verification code, or macOS Keychain with optional executable), and shortened command footer.
+ * Formats one floating attribution card into its layout: agent + project metadata, action badge, target (host with
+ * optional verification code, or macOS Keychain with optional executable), and optional shortened command footer. Omits
+ * the footer when no command (or working directory for browser opens) is present instead of repeating the target.
  */
 export function formatBrowserAuthCardCopy(
     card: BrowserAuthHudCard,
@@ -59,6 +60,7 @@ export function formatBrowserAuthCardCopy(
         card.sessionTitle && card.sessionTitle !== DEFAULT_SESSION_TITLE
             ? card.sessionTitle
             : undefined;
+    const trimmedCommand = card.command.trim();
     if (card.kind === 'keychain') {
         const keychainTarget = t('browserAuthHud.keychainTarget');
         const trimmedExecutable = card.executable?.trim();
@@ -66,7 +68,7 @@ export function formatBrowserAuthCardCopy(
             trimmedExecutable !== undefined && trimmedExecutable.length > 0
                 ? trimmedExecutable
                 : undefined;
-        const footer = card.command.length > 0 ? card.command : (processName ?? keychainTarget);
+        const footer = trimmedCommand.length > 0 ? trimmedCommand : undefined;
         return {
             badgeLabel: t(badge.labelKey),
             badgeTone: badge.tone,
@@ -74,10 +76,12 @@ export function formatBrowserAuthCardCopy(
             ...(sessionTitle && { sessionTitle }),
             targetHost: keychainTarget,
             ...(processName && { processName }),
-            footer,
+            ...(footer && { footer }),
         };
     }
     const host = card.host ?? '';
+    const trimmedCwd = card.cwd.trim();
+    const footer = trimmedCommand || trimmedCwd || undefined;
     return {
         badgeLabel: t(badge.labelKey),
         badgeTone: badge.tone,
@@ -88,6 +92,6 @@ export function formatBrowserAuthCardCopy(
             codeLabel: t('browserAuthHud.codeLabel'),
             codeValue: card.userCode,
         }),
-        footer: card.command || card.cwd || host,
+        ...(footer && { footer }),
     };
 }

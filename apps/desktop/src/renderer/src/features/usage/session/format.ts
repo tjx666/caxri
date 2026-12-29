@@ -2,6 +2,7 @@ import type {
     SessionUsageCacheBreakKind,
     SessionUsageContextBucketId,
     SessionUsageCostBreakdown,
+    SessionUsageModelRow,
     SessionUsageReport,
 } from '@caxri/protocol';
 import { agentProviderCatalog, formatPercent, formatTokens, formatUsd } from '@caxri/protocol';
@@ -54,12 +55,93 @@ export function formatTps(tps: number | undefined): string {
 }
 
 /**
- * Formats time-to-first-token as `420ms` or `1.4s`, or a dash placeholder when unmeasured.
+ * Formats time-to-first-token as `420ms` or `1.4s`, or a dash placeholder when unmeasured or non-positive.
  */
 export function formatTtft(ms: number | undefined): string {
-    if (ms === undefined || !Number.isFinite(ms) || ms < 0) return '—';
+    if (ms === undefined || !Number.isFinite(ms) || ms <= 0) return '—';
     if (ms < 1_000) return `${Math.round(ms)}ms`;
     return `${(ms / 1_000).toFixed(ms >= 10_000 ? 0 : 1)}s`;
+}
+
+export function formatStepCount(count: number, t: Translate): string {
+    return t(count === 1 ? 'usage.session.count.stepOne' : 'usage.session.count.stepOther', {
+        count: formatCount(count, t.locale),
+    });
+}
+
+function formatToolCallCount(count: number, t: Translate): string {
+    return t(
+        count === 1 ? 'usage.session.count.toolCallOne' : 'usage.session.count.toolCallOther',
+        { count: formatCount(count, t.locale) },
+    );
+}
+
+export function formatToolCount(count: number, t: Translate): string {
+    return t(count === 1 ? 'usage.session.count.toolOne' : 'usage.session.count.toolOther', {
+        count: formatCount(count, t.locale),
+    });
+}
+
+/**
+ * Whether either the polled query or a manual `forceRefresh` failed while an earlier report is still shown. Clears a
+ * prior manual-refresh error once a newer poll response arrives.
+ */
+export function didSessionUsageRefreshFail(
+    query: { data: unknown; isError: boolean; dataUpdatedAt?: number },
+    manualRefresh: { isError: boolean; submittedAt?: number },
+): boolean {
+    if (query.data === undefined) return false;
+    if (query.isError) return true;
+    if (!manualRefresh.isError) return false;
+    if (
+        query.dataUpdatedAt !== undefined &&
+        manualRefresh.submittedAt !== undefined &&
+        query.dataUpdatedAt > manualRefresh.submittedAt
+    )
+        return false;
+    return true;
+}
+
+/**
+ * Resolves whether the single-Session Usage body should render a scan skeleton, the empty state, or full report cards.
+ */
+export function sessionUsageBodyState(report: SessionUsageReport): 'scanning' | 'empty' | 'ready' {
+    if (
+        report.totals.tokens.total === 0 &&
+        report.coverage.isScanPending &&
+        report.pullRequests.length === 0 &&
+        report.delegated.children.length === 0
+    )
+        return 'scanning';
+    if (
+        report.totals.tokens.total === 0 &&
+        !report.coverage.isScanPending &&
+        report.pullRequests.length === 0 &&
+        report.delegated.children.length === 0 &&
+        !report.tools.isAvailable
+    )
+        return 'empty';
+    return 'ready';
+}
+
+/**
+ * Drops zero-token ghost model rows so the Models & speed table only lists models that actually processed tokens.
+ */
+export function visibleSessionModels(
+    models: readonly SessionUsageModelRow[],
+): SessionUsageModelRow[] {
+    return models.filter((row) => row.tokens.total > 0);
+}
+
+/**
+ * Whether a model row carries a valid positive TTFT measurement to render instead of a dash placeholder.
+ */
+export function hasValidTtft(
+    row: Pick<SessionUsageModelRow, 'avgTtftMs' | 'p50TtftMs' | 'ttftSamples'>,
+): boolean {
+    if (row.ttftSamples <= 0) return false;
+    const displayed = row.p50TtftMs ?? row.avgTtftMs;
+    return displayed !== undefined && Number.isFinite(displayed) && displayed > 0;
 }
 
 /**
@@ -129,8 +211,8 @@ export function sessionCostSegments(cost: SessionUsageCostBreakdown): SessionCos
             key: 'output',
             usd: cost.outputUsd,
             labelKey: 'usage.session.cost.output',
-            barClass: 'bg-accent',
-            swatchClass: 'bg-accent',
+            barClass: 'bg-chart',
+            swatchClass: 'bg-chart',
         },
         {
             key: 'delegated',
@@ -176,8 +258,8 @@ export function sessionHighlightFacts(t: Translate, report: SessionUsageReport):
             t('usage.session.highlight.longestLoop', {
                 index: execution.longestLoop.index,
                 duration: formatLoopDuration(execution.longestLoop.durationMs, t),
-                steps: formatCount(execution.longestLoop.steps, t.locale),
-                calls: formatCount(execution.longestLoop.toolCalls, t.locale),
+                steps: formatStepCount(execution.longestLoop.steps, t),
+                calls: formatToolCallCount(execution.longestLoop.toolCalls, t),
             }),
         );
     }

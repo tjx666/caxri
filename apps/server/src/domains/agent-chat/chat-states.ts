@@ -1,5 +1,4 @@
 import type {
-    AgentChatFailureReason,
     AgentChatPatchOperation,
     AgentChatRequest,
     AgentChatSnapshot,
@@ -287,7 +286,7 @@ export class ChatStates {
     setStatus(
         terminalId: string,
         status: AgentChatSnapshot['status'],
-        failure?: { reason: AgentChatFailureReason; detail?: string },
+        failure?: AgentChatSnapshot['failure'],
     ): void {
         this.apply(terminalId, [{ op: 'state', state: { status, failure: failure ?? null } }]);
     }

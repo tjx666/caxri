@@ -7,7 +7,9 @@ import * as m from 'motion/react-m';
 import { ShortcutBadge } from '../../../../components/shortcut-badge';
 import { Button } from '../../../../components/ui/button';
 import { Tooltip } from '../../../../components/ui/tooltip';
+import { useShouldReduceMotion } from '../../../../hooks/use-should-reduce-motion';
 import { useTranslation } from '../../../../i18n';
+import { motionDurationMs } from '../../../../lib/motion';
 import { cn } from '../../../../lib/utilities';
 import { AGENT_CHAT_PRIMARY_ACTION_CLASS_NAME } from '../../agent-chat-stop-button';
 import type { AgentChatSendKey } from './agent-chat-send-tooltip';
@@ -34,6 +36,39 @@ function sendGlyph(state: {
     if (state.isResume) return 'resume';
     if (state.isSteering) return 'steer';
     return state.isQueueing ? 'queue' : 'send';
+}
+
+function resolveSendButtonPresentation(parameters: {
+    isChordHeld: boolean;
+    isQueueing: boolean;
+    isResume: boolean;
+    queueLabel: string;
+    resumeLabel: string;
+    sendAction: { kind?: 'queue' | 'send' | 'steer'; label: string };
+    shouldReduceMotion: boolean;
+}) {
+    const {
+        isChordHeld,
+        isQueueing,
+        isResume,
+        queueLabel,
+        resumeLabel,
+        sendAction,
+        shouldReduceMotion,
+    } = parameters;
+    const isSteerAction = sendAction.kind === 'steer';
+    const glyph = sendGlyph({
+        isQueueing: isQueueing || sendAction.kind === 'queue' || isChordHeld,
+        isResume,
+        isSteering: isSteerAction && !isChordHeld,
+    });
+    const label = glyph === 'resume' ? resumeLabel : isChordHeld ? queueLabel : sendAction.label;
+    const deliveryValue = isSteerAction ? (isChordHeld ? 'queue' : 'steer') : '';
+    const hiddenMotion = shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.6 };
+    const glyphTransition = shouldReduceMotion
+        ? { duration: 0 }
+        : { duration: motionDurationMs('--motion-feedback') / 1000 };
+    return { deliveryValue, glyph, glyphTransition, hiddenMotion, label };
 }
 
 /**
@@ -70,20 +105,19 @@ export function AgentChatSendButton({
     tooltip: string;
 }) {
     const { t } = useTranslation();
+    const shouldReduceMotion = useShouldReduceMotion();
     const isChordHeld = useIsQueueChordHeld() && keys !== undefined;
-    const isSteerAction = sendAction.kind === 'steer';
-    const glyph = sendGlyph({
-        isQueueing: isQueueing || isChordHeld,
-        isResume,
-        isSteering: isSteerAction && !isChordHeld,
-    });
+    const { deliveryValue, glyph, glyphTransition, hiddenMotion, label } =
+        resolveSendButtonPresentation({
+            isChordHeld,
+            isQueueing,
+            isResume,
+            queueLabel: t('agentChat.message.queue'),
+            resumeLabel: t('agentChat.composer.resume'),
+            sendAction,
+            shouldReduceMotion,
+        });
     const { className: glyphClassName, Icon: Glyph } = SEND_GLYPHS[glyph];
-    const label =
-        glyph === 'resume'
-            ? t('agentChat.composer.resume')
-            : isChordHeld
-              ? t('agentChat.message.queue')
-              : sendAction.label;
     return (
         <Tooltip
             content={keys ? <AgentChatSendKeys keys={keys} /> : tooltip}
@@ -101,7 +135,7 @@ export function AgentChatSendButton({
                 name="delivery"
                 size="icon"
                 type="submit"
-                value={isSteerAction ? (isChordHeld ? 'queue' : 'steer') : ''}
+                value={deliveryValue}
                 variant="ghost"
             >
                 <LazyMotion strict features={domAnimation}>
@@ -110,9 +144,9 @@ export function AgentChatSendButton({
                             key={glyph}
                             animate={{ opacity: 1, scale: 1 }}
                             className="flex"
-                            exit={{ opacity: 0, scale: 0.6 }}
-                            initial={{ opacity: 0, scale: 0.6 }}
-                            transition={{ duration: 0.12 }}
+                            exit={hiddenMotion}
+                            initial={hiddenMotion}
+                            transition={glyphTransition}
                         >
                             <Glyph className={glyphClassName} strokeWidth={2.25} />
                         </m.span>

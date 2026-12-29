@@ -21,11 +21,6 @@ export const NewSessionCreateStatus = ({
                     {t('sessions.new.needsControl')}
                 </Text>
             ) : null}
-            {state.status !== 'connected' ? (
-                <Text style={[styles.message, { color: theme.muted }]}>
-                    {t('sessions.new.createOffline')}
-                </Text>
-            ) : null}
             {createError ? (
                 <Text
                     accessibilityRole="alert"

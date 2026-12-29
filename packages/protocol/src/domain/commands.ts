@@ -111,6 +111,7 @@ export const commandIds = [
     'settings.open',
     'settings.close',
     'usage.open',
+    'usage.openCurrentSession',
     'environment.open',
     'benchmark.open',
     'settings.openSource',

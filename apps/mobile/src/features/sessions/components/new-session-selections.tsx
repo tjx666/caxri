@@ -2,10 +2,18 @@ import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import type { TerminalKind } from '@caxri/protocol';
-import { Folder, FolderPlus, MessagesSquare, Search, SquareTerminal } from 'lucide-react-native';
+import {
+    Folder,
+    FolderPlus,
+    MessagesSquare,
+    Search,
+    SquareTerminal,
+    WifiOff,
+} from 'lucide-react-native';
 
 import { AgentGlyph } from '../../../components/agent-icon';
 import { Button } from '../../../components/button';
+import { Card } from '../../../components/card';
 import { useTranslation } from '../../../i18n';
 import type { MobileTheme } from '../../../theme/tokens';
 import { mobileAgentDisplayName } from '../agent-display-name';
@@ -42,6 +50,7 @@ const NewSessionAgentChoice = ({
               {
                   agent,
                   isConnected: state.status === 'connected',
+                  isDefault: state.defaultAgent === kind,
                   isError: state.isAvailabilityError,
                   isLoading: state.isAvailabilityLoading,
               },
@@ -125,13 +134,7 @@ export const NewSessionSelections = ({
     const [query, setQuery] = useState('');
     const { t } = useTranslation();
     if (state.projects.length === 0) return null;
-    const isAgentListOffline = NEW_SESSION_AGENT_ORDER.every((kind) =>
-        isNewSessionAvailabilityOffline({
-            agent: state.agents.find((candidate) => candidate.kind === kind),
-            isConnected: state.status === 'connected',
-            isError: state.isAvailabilityError,
-        }),
-    );
+    const isOffline = state.status !== 'connected';
     const needle = query.trim().toLocaleLowerCase();
     const projects = needle
         ? state.projects.filter(
@@ -142,18 +145,34 @@ export const NewSessionSelections = ({
         : state.projects;
     return (
         <>
+            {isOffline ? (
+                <Card
+                    accessibilityRole="alert"
+                    style={styles.offlineNotice}
+                    testID="new-session-offline-notice"
+                    theme={theme}
+                >
+                    <View style={styles.offlineNoticeRow}>
+                        <WifiOff color={theme.muted} size={20} />
+                        <Text style={[styles.offlineNoticeText, { color: theme.text }]}>
+                            {t('sessions.new.createOffline')}
+                        </Text>
+                    </View>
+                    <Button
+                        isBusy={state.status === 'connecting'}
+                        label={t('sessions.banner.reconnectNow')}
+                        onPress={state.retryConnection}
+                        style={styles.offlineNoticeAction}
+                        testID="new-session-reconnect"
+                        theme={theme}
+                        variant="outline"
+                    />
+                </Card>
+            ) : null}
             <View accessibilityRole="radiogroup" style={styles.group}>
                 <Text style={[styles.groupLabel, { color: theme.muted }]}>
                     {t('sessions.new.agentGroup')}
                 </Text>
-                {isAgentListOffline ? (
-                    <Text
-                        style={[styles.groupHint, { color: theme.muted }]}
-                        testID="new-session-agents-offline"
-                    >
-                        {t('sessions.new.availabilityReconnect')}
-                    </Text>
-                ) : null}
                 <View style={styles.agentGrid}>
                     {NEW_SESSION_AGENT_ORDER.map((kind) => (
                         <NewSessionAgentChoice key={kind} kind={kind} state={state} theme={theme} />

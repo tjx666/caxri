@@ -341,7 +341,7 @@ test('Opening a Session row launches the dedicated single-Session Usage page wit
         await runOpenUsage(running.page);
         const usage = running.page.locator(`${VISIBLE_SESSION} [data-usage-page]`);
         const openSessionButton = usage.getByRole('button', {
-            name: /^Open usage analysis for /u,
+            name: /^Open Session Usage for /u,
         });
         await expect(openSessionButton).toBeVisible();
         await openSessionButton.click();

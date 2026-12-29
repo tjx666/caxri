@@ -80,9 +80,9 @@ export const connectionStatus: TranslatedNamespace<typeof source> = {
     'connectionStatus.speed.result.jitter': '抖动',
     'connectionStatus.speed.result.loaded': '满载 {{rtt}}',
     'connectionStatus.speed.relayUpdateNote':
-        '通过中继连接时，Android 安装包更新会直接从 GitHub Releases 下载，不走中继服务器；更新下载慢反映的是直连 GitHub 的速度。',
-    'connectionStatus.relay.title': '中继服务器与分段延迟',
-    'connectionStatus.relay.directOnly': '当前直接连接到电脑，未经过中继服务器。',
+        '通过中继连接时，Android 安装包更新会直接从 GitHub Releases 下载，不走中继；更新下载慢反映的是直连 GitHub 的速度。',
+    'connectionStatus.relay.title': '中继与分段延迟',
+    'connectionStatus.relay.directOnly': '当前直接连接到电脑，未经过中继。',
     'connectionStatus.relay.phoneNode': '手机',
     'connectionStatus.relay.relayNode': '中继',
     'connectionStatus.relay.macNode': '电脑',
@@ -154,24 +154,23 @@ export const connectionStatus: TranslatedNamespace<typeof source> = {
     'connectionStatus.events.reason.unverified': '未验证',
     'connectionStatus.events.reason.versionMismatch': '版本不一致',
     'connectionStatus.diag.relay-unauthorized.title': '中继拒绝了此设备',
-    'connectionStatus.diag.relay-unauthorized.detail': '中继服务器可达，但不接受这台手机的凭证。',
+    'connectionStatus.diag.relay-unauthorized.detail': '中继可达，但不接受这台手机的凭证。',
     'connectionStatus.diag.relay-unauthorized.tip':
         '请在电脑的“设置 → 移动设备”确认此手机未被撤销，或重新配对。',
-    'connectionStatus.diag.relay-unreachable.title': '无法连接中继服务器',
-    'connectionStatus.diag.relay-unreachable.detail': '手机当前无法访问中继服务器。',
+    'connectionStatus.diag.relay-unreachable.title': '无法连接中继',
+    'connectionStatus.diag.relay-unreachable.detail': '手机当前无法访问中继。',
     'connectionStatus.diag.relay-unreachable.tip':
         '请检查移动数据、Wi-Fi、VPN 节点，或确认中继服务是否正常运行。',
     'connectionStatus.diag.host-offline.title': '电脑当前不在线',
-    'connectionStatus.diag.host-offline.detail': '中继服务器正常，但电脑尚未注册上线。',
+    'connectionStatus.diag.host-offline.detail': '中继正常，但电脑尚未注册上线。',
     'connectionStatus.diag.host-offline.tip': '请确认电脑上的 Caxri 已打开并联网。',
     'connectionStatus.diag.offline.title': '当前已断开连接',
     'connectionStatus.diag.offline.detail': '手机正在自动尝试重新连接。',
     'connectionStatus.diag.offline.tip': '可点击“立即重连”，或在下方切换连接方式。',
-    'connectionStatus.diag.relay-overloaded.title': '中继服务器负载偏高',
+    'connectionStatus.diag.relay-overloaded.title': '中继负载偏高',
     'connectionStatus.diag.relay-overloaded.detail':
         '活跃连接 ({{connections}})、排队请求 ({{pending}}) 或缓冲字节数偏高。',
-    'connectionStatus.diag.relay-overloaded.tip':
-        '请稍后重试，或检查中继服务器的 CPU、内存和带宽。',
+    'connectionStatus.diag.relay-overloaded.tip': '请稍后重试，或检查中继的 CPU、内存和带宽。',
     'connectionStatus.diag.unstable-heartbeat.title': '近期频繁断连或心跳超时',
     'connectionStatus.diag.unstable-heartbeat.detail':
         '近期出现 {{reconnects}} 次重连，探测丢包率 {{lossPercent}}%。',
@@ -194,7 +193,7 @@ export const connectionStatus: TranslatedNamespace<typeof source> = {
     'connectionStatus.diag.slow-throughput.title': '实测带宽偏低',
     'connectionStatus.diag.slow-throughput.detail': '主动测速结果低于流畅交互的常见水平。',
     'connectionStatus.diag.slow-throughput.tip':
-        '请检查 VPN 限速、中继服务器带宽，或尝试局域网 / Tailscale 直连。',
+        '请检查 VPN 限速、中继带宽，或尝试局域网 / Tailscale 直连。',
     'connectionStatus.diag.high-latency.title': '端到端延迟偏高',
     'connectionStatus.diag.high-latency.detail': '近期中位往返延迟为 {{rttMs}} ms。',
     'connectionStatus.diag.high-latency.tip':
@@ -204,5 +203,5 @@ export const connectionStatus: TranslatedNamespace<typeof source> = {
     'connectionStatus.diag.relay-healthy.tip': '如感觉上传下载仍慢，可运行下方主动测速。',
     'connectionStatus.diag.direct-healthy.title': '直连状态良好',
     'connectionStatus.diag.direct-healthy.detail': '手机已直接连接到电脑，延迟稳定。',
-    'connectionStatus.diag.direct-healthy.tip': '直连路径不经过中继服务器。',
+    'connectionStatus.diag.direct-healthy.tip': '直连路径不经过中继。',
 };

@@ -83,7 +83,24 @@ export const HTML_RENDER_CHUNK_CONCURRENCY = 4;
 export interface HtmlRenderCache {
     clear(): void;
     get(key: string): LoadedMobileChatHtmlRender | undefined;
+    /**
+     * Non-mutating presence check so list rows can reflect offline availability without altering LRU recency.
+     */
+    has(key: string): boolean;
     set(key: string, value: LoadedMobileChatHtmlRender): void;
+}
+
+/**
+ * Shared cache key format for one immutable HTML visual card scoped to the current pairing and terminal.
+ */
+export function htmlRenderCacheKey(
+    connectionScopeKey: string | null,
+    terminalId: string | undefined,
+    renderId: string,
+): string | null {
+    return connectionScopeKey !== null && terminalId
+        ? `${connectionScopeKey}:${terminalId}:${renderId}`
+        : null;
 }
 
 /**
@@ -101,6 +118,7 @@ export function createHtmlRenderCache(maxEntries = 16): HtmlRenderCache {
             entries.set(key, found);
             return found;
         },
+        has: (key) => entries.has(key),
         set: (key, value) => {
             if (entries.has(key)) entries.delete(key);
             else if (entries.size >= maxEntries) {

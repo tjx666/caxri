@@ -508,7 +508,6 @@ function ComposerFormBody({
         canOpenContext,
         canSaveProjectDefault,
         inputReference,
-        isBusy,
         snapshot,
         supportsImages,
         terminalId,
@@ -531,6 +530,7 @@ function ComposerFormBody({
             <AgentChatSuggestionMenu
                 commandMenu={menu}
                 historyMenu={history}
+                isTurnRunning={isTurnRunning}
                 sessionMenu={sessionMenu}
                 onChooseCommand={(index) => {
                     const action = menu.matches[index];
@@ -570,7 +570,7 @@ function ComposerFormBody({
                 canSaveProjectDefault={canSaveProjectDefault}
                 caxriSkill={caxriSkill}
                 isAttaching={isAttaching || sessionMenu.isPreparing}
-                isQueueing={!send.edit.isEditing && !isTurnRunning && isBusy}
+                isQueueing={send.edit.isQueueing}
                 isResume={send.isResume}
                 isSendable={send.isSendable || send.isResume}
                 isStopping={isStopping}
