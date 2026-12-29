@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { sessionSignalPresentation } from '../session-signal';
+import {
+    isRowBrowserAuthSignal,
+    sessionRowSignalPresentation,
+    sessionSignalPresentation,
+} from '../session-signal';
 
 const t = ((key: string, values?: Record<string, unknown>) =>
     values ? `${key} ${JSON.stringify(values)}` : key) as never;
@@ -109,5 +113,50 @@ describe('sessionSignalPresentation', () => {
         expect(withoutCode.browserAuth?.sentence).toContain(
             'primarySidebar.signal.browserAuth.sentence ',
         );
+    });
+
+    it('keeps plain opened links in the hover card while omitting them from row markers', () => {
+        const openAuth = {
+            id: 'auth-open',
+            kind: 'open' as const,
+            host: 'docs.example.com',
+            command: 'open https://docs.example.com',
+            cwd: '~/project',
+            sessionTitle: 'Docs',
+            projectTitle: 'demo',
+            pid: 0,
+            isRequesterAlive: false,
+            since: 100,
+        };
+        const loginAuth = { ...openAuth, id: 'auth-login', kind: 'login' as const };
+        const approvalAuth = { ...openAuth, id: 'auth-approval', kind: 'approval' as const };
+
+        expect(isRowBrowserAuthSignal(undefined)).toBe(false);
+        expect(isRowBrowserAuthSignal(openAuth)).toBe(false);
+        expect(isRowBrowserAuthSignal(loginAuth)).toBe(true);
+        expect(isRowBrowserAuthSignal(approvalAuth)).toBe(true);
+
+        const cardPresentation = sessionSignalPresentation({ browserAuth: openAuth }, 200, t);
+        expect(cardPresentation.browserAuth?.label).toBe(
+            'primarySidebar.signal.browserAuth.label.open',
+        );
+        expect(cardPresentation.browserAuth?.sentence).toContain('docs.example.com');
+
+        const rowOpenOnly = sessionRowSignalPresentation({ browserAuth: openAuth }, 200, t);
+        expect(rowOpenOnly).toEqual({});
+
+        const rowOpenWithHeat = sessionRowSignalPresentation(
+            {
+                browserAuth: openAuth,
+                heat: { cpuPercent: 160, since: 0 },
+            },
+            125_000,
+            t,
+        );
+        expect(rowOpenWithHeat.browserAuth).toBeUndefined();
+        expect(rowOpenWithHeat.heat?.sentence).toContain('"minutes":2');
+
+        const rowLogin = sessionRowSignalPresentation({ browserAuth: loginAuth }, 200, t);
+        expect(rowLogin.browserAuth?.label).toBe('primarySidebar.signal.browserAuth.label.login');
     });
 });

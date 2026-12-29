@@ -542,18 +542,21 @@ collapses the empty slot to zero so its title gains one more character while ret
 separation from the right edge. The MRU switcher shows the same lifecycle glyph after its relative
 time, reserving the slot so the time column does not shift.
 
-Two live signals sit just before that slot and hide with it on row hover; neither notifies, because
-they only answer "which Session is it?" when the user goes looking (see
+Live signals sit immediately after the Session title (outside the title's overflow fade, beside the
+Caxri Bot marker) and stay visible on row hover, clear of the right-edge Pin and Archive cluster;
+each glyph carries its own Tooltip with the full sentence, and neither notifies, because they only
+answer "which Session is it?" when the user goes looking (see
 [Session signals](docs/process-explorer.md#session-signals)). A `KeyRound` in the row's own
 `--foreground` marks a Session whose process waits on a macOS Keychain dialog: a decision for the
 user, not a degradation, so it is neither muted nor warning-colored. On macOS, while Caxri is
 unfocused, that active Keychain prompt also surfaces in the bottom-left non-activating,
 click-through attribution HUD alongside external browser login and approval cards. A `GlobeLock` in
-`--foreground` marks a browser login or approval waiting outside Caxri, while a plain opened link
-uses `ExternalLink` in `--muted`. A `Flame` in `--muted` marks a
-Session that has held a core for a minute; the louder warning stays with the resource alert. The
-hover card restates each as a sentence: the requesting command line, target host, or how long it has
-run hot.
+`--foreground` marks a browser login or approval waiting outside Caxri; a plain opened link stays
+out of the row so an external-link glyph never reads as a clickable button, and appears with
+`ExternalLink` in `--muted` inside the hover card and accessible description instead. A `Flame` in
+`--muted` marks a Session that has held a core for a minute; the louder warning stays with the
+resource alert. The hover card restates each as a sentence: the requesting command line, target
+host, or how long it has run hot.
 
 The row deliberately shows no activity label, relative time, or line diff. In daily use those were
 not read, and a second line halved how many Sessions fit on screen. The hover card restates a
@@ -567,10 +570,11 @@ list alert, while reliable unread attention remains visible
 regardless of its exact kind. Motion and shape carry the glance signal without changing title
 weight, and the accessible label plus the Session hover/focus card preserve exact lifecycle and
 attention details. On pointer hover, Pin and Archive occupy a reserved cluster at the row's right
-edge; the title (and a Pinned row's Project name) clips with the same right-edge fade before that
-cluster. Every right-edge glyph (lifecycle, delivery, and Caxri Bot marker) collapses while the
-pointer is over the row, so the row shows only Pin and Archive and the title keeps its width; a
-glyph that stayed beside the buttons read as a third action and crowded the title. The hover card
+edge; the title (and a Pinned row's Project name) clips with the same right-edge fade before any
+inline marker and that cluster. Right-edge lifecycle, delivery, and folded-children glyphs collapse
+while the pointer is over the row, so Pin and Archive own the right edge cleanly, while inline
+title-adjacent markers (live signals and the Caxri Bot marker) remain visible with their Tooltips so
+hovering a marker never swaps it into the Pin button under the pointer. The hover card
 still states a non-default status, so hovering a busy row does not hide why it is busy. Keyboard focus keeps
 the track visible because Delete already owns the keyboard action; the hover buttons stay outside
 the tree's single Tab stop. The Portal

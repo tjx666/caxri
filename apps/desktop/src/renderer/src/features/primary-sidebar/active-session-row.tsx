@@ -153,6 +153,119 @@ const HIDDEN_ON_ROW_HOVER =
     'group-hover/session-row:w-0 group-hover/session-row:min-w-0 group-hover/session-row:overflow-hidden';
 
 /**
+ * The middle track of an active Session row: title, optional disambiguation suffix, host/window marks, and Pinned
+ * Project name inside `.overflow-fade`, followed by inline live signal and Caxri Bot markers that stay visible on row
+ * hover.
+ *
+ * With no inline marker, the label span fills the `flex-1` track so short titles never touch the 16px fade and long
+ * titles use every pixel of row width. When a marker is present, it shrinks to content so the marker sits closely after
+ * the title (clear of the right-edge Pin/Archive cluster on hover), narrows its fade to 8px, and uses a trailing `w-2`
+ * spacer that keeps short titles crisp while collapsing first (`shrink-[100]`) once the title or Project overflows.
+ */
+function SessionRowCopy({
+    approvalPending,
+    delegationFailed,
+    detail,
+    isOpenElsewhere,
+    nested,
+    onMarkerHoverChange,
+    onTitleHoverChange,
+    projectTitle,
+    selected,
+    sessionId,
+    showHostMark,
+    textReference,
+    title,
+    viewportReference,
+}: {
+    approvalPending?: boolean;
+    delegationFailed?: boolean;
+    detail: ReturnType<typeof sessionRowDetail>;
+    isOpenElsewhere: boolean;
+    nested?: boolean;
+    onMarkerHoverChange: (isHovered: boolean) => void;
+    onTitleHoverChange: (isHovered: boolean) => void;
+    projectTitle: string;
+    selected: boolean;
+    sessionId: string;
+    showHostMark?: boolean;
+    textReference: ReturnType<typeof useSessionTitleScroll>['textReference'];
+    title: string;
+    viewportReference: ReturnType<typeof useSessionTitleScroll>['viewportReference'];
+}) {
+    return (
+        <span className="session-copy-track group/session-copy flex min-w-0 flex-1 items-center">
+            <span
+                className="session-copy overflow-fade flex min-w-0 flex-1 items-center gap-1 [--overflow-fade-size:16px] group-has-[.session-signal-markers,.bot-session-marker]/session-copy:flex-initial group-has-[.session-signal-markers,.bot-session-marker]/session-copy:[--overflow-fade-size:8px]"
+                onPointerEnter={() => onMarkerHoverChange(false)}
+            >
+                <strong
+                    ref={viewportReference}
+                    /*
+                     * `flex-none` with `max-w-full` is what makes the title win the row. Both items were shrinkable
+                     * before, and flexbox shrinks in proportion to each item's own width, so a long Project name took
+                     * the larger share of the row and clipped an eight-character Session title down to two, which reads
+                     * as the Project name covering the title rather than as either one being truncated. The title now
+                     * claims its natural width up to the whole row, and the Project name takes whatever is left.
+                     */
+                    className={cn(
+                        'session-title max-w-full min-w-0 flex-none overflow-hidden whitespace-nowrap',
+                        sessionTitleToneClassName({
+                            approvalPending,
+                            delegationFailed,
+                            nested,
+                            selected,
+                        }),
+                    )}
+                    onPointerEnter={() => onTitleHoverChange(true)}
+                    onPointerLeave={() => onTitleHoverChange(false)}
+                >
+                    <span ref={textReference} className="block w-max max-w-full">
+                        {title}
+                    </span>
+                </strong>
+                {/* Muted disambiguation, shown only when another Session carries the same title. */}
+                {detail.suffix && (
+                    <span
+                        aria-hidden="true"
+                        className="session-label-detail min-w-0 flex-none overflow-hidden text-[11px] whitespace-nowrap text-muted"
+                    >
+                        {detail.suffix}
+                    </span>
+                )}
+                <SessionHostMark isShown={showHostMark} sessionId={sessionId} />
+                <SessionOpenLabel isOpenElsewhere={isOpenElsewhere} />
+                {/*
+                 * `aria-hidden` because the row's accessible name is composed elsewhere and would otherwise read the
+                 * Project twice; the hover card names it for anyone who needs the full sentence. Allowed to shrink to
+                 * nothing so a long Session title still wins the row.
+                 */}
+                {detail.showProjectName && (
+                    <span
+                        aria-hidden="true"
+                        className="session-project min-w-0 shrink overflow-hidden text-[11px] whitespace-nowrap text-muted"
+                    >
+                        {projectTitle}
+                    </span>
+                )}
+                <span
+                    aria-hidden="true"
+                    className="-ml-1 hidden w-2 shrink-[100] group-has-[.session-signal-markers,.bot-session-marker]/session-copy:block"
+                />
+            </span>
+            <span
+                className="flex flex-none items-center gap-1 empty:hidden"
+                onPointerEnter={() => onMarkerHoverChange(true)}
+                onPointerLeave={() => onMarkerHoverChange(false)}
+            >
+                <SessionSignalMarkers sessionId={sessionId} />
+                <BotSessionMarker sessionId={sessionId} />
+            </span>
+        </span>
+    );
+}
+
+/**
  * One active Session row, shared by the Project groups, the Pinned group, and a host's nested Sessions. Everything that
  * varies between them (its tree row id, whether the owning Project is named, whether it is nested) is a prop rather
  * than a second component: two row implementations would drift, and this row already carries the drag source, the hover
@@ -230,10 +343,11 @@ export function ActiveSessionRow({
      */
     const { pullRequest, unavailable: pullRequestUnavailable } = useSessionPullRequest(session.id);
     /**
-     * The HoverCard opens on a hover delay and would otherwise pop over an open context menu; closing it while the menu
-     * is open keeps one popup on screen at a time.
+     * The HoverCard opens on a hover delay and would otherwise pop over an open context menu or a hovered inline
+     * marker's own Tooltip; closing it while either owns the pointer keeps one popup on screen at a time.
      */
     const [menuOpen, setMenuOpen] = useState(false);
+    const [markerHovered, setMarkerHovered] = useState(false);
     /**
      * A host row folds its child rows: its subagents and the Sessions it delegated (issue #4065). A nested row never
      * hosts either, so it has no disclosure.
@@ -289,71 +403,24 @@ export function ActiveSessionRow({
                     suggesting={renameSuggesting}
                 />
             ) : (
-                <span className="session-copy overflow-fade flex min-w-0 flex-1 items-center gap-1 [--overflow-fade-size:16px]">
-                    <strong
-                        ref={viewportReference}
-                        /*
-                         * `flex-none` with `max-w-full` is what makes the title win the row. Both items were
-                         * shrinkable before, and flexbox shrinks in proportion to each item's own width, so a long
-                         * Project name took the larger share of the row and clipped an eight-character Session title
-                         * down to two, which reads as the Project name covering the title rather than as either one
-                         * being truncated. The title now claims its natural width up to the whole row, and the Project
-                         * name takes whatever is left.
-                         */
-                        className={cn(
-                            'session-title max-w-full min-w-0 flex-none overflow-hidden whitespace-nowrap',
-                            sessionTitleToneClassName({
-                                approvalPending,
-                                delegationFailed,
-                                nested,
-                                selected,
-                            }),
-                        )}
-                        onPointerEnter={() => setHovered(true)}
-                        onPointerLeave={() => setHovered(false)}
-                    >
-                        <span ref={textReference} className="block w-max max-w-full">
-                            {label.title}
-                        </span>
-                    </strong>
-                    {/* Muted disambiguation, shown only when another Session carries the same title. */}
-                    {detail.suffix && (
-                        <span
-                            aria-hidden="true"
-                            className="session-label-detail min-w-0 flex-none overflow-hidden text-[11px] whitespace-nowrap text-muted"
-                        >
-                            {detail.suffix}
-                        </span>
-                    )}
-                    <SessionHostMark isShown={showHostMark} sessionId={session.id} />
-                    <SessionOpenLabel isOpenElsewhere={isOpenElsewhere} />
-                    {/*
-                     * `aria-hidden` because the row's accessible name is composed elsewhere and would otherwise read
-                     * the Project twice; the hover card names it for anyone who needs the full sentence. Allowed to
-                     * shrink to nothing so a long Session title still wins the row.
-                     */}
-                    {detail.showProjectName && (
-                        <span
-                            aria-hidden="true"
-                            className="session-project min-w-0 flex-1 basis-0 overflow-hidden text-[11px] whitespace-nowrap text-muted"
-                        >
-                            {projectTitle}
-                        </span>
-                    )}
-                </span>
+                <SessionRowCopy
+                    approvalPending={approvalPending}
+                    delegationFailed={delegationFailed}
+                    detail={detail}
+                    isOpenElsewhere={isOpenElsewhere}
+                    nested={nested}
+                    onMarkerHoverChange={setMarkerHovered}
+                    onTitleHoverChange={setHovered}
+                    projectTitle={projectTitle}
+                    selected={selected}
+                    sessionId={session.id}
+                    showHostMark={showHostMark}
+                    textReference={textReference}
+                    title={label.title}
+                    viewportReference={viewportReference}
+                />
             )}
-            {/*
-             * Outside the title's span, whose overflow fade would hide a glyph after a long title. Absent for the
-             * ordinary Session Caxri Bot does not manage, so it costs no width there. The live signal glyphs (heat,
-             * Keychain) sit there for the same reason and render nothing while the Session has no signal.
-             */}
-            {!renaming && (
-                <>
-                    <SessionSignalMarkers className={HIDDEN_ON_ROW_HOVER} sessionId={session.id} />
-                    <BotSessionMarker className={HIDDEN_ON_ROW_HOVER} sessionId={session.id} />
-                    <SessionChildrenCount rows={childRows} />
-                </>
-            )}
+            {!renaming && <SessionChildrenCount rows={childRows} />}
             {/*
              * On pointer hover every glyph steps aside for Pin/Archive (~42px): its slot collapses entirely, because a
              * 14px ghost track would still let the title paint through those buttons, and a glyph squeezed in beside
@@ -379,7 +446,10 @@ export function ActiveSessionRow({
      * focus never reaches describe nothing.
      */
     const row = (
-        <div className="session-row group/session-row relative [--session-hover-actions:2.875rem]">
+        <div
+            className="session-row group/session-row relative [--session-hover-actions:2.875rem]"
+            onPointerLeave={() => setMarkerHovered(false)}
+        >
             {sessionOrder.dropTarget?.anchorSessionId === session.id && (
                 <div
                     aria-hidden="true"
@@ -402,7 +472,7 @@ export function ActiveSessionRow({
                     pullRequest={pullRequest}
                     pullRequestUnavailable={pullRequestUnavailable}
                     session={session}
-                    suppressed={menuOpen || sessionOrder.draggedId !== undefined}
+                    suppressed={menuOpen || markerHovered || sessionOrder.draggedId !== undefined}
                     terminal={terminal}
                     trigger={sessionCard}
                     worktreeProject={worktreeProject}

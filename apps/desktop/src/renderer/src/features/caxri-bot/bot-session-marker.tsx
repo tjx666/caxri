@@ -1,5 +1,6 @@
 import { HandHelping } from 'lucide-react';
 
+import { TOOLTIP_STATE_OPEN_DELAY_MS } from '../../components/tooltip-positioning';
 import { Tooltip } from '../../components/ui/tooltip';
 import { useTranslation } from '../../i18n';
 import { cn } from '../../lib/utilities';
@@ -23,7 +24,7 @@ export function BotSessionMarker({
     if (marker === 'none') return null;
     const label = t(`caxriBot.sessionMarker.${marker}`);
     return (
-        <Tooltip content={label}>
+        <Tooltip content={label} delay={TOOLTIP_STATE_OPEN_DELAY_MS}>
             <span
                 role="img"
                 aria-label={label}
