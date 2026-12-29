@@ -40,11 +40,11 @@ export function UsageModelName({
                 </span>
             </Tooltip>
             {hasAlias && (
-                <span className="min-w-0 truncate font-mono text-[10px] text-muted">{model}</span>
+                <span className="min-w-0 truncate font-mono text-[11px] text-muted">{model}</span>
             )}
             {priceCompact && priceTooltip && (
                 <Tooltip content={priceTooltip}>
-                    <span className="min-w-0 cursor-default truncate text-[10px] text-muted tabular-nums">
+                    <span className="min-w-0 cursor-default truncate text-[11px] text-muted tabular-nums">
                         {priceCompact}
                     </span>
                 </Tooltip>

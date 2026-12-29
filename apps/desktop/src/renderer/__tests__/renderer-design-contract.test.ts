@@ -406,8 +406,6 @@ describe('Renderer design contract', () => {
             'settings/delegation-presets/types/type-row.tsx': 'flex toggle row',
             'ssh-host/ssh-host-folder-picker-dialog.tsx': 'icon buttons',
             'tabs/work-tab.tsx': 'tab-close chrome',
-            'usage/usage-session-title.tsx':
-                'link-style with conditional classes, not yet migrated',
             'view-containers/source-control/source-control-header.tsx': 'header icon buttons',
         };
         const featuresRoot = join(rendererRoot, 'features');

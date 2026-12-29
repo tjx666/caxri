@@ -47,7 +47,7 @@ export function TerminalUsageGuard({ terminal }: { terminal: TerminalRecord | un
     return (
         <div
             aria-live="polite"
-            className="flex min-w-0 flex-none basis-7 items-center gap-2 border-t border-border bg-[color-mix(in_srgb,var(--surface)_65%,var(--background))] px-2 text-[11px] text-muted"
+            className="flex min-w-0 flex-none basis-7 items-center gap-2 border-t border-border bg-surface px-2 text-[11px] text-muted"
             data-terminal-usage-guard=""
             role="status"
         >

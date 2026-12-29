@@ -12,6 +12,9 @@ import { HorizontalScrollArea } from '../../../components/scroll-fade';
 import { useTranslation } from '../../../i18n';
 import { formatCount } from '../../../lib/locale-format';
 import { cn } from '../../../lib/utilities';
+import { topCaption } from '../usage-metrics';
+
+const MAX_VISIBLE_TOOLS = 20;
 
 function ToolsTable({ report }: { report: SessionUsageReport }) {
     const { t } = useTranslation();
@@ -43,73 +46,82 @@ function ToolsTable({ report }: { report: SessionUsageReport }) {
         },
     ];
 
+    const truncationCaption = topCaption(t, MAX_VISIBLE_TOOLS, tools.tools.length);
+
     return (
-        <HorizontalScrollArea>
-            <table className="w-full min-w-[34rem] table-fixed border-collapse">
-                <thead>
-                    <tr>
-                        {columns.map((column) => (
-                            <th key={column.key} className={column.className}>
-                                {column.label}
-                            </th>
-                        ))}
-                    </tr>
-                </thead>
-                <tbody>
-                    {tools.tools.slice(0, 20).map((row) => (
-                        <tr key={row.name}>
-                            <td className={cellClass}>
-                                <span className="flex min-w-0 items-center gap-1.5">
-                                    <span className="truncate font-mono text-[11px]">
-                                        {row.name}
-                                    </span>
-                                    {row.isDirectWait && (
-                                        <span className="inline-flex flex-none items-center rounded-sm border border-border bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-muted">
-                                            {t('usage.session.tools.waitBadge')}
-                                        </span>
-                                    )}
-                                </span>
-                            </td>
-                            <td className={numericCellClass}>
-                                <span className="inline-flex items-center justify-end gap-2">
-                                    <span
-                                        aria-hidden="true"
-                                        className="hidden h-1.5 w-12 overflow-hidden rounded-full bg-elevated sm:inline-block"
-                                    >
-                                        <span
-                                            className="block h-full bg-chart/70"
-                                            style={{
-                                                width: `${Math.max(6, (row.count / maxCalls) * 100)}%`,
-                                            }}
-                                        />
-                                    </span>
-                                    <span>{formatCount(row.count, t.locale)}</span>
-                                </span>
-                            </td>
-                            <td
-                                className={cn(
-                                    numericCellClass,
-                                    row.failedCount > 0 ? 'font-medium text-danger' : 'text-muted',
-                                )}
-                            >
-                                {formatCount(row.failedCount, t.locale)}
-                            </td>
-                            <td className={numericCellClass}>
-                                {byteCell(formatBytes(row.outputBytes))}
-                            </td>
-                            <td
-                                className={cn(
-                                    numericCellClass,
-                                    row.largeOutputCount === 0 && 'text-muted',
-                                )}
-                            >
-                                {byteCell(formatCount(row.largeOutputCount, t.locale))}
-                            </td>
+        <div className="grid gap-1.5">
+            {truncationCaption && (
+                <div className="text-right text-[11px] text-muted">{truncationCaption}</div>
+            )}
+            <HorizontalScrollArea>
+                <table className="w-full min-w-[34rem] table-fixed border-collapse">
+                    <thead>
+                        <tr>
+                            {columns.map((column) => (
+                                <th key={column.key} className={column.className}>
+                                    {column.label}
+                                </th>
+                            ))}
                         </tr>
-                    ))}
-                </tbody>
-            </table>
-        </HorizontalScrollArea>
+                    </thead>
+                    <tbody>
+                        {tools.tools.slice(0, MAX_VISIBLE_TOOLS).map((row) => (
+                            <tr key={row.name}>
+                                <td className={cellClass}>
+                                    <span className="flex min-w-0 items-center gap-1.5">
+                                        <span className="truncate font-mono text-[11px]">
+                                            {row.name}
+                                        </span>
+                                        {row.isDirectWait && (
+                                            <span className="inline-flex flex-none items-center rounded-sm border border-border bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-muted">
+                                                {t('usage.session.tools.waitBadge')}
+                                            </span>
+                                        )}
+                                    </span>
+                                </td>
+                                <td className={numericCellClass}>
+                                    <span className="inline-flex items-center justify-end gap-2">
+                                        <span
+                                            aria-hidden="true"
+                                            className="hidden h-1.5 w-12 overflow-hidden rounded-xs bg-elevated @sm:inline-block"
+                                        >
+                                            <span
+                                                className="block h-full bg-chart/70"
+                                                style={{
+                                                    width: `${Math.max(6, (row.count / maxCalls) * 100)}%`,
+                                                }}
+                                            />
+                                        </span>
+                                        <span>{formatCount(row.count, t.locale)}</span>
+                                    </span>
+                                </td>
+                                <td
+                                    className={cn(
+                                        numericCellClass,
+                                        row.failedCount > 0
+                                            ? 'font-medium text-danger'
+                                            : 'text-muted',
+                                    )}
+                                >
+                                    {formatCount(row.failedCount, t.locale)}
+                                </td>
+                                <td className={numericCellClass}>
+                                    {byteCell(formatBytes(row.outputBytes))}
+                                </td>
+                                <td
+                                    className={cn(
+                                        numericCellClass,
+                                        row.largeOutputCount === 0 && 'text-muted',
+                                    )}
+                                >
+                                    {byteCell(formatCount(row.largeOutputCount, t.locale))}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </HorizontalScrollArea>
+        </div>
     );
 }
 

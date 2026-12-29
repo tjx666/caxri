@@ -7,12 +7,12 @@ export const agentChatUsageLimit: TranslatedNamespace<typeof source> = {
     'agentChat.usageLimit.sessionGroup': '{{group}} 模型的 5 小时额度已用完',
     'agentChat.usageLimit.weekly': '{{provider}} 的每周额度已用完',
     'agentChat.usageLimit.unknown': '{{provider}} 的额度已用完',
-    'agentChat.usageLimit.guardStopped': '{{provider}} 的每周额度即将用完，Caxri 已停止这一回合',
+    'agentChat.usageLimit.guardStopped': '{{provider}} 的每周额度即将用完，Caxri 已停止本轮',
     'agentChat.usageLimit.guardStoppedSession':
-        '{{provider}} 的 5 小时额度即将用完，Caxri 已停止这一回合',
+        '{{provider}} 的 5 小时额度即将用完，Caxri 已停止本轮',
     'agentChat.usageLimit.continueWithModel': '用 {{model}} 继续',
     'agentChat.usageLimit.continueWithModelTooltip':
-        '把此对话切换到另一配额组的 {{model}}，并继续这一回合',
+        '把此对话切换到另一配额组的 {{model}}，并继续本轮',
     'agentChat.usageLimit.continueWithModelFailed': '无法切换模型',
     'agentChat.usageLimit.continueIn': '在 {{provider}} 中继续',
     'agentChat.usageLimit.continueElsewhere': '在其他 Agent 中继续',
@@ -44,7 +44,7 @@ export const agentChatUsageLimit: TranslatedNamespace<typeof source> = {
     'agentChat.usageLimit.unavailable.notInstalled': '未安装',
     'agentChat.usageLimit.unavailable.unsupported': '不支持对话',
     'agentChat.usageLimit.unavailable.usageLimited': '每周额度即将用完',
-    'agentChat.usageLimit.unavailable.usageLimitedUntil': '每周额度即将用完，{{reset}}',
+    'agentChat.usageLimit.unavailable.usageLimitedUntil': '每周额度即将用完（{{reset}}）',
     'agentChat.message.sendBlockedUsageGuard': '每周额度即将用完，请在用量提示中交接',
     'agentChat.queue.pausedUsageGuard': '队列已暂停 · 每周额度即将用完',
     'agentChat.message.sendBlockedSessionGuard': '5 小时额度即将用完，请在用量提示中继续',
@@ -60,7 +60,7 @@ export const agentChatUsageLimit: TranslatedNamespace<typeof source> = {
     'agentChat.creditsNotice.dismiss': '一天内不再提示',
     'agentChat.usageGuard.headline': '{{provider}} 已用掉每周额度的 {{percent}}%',
     'agentChat.usageGuard.detail':
-        'Caxri 已暂停新请求，{{reset}}，以便你在额度用完前交接这项工作。',
+        'Caxri 已暂停新请求（{{reset}}），以便你在额度用完前交接这项工作。',
     'agentChat.usageGuard.generate': '生成交接文档',
     'agentChat.usageGuard.generateTooltip':
         '由 {{provider}} 用最后一点每周额度写一份交接文档。每个账号在每周额度重置前只能生成一次',
@@ -68,9 +68,9 @@ export const agentChatUsageLimit: TranslatedNamespace<typeof source> = {
     'agentChat.usageGuard.used': '此账号本周已生成过交接文档',
     'agentChat.usageGuard.generateFailed': '无法生成交接文档',
     'agentChat.usageGuard.openElsewhere': '在其他 Agent 中继续',
-    'agentChat.usageGuard.allowChat': '仅当前会话继续',
+    'agentChat.usageGuard.allowChat': '仅当前对话继续',
     'agentChat.usageGuard.allowChatTooltip':
-        '仅允许当前会话在重置前使用预留额度；其他已暂停的会话、队列和委派仍保持暂停',
+        '仅允许当前对话在重置前使用预留额度；其他已暂停的对话、队列和委派仍保持暂停',
     'agentChat.usageGuard.continueAll': '全部继续',
     'agentChat.usageGuard.continueAllTooltip': '在每周额度重置前恢复此 {{provider}} 账号的全部请求',
     'agentChat.usageGuard.continueAllSessionTooltip':
@@ -92,7 +92,7 @@ export const agentChatUsageLimit: TranslatedNamespace<typeof source> = {
         'Caxri 已暂停新请求（{{reset}}），剩余额度留给切换模型前压缩这段对话。',
     'agentChat.usageGuard.sessionDetailUsedUp': 'Caxri 已暂停这些模型的新请求（{{reset}}）。',
     'agentChat.usageGuard.groupWeeklyDetail':
-        'Caxri 已暂停这些模型的新请求（{{reset}}）。可切换模型或仅放行当前会话继续。',
+        'Caxri 已暂停这些模型的新请求（{{reset}}）。可切换模型或仅放行当前对话继续。',
     'agentChat.usageGuard.providerSessionDetail': 'Caxri 已暂停新请求（{{reset}}）。',
     'agentChat.usageGuard.customDetail':
         'Caxri 已在你设定的 {{threshold}}% 上限处暂停新请求（预留 {{reserve}}%，{{reset}}）。',

@@ -8,7 +8,12 @@ import { formatCount } from '../../../lib/locale-format';
 import { localizedDuration } from '../../../lib/usage-format';
 import { cn } from '../../../lib/utilities';
 import { countLabel } from '../usage-metrics';
-import { isSessionReportUnpriced, sessionCostSegments, sessionHighlightFacts } from './format';
+import {
+    formatStepCount,
+    isSessionReportUnpriced,
+    sessionCostSegments,
+    sessionHighlightFacts,
+} from './format';
 
 type Translate = ReturnType<typeof useTranslation>['t'];
 
@@ -81,7 +86,7 @@ function buildSessionKpis(t: Translate, report: SessionUsageReport): SessionKpiI
             detail:
                 execution.totalLoops > 0
                     ? t('usage.session.kpi.loopDetail', {
-                          steps: formatCount(execution.totalSteps, t.locale),
+                          steps: formatStepCount(execution.totalSteps, t),
                           avg: execution.avgStepsPerLoop.toFixed(1),
                       })
                     : t('usage.session.kpi.noLoops'),
@@ -99,14 +104,17 @@ function buildSessionKpis(t: Translate, report: SessionUsageReport): SessionKpiI
         {
             label: t('usage.session.kpi.cacheReadShare'),
             value: totals.tokens.total > 0 ? formatPercent(cache.hitRate) : undefined,
-            detail: cache.isPerRequestAvailable
-                ? t('usage.session.kpi.cacheDetail', {
-                      misses: formatCount(cache.misses, t.locale),
-                      compactions: formatCount(cache.compactions, t.locale),
-                  })
-                : t('usage.session.kpi.compactionsOnly', {
-                      compactions: formatCount(cache.compactions, t.locale),
-                  }),
+            detail: [
+                t('usage.session.kpi.ofPromptTokens'),
+                cache.isPerRequestAvailable
+                    ? t('usage.session.kpi.cacheDetail', {
+                          misses: formatCount(cache.misses, t.locale),
+                          compactions: formatCount(cache.compactions, t.locale),
+                      })
+                    : t('usage.session.kpi.compactionsOnly', {
+                          compactions: formatCount(cache.compactions, t.locale),
+                      }),
+            ].join(' · '),
         },
     ];
 }

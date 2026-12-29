@@ -121,6 +121,7 @@ export const commands = {
     'commands.view.zoomOut': 'Zoom Out',
     'commands.view.resetZoom': 'Reset Zoom',
     'commands.usage.open': 'Open Usage',
+    'commands.usage.openCurrentSession': 'Open Current Session Usage',
     'commands.environment.open': 'Open Environment',
     'commands.benchmark.open': 'Open Benchmark',
     'commands.settings.open': 'Open Settings',

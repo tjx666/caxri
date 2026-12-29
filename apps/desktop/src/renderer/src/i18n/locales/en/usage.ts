@@ -113,7 +113,7 @@ export const usage = {
 
     // Headline tiles
     'usage.kpi.cost': 'Est. API cost',
-    'usage.kpi.cacheReads': '{{percent}} cache reads',
+    'usage.kpi.cacheReads': '{{percent}} cache reads (of all tokens)',
     'usage.agentTime.title': 'Agent time',
     'usage.agentTime.across': 'Across {{sessions}}',
     'usage.agentTime.acrossWithOutside': 'Across {{sessions}} + {{outside}} outside',
@@ -234,16 +234,23 @@ export const usage = {
     'usage.sessions.deletedTitle': 'Deleted Session',
     'usage.sessions.archived': 'Archived',
     'usage.sessions.open': 'Open Session {{title}}',
-    'usage.sessions.filter': 'Open Session usage analysis',
-    'usage.sessions.filterLabel': 'Open usage analysis for {{title}}',
+    'usage.sessions.filter': 'Open Session Usage',
+    'usage.sessions.filterLabel': 'Open Session Usage for {{title}}',
 
     // Dedicated single-Session Usage analysis page
     'usage.session.subtitle': 'Single-Session analysis',
     'usage.session.scanning': 'Updating transcript analysis…',
     'usage.session.refresh': 'Refresh',
+    'usage.session.openSession': 'Open Session',
     'usage.session.openAllUsage': 'All Usage',
     'usage.session.loading': 'Analyzing this Session…',
     'usage.session.loopTag': 'Loop #{{index}}',
+    'usage.session.count.stepOne': '1 step',
+    'usage.session.count.stepOther': '{{count}} steps',
+    'usage.session.count.toolCallOne': '1 tool call',
+    'usage.session.count.toolCallOther': '{{count}} tool calls',
+    'usage.session.count.toolOne': '1 tool',
+    'usage.session.count.toolOther': '{{count}} tools',
     'usage.session.duration.lessThanSecond': '<1s',
     'usage.session.duration.seconds': '{{seconds}}s',
     'usage.session.duration.minutesSeconds': '{{minutes}}m {{seconds}}s',
@@ -258,12 +265,13 @@ export const usage = {
     'usage.session.kpi.wallSpan': 'Span {{duration}}',
     'usage.session.kpi.generationTime': 'Gen {{duration}}',
     'usage.session.kpi.loops': 'Loops',
-    'usage.session.kpi.loopDetail': '{{steps}} steps · {{avg}}/loop',
+    'usage.session.kpi.loopDetail': '{{steps}} · {{avg}}/loop',
     'usage.session.kpi.noLoops': 'No loop boundaries recorded',
     'usage.session.kpi.toolsAndSkills': 'Tools & skills',
     'usage.session.kpi.toolDetail': '{{skills}} skills · {{errors}} errors',
     'usage.session.kpi.noToolTranscript': 'Tool transcript unavailable',
     'usage.session.kpi.cacheReadShare': 'Cache read share',
+    'usage.session.kpi.ofPromptTokens': 'Of prompt tokens',
     'usage.session.kpi.cacheDetail': '{{misses}} misses · {{compactions}} compactions',
     'usage.session.kpi.compactionsOnly': '{{compactions}} compactions',
 
@@ -284,7 +292,7 @@ export const usage = {
     'usage.session.highlight.topModel':
         "{{model}} accounted for {{percent}} of this Session's cost.",
     'usage.session.highlight.longestLoop':
-        'Longest round: Loop #{{index}} ran {{duration}} across {{steps}} steps and {{calls}} tool calls.',
+        'Longest loop: Loop #{{index}} ran {{duration}} across {{steps}} and {{calls}}.',
     'usage.session.highlight.topToolOne': 'Most-called tool: {{tool}} (1 call).',
     'usage.session.highlight.topToolOther': 'Most-called tool: {{tool}} ({{count}} calls).',
     'usage.session.highlight.largestOutput': 'Largest tool output: {{tool}} ({{size}}).',
@@ -307,7 +315,10 @@ export const usage = {
     'usage.session.models.requests': 'Requests',
     'usage.session.models.cacheTtl': 'Cache TTL',
     'usage.session.models.tps': 'TPS',
+    'usage.session.models.tpsHeaderTooltip': 'Tokens per second: output generation speed',
     'usage.session.models.ttft': 'TTFT',
+    'usage.session.models.ttftHeaderTooltip':
+        'Time to first token: wait time before the model starts replying',
     'usage.session.models.tpsTooltip': 'Weighted {{avg}} · Peak {{peak}} ({{samples}} samples)',
     'usage.session.models.ttftTooltip': 'Median {{p50}} · Avg {{avg}} ({{samples}} samples)',
 
@@ -331,7 +342,10 @@ export const usage = {
     'usage.session.cache.legendRead': 'Cache read',
     'usage.session.cache.legendWrite': 'Cache write',
     'usage.session.cache.legendUncached': 'Uncached input',
+    'usage.session.cache.legendBreak': 'Cache break',
+    'usage.session.cache.legendCompaction': 'Compaction',
     'usage.session.cache.truncated': 'Showing newest requests',
+    'usage.session.cache.latestBreaks': 'Latest {{shown}} of {{total}}',
     'usage.session.cache.contextBucketsTitle': 'Request context size distribution',
     'usage.session.cache.peakContext': 'Peak {{tokens}}',
     'usage.session.cache.gte180k': '≥180K: {{count}}',
@@ -357,15 +371,17 @@ export const usage = {
     'usage.session.loops.longest': 'Longest loop',
     'usage.session.loops.costliest': 'Costliest loop',
     'usage.session.loops.longestTag': 'Longest',
-    'usage.session.loops.spotlightMeta': '{{steps}} steps · {{calls}} tools · {{cost}}',
+    'usage.session.loops.costliestTag': 'Costliest',
+    'usage.session.loops.legendOther': 'Other loops',
+    'usage.session.loops.spotlightMeta': '{{steps}} · {{calls}} · {{cost}}',
     'usage.session.loops.chartLabel': 'Loop duration chart',
     'usage.session.loops.barTooltip':
-        'Loop #{{index}} · {{duration}} · {{steps}} steps · {{calls}} tools · {{tokens}} tokens · {{cost}}',
+        'Loop #{{index}} · {{duration}} · {{steps}} · {{calls}} · {{tokens}} tokens · {{cost}}',
     'usage.session.loops.sortLabel': 'Sort loops',
     'usage.session.loops.sortOrder': 'Order',
     'usage.session.loops.sortLongest': 'Longest',
     'usage.session.loops.sortCostliest': 'Costliest',
-    'usage.session.loops.round': 'Round',
+    'usage.session.loops.round': 'Loop',
     'usage.session.loops.duration': 'Duration',
     'usage.session.loops.steps': 'Steps',
     'usage.session.loops.tools': 'Tools',
@@ -411,5 +427,5 @@ export const usage = {
     'usage.session.coverage.noPerRequestCache':
         'Per-request cache breakdowns are not recorded by {{providers}}.',
     'usage.session.coverage.denominatorNote':
-        'Cache read share divides cumulative cache reads by total prompt input; tool output sizes are measured in UTF-8 bytes, not tokens.',
+        'Cache read share divides cumulative cache reads by total prompt input; tool output sizes are measured by text size, not tokens.',
 } as const;

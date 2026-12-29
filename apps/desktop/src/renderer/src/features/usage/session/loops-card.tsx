@@ -13,28 +13,30 @@ import {
 import { HorizontalScrollArea } from '../../../components/scroll-fade';
 import { ToggleGroup, ToggleGroupItem } from '../../../components/ui/toggle-group';
 import { Tooltip } from '../../../components/ui/tooltip';
+import { useChartKeyboardCursor } from '../../../hooks/use-chart-keyboard-cursor';
 import { useTranslation } from '../../../i18n';
+import { CHART_CURSOR_CLASS } from '../../../lib/chart-cursor';
 import { formatCount } from '../../../lib/locale-format';
 import { cn } from '../../../lib/utilities';
-import { formatLoopDuration } from './format';
+import { formatLoopDuration, formatStepCount, formatToolCount } from './format';
 
 type LoopSort = 'chronological' | 'longest' | 'costliest';
 
 function LoopSpotlight({
     label,
     loop,
-    accentClass,
+    toneClass,
 }: {
     label: string;
     loop: SessionUsageLoop;
-    accentClass: string;
+    toneClass: string;
 }) {
     const { t } = useTranslation();
     return (
         <div className="grid gap-1 rounded-sm border border-border bg-elevated/30 px-3 py-2 text-[11px]">
             <div className="flex items-center justify-between gap-2">
                 <span className="text-muted">{label}</span>
-                <span className={cn('font-mono font-semibold', accentClass)}>
+                <span className={cn('font-mono font-semibold', toneClass)}>
                     {t('usage.session.loopTag', { index: loop.index })}
                 </span>
             </div>
@@ -44,8 +46,8 @@ function LoopSpotlight({
                 </span>
                 <span className="text-muted">
                     {t('usage.session.loops.spotlightMeta', {
-                        steps: formatCount(loop.steps, t.locale),
-                        calls: formatCount(loop.toolCalls, t.locale),
+                        steps: formatStepCount(loop.steps, t),
+                        calls: formatToolCount(loop.toolCalls, t),
                         cost: formatUsd(loop.costUsd),
                     })}
                 </span>
@@ -62,7 +64,23 @@ export function LoopsCard({ report }: { report: SessionUsageReport }) {
     const { t } = useTranslation();
     const { execution } = report;
     const [sort, setSort] = useState<LoopSort>('chronological');
+    const keyboard = useChartKeyboardCursor(
+        { kind: 'linear', count: execution.loops.length },
+        'loops-duration',
+    );
     const maxDuration = Math.max(1, ...execution.loops.map((loop) => loop.durationMs));
+
+    const loopBarTooltip = (loop: SessionUsageLoop) =>
+        t('usage.session.loops.barTooltip', {
+            index: loop.index,
+            duration: formatLoopDuration(loop.durationMs, t),
+            steps: formatStepCount(loop.steps, t),
+            calls: formatToolCount(loop.toolCalls, t),
+            tokens: formatTokens(loop.tokens),
+            cost: formatUsd(loop.costUsd),
+        });
+    const cursorLoop = keyboard.cursor === undefined ? undefined : execution.loops[keyboard.cursor];
+    const cursorText = cursorLoop ? loopBarTooltip(cursorLoop) : undefined;
 
     const sortedLoops =
         sort === 'longest'
@@ -76,12 +94,13 @@ export function LoopsCard({ report }: { report: SessionUsageReport }) {
         <ReportCard
             title={t('usage.session.loops.title')}
             caption={
-                execution.totalLoops > 0
+                cursorText ??
+                (execution.totalLoops > 0
                     ? t('usage.session.loops.caption', {
                           loops: formatCount(execution.totalLoops, t.locale),
                           avg: formatLoopDuration(execution.avgLoopMs, t),
                       })
-                    : undefined
+                    : undefined)
             }
         >
             {execution.loops.length === 0 ? (
@@ -94,56 +113,76 @@ export function LoopsCard({ report }: { report: SessionUsageReport }) {
                                 <LoopSpotlight
                                     label={t('usage.session.loops.longest')}
                                     loop={execution.longestLoop}
-                                    accentClass="text-warning"
+                                    toneClass="text-warning"
                                 />
                             )}
                             {execution.costliestLoop && (
                                 <LoopSpotlight
                                     label={t('usage.session.loops.costliest')}
                                     loop={execution.costliestLoop}
-                                    accentClass="text-accent"
+                                    toneClass="text-chart"
                                 />
                             )}
                         </div>
                     )}
 
-                    <div
-                        className="flex h-16 items-end gap-1 rounded-sm bg-elevated/40 p-1"
-                        role="img"
-                        aria-label={t('usage.session.loops.chartLabel')}
-                    >
-                        {execution.loops.map((loop) => {
-                            const isLongest = execution.longestLoop?.index === loop.index;
-                            const isCostliest = execution.costliestLoop?.index === loop.index;
-                            const heightPct = Math.max(8, (loop.durationMs / maxDuration) * 100);
-                            return (
-                                <Tooltip
-                                    key={loop.index}
-                                    content={t('usage.session.loops.barTooltip', {
-                                        index: loop.index,
-                                        duration: formatLoopDuration(loop.durationMs, t),
-                                        steps: formatCount(loop.steps, t.locale),
-                                        calls: formatCount(loop.toolCalls, t.locale),
-                                        tokens: formatTokens(loop.tokens),
-                                        cost: formatUsd(loop.costUsd),
-                                    })}
-                                >
-                                    <div className="flex h-full flex-1 items-end">
+                    <div className="grid gap-1.5">
+                        <div
+                            className="flex h-16 items-end gap-1 rounded-sm bg-elevated/40 p-1 focus-visible:outline focus-visible:outline-accent"
+                            role="img"
+                            aria-label={t('usage.session.loops.chartLabel')}
+                            tabIndex={0}
+                            onBlur={keyboard.onBlur}
+                            onKeyDown={keyboard.onKeyDown}
+                        >
+                            {execution.loops.map((loop, index) => {
+                                const isLongest = execution.longestLoop?.index === loop.index;
+                                const isCostliest = execution.costliestLoop?.index === loop.index;
+                                const heightPct = Math.max(
+                                    8,
+                                    (loop.durationMs / maxDuration) * 100,
+                                );
+                                return (
+                                    <Tooltip key={loop.index} content={loopBarTooltip(loop)}>
                                         <div
                                             className={cn(
-                                                'w-full rounded-t-xs',
-                                                isLongest
-                                                    ? 'bg-warning'
-                                                    : isCostliest
-                                                      ? 'bg-accent'
-                                                      : 'bg-chart/70',
+                                                'flex h-full flex-1 items-end rounded-xs',
+                                                index === keyboard.cursor && CHART_CURSOR_CLASS,
                                             )}
-                                            style={{ height: `${heightPct}%` }}
-                                        />
-                                    </div>
-                                </Tooltip>
-                            );
-                        })}
+                                        >
+                                            <div
+                                                className={cn(
+                                                    'w-full rounded-t-xs',
+                                                    isLongest
+                                                        ? 'bg-warning'
+                                                        : isCostliest
+                                                          ? 'bg-chart'
+                                                          : 'bg-muted/55',
+                                                )}
+                                                style={{ height: `${heightPct}%` }}
+                                            />
+                                        </div>
+                                    </Tooltip>
+                                );
+                            })}
+                        </div>
+                        <span className="sr-only" aria-live="polite">
+                            {cursorText}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted">
+                            <span className="flex items-center gap-1">
+                                <span className="size-2 rounded-xs bg-warning" />
+                                {t('usage.session.loops.longestTag')}
+                            </span>
+                            <span className="flex items-center gap-1">
+                                <span className="size-2 rounded-xs bg-chart" />
+                                {t('usage.session.loops.costliestTag')}
+                            </span>
+                            <span className="flex items-center gap-1">
+                                <span className="size-2 rounded-xs bg-muted/55" />
+                                {t('usage.session.loops.legendOther')}
+                            </span>
+                        </div>
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -179,7 +218,7 @@ export function LoopsCard({ report }: { report: SessionUsageReport }) {
                         <table className="w-full min-w-[38rem] table-fixed border-collapse">
                             <thead>
                                 <tr>
-                                    <th className={cn(tableHeadClass, 'w-36')}>
+                                    <th className={cn(tableHeadClass, 'w-44')}>
                                         {t('usage.session.loops.round')}
                                     </th>
                                     <th className={tableHeadClass}>{t('usage.models.model')}</th>
@@ -204,7 +243,7 @@ export function LoopsCard({ report }: { report: SessionUsageReport }) {
                                 {visibleLoops.map((loop) => (
                                     <tr key={loop.index}>
                                         <td className={cellClass}>
-                                            <span className="flex min-w-0 items-center gap-1.5 font-mono text-[11px]">
+                                            <span className="flex min-w-0 flex-wrap items-center gap-1.5 font-mono text-[11px]">
                                                 <span className="flex-none">
                                                     {t('usage.session.loopTag', {
                                                         index: loop.index,
@@ -213,6 +252,11 @@ export function LoopsCard({ report }: { report: SessionUsageReport }) {
                                                 {execution.longestLoop?.index === loop.index && (
                                                     <span className="inline-flex flex-none items-center rounded-sm bg-warning-badge px-1.5 py-0.5 text-[10px] font-medium text-warning-badge-foreground">
                                                         {t('usage.session.loops.longestTag')}
+                                                    </span>
+                                                )}
+                                                {execution.costliestLoop?.index === loop.index && (
+                                                    <span className="inline-flex flex-none items-center rounded-sm border border-border bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-chart">
+                                                        {t('usage.session.loops.costliestTag')}
                                                     </span>
                                                 )}
                                             </span>

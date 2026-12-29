@@ -2,6 +2,7 @@ import { useRef } from 'react';
 
 import type { UsageSessionRow } from '@caxri/protocol';
 
+import { Button } from '../../components/ui/button';
 import { Tooltip } from '../../components/ui/tooltip';
 import { useIsOverflowing } from '../../hooks/use-is-overflowing';
 import { useTranslation } from '../../i18n';
@@ -17,35 +18,30 @@ import { usageSessionTitle } from './usage-presentation';
  */
 export function UsageSessionTitle({ row }: { row: UsageSessionRow }) {
     const { t } = useTranslation();
-    const reference = useRef<HTMLElement>(null);
+    const reference = useRef<HTMLSpanElement>(null);
     const title = usageSessionTitle(t, row);
     const isClipped = useIsOverflowing(reference, title);
     const canOpen = canOpenUsageSession(row);
-    const className = cn('min-w-0 truncate', (row.isDeleted || row.isOutsideCaxri) && 'text-muted');
+    const textClassName = cn(
+        'min-w-0 truncate',
+        (row.isDeleted || row.isOutsideCaxri) && 'text-muted',
+    );
     return (
         <Tooltip content={title} disabled={!isClipped}>
             {canOpen ? (
-                <button
-                    ref={(element) => {
-                        reference.current = element;
-                    }}
-                    type="button"
+                <Button
                     aria-label={t('usage.sessions.open', { title })}
-                    className={cn(
-                        className,
-                        'cursor-pointer rounded-sm border-0 bg-transparent p-0 text-left text-[12px] text-foreground hover:underline focus-visible:ring-1 focus-visible:ring-foreground focus-visible:outline-none',
-                    )}
+                    className="max-w-full min-w-0 text-[12px] font-normal text-foreground"
+                    size="inline"
+                    variant="link"
                     onClick={() => openSession(row.sessionId)}
                 >
-                    {title}
-                </button>
+                    <span ref={reference} className={textClassName}>
+                        {title}
+                    </span>
+                </Button>
             ) : (
-                <span
-                    ref={(element) => {
-                        reference.current = element;
-                    }}
-                    className={className}
-                >
+                <span ref={reference} className={textClassName}>
                     {title}
                 </span>
             )}

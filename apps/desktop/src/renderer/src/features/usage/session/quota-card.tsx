@@ -274,7 +274,11 @@ function ProviderQuotaBlock({
             </div>
             {hasPlanLimits && (
                 <div className="border-t border-border pt-2">
-                    <UsageGuardQuickControl provider={limit.provider} value={usageGuard} />
+                    <UsageGuardQuickControl
+                        showLabel
+                        provider={limit.provider}
+                        value={usageGuard}
+                    />
                 </div>
             )}
             <ProviderQuotaFooter

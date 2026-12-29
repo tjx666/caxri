@@ -2,6 +2,8 @@ import { sessionUsageTabPath, usageTabPath } from '@caxri/protocol';
 
 import { getBootstrap } from '../../stores/selectors';
 import { openEditorTab } from '../editor/document-commands';
+import { openSession } from '../session/session-commands';
+import { activateTerminal } from '../terminal/terminal-commands';
 
 /**
  * Opens the global Usage overview tab.
@@ -15,6 +17,20 @@ export function openUsagePage(): void {
  */
 export function openSessionUsagePage(sessionId: string): void {
     openEditorTab(sessionUsageTabPath(sessionId));
+}
+
+/**
+ * Switches to `sessionId`, or focuses its first Terminal tab when already viewing that Session (such as clicking "Open
+ * Session" from the current Session's own Usage tab).
+ */
+export function openUsageSession(sessionId: string): void {
+    const bootstrap = getBootstrap();
+    if (bootstrap?.selectedSessionId !== sessionId) {
+        openSession(sessionId);
+        return;
+    }
+    const terminal = bootstrap.terminals.find((item) => item.sessionId === sessionId);
+    if (terminal) activateTerminal(terminal.id);
 }
 
 /**

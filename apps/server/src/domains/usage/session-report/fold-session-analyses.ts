@@ -434,13 +434,17 @@ export function buildModelRows(
 ): SessionUsageModelRow[] {
     return map
         .values()
+        .filter((row) => row.tokens.total > 0)
         .map((row) => {
             const tps =
                 row.tpsDurationMs > 0
                     ? row.tpsOutputTokens / (row.tpsDurationMs / 1000)
                     : undefined;
-            const avgTtftMs = average(row.ttftSamples);
-            const p50TtftMs = median(row.ttftSamples);
+            const validTtftSamples = row.ttftSamples.filter(
+                (sample) => Number.isFinite(sample) && sample > 0,
+            );
+            const avgTtftMs = average(validTtftSamples);
+            const p50TtftMs = median(validTtftSamples);
             const resolvedModel = resolveModelAlias(row.model);
             const price = priceOf(row.model);
             const unitPrice = price ? modelUnitPrice(price) : undefined;
@@ -460,7 +464,7 @@ export function buildModelRows(
                 tpsSamples: row.tpsSamples,
                 ...(avgTtftMs !== undefined && { avgTtftMs }),
                 ...(p50TtftMs !== undefined && { p50TtftMs }),
-                ttftSamples: row.ttftSamples.length,
+                ttftSamples: validTtftSamples.length,
                 generationMs: Math.round(row.tpsDurationMs),
                 longContextTokens: row.longContextTokens,
                 priorityTokens: row.priorityTokens,

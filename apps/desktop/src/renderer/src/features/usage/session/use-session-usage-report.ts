@@ -43,5 +43,8 @@ export function useSessionUsageReport(sessionId: string) {
             if (!refresh.isPending) refresh.mutate();
         },
         isForceRefreshing: refresh.isPending,
+        isRefreshError: refresh.isError,
+        refreshError: refresh.error,
+        refreshSubmittedAt: refresh.submittedAt,
     };
 }

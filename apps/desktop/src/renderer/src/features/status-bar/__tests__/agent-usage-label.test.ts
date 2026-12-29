@@ -236,6 +236,33 @@ describe('agent usage limit tone', () => {
         ).toBeUndefined();
     });
 
+    it('names a custom usage-guard cap instead of claiming the native rate limit is nearly used up', () => {
+        const customFiveHour = {
+            limitWindows: 'both' as const,
+            usageGuard: { fiveHourMaxPercent: 75, weeklyMaxPercent: 99 },
+        };
+        expect(
+            agentUsageWarningReason(withWindows(75, 40), NOW, customFiveHour, translate, true),
+        ).toBe('reached your 75% 5-hour cap');
+        // Native warning threshold still uses the native reason when the custom cap is higher or default.
+        expect(
+            agentUsageWarningReason(
+                withWindows(10, 92),
+                NOW,
+                {
+                    limitWindows: 'both',
+                    usageGuard: { fiveHourMaxPercent: null, weeklyMaxPercent: 99 },
+                },
+                translate,
+                true,
+            ),
+        ).toBe('a rate limit is nearly used up');
+        // When one displayed window hits a custom cap and another nears its native limit, both causes appear.
+        expect(
+            agentUsageWarningReason(withWindows(75, 92), NOW, customFiveHour, translate, true),
+        ).toBe('reached your 75% 5-hour cap; a rate limit is nearly used up');
+    });
+
     it('ignores the pace of a window the chip does not show', () => {
         const DAY = 86_400_000;
         const behind = withWindows(10, 30, NOW + 6 * DAY);

@@ -122,18 +122,11 @@ export function DelegatedCard({ report }: { report: SessionUsageReport }) {
                                         )}
                                     </td>
                                     <td className={cn(cellClass, 'text-right text-muted')}>
-                                        <Button
-                                            type="button"
-                                            size="icon"
-                                            variant="ghost"
-                                            aria-label={t('usage.sessions.filterLabel', { title })}
-                                            className="ml-auto size-5 rounded-md text-muted hover:text-foreground"
-                                            onClick={() => {
-                                                openSessionUsagePage(child.sessionId);
-                                            }}
-                                        >
-                                            <ChevronRight aria-hidden="true" size={14} />
-                                        </Button>
+                                        <ChevronRight
+                                            aria-hidden="true"
+                                            className="ml-auto block text-muted"
+                                            size={14}
+                                        />
                                     </td>
                                 </tr>
                             );

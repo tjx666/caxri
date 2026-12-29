@@ -1,6 +1,6 @@
 import type { UsageReport } from '@caxri/protocol';
 import { formatLineCount, formatTokens, formatUsd } from '@caxri/protocol';
-import { Archive, GitMerge, ListFilter } from 'lucide-react';
+import { Archive, ChartColumn, GitMerge } from 'lucide-react';
 
 import { ReportCard } from '../../components/report-card';
 import {
@@ -304,7 +304,7 @@ function SessionsCard({ report }: { report: UsageReport }) {
                                                             openSessionUsagePage(row.sessionId)
                                                         }
                                                     >
-                                                        <ListFilter aria-hidden="true" size={12} />
+                                                        <ChartColumn aria-hidden="true" size={12} />
                                                     </Button>
                                                 </Tooltip>
                                             )}

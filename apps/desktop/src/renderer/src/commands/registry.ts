@@ -191,6 +191,7 @@ export interface CommandContext {
         closeSettings(): void;
         openPalette(): void;
         openUsage(): void;
+        openCurrentSessionUsage(): void;
         openEnvironment(): void;
         openPathBrowser(): void;
         openProjectSearch(): void;

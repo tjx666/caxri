@@ -303,7 +303,7 @@ function ProviderLimits({ generatedAt, limit }: { generatedAt: number; limit: Us
                 />
             ))}
             {hasPlanLimits && (
-                <UsageGuardQuickControl provider={limit.provider} value={usageGuard} />
+                <UsageGuardQuickControl showLabel provider={limit.provider} value={usageGuard} />
             )}
         </div>
     );
