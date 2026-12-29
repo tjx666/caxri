@@ -4,6 +4,7 @@ import type { AgentProviderCatalogEntry } from '@caxri/protocol';
 
 import {
     SurfaceVisibilityContext,
+    useDisclosureMotionSuppression,
     useSurfaceVisibilityValue,
 } from '@/hooks/surface-visibility/use-surface-visibility';
 
@@ -158,7 +159,9 @@ function AgentChatPaneContent({
     terminalId,
 }: AgentChatPaneProperties) {
     const { t } = useTranslation();
+    const paneReference = useRef<HTMLElement>(null);
     const visibility = useSurfaceVisibilityValue(isSessionVisible && isShown);
+    useDisclosureMotionSuppression(paneReference, visibility.visibilityGeneration);
     const query = useCaxriQuery(
         'agentChat.read',
         { terminalId },
@@ -279,6 +282,7 @@ function AgentChatPaneContent({
     return (
         <SurfaceVisibilityContext value={visibility}>
             <section
+                ref={paneReference}
                 {...{ [AGENT_CHAT_PANE_ATTRIBUTE]: '' }}
                 aria-label={ariaLabel}
                 // `relative` anchors the composer's whole-Chat drop tint (see `AgentChatComposer`).

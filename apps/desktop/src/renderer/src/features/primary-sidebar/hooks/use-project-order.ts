@@ -1,8 +1,9 @@
 import type { DragEvent } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ProjectRecord } from '@caxri/protocol';
 
+import { useLatestReference } from '../../../hooks/use-latest-reference';
 import { translate } from '../../../i18n';
 import { environmentOfProject } from '../../../lib/environment-routing';
 import { PROJECT_PATH_DRAG_TYPE } from '../../../lib/file-drag';
@@ -142,62 +143,75 @@ export function useProjectOrder(
         // A rerun for new Server records with the same order finds no move, so only an order change announces.
     }, [orderedProjectIds, projects]);
 
-    const enqueue = (projectIds: string[], movedProjectId: string, title: string): void => {
-        intentTrackerReference.current?.set({ title, movedProjectId, projectIds });
-        // Fire-and-forget: the queue's async worker persists this order and settles the intent
-        // tracker internally; this handler has no UI result to await here.
-        void queueReference.current?.enqueue(projectIds);
-    };
+    const enqueue = useCallback(
+        (projectIds: string[], movedProjectId: string, title: string): void => {
+            intentTrackerReference.current?.set({ title, movedProjectId, projectIds });
+            // Fire-and-forget: the queue's async worker persists this order and settles the intent
+            // tracker internally; this handler has no UI result to await here.
+            void queueReference.current?.enqueue(projectIds);
+        },
+        [],
+    );
 
-    const currentProjectIds = (): string[] =>
-        intentTrackerReference.current?.get()?.projectIds ?? projects.map((project) => project.id);
+    const latestProjects = useLatestReference(projects);
+    const latestDraggedProjectId = useLatestReference(draggedProjectId);
 
-    const commit = (projectIds: string[], movedProjectId: string, title: string): void => {
-        const currentIds = currentProjectIds();
-        if (
-            projectIds.length === currentIds.length &&
-            projectIds.every((projectId, index) => projectId === currentIds[index])
-        )
-            return;
-        enqueue(projectIds, movedProjectId, title);
-    };
+    const currentProjectIds = useCallback(
+        (): string[] =>
+            intentTrackerReference.current?.get()?.projectIds ??
+            latestProjects.current.map((project) => project.id),
+        [latestProjects],
+    );
 
-    const dropEdge = (
-        event: DragEvent<HTMLElement>,
-        projectId: string,
-    ): ProjectDropTarget | undefined => {
-        const draggedId = event.dataTransfer.getData(PROJECT_DRAG_TYPE) || draggedProjectId;
-        if (!draggedId || draggedId === projectId) return undefined;
-        const bounds = event.currentTarget.getBoundingClientRect();
-        return {
-            edge: event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after',
-            projectId,
-        };
-    };
+    const commit = useCallback(
+        (projectIds: string[], movedProjectId: string, title: string): void => {
+            const currentIds = currentProjectIds();
+            if (
+                projectIds.length === currentIds.length &&
+                projectIds.every((projectId, index) => projectId === currentIds[index])
+            )
+                return;
+            enqueue(projectIds, movedProjectId, title);
+        },
+        [currentProjectIds, enqueue],
+    );
 
-    const endDrag = (): void => {
+    const dropEdge = useCallback(
+        (event: DragEvent<HTMLElement>, projectId: string): ProjectDropTarget | undefined => {
+            const draggedId =
+                event.dataTransfer.getData(PROJECT_DRAG_TYPE) || latestDraggedProjectId.current;
+            if (!draggedId || draggedId === projectId) return undefined;
+            const bounds = event.currentTarget.getBoundingClientRect();
+            return {
+                edge: event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after',
+                projectId,
+            };
+        },
+        [latestDraggedProjectId],
+    );
+
+    const endDrag = useCallback((): void => {
         setDraggedProjectId(undefined);
         setProjectDropTarget(undefined);
-    };
+    }, []);
 
-    return {
-        draggedProjectId,
-        endDrag,
-        move(projectId, title, delta) {
+    const move = useCallback(
+        (projectId: string, title: string, delta: -1 | 1): void => {
             const reordered = adjacentProjectOrder(currentProjectIds(), projectId, delta);
             if (reordered) enqueue(reordered, projectId, title);
         },
-        onListDragOver(event) {
-            const target = event.target;
-            if (!(target instanceof Element) || !target.closest('.project-heading'))
-                setProjectDropTarget(undefined);
-        },
-        onListPointerChange: setIsPointerInside,
-        orderedProjectIds,
-        projectDropTarget,
-        projectOrderAnnouncement,
-        startDrag(event, projectId) {
-            const project = projects.find((candidate) => candidate.id === projectId);
+        [currentProjectIds, enqueue],
+    );
+
+    const onListDragOver = useCallback((event: DragEvent<HTMLElement>): void => {
+        const target = event.target;
+        if (!(target instanceof Element) || !target.closest('.project-heading'))
+            setProjectDropTarget(undefined);
+    }, []);
+
+    const startDrag = useCallback(
+        (event: DragEvent<HTMLElement>, projectId: string): void => {
+            const project = latestProjects.current.find((candidate) => candidate.id === projectId);
             if (!project) return;
             event.dataTransfer.effectAllowed = 'copyMove';
             event.dataTransfer.setData(PROJECT_DRAG_TYPE, projectId);
@@ -209,7 +223,11 @@ export function useProjectOrder(
             setDraggedProjectId(projectId);
             setProjectDropTarget(undefined);
         },
-        updateDropTarget(event, projectId) {
+        [latestProjects],
+    );
+
+    const updateDropTarget = useCallback(
+        (event: DragEvent<HTMLElement>, projectId: string): void => {
             event.preventDefault();
             event.dataTransfer.dropEffect = 'move';
             const target = dropEdge(event, projectId);
@@ -217,9 +235,14 @@ export function useProjectOrder(
                 areProjectDropTargetsEqual(current, target) ? current : target,
             );
         },
-        drop(event, targetProjectId) {
+        [dropEdge],
+    );
+
+    const drop = useCallback(
+        (event: DragEvent<HTMLElement>, targetProjectId: string): void => {
             event.preventDefault();
-            const draggedId = event.dataTransfer.getData(PROJECT_DRAG_TYPE) || draggedProjectId;
+            const draggedId =
+                event.dataTransfer.getData(PROJECT_DRAG_TYPE) || latestDraggedProjectId.current;
             const target = dropEdge(event, targetProjectId);
             endDrag();
             if (!draggedId || !target) return;
@@ -229,8 +252,39 @@ export function useProjectOrder(
                 target.projectId,
                 target.edge,
             );
-            const draggedProject = projects.find((project) => project.id === draggedId);
+            const draggedProject = latestProjects.current.find(
+                (project) => project.id === draggedId,
+            );
             if (draggedProject) commit(reordered, draggedProject.id, draggedProject.title);
         },
-    };
+        [commit, currentProjectIds, dropEdge, endDrag, latestDraggedProjectId, latestProjects],
+    );
+
+    return useMemo(
+        () => ({
+            draggedProjectId,
+            drop,
+            endDrag,
+            move,
+            onListDragOver,
+            onListPointerChange: setIsPointerInside,
+            orderedProjectIds,
+            projectDropTarget,
+            projectOrderAnnouncement,
+            startDrag,
+            updateDropTarget,
+        }),
+        [
+            draggedProjectId,
+            drop,
+            endDrag,
+            move,
+            onListDragOver,
+            orderedProjectIds,
+            projectDropTarget,
+            projectOrderAnnouncement,
+            startDrag,
+            updateDropTarget,
+        ],
+    );
 }

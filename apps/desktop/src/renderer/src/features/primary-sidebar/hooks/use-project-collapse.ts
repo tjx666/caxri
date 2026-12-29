@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AppSettings, ProjectRecord, SessionRecord } from '@caxri/protocol';
 import { isEqual } from 'es-toolkit';
 
+import { useLatestReference } from '../../../hooks/use-latest-reference';
 import type { ProjectCollapseState } from '../project-collapse';
 import {
     autoCollapseThresholdMs,
@@ -55,6 +56,19 @@ export function useProjectCollapse(input: UseProjectCollapseInput) {
             }),
         [storedDisclosure, groupIdBySessionId, projects, selectedSessionId, sessions],
     );
+    const latestDisclosure = useLatestReference(disclosure);
+    const collapsedIdsKey = useMemo(
+        () =>
+            Object.keys(disclosure)
+                .filter((projectId) => isProjectCollapsed(disclosure, projectId))
+                .toSorted((left, right) => left.localeCompare(right))
+                .join('\0'),
+        [disclosure],
+    );
+    const collapsedProjectIds = useMemo(
+        () => new Set(collapsedIdsKey ? collapsedIdsKey.split('\0') : []),
+        [collapsedIdsKey],
+    );
 
     // Another window's collapse lands here and only updates memory. The persist effect below then has nothing of this
     // window's to write, so a change never echoes back.
@@ -104,9 +118,9 @@ export function useProjectCollapse(input: UseProjectCollapseInput) {
         (projectId: string): void => {
             // Toggles the reconciled view, not the raw record: an automatic collapse the reconciliation already
             // dropped must read as expanded here, or the first click on that row would appear to do nothing.
-            setStoredDisclosure(projectCollapseAfterToggle(disclosure, projectId));
+            setStoredDisclosure(projectCollapseAfterToggle(latestDisclosure.current, projectId));
         },
-        [disclosure],
+        [latestDisclosure],
     );
 
     const expandProject = useCallback(
@@ -115,15 +129,16 @@ export function useProjectCollapse(input: UseProjectCollapseInput) {
             // reconciliation already dropped is open on screen, and re-recording it would be a decision the user never
             // made. An already open Project returns early: `disclosure` is a fresh reconciled object, so storing it
             // would cost the whole PrimarySidebar a render on every Session selection (`useSelectedSessionReveal`).
-            if (!isProjectCollapsed(disclosure, projectId)) return;
-            setStoredDisclosure(projectCollapseAfterReveal(disclosure, projectId));
+            const current = latestDisclosure.current;
+            if (!isProjectCollapsed(current, projectId)) return;
+            setStoredDisclosure(projectCollapseAfterReveal(current, projectId));
         },
-        [disclosure],
+        [latestDisclosure],
     );
 
     const isProjectExpanded = useCallback(
-        (projectId: string): boolean => !isProjectCollapsed(disclosure, projectId),
-        [disclosure],
+        (projectId: string): boolean => !collapsedProjectIds.has(projectId),
+        [collapsedProjectIds],
     );
 
     return {

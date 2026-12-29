@@ -7,7 +7,7 @@ import { useScrollEdge } from '../../hooks/use-scroll-edge';
 import { useTranslation } from '../../i18n';
 import {
     useProjects,
-    useSelectedSession,
+    useSelectedSessionId,
     useSessions,
     useSettings,
     useTerminals,
@@ -87,20 +87,28 @@ function useGroupToggles(
     projectCollapse: { toggleProject: (projectId: string) => void },
 ) {
     const [animatedProjectIds, setAnimatedProjectIds] = useState<Set<string>>(() => new Set());
-    const togglePinnedGroup = (): void => {
-        setAnimatedProjectIds((current) => new Set(current).add(PINNED_GROUP_ROW_ID));
+    const togglePinnedGroup = useCallback((): void => {
+        setAnimatedProjectIds((current) =>
+            current.has(PINNED_GROUP_ROW_ID) ? current : new Set(current).add(PINNED_GROUP_ROW_ID),
+        );
         pinnedCollapse.toggle();
-    };
-    const toggleProject = (projectId: string): void => {
-        // The Pinned heading is a Project row to the tree's key handling but has no Project behind it, so the one key
-        // path that resolves a heading to a toggle is redirected here rather than into the Project collapse record.
-        if (projectId === PINNED_GROUP_ROW_ID) {
-            togglePinnedGroup();
-            return;
-        }
-        setAnimatedProjectIds((current) => new Set(current).add(projectId));
-        projectCollapse.toggleProject(projectId);
-    };
+    }, [pinnedCollapse]);
+    const toggleProject = useCallback(
+        (projectId: string): void => {
+            // The Pinned heading is a Project row to the tree's key handling but has no Project behind it, so the one
+            // key path that resolves a heading to a toggle is redirected here rather than into the Project collapse
+            // record.
+            if (projectId === PINNED_GROUP_ROW_ID) {
+                togglePinnedGroup();
+                return;
+            }
+            setAnimatedProjectIds((current) =>
+                current.has(projectId) ? current : new Set(current).add(projectId),
+            );
+            projectCollapse.toggleProject(projectId);
+        },
+        [projectCollapse, togglePinnedGroup],
+    );
     return { animatedProjectIds, togglePinnedGroup, toggleProject };
 }
 
@@ -108,14 +116,16 @@ function useGroupToggles(
  * The reveal and fold steps for the Pinned group and every Project's Session window, each handing keyboard focus to a
  * row that survives the step before the step unmounts the row that had it.
  */
-function sessionWindowStepHandlers({
+function useSessionWindowStepHandlers({
     focusRow,
     pinnedGroup,
-    sessionWindows,
+    revealMoreProjectSessions,
+    showFewerProjectSessions,
 }: {
     focusRow: (rowId: string) => void;
     pinnedGroup: ReturnType<typeof usePinnedSessionGroup>;
-    sessionWindows: ReturnType<typeof useProjectSessionWindows>;
+    revealMoreProjectSessions: ReturnType<typeof useProjectSessionWindows>['revealMore'];
+    showFewerProjectSessions: ReturnType<typeof useProjectSessionWindows>['showFewer'];
 }) {
     /**
      * The final reveal unmounts the reveal row itself, which would drop the tree's roving Tab stop onto the document
@@ -140,23 +150,29 @@ function sessionWindowStepHandlers({
         pinnedGroup.showFewer();
     };
 
-    const showFewerSessions = (sessionWindow: ProjectSessionWindow): void => {
-        const boundary = sessionWindow.showFewerIndex;
-        const anchor =
-            boundary === undefined ? undefined : sessionWindow.visibleSessions[boundary - 1];
-        if (anchor) focusRow(anchor.id);
-        sessionWindows.showFewer(sessionWindow.project.id);
-    };
+    const showFewerSessions = useCallback(
+        (sessionWindow: ProjectSessionWindow): void => {
+            const boundary = sessionWindow.showFewerIndex;
+            const anchor =
+                boundary === undefined ? undefined : sessionWindow.visibleSessions[boundary - 1];
+            if (anchor) focusRow(anchor.id);
+            showFewerProjectSessions(sessionWindow.project.id);
+        },
+        [focusRow, showFewerProjectSessions],
+    );
 
-    const revealMoreSessions = (sessionWindow: ProjectSessionWindow): void => {
-        sessionWindows.revealMore(sessionWindow.project.id, sessionWindow.windowCount);
-        // The final step unmounts the reveal row itself, which would drop the tree's roving Tab stop onto the document
-        // body. Hand focus to the Session row directly above it while that row still exists: the same pre-unmount
-        // handoff the Delete/Backspace archive path performs.
-        const lastVisibleSessionId = sessionWindow.visibleSessions.at(-1)?.id;
-        if (lastVisibleSessionId && sessionWindow.hiddenCount <= SESSION_REVEAL_STEP)
-            focusRow(lastVisibleSessionId);
-    };
+    const revealMoreSessions = useCallback(
+        (sessionWindow: ProjectSessionWindow): void => {
+            revealMoreProjectSessions(sessionWindow.project.id, sessionWindow.windowCount);
+            // The final step unmounts the reveal row itself, which would drop the tree's roving Tab stop onto the
+            // document body. Hand focus to the Session row directly above it while that row still exists: the same
+            // pre-unmount handoff the Delete/Backspace archive path performs.
+            const lastVisibleSessionId = sessionWindow.visibleSessions.at(-1)?.id;
+            if (lastVisibleSessionId && sessionWindow.hiddenCount <= SESSION_REVEAL_STEP)
+                focusRow(lastVisibleSessionId);
+        },
+        [focusRow, revealMoreProjectSessions],
+    );
 
     return {
         revealMorePinnedSessions,
@@ -166,8 +182,7 @@ function sessionWindowStepHandlers({
     };
 }
 
-export function PrimarySidebarProjectTree() {
-    const { t } = useTranslation();
+function usePrimarySidebarProjectTreeController() {
     const allProjects = useProjects();
     /**
      * The tree is the only consumer that hides auto-registered worktree Projects. Filtering once here (before order,
@@ -184,7 +199,7 @@ export function PrimarySidebarProjectTree() {
     const autoCollapseSetting =
         useSettings()?.['primarySidebar.autoCollapseProjects'] ??
         defaultAppSettings['primarySidebar.autoCollapseProjects'];
-    const selectedSessionId = useSelectedSession()?.id;
+    const selectedSessionId = useSelectedSessionId();
     /**
      * Where every Session goes: an ordinary row, nested under a host, or hidden. Computed first because the collapse
      * protection, the Session groups, the Pinned group, and the keyboard row order all read it.
@@ -261,13 +276,6 @@ export function PrimarySidebarProjectTree() {
         projectOrder.orderedProjectIds,
         (entry) => entry.project.id,
     );
-    /**
-     * The collapse hover and the held Project order both follow the pointer in and out of the list.
-     */
-    const setIsPointerInside = (isInside: boolean): void => {
-        projectCollapse.setIsHovered(isInside);
-        projectOrder.onListPointerChange(isInside);
-    };
     const pinnedSessionIds = useMemo(
         () => pinnedGroup.visibleSessions.map((session) => session.id),
         [pinnedGroup.visibleSessions],
@@ -284,8 +292,6 @@ export function PrimarySidebarProjectTree() {
         terminals,
     );
     const treeReference = useRef<HTMLDivElement>(null);
-    const projectListReference = useRef<HTMLDivElement>(null);
-    useScrollEdge(projectListReference);
     const {
         focusRow,
         handleTreeFocus,
@@ -313,12 +319,19 @@ export function PrimarySidebarProjectTree() {
         projectCollapse,
     );
 
-    const {
-        revealMorePinnedSessions,
-        revealMoreSessions,
-        showFewerPinnedSessions,
-        showFewerSessions,
-    } = sessionWindowStepHandlers({ focusRow, pinnedGroup, sessionWindows });
+    const stepHandlers = useSessionWindowStepHandlers({
+        focusRow,
+        pinnedGroup,
+        revealMoreProjectSessions: sessionWindows.revealMore,
+        showFewerProjectSessions: sessionWindows.showFewer,
+    });
+    const rovingGroupId = useMemo(
+        () =>
+            rovingRowId === undefined
+                ? undefined
+                : treeRows.find((row) => row.id === rovingRowId)?.projectId,
+        [rovingRowId, treeRows],
+    );
 
     const renderDelegatedRows = useRenderDelegatedRows({
         allProjects: allProjects ?? NO_RECORDS,
@@ -330,6 +343,86 @@ export function PrimarySidebarProjectTree() {
         sessions,
         terminals,
     });
+
+    return {
+        animatedProjectIds,
+        delegated,
+        focusRow,
+        handleTreeFocus,
+        isGroupExpanded,
+        isProjectExpanded,
+        pinAnnouncement,
+        pinnedCollapse,
+        pinnedGroup,
+        projectCollapse,
+        projectOrder,
+        projects,
+        projectWindows,
+        renderDelegatedRows,
+        rovingGroupId,
+        rovingRowId,
+        selectedProjectId,
+        selectedSessionId,
+        sessionOrder,
+        sessionRename,
+        showSubagents,
+        stepHandlers,
+        terminals,
+        togglePinnedGroup,
+        toggleProject,
+        treeReference,
+        treeRows,
+        worktreeProjects,
+    };
+}
+
+export function PrimarySidebarProjectTree() {
+    const { t } = useTranslation();
+    const projectListReference = useRef<HTMLDivElement>(null);
+    useScrollEdge(projectListReference);
+    const {
+        animatedProjectIds,
+        delegated,
+        focusRow,
+        handleTreeFocus,
+        isGroupExpanded,
+        isProjectExpanded,
+        pinAnnouncement,
+        pinnedCollapse,
+        pinnedGroup,
+        projectCollapse,
+        projectOrder,
+        projects,
+        projectWindows,
+        renderDelegatedRows,
+        rovingGroupId,
+        rovingRowId,
+        selectedProjectId,
+        selectedSessionId,
+        sessionOrder,
+        sessionRename,
+        showSubagents,
+        stepHandlers,
+        terminals,
+        togglePinnedGroup,
+        toggleProject,
+        treeReference,
+        treeRows,
+        worktreeProjects,
+    } = usePrimarySidebarProjectTreeController();
+    /**
+     * The collapse hover and the held Project order both follow the pointer in and out of the list.
+     */
+    const setIsPointerInside = (isInside: boolean): void => {
+        projectCollapse.setIsHovered(isInside);
+        projectOrder.onListPointerChange(isInside);
+    };
+    const {
+        revealMorePinnedSessions,
+        revealMoreSessions,
+        showFewerPinnedSessions,
+        showFewerSessions,
+    } = stepHandlers;
 
     return (
         <div className="scroll-edge-shell relative min-h-0 flex-1">
@@ -439,6 +532,7 @@ export function PrimarySidebarProjectTree() {
                         projectWindows={projectWindows}
                         delegatedSummaries={delegated.children.summaries}
                         renderDelegatedRows={renderDelegatedRows}
+                        rovingGroupId={rovingGroupId}
                         rovingRowId={rovingRowId}
                         selectedProjectId={selectedProjectId}
                         selectedSessionId={selectedSessionId}

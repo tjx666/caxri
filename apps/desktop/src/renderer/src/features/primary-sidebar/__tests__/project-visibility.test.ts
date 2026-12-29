@@ -2,6 +2,7 @@ import type { ProjectRecord } from '@caxri/protocol';
 import { describe, expect, it } from 'vitest';
 
 import {
+    reuseWorktreeProjectsMap,
     sessionWorktreeProject,
     topLevelProjects,
     worktreeProjectsBySession,
@@ -111,5 +112,69 @@ describe('worktreeProjectsBySession', () => {
         expect(
             worktreeProjectsBySession([inWorktree, inOwnRoot, dangling], [project(), worktree]),
         ).toEqual({ 'session-a': worktree });
+    });
+
+    it('reuses the previous map reference when worktree bindings are unchanged', () => {
+        const owner = project();
+        const projects = [owner, worktree];
+        const first = worktreeProjectsBySession(
+            [
+                {
+                    id: 'session-a',
+                    projectId: 'project-owner',
+                    workbenchRootProjectId: 'project-worktree',
+                },
+            ],
+            projects,
+        );
+        const second = worktreeProjectsBySession(
+            [
+                {
+                    id: 'session-a',
+                    projectId: 'project-owner',
+                    workbenchRootProjectId: 'project-worktree',
+                },
+            ],
+            projects,
+        );
+
+        expect(reuseWorktreeProjectsMap(first, second)).toBe(first);
+        expect(reuseWorktreeProjectsMap(first, {})).not.toBe(first);
+    });
+
+    it('preserves distinct references across unpinned, pinned, and delegated Session buckets sharing a worktree', () => {
+        const owner = project();
+        const projectsRender1 = [owner, worktree];
+        const unpinned = [
+            {
+                id: 'session-unpinned',
+                projectId: 'project-owner',
+                workbenchRootProjectId: 'project-worktree',
+            },
+        ];
+        const pinned = [
+            {
+                id: 'session-pinned',
+                projectId: 'project-owner',
+                workbenchRootProjectId: 'project-worktree',
+            },
+        ];
+        const delegated = [
+            {
+                id: 'session-delegated',
+                projectId: 'project-owner',
+                workbenchRootProjectId: 'project-worktree',
+            },
+        ];
+
+        const unpinned1 = worktreeProjectsBySession(unpinned, projectsRender1);
+        const pinned1 = worktreeProjectsBySession(pinned, projectsRender1);
+        const delegated1 = worktreeProjectsBySession(delegated, projectsRender1);
+
+        // Next render touches `owner.lastVisitedAt` while `worktree` record identity is unchanged.
+        const projectsRender2 = [project({ lastVisitedAt: 999 }), worktree];
+        expect(worktreeProjectsBySession(unpinned, projectsRender2)).toBe(unpinned1);
+        expect(worktreeProjectsBySession(pinned, projectsRender2)).toBe(pinned1);
+        expect(worktreeProjectsBySession(delegated, projectsRender2)).toBe(delegated1);
     });
 });

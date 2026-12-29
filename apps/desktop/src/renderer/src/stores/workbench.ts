@@ -1,5 +1,4 @@
 import type { BootstrapState, SessionState } from '@caxri/protocol';
-import { assertNever } from '@caxri/protocol';
 import { isEqual } from 'es-toolkit';
 
 import {
@@ -7,27 +6,22 @@ import {
     recordExternalEditorState,
     stripExternalEditorTabs,
 } from '../features/editor/external-editor-state';
-import { gpuIncidentBudget } from '../features/gpu/gpu-incident-budget';
-import { gpuRecoveryNotificationCoordinator } from '../features/gpu/gpu-recovery-notifications';
 import { beginRendererPerformanceRequest } from '../features/renderer-performance/controller';
 import { translate } from '../i18n';
 import { caxri } from '../lib/caxri';
 import { createStore } from '../lib/store';
 import { reportAutomaticNamingNotices } from './automatic-naming-notice';
-import { showConfigChangeError, syncConfigErrorNotice } from './config-error-notice';
+import { syncConfigErrorNotice } from './config-error-notice';
 import { syncNotificationSettings } from './notifications';
 import { mergeStructurally } from './structural-sharing';
-import { describeFailure, isCancelledRequest, pushToast } from './toasts';
-import { handleWorkbenchStateChange } from './workbench/selection-change';
 import {
-    createEnvironmentEventHandler,
-    isNoticeEvent,
-    reportNoticeEvent,
-    watchEnvironmentConnections,
-} from './workbench-environment-events';
+    createWorkbenchEventSubscribers,
+    preservePendingOptimisticTimestamps,
+    withPendingOptimisticSelection,
+} from './sync';
+import { describeFailure, isCancelledRequest, pushToast } from './toasts';
 import { readComposedSnapshot } from './workbench-environments';
 import type { WorkbenchEventHandlers } from './workbench-event-handlers';
-import { isWorkbenchIgnoredEvent } from './workbench-ignored-events';
 import {
     applyPendingSessionPatches,
     isSessionStatePersisted,
@@ -342,11 +336,14 @@ function applySnapshot(
             sessionStateReadSequence,
         );
         return {
-            bootstrap: mergeStructurally(previous.bootstrap, {
-                ...current,
-                terminals,
-                sessionStates,
-            }),
+            bootstrap: mergeStructurally(
+                previous.bootstrap,
+                withPendingOptimisticSelection({
+                    ...current,
+                    terminals,
+                    sessionStates,
+                }),
+            ),
         };
     });
     // After the store holds the snapshot, so the toast can name the Project and Session the notice belongs to.
@@ -362,7 +359,12 @@ const recordReads = createWorkbenchRecordRefresh({
     mergeBootstrap: (updater) =>
         useWorkbenchStore.setState((current) =>
             current.bootstrap
-                ? { bootstrap: mergeStructurally(current.bootstrap, updater(current.bootstrap)) }
+                ? {
+                      bootstrap: mergeStructurally(
+                          current.bootstrap,
+                          preservePendingOptimisticTimestamps(updater(current.bootstrap)),
+                      ),
+                  }
                 : current,
         ),
     refreshWorkbench,
@@ -477,117 +479,37 @@ export function persistSessionState(
         );
 }
 
-const applyEnvironmentEvent = createEnvironmentEventHandler({
-    applyComposed: (next) => useWorkbenchStore.setState({ bootstrap: next }),
-    bootstrap: () => useWorkbenchStore.getState().bootstrap,
-    refresh: () => refreshWorkbench(),
+const workbenchEventSubscribers = createWorkbenchEventSubscribers({
+    applyComposed: (next) =>
+        useWorkbenchStore.setState((current) =>
+            next === current.bootstrap ? current : { bootstrap: next },
+        ),
+    bumpAttachEpoch: () =>
+        useWorkbenchStore.setState((current) => ({ attachEpoch: current.attachEpoch + 1 })),
+    enqueueRecords: recordReads.applyRecordsChange,
+    readBootstrap: () => useWorkbenchStore.getState().bootstrap,
+    refreshWorkbench: () => refreshWorkbench(),
+    setFullScreen: (isFullScreen) => useWorkbenchStore.setState({ isFullScreen }),
+    setRuntimeStatus: (runtime) =>
+        useWorkbenchStore.setState((current) =>
+            current.bootstrap ? { bootstrap: { ...current.bootstrap, runtime } } : current,
+        ),
+    updateBootstrap: (updater) =>
+        useWorkbenchStore.setState((current) => {
+            if (!current.bootstrap) return current;
+            const bootstrap = updater(current.bootstrap);
+            return bootstrap === current.bootstrap ? current : { bootstrap };
+        }),
 });
 
 export function subscribeWorkbenchEnvironments(): () => void {
-    return watchEnvironmentConnections({
-        bumpAttachEpoch: () =>
-            useWorkbenchStore.setState((current) => ({ attachEpoch: current.attachEpoch + 1 })),
-        refresh: () => refreshWorkbench(),
-    });
+    return workbenchEventSubscribers.subscribeWorkbenchEnvironments();
 }
 
 /**
  * The single `onEvent` subscription for Server-driven workbench state. Every listener that used to live inside App's
- * mount effect dispatches into this store instead. Unhandled events must be listed as explicit no-ops so a new Server
- * event fails compile instead of disappearing.
+ * mount effect dispatches into this store instead.
  */
 export function subscribeWorkbenchEvents(handlers: WorkbenchEventHandlers): () => void {
-    return caxri.onEvent((event, environmentId) => {
-        if (isWorkbenchIgnoredEvent(event)) return;
-        if (environmentId !== undefined) {
-            applyEnvironmentEvent(event, environmentId);
-            return;
-        }
-        if (isNoticeEvent(event)) {
-            reportNoticeEvent(event, useWorkbenchStore.getState().bootstrap);
-            return;
-        }
-        switch (event.event) {
-            case 'state.changed': {
-                handleWorkbenchStateChange(event.payload, {
-                    readBootstrap: () => useWorkbenchStore.getState().bootstrap,
-                    updateBootstrap: (updater) =>
-                        useWorkbenchStore.setState((current) =>
-                            current.bootstrap ? { bootstrap: updater(current.bootstrap) } : current,
-                        ),
-                    refreshWorkbench,
-                    enqueueRecords: recordReads.applyRecordsChange,
-                });
-                return;
-            }
-            case 'runtime.status': {
-                const payload = event.payload;
-                if (payload.status === 'ready') {
-                    useWorkbenchStore.setState((current) => ({
-                        attachEpoch: current.attachEpoch + 1,
-                    }));
-                    /**
-                     * Runtime readiness alone does not mean restored PTYs accept input yet. Keep the visible status
-                     * non-ready until one bootstrap snapshot replaces stale pre-restart Terminal records; otherwise a
-                     * pane can still look running and silently discard keystrokes before its replacement PTY exists.
-                     */
-                    // Fire-and-forget: refreshWorkbench() catches its own Server request failures.
-                    void refreshWorkbench();
-                    return;
-                }
-                useWorkbenchStore.setState((current) =>
-                    current.bootstrap
-                        ? { bootstrap: { ...current.bootstrap, runtime: payload } }
-                        : current,
-                );
-                return;
-            }
-            case 'host.connectionChanged': {
-                if (event.payload.status === 'replaced') {
-                    pushToast('error', translate('core.workbench.profileTakenOver'));
-                    return;
-                }
-                /**
-                 * PTY output sent while the Desktop↔Server socket was down (observed on macOS sleep/wake) was dropped
-                 * without replay: without a forced re-attach every backgrounded Terminal pane would stay frozen at the
-                 * last byte received before the outage. Refresh converged state too: durable recovery may have been
-                 * reset when a replacement Server took over.
-                 */
-                useWorkbenchStore.setState((current) => ({
-                    attachEpoch: current.attachEpoch + 1,
-                }));
-                // Fire-and-forget: refreshWorkbench() catches its own Server request failures.
-                void refreshWorkbench();
-                return;
-            }
-            case 'settings.changed':
-            case 'keybindings.changed':
-            case 'theme.changed':
-                if (event.payload.error) showConfigChangeError(event.payload.error);
-                // Fire-and-forget: refreshWorkbench() catches its own Server request failures.
-                else void refreshWorkbench();
-                return;
-            case 'command.execute':
-                handlers.onCommand(event.payload.command, event.payload.viaAccelerator === true);
-                return;
-            case 'desktop.openRequested':
-                handlers.onDesktopOpen(event.payload);
-                return;
-            case 'settings.openRequested':
-                handlers.onSettingsTarget(event.payload.target);
-                return;
-            case 'window.fullScreen':
-                if (event.payload.window === 'workbench')
-                    useWorkbenchStore.setState({ isFullScreen: event.payload.isFullScreen });
-                return;
-            case 'gpu.recoveryRequested':
-                gpuIncidentBudget.recordIncident(event.payload.correlationId);
-                gpuRecoveryNotificationCoordinator.notifyGpuProcessRecovery(
-                    event.payload.correlationId,
-                );
-                return;
-            default:
-                return assertNever(event, 'Unhandled workbench Runtime event');
-        }
-    });
+    return workbenchEventSubscribers.subscribeWorkbenchEvents(handlers);
 }

@@ -5,13 +5,11 @@ import { Button } from '../../components/ui/button';
 import { Empty, EmptyMedia, EmptyTitle } from '../../components/ui/empty';
 import { useTranslation } from '../../i18n';
 import { useChromeLayoutStore } from '../../stores/chrome-layout';
-import { useIsFullScreen, useSessions } from '../../stores/selectors';
+import { useArchivedSessionCount, useIsFullScreen } from '../../stores/selectors';
 import { AgentActivityView } from '../agent-activity/agent-activity-view';
 import { PrimarySidebarFooter } from './primary-sidebar-footer';
 import { PrimarySidebarHeader } from './primary-sidebar-header';
 import { PrimarySidebarProjectTree } from './primary-sidebar-project-tree';
-
-const NO_RECORDS: never[] = [];
 
 /**
  * The Primary Side Bar's shell: a header, a footer, and exactly one of two bodies.
@@ -27,9 +25,8 @@ const NO_RECORDS: never[] = [];
  */
 export function PrimarySidebar() {
     const isFullScreen = useIsFullScreen();
-    const sessions = useSessions() ?? NO_RECORDS;
+    const archivedCount = useArchivedSessionCount();
     const isActivityMode = useChromeLayoutStore((state) => state.primarySidebarActivityMode);
-    const archivedCount = sessions.filter((session) => session.archivedAt !== undefined).length;
 
     return (
         <aside className="session-primary-sidebar flex min-w-0 flex-col bg-surface">

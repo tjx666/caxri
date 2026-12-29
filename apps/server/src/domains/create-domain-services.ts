@@ -486,6 +486,7 @@ export async function createDomainServices(
             agentChat,
             coordinator,
             database,
+            isSessionObservedVisible: presenceEffects.isSessionObservedVisible,
             logger,
             mobileTerminalMutations,
             noteWindowViewing: presenceEffects.noteWindowViewing,

@@ -15,6 +15,11 @@ vi.mock('../../lib/caxri', () => ({
 }));
 
 import { caxriQueryKey } from '../../queries/client';
+import {
+    beginOptimisticSessionSelection,
+    resetOptimisticSessionSelectionForTests,
+} from '../sync/optimistic-selection';
+import { handleWorkbenchStateChange } from '../sync/selection-change';
 import { useWorkbenchStore } from '../workbench';
 import {
     applyCreatedSessionResult,
@@ -97,6 +102,7 @@ function seedLocalWorkbench(): QueryClient {
 }
 
 afterEach(() => {
+    resetOptimisticSessionSelectionForTests();
     useWorkbenchStore.setState({ bootstrap: undefined, attachEpoch: 0, isFullScreen: false });
 });
 
@@ -208,6 +214,70 @@ describe('optimistic Chat Session creation', () => {
         });
 
         expect(useWorkbenchStore.getState().bootstrap?.selectedSessionId).toBe(EXISTING_SESSION_ID);
+    });
+
+    it('keeps optimistic Chat creation selected when an earlier optimistic session.select echoes first', () => {
+        const client = seedLocalWorkbench();
+        const secondExistingId = '55555555-5555-4555-8555-555555555555';
+        useWorkbenchStore.setState((current) => ({
+            ...current,
+            bootstrap: {
+                ...current.bootstrap!,
+                sessions: [
+                    ...current.bootstrap!.sessions,
+                    {
+                        ...current.bootstrap!.sessions[0],
+                        id: secondExistingId,
+                        title: 'Second',
+                        lastVisitedAt: 150,
+                    },
+                ],
+                sessionStates: [
+                    ...current.bootstrap!.sessionStates,
+                    {
+                        sessionId: secondExistingId,
+                        revision: 0,
+                        workbenchRootProjectId: PROJECT_ID,
+                        desiredSecondarySidebarViewContainerId: 'caxri.files',
+                        paneLayout: createPaneLayout(),
+                    },
+                ],
+            },
+        }));
+
+        const optimisticSelect = beginOptimisticSessionSelection(
+            useWorkbenchStore.getState().bootstrap!,
+            secondExistingId,
+            500,
+        )!;
+        useWorkbenchStore.setState({ bootstrap: optimisticSelect.bootstrap });
+
+        const handle = beginOptimisticChatSessionCreation(PROJECT_ID, 'codex', client)!;
+        expect(useWorkbenchStore.getState().bootstrap?.selectedSessionId).toBe(handle.sessionId);
+
+        // Ordered-lane `session.select(secondExistingId)` completes ahead of `session.create(handle.sessionId)`.
+        handleWorkbenchStateChange(
+            {
+                kind: 'selection',
+                sessionId: secondExistingId,
+                projectId: PROJECT_ID,
+                windowKey: 'window-1',
+                windowOpenSessions: { 'window-1': [secondExistingId] },
+                lastVisitedAt: 505,
+            },
+            {
+                readBootstrap: () => useWorkbenchStore.getState().bootstrap,
+                updateBootstrap: (updater) =>
+                    useWorkbenchStore.setState((current) =>
+                        current.bootstrap ? { bootstrap: updater(current.bootstrap) } : current,
+                    ),
+                refreshWorkbench: () => Promise.resolve(),
+                enqueueRecords: () => Promise.resolve(),
+            },
+        );
+
+        expect(useWorkbenchStore.getState().bootstrap?.selectedSessionId).toBe(handle.sessionId);
+        expect(useWorkbenchStore.getState().bootstrap?.openSessionIds).toEqual([handle.sessionId]);
     });
 
     it('rolls back optimistic records, seeded Chat cache, and selection when session.create fails', async () => {

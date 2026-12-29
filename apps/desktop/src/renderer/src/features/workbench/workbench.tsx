@@ -6,7 +6,7 @@ import { Button } from '../../components/ui/button';
 import { Tooltip } from '../../components/ui/tooltip';
 import { useTranslation } from '../../i18n';
 import { useDialogStore } from '../../stores/dialogs';
-import { useSelectedSession } from '../../stores/selectors';
+import { useSelectedSessionId } from '../../stores/selectors';
 import { useWorkbenchStore } from '../../stores/workbench';
 import { retainAgentChatComposerState } from '../agent-chat/composer-input/agent-chat-drafts';
 import { EnvironmentWorkbenchPage } from '../environment-monitor/environment-workbench-page';
@@ -69,8 +69,7 @@ function NoSessionSurface() {
  * and hidden; only the visible one holds GPU contexts and answers focus recovery.
  */
 export function Workbench() {
-    const session = useSelectedSession();
-    const selectedSessionId = session?.id;
+    const selectedSessionId = useSelectedSessionId();
     /**
      * The Settings page covers the Workbench, so while it is up no Session is on screen: the selected one goes off
      * screen exactly like a Session kept alive in the background (GPU released, buffers, Editor models, and scroll
@@ -142,7 +141,7 @@ export function Workbench() {
     }, [visibleSessionId]);
     return (
         <section className="workbench grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] bg-background">
-            {session ? (
+            {selectedSessionId !== undefined ? (
                 mountOrder.map((sessionId) => (
                     <div
                         key={sessionId}

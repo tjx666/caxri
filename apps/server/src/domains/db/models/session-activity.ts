@@ -1,7 +1,27 @@
 import type { SessionActivityReason } from '@caxri/protocol';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
+import type { CaxriDrizzleDatabase } from '../connection';
 import { sessions } from '../schema';
+
+/**
+ * Advances `lastVisitedAt` monotonically so sub-millisecond MRU switches never fall back to creation time or UUID order
+ * after an optimistic Renderer switch settles, returning the stored timestamp when the row exists.
+ */
+export function touchSessionLastOpened(
+    database: CaxriDrizzleDatabase,
+    id: string,
+    now = Date.now(),
+): number | undefined {
+    const lastVisitedAt = sql<number>`MAX(${now}, COALESCE((SELECT MAX(${sessions.lastVisitedAt}) + 1 FROM ${sessions}), ${now}))`;
+    return database
+        .update(sessions)
+        .set({ lastVisitedAt })
+        .where(eq(sessions.id, id))
+        .returning({ lastVisitedAt: sessions.lastVisitedAt })
+        .all()
+        .at(0)?.lastVisitedAt;
+}
 
 /**
  * A position below every row the table currently holds. A global lower bound also precedes every row in the owning

@@ -17,6 +17,7 @@ import { ProjectHeadingHostMarks } from '../ssh-host/project-heading-host-marks'
 import type { DelegatedHostSummary } from './delegated/delegated-child-window';
 import { delegatedHostRowProperties as delegatedHostRowProperties } from './delegated/delegated-child-window';
 import type { RenderDelegatedRows } from './delegated/delegated-session-rows';
+import type { ProjectSessionWindow } from './hooks/use-project-session-windows';
 import type { SessionOrderController } from './hooks/use-session-order';
 import { useVisibleSessionIds } from './hooks/use-visible-session-ids';
 import { MemoizedActiveSessionRow } from './memoized-active-session-row';
@@ -68,19 +69,20 @@ interface ProjectGroupProperties {
     onCommitRename: () => void;
     onSuggestRename: (sessionId: string, title: string, rowId: string) => void;
     onDragEnd: () => void;
-    onDragOver: (event: DragEvent<HTMLElement>) => void;
-    onDragStart: (event: DragEvent<HTMLElement>) => void;
-    onDrop: (event: DragEvent<HTMLElement>) => void;
-    onMove: (delta: -1 | 1) => void;
+    onProjectDragOver: (event: DragEvent<HTMLElement>, projectId: string) => void;
+    onProjectDragStart: (event: DragEvent<HTMLElement>, projectId: string) => void;
+    onProjectDrop: (event: DragEvent<HTMLElement>, projectId: string) => void;
+    onProjectMove: (projectId: string, title: string, delta: -1 | 1) => void;
     onRenameValueChange: (value: string) => void;
-    onRevealMoreSessions: () => void;
-    onShowFewerSessions: () => void;
+    onRevealMoreSessions: (sessionWindow: ProjectSessionWindow) => void;
+    onShowFewerSessions: (sessionWindow: ProjectSessionWindow) => void;
     /**
      * Index in `visibleSessions` the `Show fewer` row precedes; absent until the window passed its default rows.
      */
     showFewerIndex?: number;
-    onToggle: () => void;
+    onToggleProject: (projectId: string) => void;
     project: ProjectRecord;
+    sessionWindow: ProjectSessionWindow;
     /**
      * Every Project under this heading, `project` first: more than one for a repository checked out on several
      * machines, whose Sessions all list here, each row acting on its own machine's Project.
@@ -197,60 +199,29 @@ function ProjectDragPreview({ project }: { project: ProjectRecord }) {
     );
 }
 
-export function ProjectGroup({
-    sessionOrder,
-    active,
-    animateProject,
+function useProjectGroupModel({
     approvalSessionIds,
-    dragged,
     expanded,
-    holdsSelection,
-    focusRenameInput,
-    hiddenSessionCount,
-    nextRevealCount,
-    onBeginRename,
-    onBlurRename,
-    onCancelRename,
-    onCommitRename,
-    onSuggestRename,
-    onDragEnd,
-    onDragOver,
-    onDragStart,
-    onDrop,
-    onMove,
-    onRenameValueChange,
-    onRevealMoreSessions,
-    onShowFewerSessions,
-    showFewerIndex,
-    onToggle,
+    members,
     project,
-    members = [project],
     projectSessions,
-    projectDropTarget,
-    delegatedSummaries,
-    renderDelegatedRows,
-    renameError,
-    renameSuggestingSessionId,
-    renameValue,
-    renamingRowId,
-    rovingRowId,
-    selectedSessionId,
-    showSubagents,
     statusSessions,
     terminals,
     visibleSessions,
-    worktreeProjects,
-}: ProjectGroupProperties) {
-    const projectDisclosureId = `project-sessions-${project.id}`;
-    const isMerged = members.length > 1;
-    const memberOf = sessionMemberLookup(project, members);
-    const revealRowId = primarySidebarRevealRowId(project.id);
-    const showFewerRowId = primarySidebarShowFewerRowId(project.id);
-    const createSessionRowId = primarySidebarCreateSessionRowId(project.id);
+}: {
+    approvalSessionIds?: ReadonlySet<string>;
+    expanded: boolean;
+    members: readonly ProjectRecord[];
+    project: ProjectRecord;
+    projectSessions: readonly SessionRecord[];
+    statusSessions: readonly SessionRecord[];
+    terminals: TerminalRecord[];
+    visibleSessions: SessionRecord[];
+}) {
+    const { t } = useTranslation();
     const [menuOpen, setMenuOpen] = useState(false);
     const headingReference = useRef<HTMLDivElement>(null);
     const visibleSessionIds = useVisibleSessionIds(visibleSessions);
-    const { t } = useTranslation();
     const disclosureLabel = t(
         expanded ? 'primarySidebar.project.collapse' : 'primarySidebar.project.expand',
         { title: project.title },
@@ -269,6 +240,93 @@ export function ProjectGroup({
               t,
               approvalSessionIds,
           );
+    return {
+        agentSummary,
+        createSessionRowId: primarySidebarCreateSessionRowId(project.id),
+        disclosureLabel,
+        headingReference,
+        isMerged: members.length > 1,
+        memberOf: sessionMemberLookup(project, members),
+        menuOpen,
+        projectDisclosureId: `project-sessions-${project.id}`,
+        revealRowId: primarySidebarRevealRowId(project.id),
+        setMenuOpen,
+        showFewerRowId: primarySidebarShowFewerRowId(project.id),
+        t,
+        visibleSessionIds,
+    };
+}
+
+export function ProjectGroup(properties: ProjectGroupProperties) {
+    const {
+        sessionOrder,
+        active,
+        animateProject,
+        approvalSessionIds,
+        dragged,
+        expanded,
+        holdsSelection,
+        focusRenameInput,
+        hiddenSessionCount,
+        nextRevealCount,
+        onBeginRename,
+        onBlurRename,
+        onCancelRename,
+        onCommitRename,
+        onSuggestRename,
+        onDragEnd,
+        onProjectDragOver,
+        onProjectDragStart,
+        onProjectDrop,
+        onProjectMove,
+        onRenameValueChange,
+        onRevealMoreSessions,
+        onShowFewerSessions,
+        showFewerIndex,
+        onToggleProject,
+        project,
+        sessionWindow,
+        members = [project],
+        projectSessions,
+        projectDropTarget,
+        delegatedSummaries,
+        renderDelegatedRows,
+        renameError,
+        renameSuggestingSessionId,
+        renameValue,
+        renamingRowId,
+        rovingRowId,
+        selectedSessionId,
+        showSubagents,
+        statusSessions,
+        terminals,
+        visibleSessions,
+        worktreeProjects,
+    } = properties;
+    const {
+        agentSummary,
+        createSessionRowId,
+        disclosureLabel,
+        headingReference,
+        isMerged,
+        memberOf,
+        menuOpen,
+        projectDisclosureId,
+        revealRowId,
+        setMenuOpen,
+        showFewerRowId,
+        t,
+        visibleSessionIds,
+    } = useProjectGroupModel({
+        approvalSessionIds,
+        expanded,
+        members,
+        project,
+        projectSessions,
+        statusSessions,
+        terminals,
+        visibleSessions,
+    });
     return (
         <section
             data-project-id={project.id}
@@ -297,15 +355,15 @@ export function ProjectGroup({
                     {...sidebarRowDragGuardProperties<HTMLDivElement>({
                         interactiveChildSelector: '.project-disclosure, .project-heading-actions',
                         onDragEnd,
-                        onDragStart,
+                        onDragStart: (event) => onProjectDragStart(event, project.id),
                     })}
                     onDragOver={(event) => {
                         if (!hasProjectDragType(event.dataTransfer.types)) return;
-                        onDragOver(event);
+                        onProjectDragOver(event, project.id);
                     }}
                     onDrop={(event) => {
                         if (!hasProjectDragType(event.dataTransfer.types)) return;
-                        onDrop(event);
+                        onProjectDrop(event, project.id);
                     }}
                 >
                     <Tooltip content={disclosureLabel}>
@@ -316,7 +374,7 @@ export function ProjectGroup({
                             aria-label={disclosureLabel}
                             tabIndex={-1}
                             onClick={(event) => {
-                                onToggle();
+                                onToggleProject(project.id);
                                 focusDisclosureRow(event.currentTarget);
                             }}
                         >
@@ -354,9 +412,11 @@ export function ProjectGroup({
                                 )}
                                 data-row-id={project.id}
                                 tabIndex={project.id === rovingRowId ? 0 : -1}
-                                onClick={onToggle}
+                                onClick={() => onToggleProject(project.id)}
                                 onKeyDown={(event) =>
-                                    handleHeadingKeyDown(event, headingReference.current, onMove)
+                                    handleHeadingKeyDown(event, headingReference.current, (delta) =>
+                                        onProjectMove(project.id, project.title, delta),
+                                    )
                                 }
                             >
                                 <ProjectIcon
@@ -431,7 +491,7 @@ export function ProjectGroup({
                                             projectTitle={project.title}
                                             roving={showFewerRowId === rovingRowId}
                                             rowId={showFewerRowId}
-                                            onReveal={onShowFewerSessions}
+                                            onReveal={() => onShowFewerSessions(sessionWindow)}
                                         />
                                     )}
                                     <MemoizedActiveSessionRow
@@ -477,7 +537,7 @@ export function ProjectGroup({
                                     projectTitle={project.title}
                                     roving={revealRowId === rovingRowId}
                                     rowId={revealRowId}
-                                    onReveal={onRevealMoreSessions}
+                                    onReveal={() => onRevealMoreSessions(sessionWindow)}
                                 />
                             )}
                             {visibleSessions.length === 0 && (

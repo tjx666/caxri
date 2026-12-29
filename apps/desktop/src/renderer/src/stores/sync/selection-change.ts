@@ -4,7 +4,9 @@ import {
     isSessionCommandConvergenceReason,
     resolveNextSessionCommandConvergence,
 } from '../session-command-convergence';
+import { pendingOptimisticSessionCreation } from '../workbench/optimistic-session-registry';
 import { applySelectionToSnapshot, noteLocalSelectionApplied } from '../workbench-environments';
+import { reconcileOptimisticSelectionSnapshot } from './optimistic-selection';
 
 type SelectionStateChangedPayload = Extract<
     Extract<ServerEvent, { event: 'state.changed' }>['payload'],
@@ -12,6 +14,28 @@ type SelectionStateChangedPayload = Extract<
 >;
 
 type StateChangedPayload = Extract<ServerEvent, { event: 'state.changed' }>['payload'];
+
+function applySelectionPreservingPendingCreation(
+    base: BootstrapState,
+    payload: SelectionStateChangedPayload,
+): BootstrapState {
+    const applied = applySelectionToSnapshot(base, payload);
+    const isMyWindow = base.windowKey !== undefined && payload.windowKey === base.windowKey;
+    if (
+        isMyWindow &&
+        base.selectedSessionId !== undefined &&
+        base.selectedSessionId !== payload.sessionId &&
+        pendingOptimisticSessionCreation(base.selectedSessionId) !== undefined
+    ) {
+        return {
+            ...applied,
+            openSessionIds: base.openSessionIds,
+            selectedProjectId: base.selectedProjectId,
+            selectedSessionId: base.selectedSessionId,
+        };
+    }
+    return applied;
+}
 
 /**
  * Applies an incremental `state.changed` (`kind: 'selection'`) event directly onto the current Workbench bootstrap
@@ -33,7 +57,13 @@ function didApplyLocalSelectionPayload(
         bootstrap.sessionStates.every((state) => state.sessionId !== payload.sessionId)
     )
         return false;
-    updateBootstrap((current) => applySelectionToSnapshot(current, payload));
+    updateBootstrap((current) =>
+        reconcileOptimisticSelectionSnapshot(
+            current,
+            (base) => applySelectionPreservingPendingCreation(base, payload),
+            payload.sessionId,
+        ),
+    );
     noteLocalSelectionApplied(payload);
     return true;
 }

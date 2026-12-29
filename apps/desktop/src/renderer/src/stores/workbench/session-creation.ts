@@ -27,6 +27,7 @@ import { environmentOfProject } from '../../lib/environment-routing';
 import { caxriQueryKey, queryClient as sharedQueryClient } from '../../queries/client';
 import { PULL_REQUESTS_QUERY_KEY } from '../../queries/invalidation-delivery';
 import { mergeStructurally } from '../structural-sharing';
+import { clearPendingOptimisticSelection } from '../sync/optimistic-selection';
 import { useWorkbenchStore } from '../workbench';
 import { mutateLocalSnapshot, noteSessionSelection } from '../workbench-environments';
 import {
@@ -150,6 +151,7 @@ export function applyCreatedSessionResult(
             !options.preserveUserMovedSelection ||
             current.selectedSessionId === undefined ||
             current.selectedSessionId === created.session.id;
+        if (shouldSelect) clearPendingOptimisticSelection();
         const fallbackSessionState: SessionState = created.sessionState ??
             current.sessionStates.find((state) => state.sessionId === created.session.id) ?? {
                 sessionId: created.session.id,
@@ -284,6 +286,7 @@ export function beginOptimisticChatSessionCreation(
         caxriQueryKey('agentChat.read', { terminalId }),
         buildInitialChatSnapshot(terminalId, defaultAgent, project, client),
     );
+    clearPendingOptimisticSelection();
     noteSessionSelection(sessionId);
     commitBootstrapUpdate((current) => ({
         ...current,
