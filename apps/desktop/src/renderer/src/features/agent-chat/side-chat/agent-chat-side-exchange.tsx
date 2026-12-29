@@ -46,6 +46,7 @@ export function AgentChatSideExchange({
             )}
             {exchange.status === 'answered' && (
                 <AgentChatMessage
+                    canBreakoutTables
                     isStreaming={false}
                     text={exchange.response ?? ''}
                     onOpenFile={onOpenFile}

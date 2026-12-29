@@ -280,6 +280,7 @@ export function AgentChatTurnFold({
             />
             <DisclosureMotion
                 animate={!find.isOpenedByFind}
+                className="agent-chat-transcript-bleed"
                 expanded={isExpanded}
                 id={detailId}
                 kind="agent-chat-turn"

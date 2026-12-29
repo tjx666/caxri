@@ -258,11 +258,12 @@ shared component when every usage shows changing digits (`StatusItem`, `StatTile
   only platform spacing exception: 84px expanded-header and 78px collapsed-header/tab-strip left
   padding while windowed. Both are horizontal clearance for the window controls; fullscreen hides
   those controls and omits the clearance. The 36px figure under Window chrome is rail height, a
-  different axis. The Agent Chat transcript's horizontal padding beside the message rail is the one
-  computed inset: it stays at the column's 16px while the centered column's own margin already
-  clears the rail, and grows toward 32px only as a narrowing Chat loses that margin, so showing
-  the rail never shifts a wide transcript away from the composer's edge. The rail sits at the right
-  edge; the left padding mirrors the right, so the transcript stays centered over the composer.
+  different axis. The Agent Chat transcript's horizontal padding and breakout table bounds share
+  one computed edge inset: it stays at 16px while the centered column's own margin already clears
+  the rail, and grows toward 32px only as a narrowing Chat loses that margin, so showing the rail
+  never shifts a wide transcript away from the composer's edge. The rail sits at the right edge; the
+  left inset mirrors the right, so the transcript and breakout tables stay centered over the
+  composer.
 - Control heights: 24px compact inline rename/history, 28px dense workbench search, 36px standard
   Settings fields/buttons, and 44px palette/path input.
 - Radius: 8px controls (buttons, selects, toggles, text fields), matching the Codex app's roughly
@@ -1570,7 +1571,11 @@ picker. In the transcript, inline code sits in a lifted `--elevated` chip and li
 the full `--accent` with no underline until hover; a code block is one radius-8 `--elevated` panel whose header (a code glyph, Monaco's
 language name such as `TypeScript`) shares its fill and sets its code in the 11px
 `meta` size every monospace preview uses; a table is set open, with row
-hairlines and no frame or header tint. A closed `mermaid` fence renders as a diagram panel in the
+hairlines and no frame or header tint. In full-pane Agent Chat transcripts, narrow tables stay flush
+with the prose (or their list item's text indent), while wide tables break out symmetrically past
+the centered prose column into the viewport's side gutters up to the transcript's edge or rail
+clearance (Antigravity Desktop) and scroll sideways with `ScrollFade` edge cues once they still
+overflow; tables inside quotes, cards, popovers, and dialogs stay contained. A closed `mermaid` fence renders as a diagram panel in the
 same frame (a diagram glyph and `Diagram` in the header). Each block keeps its actions (wrap and
 copy for code, copy for a table, copy source for a diagram, then View Full Screen) out of the reading
 path: they fade in on hover or keyboard focus, as a header cluster on code and diagrams and as a

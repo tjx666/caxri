@@ -174,9 +174,13 @@ export function AgentChatMessageRail({
             data-agent-chat-message-rail=""
             ref={setColumn}
         >
-            {/* Not positioned, so the list below centers on the whole column rather than on the ticks. */}
+            {/*
+             * Not positioned, so the list below centers on the whole column rather than on the ticks. `pl-1` keeps the
+             * hover zone inside the transcript's 32px rail clearance (12px inset + up to 16px tick + 4px padding), so
+             * pointing at a breakout table's top-right Copy/Full Screen pill never opens the rail over it.
+             */}
             <div
-                className="pointer-events-auto flex max-h-full flex-col items-end pl-6"
+                className="pointer-events-auto flex max-h-full flex-col items-end pl-1"
                 onPointerEnter={(event) => {
                     if (event.pointerType === 'mouse') panel.pointerEnter();
                 }}

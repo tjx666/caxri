@@ -48,7 +48,7 @@ const SettledChunk = memo(
                                     entries[index - 1],
                                 ),
                             }}
-                            className="flex flex-col gap-3 [contain-intrinsic-size:auto_80px] [content-visibility:auto]"
+                            className="agent-chat-transcript-bleed flex flex-col gap-3 [contain-intrinsic-size:auto_80px] [content-visibility:auto]"
                             key={key}
                         >
                             {dayBreak !== undefined && <AgentChatDayBreak timestamp={dayBreak} />}

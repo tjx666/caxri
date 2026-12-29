@@ -23,6 +23,7 @@ import { TableBlock } from './table-block';
  */
 export function MarkdownBlocks({
     blocks,
+    canBreakoutTables = false,
     commands,
     diagrams,
     isStreaming = false,
@@ -36,6 +37,11 @@ export function MarkdownBlocks({
     variant = 'compact',
 }: {
     blocks: readonly MarkdownBlock[];
+    /**
+     * Opts full-pane Chat transcript surfaces in to letting wide Markdown tables expand past the centered prose column
+     * into the viewport's side gutters. Card, popover, dialog, and tooltip hosts omit this so tables stay contained.
+     */
+    canBreakoutTables?: boolean;
     isStreaming?: boolean;
 } & Partial<Pick<MarkdownRenderContext, 'variant'>> &
     Omit<MarkdownRenderContext, 'variant'>) {
@@ -71,7 +77,12 @@ export function MarkdownBlocks({
     );
     return (
         <MarkdownContext value={context}>
-            <BlockList blocks={blocks} depth={0} isOpen={isStreaming} />
+            <BlockList
+                blocks={blocks}
+                canBreakout={canBreakoutTables}
+                depth={0}
+                isOpen={isStreaming}
+            />
         </MarkdownContext>
     );
 }
@@ -81,7 +92,17 @@ export function MarkdownBlocks({
  * value lets every settled block skip rendering entirely.
  */
 const BlockNode = memo(
-    ({ block, depth, isOpen }: { block: MarkdownBlock; depth: number; isOpen: boolean }) => {
+    ({
+        block,
+        canBreakout,
+        depth,
+        isOpen,
+    }: {
+        block: MarkdownBlock;
+        canBreakout: boolean;
+        depth: number;
+        isOpen: boolean;
+    }) => {
         switch (block.type) {
             case 'paragraph': {
                 return (
@@ -97,17 +118,29 @@ const BlockNode = memo(
                 return <CodeBlock block={block} isOpen={isOpen} />;
             }
             case 'table': {
-                return <TableBlock block={block} />;
+                return <TableBlock block={block} canBreakout={canBreakout} listDepth={depth} />;
             }
             case 'quote': {
                 return (
                     <QuoteBlock block={block}>
-                        <BlockList blocks={block.children} depth={depth} isOpen={isOpen} />
+                        <BlockList
+                            blocks={block.children}
+                            canBreakout={false}
+                            depth={depth}
+                            isOpen={isOpen}
+                        />
                     </QuoteBlock>
                 );
             }
             case 'list': {
-                return <ListBlock block={block} depth={depth} isOpen={isOpen} />;
+                return (
+                    <ListBlock
+                        block={block}
+                        canBreakout={canBreakout}
+                        depth={depth}
+                        isOpen={isOpen}
+                    />
+                );
             }
             case 'rule': {
                 return <hr className="my-1 border-0 border-t border-solid border-border" />;
@@ -115,6 +148,7 @@ const BlockNode = memo(
         }
     },
     (previous, next) =>
+        previous.canBreakout === next.canBreakout &&
         previous.depth === next.depth &&
         previous.isOpen === next.isOpen &&
         isSameMarkdownTree(previous.block, next.block),
@@ -126,10 +160,12 @@ const BlockNode = memo(
  */
 function BlockList({
     blocks,
+    canBreakout,
     depth,
     isOpen,
 }: {
     blocks: readonly MarkdownBlock[];
+    canBreakout: boolean;
     /**
      * List nesting depth, which picks the bullet style.
      */
@@ -139,6 +175,7 @@ function BlockList({
     return blocks.map((block, position) => (
         <BlockNode
             block={block}
+            canBreakout={canBreakout}
             depth={depth}
             isOpen={isOpen && position === blocks.length - 1}
             key={`${position}:${block.type}`}
@@ -172,10 +209,12 @@ const NUMBERS = ['list-decimal', 'list-[lower-alpha]', 'list-[lower-roman]'] as 
 
 function ListBlock({
     block,
+    canBreakout,
     depth,
     isOpen,
 }: {
     block: Extract<MarkdownBlock, { type: 'list' }>;
+    canBreakout: boolean;
     depth: number;
     isOpen: boolean;
 }) {
@@ -188,6 +227,7 @@ function ListBlock({
         >
             {block.items.map((item, itemIndex) => (
                 <ListItem
+                    canBreakout={canBreakout}
                     depth={depth}
                     isOpen={isOpen && itemIndex === block.items.length - 1}
                     item={item}
@@ -203,10 +243,12 @@ function ListBlock({
  * its neighbors.
  */
 function ListItem({
+    canBreakout,
     depth,
     isOpen,
     item,
 }: {
+    canBreakout: boolean;
     depth: number;
     isOpen: boolean;
     item: MarkdownListItem;
@@ -218,7 +260,12 @@ function ListItem({
      */
     const content = (
         <div className="flex flex-col gap-1">
-            <BlockList blocks={item.blocks} depth={depth + 1} isOpen={isOpen} />
+            <BlockList
+                blocks={item.blocks}
+                canBreakout={canBreakout}
+                depth={depth + 1}
+                isOpen={isOpen}
+            />
         </div>
     );
     if (item.checked === undefined) return <li>{content}</li>;
