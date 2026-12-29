@@ -216,7 +216,8 @@ surface that differs inside a worktree, such as sidebar labels), `hold-press <mo
 modifiers down across several presses (`Control+Alt+Tab --times 2` walks the Session MRU switcher;
 its `--screenshot` captures before release, while the switcher is still open),
 `theme <built-in id|absolute JSON path>` for a light (`solarized-light`)
-or imported-theme capture without the native import dialog, `trust-folder <absolute path>` so opening
+or imported-theme capture without the native import dialog (it also sets `workbench.theme.followSystem`
+to `false` so the chosen palette overrides Dark Mode), `trust-folder <absolute path>` so opening
 a file outside every Project skips Main's native confirmation (`settings.trustFolder` is Main-only),
 and `screenshot <absolute path>`; every step also takes `--screenshot <absolute path>`. For the
 Chat's Delegated Sessions strip, which only a Server-side Agent can fill, run `open-chat`, then
