@@ -22,7 +22,9 @@ interface DisclosureMotionProperties {
     kind: string;
     /**
      * Incrementing token (for example, `visibilityGeneration` when a kept-alive Chat returns) that syncs `expanded`
-     * without playing a stale collapse animation that happened while hidden.
+     * without holding exit presence for a collapse that happened while hidden. Paired with pane-level
+     * `useDisclosureMotionSuppression` (`[data-suppress-disclosure-motion]`) so Frame 1 suppresses CSS transitions once
+     * on the surface container instead of scheduling per-row `requestAnimationFrame` state updates on Frame 2.
      */
     suppressTransitionGeneration?: number;
 }
@@ -48,11 +50,11 @@ function useDisclosurePresence(
      * derived-state pattern).
      */
     const [previousExpanded, setPreviousExpanded] = useState(isExpanded);
-    const [settledSuppressGeneration, setSettledSuppressGeneration] = useState(
+    const [seenSuppressGeneration, setSeenSuppressGeneration] = useState(
         suppressTransitionGeneration,
     );
-    const isSuppressed = settledSuppressGeneration !== suppressTransitionGeneration;
-    if (isSuppressed) {
+    if (seenSuppressGeneration !== suppressTransitionGeneration) {
+        setSeenSuppressGeneration(suppressTransitionGeneration);
         if (previousExpanded !== isExpanded) setPreviousExpanded(isExpanded);
         if (exitPresent) setExitPresent(false);
     } else if (previousExpanded !== isExpanded) {
@@ -65,15 +67,6 @@ function useDisclosurePresence(
     if (exitPresent && !isMotionEnabled) setExitPresent(false);
 
     useEffect(() => {
-        if (settledSuppressGeneration === suppressTransitionGeneration) return;
-        // Clear suppression on the frame after paint so Frame 1 commits without `data-motion`.
-        const frame = requestAnimationFrame(() => {
-            setSettledSuppressGeneration(suppressTransitionGeneration);
-        });
-        return () => cancelAnimationFrame(frame);
-    }, [settledSuppressGeneration, suppressTransitionGeneration]);
-
-    useEffect(() => {
         if (!exitPresent) return;
         const timer = setTimeout(
             () => setExitPresent(false),
@@ -84,7 +77,6 @@ function useDisclosurePresence(
 
     return {
         isPresent: isExpanded || exitPresent,
-        isSuppressed,
         finishExit: () => setExitPresent(false),
     };
 }
@@ -102,7 +94,7 @@ export function DisclosureMotion({
     const isReducedMotion = useShouldReduceMotion();
     const isMotionEnabled = animate && !isReducedMotion;
     const isInteractive = expanded && !hidden;
-    const { isPresent, isSuppressed, finishExit } = useDisclosurePresence(
+    const { isPresent, finishExit } = useDisclosurePresence(
         expanded,
         isMotionEnabled,
         suppressTransitionGeneration,
@@ -118,7 +110,7 @@ export function DisclosureMotion({
             className={cn('disclosure-motion', hidden && 'hidden', className)}
             data-disclosure={kind}
             data-expanded={expanded}
-            data-motion={(animate && !isSuppressed) || undefined}
+            data-motion={animate || undefined}
             aria-hidden={!isInteractive}
             inert={!isInteractive ? true : undefined}
             onTransitionEnd={onTransitionEnd}

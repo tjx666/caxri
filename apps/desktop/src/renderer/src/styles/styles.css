@@ -739,6 +739,9 @@ body.panel-resize-active[data-resize-axis='row'] {
     transition-duration: var(--motion-expand);
     transition-timing-function: var(--motion-ease-emphasized);
 }
+[data-suppress-disclosure-motion] .disclosure-motion[data-motion] {
+    transition: none;
+}
 
 @media (prefers-reduced-motion: reduce) {
     .disclosure-motion[data-motion] {

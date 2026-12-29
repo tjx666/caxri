@@ -65,9 +65,11 @@ export function beginSessionSwitchTiming(): {
         return { abandon() {}, converged() {}, replied() {} };
     const startedAt = performance.now();
     let repliedAt = startedAt;
+    let isAbandoned = false;
     let isDone = false;
     return {
         abandon() {
+            isAbandoned = true;
             isDone = true;
         },
         replied() {
@@ -85,15 +87,16 @@ export function beginSessionSwitchTiming(): {
                     : undefined;
             // Two frames: the first commits the new Session, the second runs after it was presented.
             requestAnimationFrame(() =>
-                requestAnimationFrame(() =>
+                requestAnimationFrame(() => {
+                    if (isAbandoned) return;
                     active.recordSessionSwitch({
                         startedAt,
                         repliedAt,
                         convergedAt,
                         paintedAt: performance.now(),
                         ...(snapshotAt !== undefined && { snapshotAt }),
-                    }),
-                ),
+                    });
+                }),
             );
         },
     };

@@ -1,3 +1,5 @@
+import { memo } from 'react';
+
 import type { ProjectRecord, TerminalRecord } from '@caxri/protocol';
 
 import type { DelegatedHostSummary } from './delegated/delegated-child-window';
@@ -8,6 +10,8 @@ import type { SessionOrderController } from './hooks/use-session-order';
 import type { SessionRenameController } from './hooks/use-session-rename';
 import { ProjectGroup } from './project-group';
 import { shouldHeadingHoldSelection } from './project-heading';
+
+const MemoizedProjectGroup = memo(ProjectGroup);
 
 interface ProjectGroupListProperties {
     animatedProjectIds: ReadonlySet<string>;
@@ -32,6 +36,10 @@ interface ProjectGroupListProperties {
      * Renders the Sessions nested under a host Session, right after the host's row.
      */
     renderDelegatedRows: RenderDelegatedRows;
+    /**
+     * Heading Project id of the group that currently owns {@link rovingRowId}.
+     */
+    rovingGroupId?: string;
     rovingRowId?: string;
     selectedProjectId?: string;
     selectedSessionId?: string;
@@ -47,7 +55,8 @@ interface ProjectGroupListProperties {
 
 /**
  * The Project half of the sidebar tree. Split out of `PrimarySidebar` so that component stays a wiring layer: this list
- * only forwards one window's worth of props per Project and has no state of its own.
+ * narrows selection, roving focus, and delegated renderers per Project so unaffected groups skip re-rendering on a
+ * Session switch.
  */
 export function ProjectGroupList({
     animatedProjectIds,
@@ -60,6 +69,7 @@ export function ProjectGroupList({
     projectOrder,
     projectWindows,
     renderDelegatedRows,
+    rovingGroupId,
     rovingRowId,
     selectedProjectId,
     selectedSessionId,
@@ -80,19 +90,28 @@ export function ProjectGroupList({
             statusSessions,
             visibleSessions,
         } = sessionWindow;
+        const isExpanded = isProjectExpanded(project.id);
+        const hasSelectedSession =
+            selectedSessionId !== undefined &&
+            statusSessions.some((session) => session.id === selectedSessionId);
+        const hasDelegatedChildren =
+            statusSessions !== projectSessions ||
+            visibleSessions.some((session) => delegatedSummaries.has(session.id));
+        const hasWorktreeSession = visibleSessions.some((session) =>
+            Object.hasOwn(worktreeProjects, session.id),
+        );
         return (
-            <ProjectGroup
+            <MemoizedProjectGroup
                 key={project.id}
                 active={project.id === selectedProjectId}
                 animateProject={animatedProjectIds.has(project.id)}
                 approvalSessionIds={approvalSessionIds}
                 dragged={projectOrder.draggedProjectId === project.id}
-                expanded={isProjectExpanded(project.id)}
-                holdsSelection={shouldHeadingHoldSelection(
-                    isProjectExpanded(project.id),
-                    statusSessions,
-                    selectedSessionId,
-                )}
+                expanded={isExpanded}
+                holdsSelection={
+                    hasSelectedSession &&
+                    shouldHeadingHoldSelection(isExpanded, statusSessions, selectedSessionId)
+                }
                 focusRenameInput={sessionRename.focusRenameInput}
                 hiddenSessionCount={hiddenCount}
                 members={members}
@@ -103,15 +122,16 @@ export function ProjectGroupList({
                 onCommitRename={sessionRename.commitRename}
                 onSuggestRename={sessionRename.suggestRename}
                 onDragEnd={projectOrder.endDrag}
-                onDragOver={(event) => projectOrder.updateDropTarget(event, project.id)}
-                onDragStart={(event) => projectOrder.startDrag(event, project.id)}
-                onDrop={(event) => projectOrder.drop(event, project.id)}
-                onMove={(delta) => projectOrder.move(project.id, project.title, delta)}
+                onProjectDragOver={projectOrder.updateDropTarget}
+                onProjectDragStart={projectOrder.startDrag}
+                onProjectDrop={projectOrder.drop}
+                onProjectMove={projectOrder.move}
                 onRenameValueChange={sessionRename.onRenameValueChange}
-                onRevealMoreSessions={() => onRevealMoreSessions(sessionWindow)}
-                onShowFewerSessions={() => onShowFewerSessions(sessionWindow)}
-                onToggle={() => onToggleProject(project.id)}
+                onRevealMoreSessions={onRevealMoreSessions}
+                onShowFewerSessions={onShowFewerSessions}
+                onToggleProject={onToggleProject}
                 project={project}
+                sessionWindow={sessionWindow}
                 projectSessions={projectSessions}
                 showFewerIndex={showFewerIndex}
                 projectDropTarget={
@@ -119,20 +139,20 @@ export function ProjectGroupList({
                         ? projectOrder.projectDropTarget
                         : undefined
                 }
-                delegatedSummaries={delegatedSummaries}
-                renderDelegatedRows={renderDelegatedRows}
+                delegatedSummaries={hasDelegatedChildren ? delegatedSummaries : undefined}
+                renderDelegatedRows={hasDelegatedChildren ? renderDelegatedRows : undefined}
                 renameError={sessionRename.renameError}
                 renameSuggestingSessionId={sessionRename.renameSuggestingSessionId}
                 renameValue={sessionRename.renameValue}
                 renamingRowId={sessionRename.renamingRowId}
-                rovingRowId={rovingRowId}
-                selectedSessionId={selectedSessionId}
+                rovingRowId={rovingGroupId === project.id ? rovingRowId : undefined}
+                selectedSessionId={hasSelectedSession ? selectedSessionId : undefined}
                 sessionOrder={sessionOrder}
                 showSubagents={showSubagents}
                 statusSessions={statusSessions}
                 terminals={terminals}
                 visibleSessions={visibleSessions}
-                worktreeProjects={worktreeProjects}
+                worktreeProjects={hasWorktreeSession ? worktreeProjects : undefined}
             />
         );
     });

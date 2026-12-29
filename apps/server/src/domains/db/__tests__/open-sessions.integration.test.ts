@@ -56,6 +56,28 @@ describe('Open Sessions per window', () => {
         expect(window(database)).toEqual({ openSessionIds: [a.id], activeSessionId: a.id });
     });
 
+    it('returns the updated Session record and wire-ready Open Sessions map in one transaction', () => {
+        const { create, database, idle } = fixture();
+        const a = create();
+        const b = idle();
+        const beforeVisitedAt = b.lastVisitedAt;
+
+        const snapshot = database.selectSessionWithSnapshot(b.id, 'main');
+        expect(snapshot.ownerWindowKey).toBeUndefined();
+        expect(snapshot.selected.id).toBe(b.id);
+        expect(snapshot.selected.lastVisitedAt).toBeGreaterThan(beforeVisitedAt);
+        expect(snapshot.selected.lastVisitedAt).toBe(database.getSession(b.id)?.lastVisitedAt);
+        expect(snapshot.windowOpenSessions).toEqual({ main: [b.id] });
+
+        database.windowOpenSessions.moveToWindow('main', 'win-1', a.id);
+        const redirected = database.selectSessionWithSnapshot(a.id, 'main');
+        expect(redirected.ownerWindowKey).toBe('win-1');
+        expect(redirected.windowOpenSessions).toEqual({
+            'main': [b.id],
+            'win-1': [a.id],
+        });
+    });
+
     it('collapses a legacy multi-entry record to the selected Session', () => {
         const { create, database, idle } = fixture();
         const a = create();

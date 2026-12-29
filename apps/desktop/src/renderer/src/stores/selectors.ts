@@ -29,8 +29,83 @@ import { useWorkbenchStore } from './workbench';
 const NO_TERMINALS: TerminalRecord[] = [];
 const NO_ARCHIVED_TERMINALS: ArchivedTerminal[] = [];
 
+const sessionIndexCache = new WeakMap<
+    readonly SessionRecord[],
+    ReadonlyMap<string, SessionRecord>
+>();
+const projectIndexCache = new WeakMap<
+    readonly ProjectRecord[],
+    ReadonlyMap<string, ProjectRecord>
+>();
+const sessionStateIndexCache = new WeakMap<
+    readonly SessionState[],
+    ReadonlyMap<string, SessionState>
+>();
+const terminalIndexCache = new WeakMap<
+    readonly TerminalRecord[],
+    ReadonlyMap<string, TerminalRecord>
+>();
+const archivedCountCache = new WeakMap<readonly SessionRecord[], number>();
+
+function sessionsById(sessions: readonly SessionRecord[]): ReadonlyMap<string, SessionRecord> {
+    let index = sessionIndexCache.get(sessions);
+    if (!index) {
+        index = new Map(sessions.map((session) => [session.id, session]));
+        sessionIndexCache.set(sessions, index);
+    }
+    return index;
+}
+
+function projectsById(projects: readonly ProjectRecord[]): ReadonlyMap<string, ProjectRecord> {
+    let index = projectIndexCache.get(projects);
+    if (!index) {
+        index = new Map(projects.map((project) => [project.id, project]));
+        projectIndexCache.set(projects, index);
+    }
+    return index;
+}
+
+function sessionStatesBySessionId(
+    sessionStates: readonly SessionState[],
+): ReadonlyMap<string, SessionState> {
+    let index = sessionStateIndexCache.get(sessionStates);
+    if (!index) {
+        const map = new Map<string, SessionState>();
+        for (const state of sessionStates) {
+            if (!map.has(state.sessionId)) map.set(state.sessionId, state);
+        }
+        index = map;
+        sessionStateIndexCache.set(sessionStates, index);
+    }
+    return index;
+}
+
+function terminalsById(terminals: readonly TerminalRecord[]): ReadonlyMap<string, TerminalRecord> {
+    let index = terminalIndexCache.get(terminals);
+    if (!index) {
+        index = new Map(terminals.map((terminal) => [terminal.id, terminal]));
+        terminalIndexCache.set(terminals, index);
+    }
+    return index;
+}
+
+export function selectArchivedSessionCount(bootstrap?: BootstrapState): number {
+    const sessions = bootstrap?.sessions;
+    if (!sessions) return 0;
+    let count = archivedCountCache.get(sessions);
+    if (count === undefined) {
+        count = 0;
+        for (const session of sessions) {
+            if (session.archivedAt !== undefined) count += 1;
+        }
+        archivedCountCache.set(sessions, count);
+    }
+    return count;
+}
+
 export function selectSelectedSession(bootstrap?: BootstrapState): SessionRecord | undefined {
-    return bootstrap?.sessions.find((session) => session.id === bootstrap.selectedSessionId);
+    const selectedId = bootstrap?.selectedSessionId;
+    return bootstrap && selectedId ? sessionsById(bootstrap.sessions).get(selectedId) : undefined;
 }
 
 /**
@@ -38,10 +113,9 @@ export function selectSelectedSession(bootstrap?: BootstrapState): SessionRecord
  */
 export function selectSelectedProject(bootstrap?: BootstrapState): ProjectRecord | undefined {
     if (!bootstrap) return undefined;
-    const sessionProjectId = selectSelectedSession(bootstrap)?.projectId;
-    return bootstrap.projects.find(
-        (project) => project.id === (sessionProjectId ?? bootstrap.selectedProjectId),
-    );
+    const targetProjectId =
+        selectSelectedSession(bootstrap)?.projectId ?? bootstrap.selectedProjectId;
+    return targetProjectId ? projectsById(bootstrap.projects).get(targetProjectId) : undefined;
 }
 
 /**
@@ -52,16 +126,18 @@ export function selectSelectedWorkbenchProject(
 ): ProjectRecord | undefined {
     if (!bootstrap) return undefined;
     const workbenchRootProjectId = selectSelectedSession(bootstrap)?.workbenchRootProjectId;
-    return bootstrap.projects.find((project) => project.id === workbenchRootProjectId);
+    return workbenchRootProjectId
+        ? projectsById(bootstrap.projects).get(workbenchRootProjectId)
+        : undefined;
 }
 
 function selectSessionState(
     bootstrap?: BootstrapState,
     sessionId?: string,
 ): SessionState | undefined {
+    if (!bootstrap) return undefined;
     const targetId = sessionId ?? selectSelectedSession(bootstrap)?.id;
-    if (!targetId) return undefined;
-    return bootstrap?.sessionStates.find((state) => state.sessionId === targetId);
+    return targetId ? sessionStatesBySessionId(bootstrap.sessionStates).get(targetId) : undefined;
 }
 
 function selectSessionTerminals(bootstrap?: BootstrapState): TerminalRecord[] {
@@ -88,9 +164,7 @@ export function getSelectedSession(): SessionRecord | undefined {
  */
 export function getProjectSessionIds(originSessionId: string): string[] {
     const sessions = getBootstrap()?.sessions ?? [];
-    const projectId = sessions.find(
-        (session) => session.id === originSessionId,
-    )?.workbenchRootProjectId;
+    const projectId = sessionsById(sessions).get(originSessionId)?.workbenchRootProjectId;
     if (!projectId) return [originSessionId];
     const sessionIds: string[] = [];
     for (const session of sessions) {
@@ -113,8 +187,8 @@ export function getWorkbenchProjectSessionIds(
 }
 
 export function getSessionProjectId(sessionId: string): string | undefined {
-    return getBootstrap()?.sessions.find((session) => session.id === sessionId)
-        ?.workbenchRootProjectId;
+    const sessions = getBootstrap()?.sessions;
+    return sessions ? sessionsById(sessions).get(sessionId)?.workbenchRootProjectId : undefined;
 }
 
 export function getSessionState(): SessionState | undefined {
@@ -161,8 +235,8 @@ export function useSelectedSession(): SessionRecord | undefined {
  */
 export function useSessionById(sessionId: string | undefined): SessionRecord | undefined {
     return useWorkbenchStore((state) =>
-        sessionId
-            ? state.bootstrap?.sessions.find((session) => session.id === sessionId)
+        sessionId && state.bootstrap
+            ? sessionsById(state.bootstrap.sessions).get(sessionId)
             : undefined,
     );
 }
@@ -181,8 +255,8 @@ export function useHasSessionTerminal(sessionId: string | undefined): boolean {
 
 export function useProjectById(projectId: string | undefined): ProjectRecord | undefined {
     return useWorkbenchStore((state) =>
-        projectId
-            ? state.bootstrap?.projects.find((project) => project.id === projectId)
+        projectId && state.bootstrap
+            ? projectsById(state.bootstrap.projects).get(projectId)
             : undefined,
     );
 }
@@ -270,7 +344,7 @@ export function useSessionTerminals(): TerminalRecord[] {
 
 export function useTerminal(terminalId: string): TerminalRecord | undefined {
     return useWorkbenchStore((state) =>
-        state.bootstrap?.terminals.find((terminal) => terminal.id === terminalId),
+        state.bootstrap ? terminalsById(state.bootstrap.terminals).get(terminalId) : undefined,
     );
 }
 
@@ -344,6 +418,14 @@ export function useProjects(): ProjectRecord[] | undefined {
 
 export function useSessions(): SessionRecord[] | undefined {
     return useWorkbenchStore((state) => state.bootstrap?.sessions);
+}
+
+/**
+ * Primitive count of archived Sessions, so shell chrome such as `PrimarySidebar` never re-renders on active Session
+ * switches or activity updates.
+ */
+export function useArchivedSessionCount(): number {
+    return useWorkbenchStore((state) => selectArchivedSessionCount(state.bootstrap));
 }
 
 export function useTerminals(): TerminalRecord[] {

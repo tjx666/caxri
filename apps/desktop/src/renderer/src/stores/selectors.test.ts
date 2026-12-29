@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
     getProjectSessionIds,
     getWorkbenchProjectSessionIds,
+    selectArchivedSessionCount,
     selectSelectedProject,
     selectSelectedSession,
     selectSelectedWorkbenchProject,
@@ -179,5 +180,31 @@ describe('getWorkbenchProjectSessionIds', () => {
         useWorkbenchStore.setState({ bootstrap: bootstrap({ sessions: [] }) });
 
         expect(getWorkbenchProjectSessionIds('root-1')).toEqual([]);
+    });
+});
+
+describe('selectArchivedSessionCount and large-snapshot indexing', () => {
+    it('counts archived Sessions and resolves indexed selections across 5,000+ records', () => {
+        const projects = Array.from({ length: 2800 }, (_, index) => ({
+            id: `project-${index}`,
+        }));
+        const sessions = Array.from({ length: 5600 }, (_, index) => ({
+            id: `session-${index}`,
+            projectId: `project-${index % 2800}`,
+            workbenchRootProjectId: `project-${index % 2800}`,
+            ...(index % 7 === 0 && { archivedAt: 1000 + index }),
+        }));
+        const state = bootstrap({
+            projects,
+            sessions,
+            selectedSessionId: 'session-5599',
+        });
+
+        expect(selectArchivedSessionCount(undefined)).toBe(0);
+        expect(selectArchivedSessionCount(state)).toBe(800);
+        // Repeated read against the same `sessions` array hits the WeakMap cache.
+        expect(selectArchivedSessionCount({ ...state, selectedSessionId: 'session-1' })).toBe(800);
+        expect(selectSelectedSession(state)?.id).toBe('session-5599');
+        expect(selectSelectedProject(state)?.id).toBe(`project-${5599 % 2800}`);
     });
 });

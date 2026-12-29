@@ -21,6 +21,16 @@ export interface MergedProject {
     members: readonly ProjectRecord[];
 }
 
+const singleProjectHeadingCache = new WeakMap<ProjectRecord, MergedProject>();
+
+function singleProjectHeading(project: ProjectRecord): MergedProject {
+    let cached = singleProjectHeadingCache.get(project);
+    if (!cached) {
+        cached = { id: project.id, lead: project, members: [project] };
+        singleProjectHeadingCache.set(project, cached);
+    }
+    return cached;
+}
 /**
  * Groups the Projects that are checkouts of the same repository on different machines under one heading, as T3 Code,
  * Paseo, and Superset do. A Project without a repository key stays alone, and so does every Project of a repository
@@ -53,20 +63,28 @@ export function mergeProjectsByRepository(
     const merged: MergedProject[] = [];
     for (const project of projects) {
         const members = leadOf.get(project.id);
-        if (!members) merged.push({ id: project.id, lead: project, members: [project] });
+        if (!members) merged.push(singleProjectHeading(project));
         else if (members[0] === project) merged.push({ id: project.id, lead: project, members });
     }
     return merged;
 }
 
+const lastHeadingIndex: { current?: { key: string; map: ReadonlyMap<string, string> } } = {};
+
 /**
- * The heading each Project sits under, by Project id.
+ * The heading each Project sits under, by Project id. Reuses the previous `ReadonlyMap` instance when the
+ * member-to-heading topology is unchanged (for example across `lastVisitedAt` updates on a Session switch).
  */
 export function mergedProjectIdByMember(
     merged: readonly MergedProject[],
 ): ReadonlyMap<string, string> {
+    const key = merged
+        .map((entry) => `${entry.id}\u{1}${entry.members.map((member) => member.id).join('\u{2}')}`)
+        .join('\0');
+    if (lastHeadingIndex.current?.key === key) return lastHeadingIndex.current.map;
     const ids = new Map<string, string>();
     for (const entry of merged) for (const member of entry.members) ids.set(member.id, entry.id);
+    lastHeadingIndex.current = { key, map: ids };
     return ids;
 }
 

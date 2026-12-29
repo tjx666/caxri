@@ -79,6 +79,36 @@ function visibleSessionChatTerminalIds(
     );
 }
 
+async function settlePrefetchQueries(pending: ReadonlyArray<Promise<unknown>>): Promise<void> {
+    await Promise.allSettled(pending);
+}
+
+/**
+ * Starts `agentChat.read` for every uncached visible Chat Terminal of a Session and returns a promise that settles once
+ * those reads finish, or `undefined` synchronously when every visible Chat is already in memory.
+ */
+export function warmUncachedSessionAgentChats(
+    bootstrap: SessionChatPrefetchState | undefined,
+    sessionId: string,
+    client: Pick<QueryClient, 'getQueryData' | 'query'> = queryClient,
+): Promise<void> | undefined {
+    const pending: Array<Promise<unknown>> = [];
+    for (const terminalId of visibleSessionChatTerminalIds(bootstrap, sessionId)) {
+        const queryKey = agentChatQueryKey(terminalId);
+        if (client.getQueryData<AgentChatSnapshot>(queryKey) !== undefined) continue;
+        // Errors are swallowed in `settlePrefetchQueries`; the pane's own `useCaxriQuery` surfaces failures on mount.
+        pending.push(
+            client.query({
+                queryKey,
+                queryFn: () => caxri.request('agentChat.read', { terminalId }),
+                staleTime: Infinity,
+            }),
+        );
+    }
+    if (pending.length === 0) return undefined;
+    return settlePrefetchQueries(pending);
+}
+
 /**
  * Starts `agentChat.read` for every visible Chat Terminal of a Session as soon as the user selects it, so the read runs
  * in parallel with `session.select` and lands ahead of the pane mount instead of queueing behind mount queries.
@@ -88,18 +118,7 @@ export function prefetchSessionAgentChats(
     sessionId: string,
     client: Pick<QueryClient, 'getQueryData' | 'query'> = queryClient,
 ): void {
-    for (const terminalId of visibleSessionChatTerminalIds(bootstrap, sessionId)) {
-        const queryKey = agentChatQueryKey(terminalId);
-        if (client.getQueryData<AgentChatSnapshot>(queryKey) !== undefined) continue;
-        // Swallow errors here: the pane's own `useCaxriQuery` surfaces failures when it mounts.
-        void client
-            .query({
-                queryKey,
-                queryFn: () => caxri.request('agentChat.read', { terminalId }),
-                staleTime: Infinity,
-            })
-            .catch(() => {});
-    }
+    void warmUncachedSessionAgentChats(bootstrap, sessionId, client);
 }
 
 function agentChatTaskQueryKey(terminalId: string, taskId: string) {

@@ -38,7 +38,8 @@ import type {
 } from './models/agent-dispatch-receipts';
 import type { AppStateKey, AppStateValue } from './models/app-state';
 import type { SessionWorkbenchBinding } from './models/sessions';
-import { selectInWindow, WindowOpenSessionsStore } from './open-sessions';
+import type { SelectedSessionSnapshot } from './open-sessions';
+import { selectSessionInDatabase, WindowOpenSessionsStore } from './open-sessions';
 import {
     promoteLivePrimaryAgentSuccessor,
     removeTerminalWithSuccession,
@@ -423,17 +424,13 @@ export class CaxriDatabase {
         return this.db.transaction(() => moveTerminalToNewSession(this.db, terminalId, windowKey));
     }
 
+    selectSessionWithSnapshot(sessionId: string, windowKey?: string): SelectedSessionSnapshot {
+        return this.db.transaction(() => selectSessionInDatabase(this.db, sessionId, windowKey));
+    }
+
     selectSession(sessionId: string, windowKey?: string): { ownerWindowKey?: string } {
-        return this.db.transaction(() => {
-            const session = this.db.sessions.get(sessionId);
-            if (!session) throw new CaxriError('NOT_FOUND', 'Session not found');
-            if (session.archivedAt !== undefined)
-                throw new CaxriError('CONFLICT', 'Restore the archived Session before opening it');
-            this.db.sessions.touchLastOpened(sessionId);
-            this.db.projects.touchLastOpened(session.projectId);
-            this.db.appState.set('lastSelectedProjectId', session.projectId);
-            return selectInWindow(this.db, windowKey, sessionId);
-        });
+        const { ownerWindowKey } = this.selectSessionWithSnapshot(sessionId, windowKey);
+        return ownerWindowKey ? { ownerWindowKey } : {};
     }
 
     deleteSession(sessionId: string): void {

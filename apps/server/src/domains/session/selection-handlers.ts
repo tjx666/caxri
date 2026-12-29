@@ -11,7 +11,9 @@ import { SessionSelectionQueue } from './selection';
 interface SessionSelectionHandlerOptions {
     agentChat: { resumeSession(sessionId: string): void };
     coordinator: Pick<AgentCoordinator, 'probeSessionPrimaryAgent'>;
-    database: Pick<CaxriDatabase, 'getSession' | 'selectSession' | 'windowOpenSessions'>;
+    database: Pick<CaxriDatabase, 'getSession' | 'selectSession' | 'windowOpenSessions'> &
+        Partial<Pick<CaxriDatabase, 'selectSessionWithSnapshot'>>;
+    isSessionObservedVisible?: (sessionId: string) => boolean;
     logger?: StructuredLogger;
     mobileTerminalMutations: {
         runSessions<T>(sessionIds: readonly string[], task: () => Promise<T> | T): Promise<T>;
@@ -50,6 +52,7 @@ export function createSessionSelectionHandlers(
         agentChat,
         coordinator,
         database,
+        isSessionObservedVisible,
         logger,
         mobileTerminalMutations,
         noteWindowViewing,
@@ -64,16 +67,29 @@ export function createSessionSelectionHandlers(
         'session.select': ({ sessionId, windowKey }) =>
             sessionSelections.run(() => {
                 const totalStartedAt = performance.now();
-                const { ownerWindowKey } = database.selectSession(sessionId, windowKey);
-                const selected = database.getSession(sessionId)!;
+                const selectionSnapshot = database.selectSessionWithSnapshot?.(
+                    sessionId,
+                    windowKey,
+                );
+                const ownerWindowKey = selectionSnapshot
+                    ? selectionSnapshot.ownerWindowKey
+                    : database.selectSession(sessionId, windowKey).ownerWindowKey;
+                const selected = selectionSnapshot
+                    ? selectionSnapshot.selected
+                    : database.getSession(sessionId)!;
                 const databaseEndedAt = performance.now();
-                const windowOpenSessions = snapshotWindowOpenSessions(database);
+                const windowOpenSessions = selectionSnapshot
+                    ? selectionSnapshot.windowOpenSessions
+                    : snapshotWindowOpenSessions(database);
                 const viewingKey = ownerWindowKey ?? windowKey;
                 if (viewingKey) noteWindowViewing(viewingKey, sessionId);
-                terminalSuspension.observeVisibility();
+                const isAlreadyObservedVisible = isSessionObservedVisible?.(sessionId) === true;
+                if (!isAlreadyObservedVisible) terminalSuspension.observeVisibility();
                 const windowEndedAt = performance.now();
-                restoreInterruptedTerminalsInBackground(sessionId);
-                coordinator.probeSessionPrimaryAgent(sessionId);
+                if (!isAlreadyObservedVisible) {
+                    restoreInterruptedTerminalsInBackground(sessionId);
+                    coordinator.probeSessionPrimaryAgent(sessionId);
+                }
                 // Validate worktree roots off the selection critical path: if the binding disappeared, validation
                 // publishes its own `fallback` event (matching `root-services.ts`).
                 void workbenchRoots.validateSession(sessionId).catch((error: unknown) =>

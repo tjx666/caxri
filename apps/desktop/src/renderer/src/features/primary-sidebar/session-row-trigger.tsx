@@ -4,7 +4,7 @@ import { useRender } from '@base-ui/react/use-render';
 import type { SessionRecord } from '@caxri/protocol';
 
 import { cn } from '../../lib/utilities';
-import { activateSessionRow } from '../session/session-commands';
+import { activateSessionRow, warmSessionSelection } from '../session/session-commands';
 import type { SessionOrderController } from './hooks/use-session-order';
 import { sidebarRowDragGuardProperties } from './project-order';
 import { sessionRowKeyShortcuts } from './session-row-key-shortcuts';
@@ -114,6 +114,10 @@ export function SessionRowTrigger({
             tabIndex={renaming ? undefined : roving ? 0 : -1}
             onFocus={(event) => onFocusChange(event.currentTarget.matches(':focus-visible'))}
             onBlur={() => onFocusChange(false)}
+            onPointerDown={(event) => {
+                if (!renaming && !selected && !event.altKey && event.button === 0)
+                    warmSessionSelection(session.id);
+            }}
             onClick={(event) => {
                 if (renaming) return;
                 // Option+Click is the pointer shortcut for Rename with AI, as `Shift+Enter` is the keyboard one.

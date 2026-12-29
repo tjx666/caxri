@@ -13,6 +13,20 @@ export function topLevelProjects(projects: readonly ProjectRecord[]): ProjectRec
     return projects.filter((project) => isTopLevelProject(project));
 }
 
+const projectIndexCache = new WeakMap<
+    readonly ProjectRecord[],
+    ReadonlyMap<string, ProjectRecord>
+>();
+
+function indexProjectsById(projects: readonly ProjectRecord[]): ReadonlyMap<string, ProjectRecord> {
+    let index = projectIndexCache.get(projects);
+    if (!index) {
+        index = new Map(projects.map((project) => [project.id, project]));
+        projectIndexCache.set(projects, index);
+    }
+    return index;
+}
+
 /**
  * The Project a Session currently works in when that differs from the Project that owns it, i.e. the Session is bound
  * to a Workbench Root other than its own. Returns `undefined` for the ordinary case and whenever the bound Project is
@@ -23,8 +37,12 @@ export function sessionWorktreeProject(
     projects: readonly ProjectRecord[],
 ): ProjectRecord | undefined {
     if (session.workbenchRootProjectId === session.projectId) return undefined;
-    return projects.find((project) => project.id === session.workbenchRootProjectId);
+    return indexProjectsById(projects).get(session.workbenchRootProjectId);
 }
+
+const EMPTY_WORKTREE_PROJECTS: Record<string, ProjectRecord> = Object.freeze({});
+const MAX_CACHED_WORKTREE_BUCKETS = 4;
+const worktreeProjectsCache = new WeakMap<ProjectRecord, Array<Record<string, ProjectRecord>>>();
 
 /**
  * {@link sessionWorktreeProject} for a list of Sessions, keyed by Session id and holding only the Sessions that work
@@ -35,10 +53,46 @@ export function worktreeProjectsBySession(
     sessions: ReadonlyArray<{ id: string; projectId: string; workbenchRootProjectId: string }>,
     projects: readonly ProjectRecord[],
 ): Record<string, ProjectRecord> {
+    const byId = indexProjectsById(projects);
     const resolved: Record<string, ProjectRecord> = {};
+    let firstWorktree: ProjectRecord | undefined;
     for (const session of sessions) {
-        const worktree = sessionWorktreeProject(session, projects);
-        if (worktree) resolved[session.id] = worktree;
+        if (session.workbenchRootProjectId === session.projectId) continue;
+        const worktree = byId.get(session.workbenchRootProjectId);
+        if (worktree) {
+            firstWorktree ??= worktree;
+            resolved[session.id] = worktree;
+        }
     }
+    if (!firstWorktree) return EMPTY_WORKTREE_PROJECTS;
+    const buckets = worktreeProjectsCache.get(firstWorktree) ?? [];
+    for (const candidate of buckets) {
+        const reused = reuseWorktreeProjectsMap(candidate, resolved);
+        if (reused === candidate) return candidate;
+    }
+    const nextBuckets =
+        buckets.length >= MAX_CACHED_WORKTREE_BUCKETS
+            ? [...buckets.slice(1), resolved]
+            : [...buckets, resolved];
+    worktreeProjectsCache.set(firstWorktree, nextBuckets);
     return resolved;
+}
+
+/**
+ * Reuses `previous` when every Session-to-worktree-Project entry still points at the exact same `ProjectRecord`, so a
+ * Session switch that only updates an owning top-level Project's `lastVisitedAt` never invalidates `ProjectGroup`
+ * props.
+ */
+export function reuseWorktreeProjectsMap(
+    previous: Record<string, ProjectRecord> | undefined,
+    next: Record<string, ProjectRecord>,
+): Record<string, ProjectRecord> {
+    if (!previous) return next;
+    const previousKeys = Object.keys(previous);
+    const nextKeys = Object.keys(next);
+    if (previousKeys.length !== nextKeys.length) return next;
+    for (const key of nextKeys) {
+        if (previous[key] !== next[key]) return next;
+    }
+    return previous;
 }

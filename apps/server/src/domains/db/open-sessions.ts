@@ -1,9 +1,15 @@
-import type { TearOffWindow, WindowOpenSessions } from '@caxri/protocol';
+import type { SessionRecord, TearOffWindow, WindowOpenSessions } from '@caxri/protocol';
 import { CaxriError } from '@caxri/protocol';
 
 import type { CaxriDatabaseConnection } from './database-connection';
 
 type OpenSessionsDatabase = Pick<CaxriDatabaseConnection, 'appState'>;
+
+export interface SelectedSessionSnapshot {
+    ownerWindowKey?: string;
+    selected: SessionRecord;
+    windowOpenSessions: Record<string, string[]>;
+}
 
 const EMPTY_WINDOW: WindowOpenSessions = { openSessionIds: [], activeSessionId: null };
 
@@ -131,20 +137,66 @@ export function activateSessionInWindow(
     });
 }
 
-/**
- * Selects `sessionId` for a window. A Session open in another window is never selected here: the owner activates it
- * instead and its key is returned, leaving the requester's window untouched (see {@link findSessionOwner}). Without a
- * window key (the CLI) there is no per-window effect.
- */
-export function selectInWindow(
+function toWindowOpenSessionsWireMap(
+    windows: Record<string, WindowOpenSessions>,
+): Record<string, string[]> {
+    const map: Record<string, string[]> = {};
+    for (const [key, entry] of Object.entries(windows)) map[key] = entry.openSessionIds;
+    return map;
+}
+
+function selectInWindowWithSnapshot(
     database: OpenSessionsDatabase,
     windowKey: string | undefined,
     sessionId: string,
-): { ownerWindowKey?: string } {
-    if (!windowKey) return {};
-    const ownerWindowKey = findSessionOwner(database, sessionId, windowKey);
-    activateSessionInWindow(database, ownerWindowKey ?? windowKey, sessionId);
-    return ownerWindowKey ? { ownerWindowKey } : {};
+): { ownerWindowKey?: string; windowOpenSessions: Record<string, string[]> } {
+    const windows = readWindows(database);
+    if (!windowKey) return { windowOpenSessions: toWindowOpenSessionsWireMap(windows) };
+    const ownerWindowKey = orderedWindowKeys(windows).find(
+        (key) => key !== windowKey && windows[key].openSessionIds.includes(sessionId),
+    );
+    const targetKey = ownerWindowKey ?? windowKey;
+    const current = windows[targetKey] ?? EMPTY_WINDOW;
+    let nextWindows = windows;
+    if (current.activeSessionId !== sessionId || current.openSessionIds.length !== 1) {
+        nextWindows = {
+            ...windows,
+            [targetKey]: { openSessionIds: [sessionId], activeSessionId: sessionId },
+        };
+        database.appState.set('openSessionsByWindow', nextWindows);
+    }
+    return {
+        ...(ownerWindowKey && { ownerWindowKey }),
+        windowOpenSessions: toWindowOpenSessionsWireMap(nextWindows),
+    };
+}
+
+/**
+ * Selects `sessionId` inside one database transaction, returning the updated Session record and wire-ready Open
+ * Sessions map without re-querying `sessions` or re-parsing `openSessionsByWindow`.
+ */
+export function selectSessionInDatabase(
+    database: Pick<CaxriDatabaseConnection, 'appState' | 'projects' | 'sessions'>,
+    sessionId: string,
+    windowKey?: string,
+): SelectedSessionSnapshot {
+    const session = database.sessions.get(sessionId);
+    if (!session) throw new CaxriError('NOT_FOUND', 'Session not found');
+    if (session.archivedAt !== undefined)
+        throw new CaxriError('CONFLICT', 'Restore the archived Session before opening it');
+    const lastVisitedAt = database.sessions.touchLastOpened(sessionId) ?? session.lastVisitedAt;
+    database.projects.touchLastOpened(session.projectId);
+    database.appState.set('lastSelectedProjectId', session.projectId);
+    const { ownerWindowKey, windowOpenSessions } = selectInWindowWithSnapshot(
+        database,
+        windowKey,
+        sessionId,
+    );
+    return {
+        ...(ownerWindowKey && { ownerWindowKey }),
+        selected: lastVisitedAt === session.lastVisitedAt ? session : { ...session, lastVisitedAt },
+        windowOpenSessions,
+    };
 }
 
 /**

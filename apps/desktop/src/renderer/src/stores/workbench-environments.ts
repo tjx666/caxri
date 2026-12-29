@@ -12,6 +12,7 @@ import {
 import { createSharedLocalState } from '../lib/local-storage';
 import { composedReadMeter } from './composed-read-diagnostics';
 import { environmentIdOf, setSelectedEnvironment, useEnvironmentStore } from './environment';
+import { reconcileOptimisticSelectionSnapshot } from './sync/optimistic-selection';
 
 /**
  * Remembers which machine the user last selected a Session on across reloads, so the Workbench reopens on it once that
@@ -201,25 +202,30 @@ export function didApplyRemoteSelection(
     snapshots.remote.set(environmentId, applySelectionToSnapshot(cached, payload));
     const { listed } = listedHosts();
     const merged = composeRead(local, listed);
-    // Keep all newer local in-place fields from `currentComposed`; only apply the remote selection fields and merged
-    // cross-window strips from `merged`.
-    commitComposed({
-        ...currentComposed,
-        sessions: currentComposed.sessions.map((session) =>
-            session.id === payload.sessionId
-                ? { ...session, lastVisitedAt: payload.lastVisitedAt }
-                : session,
-        ),
-        projects: currentComposed.projects.map((project) =>
-            project.id === payload.projectId
-                ? { ...project, lastVisitedAt: payload.lastVisitedAt }
-                : project,
-        ),
-        openSessionIds: merged.openSessionIds,
-        otherWindowOpenSessionIds: merged.otherWindowOpenSessionIds,
-        selectedSessionId: merged.selectedSessionId,
-        selectedProjectId: merged.selectedProjectId,
-    });
+    // Keep all newer local in-place fields from the stripped confirmed baseline; only apply the remote selection fields
+    // and merged cross-window strips from `merged`.
+    const reconciled = reconcileOptimisticSelectionSnapshot(
+        currentComposed,
+        (base) => ({
+            ...base,
+            sessions: base.sessions.map((session) =>
+                session.id === payload.sessionId
+                    ? { ...session, lastVisitedAt: payload.lastVisitedAt }
+                    : session,
+            ),
+            projects: base.projects.map((project) =>
+                project.id === payload.projectId
+                    ? { ...project, lastVisitedAt: payload.lastVisitedAt }
+                    : project,
+            ),
+            openSessionIds: merged.openSessionIds,
+            otherWindowOpenSessionIds: merged.otherWindowOpenSessionIds,
+            selectedSessionId: merged.selectedSessionId,
+            selectedProjectId: merged.selectedProjectId,
+        }),
+        payload.sessionId,
+    );
+    if (reconciled !== currentComposed) commitComposed(reconciled);
     return true;
 }
 

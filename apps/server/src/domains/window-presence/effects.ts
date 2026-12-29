@@ -31,6 +31,11 @@ export function createPresenceEffects(options: PresenceEffectsOptions): {
      */
     handlers: ReturnType<typeof createWindowPresenceHandlers>;
     /**
+     * True when `sessionId` is already in the observed visible set, meaning `observeVisibleSessions` has already run
+     * suspension observation, interrupted-Terminal restore, and Primary Agent probing for it.
+     */
+    isSessionObservedVisible: (sessionId: string) => boolean;
+    /**
      * Records that a window just navigated, so the Session it opened counts as visible before its next full report.
      */
     noteWindowViewing: (windowKey: string, sessionId: string) => void;
@@ -96,6 +101,7 @@ export function createPresenceEffects(options: PresenceEffectsOptions): {
             presence,
             sendFullStateChange: options.sendFullStateChange,
         }),
+        isSessionObservedVisible: (sessionId) => lastVisibleSessionIds.has(sessionId),
         noteWindowViewing: (windowKey, sessionId) => presence.noteViewing(windowKey, sessionId),
         restoreWindowSelections,
         unsubscribe: () => {

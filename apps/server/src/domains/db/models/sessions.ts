@@ -23,7 +23,7 @@ import {
     sessionViews as sessionViewsTable,
 } from '../schema';
 import { didConsumeAttentionReply, didReleaseAttentionReply } from './attention-replies';
-import { sessionActivityUpdate, sidebarTopOrder } from './session-activity';
+import { sessionActivityUpdate, sidebarTopOrder, touchSessionLastOpened } from './session-activity';
 import { didAcknowledgeAttention, didResolveAttention } from './session-attention';
 import { didWriteAutomaticNaming, readAutomaticNaming } from './session-naming';
 import { orderedTerminalIds, orderedTerminalIdsBySession } from './session-owned-terminals';
@@ -262,18 +262,10 @@ export class SessionsModel {
     }
 
     /**
-     * Returns true when a row existed and was touched.
+     * Advances `lastVisitedAt` monotonically and returns the stored timestamp when the row exists.
      */
-    touchLastOpened(id: string, now = Date.now()): boolean {
-        /**
-         * MRU switches can land inside one millisecond. A strictly increasing durable value keeps their ordering from
-         * falling back to creation time or UUID order after the optimistic Renderer state settles.
-         */
-        const lastVisitedAt = sql<number>`MAX(${now}, COALESCE((SELECT MAX(${sessions.lastVisitedAt}) + 1 FROM ${sessions}), ${now}))`;
-        return (
-            this.database.update(sessions).set({ lastVisitedAt }).where(eq(sessions.id, id)).run()
-                .changes === 1
-        );
+    touchLastOpened(id: string, now = Date.now()): number | undefined {
+        return touchSessionLastOpened(this.database, id, now);
     }
 
     /**
