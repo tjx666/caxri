@@ -11,9 +11,9 @@ Maintained per `.agents/skills/audit-architecture-debt/references/debt-ledger.md
 | Field                    | Value                                                                                                  |
 | ------------------------ | ------------------------------------------------------------------------------------------------------ |
 | **First audit**          | 2026-08-11 @ `eb9becbee1f9c77d914fa6d113fa6084dba587b5` (`main`)                                       |
-| **Last full audit**      | 2026-12-26 @ `92a85f67e` (`main`)                                                                      |
+| **Last full audit**      | 2026-12-29 @ `8e2b798b1` (`main`)                                                                      |
 | **Targeted review base** | 2026-08-24 @ `87b613a` ([issue caxri#165](https://github.com/tjx666/caxri/issues/165))                 |
-| **Full-audit scope**     | Every prior OPEN entry plus all dimensions over the complete tracked tree at `92a85f67e`               |
+| **Full-audit scope**     | Every prior OPEN entry plus all dimensions over the complete tracked tree at `8e2b798b1`               |
 | **Maintenance**          | Revalidate after ownership/path refactors and at least quarterly; refresh semantic evidence, not paths |
 
 Targeted maintenance corrects affected evidence and records reviewed tradeoffs; it does not move
@@ -54,9 +54,116 @@ Full audit 2026-12-07 @ `70bc71ca2` found no prior OPEN entry; the batch of [iss
 
 Full audit 2026-12-26 @ `92a85f67e` confirmed sixteen runtime, contract, coverage, and documentation items fixed by the batch of [issue caxri#4417](https://github.com/tjx666/caxri/issues/4417) (entries below). Broader `agent-chat` dependency governance between shared orchestration modules and `providers/<id>/` adapters is tracked by [issue caxri#4418](https://github.com/tjx666/caxri/issues/4418), and splitting Mobile `features/agent-chat` remains tracked by [issue caxri#4029](https://github.com/tjx666/caxri/issues/4029). `IT-electron-vite-beta` is retired (electron-vite 6.0 is stable) and `IT-guards-density-ratchet-subset` is refreshed to reflect the expanded `guards.yml` checks.
 
+Full audit 2026-12-29 @ `8e2b798b1` confirmed fifteen runtime, contract, coverage, tooling, and documentation items fixed by the batch of [issue caxri#4484](https://github.com/tjx666/caxri/issues/4484) (entries below). Replacing `ProjectStatusSummaryErrorMessage` and `GitPullRequestErrorMessage` with structured error kinds across `@caxri/protocol`, `packages/extension-api`, `apps/server/src/extension-host`, `extensions/git`, and `extensions/status` is scoped out as [issue caxri#4483](https://github.com/tjx666/caxri/issues/4483). Splitting Mobile `features/agent-chat` remains tracked by [issue caxri#4029](https://github.com/tjx666/caxri/issues/4029), and `agent-chat` dependency governance remains tracked by [issue caxri#4418](https://github.com/tjx666/caxri/issues/4418).
+
 ---
 
 ## RESOLVED
+
+### AD-terminal-screen-overflow-text-tail: [RESOLVED · Confirmed defect · S]
+
+- **Summary:** `resetOverflowedQueue()` retained only `snapshot` barriers on parser overflow and dropped queued `text-tail` operations without settling them, leaving callers such as `output-recovery.ts` hanging indefinitely.
+- **Evidence:** `apps/server/src/terminal-host/engine/screen.ts` retains both `'snapshot'` and `'text-tail'` barriers in order behind `{ droppedBytes, type: 'reset' }`; `apps/server/src/terminal-host/engine/__tests__/screen.test.ts` verifies both settle after overflow.
+- **First seen:** 2026-12-29 @ 8e2b798b1 · **Last verified:** 2026-12-29 with the fix batch
+- **Resolved:** 2026-12-29 via [issue caxri#4484](https://github.com/tjx666/caxri/issues/4484).
+
+### AD-terminal-screen-drain-recursion: [RESOLVED · Architecture debt · S]
+
+- **Summary:** `drain()` recursively returned `this.drain()` after each awaited `write` or `reset`, chaining O(N) promises under burst terminal output.
+- **Evidence:** `apps/server/src/terminal-host/engine/screen.ts` replaces both recursive returns with `continue;` inside `while (!this.disposed)`; `apps/server/src/terminal-host/engine/__tests__/screen.test.ts` exercises burst sequential writes.
+- **First seen:** 2026-12-29 @ 8e2b798b1 · **Last verified:** 2026-12-29 with the fix batch
+- **Resolved:** 2026-12-29 via [issue caxri#4484](https://github.com/tjx666/caxri/issues/4484).
+
+### AD-git-review-orphan-comments: [RESOLVED · Confirmed defect · S]
+
+- **Summary:** `GitReviewCommentStore` had no Session cleanup method, so comments owned by deleted Sessions or Projects kept triggering quit warnings, Mobile update warnings, and pending-comment jumps.
+- **Evidence:** `apps/server/src/domains/git-review/comments.ts` adds `forgetSessions(sessionIds)` emitting `gitReview.changed` once per affected scope; `apps/server/src/domains/session/runtime-teardown.ts` and `apps/server/src/domains/create-domain-services.ts` invoke it on deletion while leaving archive (`parkSessions`) untouched; covered by `comments.test.ts` and `runtime-teardown.test.ts`.
+- **First seen:** 2026-12-29 @ 8e2b798b1 · **Last verified:** 2026-12-29 with the fix batch
+- **Resolved:** 2026-12-29 via [issue caxri#4484](https://github.com/tjx666/caxri/issues/4484).
+
+### AD-bot-window-chat-render-guards: [RESOLVED · Contract drift · S]
+
+- **Summary:** `CaxriBotWindowController` admitted `htmlPreview.chatRenderUrl` without the `will-frame-navigate` lock or window-close render eviction applied to Workbench windows.
+- **Evidence:** `apps/desktop/src/main/workbench-renderer-guards.ts` exports `installChatRenderWindowGuards(window)` called by both Workbench and `apps/desktop/src/main/caxri-bot-window.ts`; `caxri-bot-window.test.ts` covers blocked navigation, hash updates, and close eviction; `security.md` updated.
+- **First seen:** 2026-12-29 @ 8e2b798b1 · **Last verified:** 2026-12-29 with the fix batch
+- **Resolved:** 2026-12-29 via [issue caxri#4484](https://github.com/tjx666/caxri/issues/4484).
+
+### AD-desktop-update-electron-network: [RESOLVED · Architecture debt · M]
+
+- **Summary:** `DesktopUpdateService` omitted `options.fetch`, falling back to Node `globalThis.fetch` and bypassing the system proxy for update checks and DMG downloads.
+- **Evidence:** `apps/desktop/src/main/public-https-fetch.ts` and `net-request-fetch.ts` accept `method?: 'GET' | 'HEAD'`; `apps/desktop/src/main/updates/desktop-update-service.ts` exports and wires `createDesktopUpdateFetch()` (Electron `net.fetch` for normal/ranged calls and `netRequestFetch` for manual-redirect `HEAD` fallback); covered by `desktop-update-service.test.ts`, `network-egress-inventory.test.ts`, and `security.md`.
+- **First seen:** 2026-12-29 @ 8e2b798b1 · **Last verified:** 2026-12-29 with the fix batch
+- **Resolved:** 2026-12-29 via [issue caxri#4484](https://github.com/tjx666/caxri/issues/4484).
+
+### AD-mobile-chat-reader-backoff: [RESOLVED · Architecture debt · M]
+
+- **Summary:** Mobile `startAgentChatReader` retried permanent gateway errors forever, used a fixed 2.5 s delay for transient failures, and drained queued reads recursively.
+- **Evidence:** `apps/mobile/src/features/agent-chat/agent-chat-sync.ts` drains reads iteratively with `MAX_CONSECUTIVE_REREADS`, backs off transient retries from 2.5 s to 30 s (reset on success), stops polling/retrying on permanent error codes while passing the error to `onError(error)`; covered by `agent-chat-sync.test.ts`.
+- **First seen:** 2026-12-29 @ 8e2b798b1 · **Last verified:** 2026-12-29 with the fix batch
+- **Resolved:** 2026-12-29 via [issue caxri#4484](https://github.com/tjx666/caxri/issues/4484).
+
+### AD-mobile-feature-structure-lint: [RESOLVED · Coverage or observability gap · M]
+
+- **Summary:** `caxri/feature-directory-structure` did not cover `apps/mobile/src/features`, leaving flat hook clusters in `connection` (4) and `conversation` (5) unguarded.
+- **Evidence:** Hooks moved into `hooks/` in both Mobile features, `scripts/directory-density-baseline.ts` caps lowered (`connection` 39 -> 35, `conversation` 39 -> 34), and `eslint.config.ts` covers `apps/mobile/src/features/**/*.{ts,tsx}` while ignoring only `apps/mobile/src/features/agent-chat/*.{ts,tsx}` (tracked by [issue caxri#4029](https://github.com/tjx666/caxri/issues/4029)).
+- **First seen:** 2026-12-29 @ 8e2b798b1 · **Last verified:** 2026-12-29 with the fix batch
+- **Resolved:** 2026-12-29 via [issue caxri#4484](https://github.com/tjx666/caxri/issues/4484).
+
+### AD-main-external-open-parent-window: [RESOLVED · Confirmed defect · S]
+
+- **Summary:** `external.open` attached its untrusted-link confirmation dialog to `mainWindow` instead of the requesting window.
+- **Evidence:** `apps/desktop/src/main/main-methods.ts` passes `requestWindowOr(mainWindow)`; covered by `main-methods-request-window.test.ts`.
+- **First seen:** 2026-12-29 @ 8e2b798b1 · **Last verified:** 2026-12-29 with the fix batch
+- **Resolved:** 2026-12-29 via [issue caxri#4484](https://github.com/tjx666/caxri/issues/4484).
+
+### AD-auxiliary-window-quit-crash-guard: [RESOLVED · Confirmed defect · S]
+
+- **Summary:** `createAuxiliaryWindow` lacked an `isQuitting` guard in `render-process-gone`, so auxiliary windows exiting during shutdown could log crash warnings or schedule reloads.
+- **Evidence:** `apps/desktop/src/main/auxiliary-window/auxiliary-window.ts` accepts `isQuitting?: () => boolean` and checks it both before recovery and inside the retry timer; threaded from `apps/desktop/src/main/index.ts` through `on-demand-windows.ts` and `desktop-notifications.ts` to all five auxiliary windows; covered by `auxiliary-window.test.ts`.
+- **First seen:** 2026-12-29 @ 8e2b798b1 · **Last verified:** 2026-12-29 with the fix batch
+- **Resolved:** 2026-12-29 via [issue caxri#4484](https://github.com/tjx666/caxri/issues/4484).
+
+### AD-ssh-chat-render-eviction: [RESOLVED · Contract drift · S]
+
+- **Summary:** `evictChatRendersForEnvironment` had no production callers, leaving SSH Host HTML render snapshots cached after disconnect or detach-all.
+- **Evidence:** `apps/desktop/src/main/ssh/environments/host-environments.ts` invokes `evictChatRendersForEnvironment` in both `disconnect(id)` and `detachAll()`; covered by `host-environments.test.ts`.
+- **First seen:** 2026-12-29 @ 8e2b798b1 · **Last verified:** 2026-12-29 with the fix batch
+- **Resolved:** 2026-12-29 via [issue caxri#4484](https://github.com/tjx666/caxri/issues/4484).
+
+### AD-session-context-telemetry-flush: [RESOLVED · Coverage or observability gap · S]
+
+- **Summary:** `SessionContextService` never exposed telemetry flushing on Session eviction or Server shutdown.
+- **Evidence:** `apps/server/src/domains/session/context.ts` adds `evictSessions(sessionIds)` and `close()`; `apps/server/src/domains/create-domain-services.ts` wires both into `evictSessionCaches` and `closeEach`; covered by `context.test.ts`.
+- **First seen:** 2026-12-29 @ 8e2b798b1 · **Last verified:** 2026-12-29 with the fix batch
+- **Resolved:** 2026-12-29 via [issue caxri#4484](https://github.com/tjx666/caxri/issues/4484).
+
+### AD-db-usage-agent-session-index: [RESOLVED · Architecture debt · S]
+
+- **Summary:** `agent_session_usage` indexed `session_id` but lacked a single-column index on `agent_session_id` for lookup queries without `provider`.
+- **Evidence:** `apps/server/src/domains/db/schema/usage.ts` adds `agent_session_usage_agent_session`; Drizzle migration `0022_agent_session_usage_agent_session.sql` registered in `manifest.ts`; `agent-session-usage-index-migration.integration.test.ts` verifies upgrade preservation and `EXPLAIN QUERY PLAN` index usage.
+- **First seen:** 2026-12-29 @ 8e2b798b1 · **Last verified:** 2026-12-29 with the fix batch
+- **Resolved:** 2026-12-29 via [issue caxri#4484](https://github.com/tjx666/caxri/issues/4484).
+
+### AD-process-explorer-initial-theme: [RESOLVED · Confirmed defect · S]
+
+- **Summary:** Process Explorer mounted React before loading the effective theme, unlike Performance Monitor, risking a default-theme flash on first paint.
+- **Evidence:** `apps/desktop/src/renderer/src/process-explorer-main.tsx` awaits `Promise.all([applyInitialLanguage(), applyInitialTheme()])` before `render()` and subscribes `onThemeChanged`; duplicate post-paint sync removed from `process-explorer-app.tsx`.
+- **First seen:** 2026-12-29 @ 8e2b798b1 · **Last verified:** 2026-12-29 with the fix batch
+- **Resolved:** 2026-12-29 via [issue caxri#4484](https://github.com/tjx666/caxri/issues/4484).
+
+### AD-pnpm-patch-key-pin: [RESOLVED · Architecture debt · S]
+
+- **Summary:** `pnpm-workspace.yaml` applied `patches/app-builder-lib.patch` via an unpinned package key without rationale comment.
+- **Evidence:** `pnpm-workspace.yaml` pins `app-builder-lib@26.18.0: patches/app-builder-lib.patch` with rationale comment, synced via `ni`, and asserted by `scripts/__tests__/workspace-dependency-contract.test.ts`.
+- **First seen:** 2026-12-29 @ 8e2b798b1 · **Last verified:** 2026-12-29 with the fix batch
+- **Resolved:** 2026-12-29 via [issue caxri#4484](https://github.com/tjx666/caxri/issues/4484).
+
+### AD-flat-allowlist-doc-drift: [RESOLVED · Contract drift · S]
+
+- **Summary:** `packages.md` and `structure.test.ts` still described historical flat-placement exemptions after the allowlist was already emptied.
+- **Evidence:** `.agents/skills/project-architecture/references/packages.md` and `apps/server/src/domains/__tests__/structure.test.ts` now document that all historical exceptions are retired and allowlists stay empty.
+- **First seen:** 2026-12-29 @ 8e2b798b1 · **Last verified:** 2026-12-29 with the fix batch
+- **Resolved:** 2026-12-29 via [issue caxri#4484](https://github.com/tjx666/caxri/issues/4484).
 
 ### AD-ipc-renderer-events-ready-throw: [RESOLVED · Confirmed defect · S]
 

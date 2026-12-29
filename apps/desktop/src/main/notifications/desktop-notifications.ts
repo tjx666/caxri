@@ -32,6 +32,7 @@ interface DesktopNotificationOptions {
     isSessionShown: (sessionId: string) => boolean;
     handleMainMethod: (request: MainRequest) => Promise<unknown>;
     isPackaged: boolean;
+    isQuitting?: () => boolean;
     logger: () => StructuredLogger | undefined;
     resourcesPath: string;
     supervisor: DesktopServerConnection;
@@ -70,6 +71,7 @@ export function createDesktopNotifications({
     handleMainMethod,
     isSessionShown,
     isPackaged,
+    isQuitting,
     logger,
     resourcesPath,
     supervisor,
@@ -136,6 +138,7 @@ export function createDesktopNotifications({
     const browserAuthHud = createBrowserAuthHudController({
         currentDirectory,
         isPackaged,
+        isQuitting,
         isSessionShown,
         loadLanguage: async () =>
             (await supervisor.request('settings.get')).value['workbench.language'],

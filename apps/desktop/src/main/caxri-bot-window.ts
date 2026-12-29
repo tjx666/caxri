@@ -23,11 +23,13 @@ import {
 } from './window-chrome';
 import type { E2EWindowMode } from './window-mode';
 import type { CompanionRendererPolicy } from './workbench-ipc';
+import { installChatRenderWindowGuards } from './workbench-renderer-guards';
 
 interface CaxriBotWindowOptions {
     currentDirectory: string;
     detachTerminal: (terminalId: string) => Promise<unknown>;
     isPackaged: boolean;
+    isQuitting?: () => boolean;
     /**
      * Reads bounds/open state persisted at the previous quit. Failure (e.g. Server not yet reachable) is handled by the
      * caller, matching every other Main-only Server prefetch.
@@ -142,6 +144,7 @@ export class CaxriBotWindowController {
                 },
             },
             events: logEventCatalog.caxriBot,
+            isQuitting: this.options.isQuitting,
             logger,
             rendererUrl: resolveRendererEntryUrl({
                 currentDirectory: this.options.currentDirectory,
@@ -153,6 +156,7 @@ export class CaxriBotWindowController {
         });
         this.window = window;
         this.isEventsReady = false;
+        installChatRenderWindowGuards(window);
         /**
          * A reload (crash recovery) starts a new preload generation that must re-announce readiness and re-learn its
          * Terminal through `bot.ensure` before any PTY bytes are routed to it again.

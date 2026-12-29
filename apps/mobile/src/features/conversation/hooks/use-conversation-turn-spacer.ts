@@ -10,7 +10,7 @@ import {
     conversationTurnSpacerHeight,
     isConversationTurnFromOlderPage,
     latestConversationTurnStart,
-} from './conversation-scroll';
+} from '../conversation-scroll';
 
 /**
  * How long a disclosure's reserve waits for the rows to change height before it is dropped.

@@ -1,7 +1,7 @@
 import type { AgentProvider } from '@caxri/protocol';
 
 import { shouldFallbackToTerminal } from '../conversation/conversation-model';
-import type { ConversationTimelineState } from '../conversation/use-conversation-timeline';
+import type { ConversationTimelineState } from '../conversation/hooks/use-conversation-timeline';
 import type { MobileLayoutMode } from '../layout/layout-mode';
 import { isSessionSidePanelDocked } from '../layout/layout-mode';
 import type { MobileTerminal } from './session-model';

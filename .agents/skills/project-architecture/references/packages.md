@@ -64,4 +64,5 @@ Terminal, Agents, Files, and DB use this nested shape. Production cross-domain i
 and target only the domain root; a focused structure test rejects a missing barrel or deep cross-domain
 import. The same test enforces both flat shapes the rule forbids: a flat `domains/<prefix>-*.ts` module
 beside an existing `domains/<prefix>/` directory, and a third flat module sharing one first hyphen
-segment. Pre-existing exceptions sit in its frozen allowlists, which may only shrink.
+segment. All historical flat-placement exceptions have been retired; the guard's allowlists stay
+empty.

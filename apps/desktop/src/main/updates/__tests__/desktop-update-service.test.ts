@@ -1,9 +1,10 @@
 import type { MessageBoxOptions } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({ app: {}, BrowserWindow: {}, dialog: {}, shell: {} }));
+vi.mock('electron', () => ({ app: {}, BrowserWindow: {}, dialog: {}, net: {}, shell: {} }));
 
-const { shouldInstallDataResettingUpdate } = await import('../desktop-update-service');
+const { createDesktopUpdateFetch, shouldInstallDataResettingUpdate } =
+    await import('../desktop-update-service');
 
 const EXPORT = 0;
 const UPDATE = 1;
@@ -70,5 +71,66 @@ describe('shouldInstallDataResettingUpdate', () => {
                 defaultId: EXPORT,
             }),
         );
+    });
+});
+
+describe('createDesktopUpdateFetch', () => {
+    it('delegates normal API and ranged DMG requests to Electron net.fetch', async () => {
+        const expected = new Response('ok', { status: 200 });
+        const electronFetch = vi.fn(() => Promise.resolve(expected));
+        const manualRedirectFetch = vi.fn();
+        const updateFetch = createDesktopUpdateFetch({
+            fetch: electronFetch,
+            manualRedirectFetch,
+        });
+
+        const response = await updateFetch(
+            'https://api.github.com/repos/example/example/releases/latest',
+            {
+                headers: { Range: 'bytes=0-10' },
+            },
+        );
+
+        expect(response).toBe(expected);
+        expect(electronFetch).toHaveBeenCalledWith(
+            'https://api.github.com/repos/example/example/releases/latest',
+            { headers: { Range: 'bytes=0-10' } },
+        );
+        expect(manualRedirectFetch).not.toHaveBeenCalled();
+    });
+
+    it('routes manual-redirect HEAD probes through netRequestFetch with method and plain headers', async () => {
+        const redirectResponse = new Response(null, {
+            status: 302,
+            headers: { location: 'https://github.com/example/example/releases/tag/v1.0.0' },
+        });
+        const electronFetch = vi.fn();
+        const manualRedirectFetch = vi.fn(() => Promise.resolve(redirectResponse));
+        const signal = AbortSignal.timeout(5_000);
+        const updateFetch = createDesktopUpdateFetch({
+            fetch: electronFetch as never,
+            manualRedirectFetch,
+        });
+
+        const response = await updateFetch('https://github.com/example/example/releases/latest', {
+            headers: new Headers({ 'User-Agent': 'Caxri/1.0.0' }),
+            method: 'HEAD',
+            redirect: 'manual',
+            signal,
+        });
+
+        expect(response.status).toBe(302);
+        expect(response.headers.get('location')).toBe(
+            'https://github.com/example/example/releases/tag/v1.0.0',
+        );
+        expect(manualRedirectFetch).toHaveBeenCalledWith(
+            'https://github.com/example/example/releases/latest',
+            {
+                headers: { 'user-agent': 'Caxri/1.0.0' },
+                method: 'HEAD',
+                signal,
+            },
+        );
+        expect(electronFetch).not.toHaveBeenCalled();
     });
 });

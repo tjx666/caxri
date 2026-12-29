@@ -3,18 +3,18 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import type { MobileClientCloseReason } from '@caxri/mobile-transport';
 
-import type { MobileConnectionStatus } from './connection-state';
-import { jitteredReconnectDelay } from './connection-state';
-import type { CredentialLoadResult } from './credential-load';
-import type { MobileCredential, MobileCredentialStore } from './credential-store';
-import { DIRECT_ROUTE_GRACE_MS } from './gateway-routes';
-import type { MobileGatewayConnection } from './mobile-gateway-connection';
+import type { MobileConnectionStatus } from '../connection-state';
+import { jitteredReconnectDelay } from '../connection-state';
+import type { CredentialLoadResult } from '../credential-load';
+import type { MobileCredential, MobileCredentialStore } from '../credential-store';
+import { DIRECT_ROUTE_GRACE_MS } from '../gateway-routes';
+import type { MobileGatewayConnection } from '../mobile-gateway-connection';
 import {
     hedgeSuspectConnection,
     manualRetryAction,
     reconnectWaitForAttempt,
     runReconnectAttempt,
-} from './reconnect-lifecycle';
+} from '../reconnect-lifecycle';
 
 export const shouldScheduleMobileReconnect = (
     credential: MobileCredential | null,

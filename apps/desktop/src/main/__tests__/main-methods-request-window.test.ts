@@ -111,3 +111,32 @@ describe('window.fullScreen.set', () => {
         expect(setMain).not.toHaveBeenCalled();
     });
 });
+
+describe('external.open window', () => {
+    it('attaches the untrusted-link confirmation dialog to the window that asked', async () => {
+        electronMock.dialog.showMessageBox.mockResolvedValueOnce({ response: 3 });
+        const request = vi.fn(() => Promise.resolve({ value: { 'security.trustedDomains': [] } }));
+        const handle = createMainMethodHandler({
+            getCaxriBot: vi.fn(),
+            revealSessionInWorkbench: () => Promise.resolve(),
+            openSettingsInWorkbench: () => Promise.resolve(),
+            getProcessExplorer: () => ({}) as ProcessExplorerWindowController,
+            getRemoteDebugging: () => ({ port: '9223', transport: 'port' }) as const,
+            getUserDataPath: () => '/user-data',
+            getSupervisor: () => ({ request }) as unknown as DesktopServerConnection,
+            getUpdateService: () => ({}) as UpdateService,
+            getWindow: () => workbenchWindow,
+            workbenchRootAuthority: {} as ReturnType<typeof createWorkbenchRootAuthority>,
+        });
+
+        await expect(
+            runInRequestWindow(botWindow, () =>
+                handle({ method: 'external.open', params: { url: 'https://example.com/' } }),
+            ),
+        ).resolves.toEqual({ status: 'canceled' });
+        expect(electronMock.dialog.showMessageBox).toHaveBeenCalledWith(
+            botWindow,
+            expect.anything(),
+        );
+    });
+});

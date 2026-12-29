@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 
 import { ProcessExplorerRoot } from './features/process-explorer/process-explorer-root';
 import { applyLanguagePreference, windowLocaleFromSearch } from './i18n';
+import { applyCssTheme } from './lib/theme-css';
 import { observeWindowActive } from './lib/window-active';
 import { installRendererErrorReporter } from './renderer-error-reporter';
 import { RendererRoot } from './renderer-root';
@@ -27,8 +28,21 @@ async function applyInitialLanguage(): Promise<void> {
     }
 }
 
+/**
+ * Loads the active theme tokens before the first paint so the window never flashes default colors first. A failed read
+ * leaves the stylesheet's fallbacks.
+ */
+async function applyInitialTheme(): Promise<void> {
+    try {
+        applyCssTheme(await globalThis.processExplorer.theme());
+    } catch {
+        // Keep the fallbacks.
+    }
+}
+
 globalThis.processExplorer.onLanguageChanged(applyLanguagePreference);
-void applyInitialLanguage().then(render);
+globalThis.processExplorer.onThemeChanged(applyCssTheme);
+void Promise.all([applyInitialLanguage(), applyInitialTheme()]).then(render);
 
 function render(): void {
     createRoot(document.querySelector('#root')!).render(

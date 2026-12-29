@@ -2,6 +2,7 @@
 import type { AgentChatPatch, AgentChatSnapshot } from '@caxri/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { MobileGatewayRequestError } from '../../connection/mobile-gateway-errors';
 import type { AgentChatSubscriptionEvent } from '../agent-chat-sync';
 import { startAgentChatReader } from '../agent-chat-sync';
 
@@ -213,6 +214,73 @@ describe('Agent Chat reader', () => {
         emit({ kind: 'resync-required' });
         await vi.advanceTimersByTimeAsync(2_500);
         expect(onRetry).toHaveBeenCalledOnce();
+        stop();
+    });
+
+    it('backs off exponentially on transient read failures and resets after a success', async () => {
+        vi.useFakeTimers();
+        const chat = harness();
+        chat.ack();
+        const delays = [2_500, 5_000, 10_000, 20_000, 30_000, 30_000];
+        for (const [index, delay] of delays.entries()) {
+            chat.reads[index]?.reject(new Error(`transient-${index}`));
+            // eslint-disable-next-line no-await-in-loop -- advancing virtual timers per backoff step
+            await vi.advanceTimersByTimeAsync(delay - 1);
+            expect(chat.read).toHaveBeenCalledTimes(index + 1);
+            // eslint-disable-next-line no-await-in-loop -- advancing virtual timers per backoff step
+            await vi.advanceTimersByTimeAsync(1);
+            expect(chat.read).toHaveBeenCalledTimes(index + 2);
+        }
+        chat.reads[delays.length]?.resolve(snapshot(1, 'recovered'));
+        await vi.advanceTimersByTimeAsync(0);
+        chat.emit({ kind: 'agentChat.changed' });
+        chat.reads[delays.length + 1]?.reject(new Error('transient-after-recovery'));
+        await vi.advanceTimersByTimeAsync(2_500);
+        expect(chat.read).toHaveBeenCalledTimes(delays.length + 3);
+        chat.stop();
+    });
+
+    it('stops retrying and polling on permanent gateway errors and forwards the error', async () => {
+        vi.useFakeTimers();
+        const onError = vi.fn();
+        const error = new MobileGatewayRequestError('NOT_FOUND', 'Terminal not found');
+        const read = vi.fn(() => Promise.reject(error));
+        const stop = startAgentChatReader({
+            onError,
+            onRetry: vi.fn(),
+            onSnapshot: vi.fn(),
+            read,
+            subscribe: async () => {
+                throw new Error('offline');
+            },
+        });
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(read).toHaveBeenCalledOnce();
+        expect(onError).toHaveBeenCalledWith(error);
+        stop();
+    });
+
+    it('caps consecutive iterative rereads and yields to a retry timer', async () => {
+        vi.useFakeTimers();
+        let emit: (event: AgentChatSubscriptionEvent) => void = () => {};
+        const read = vi.fn(async () => {
+            emit({ kind: 'agentChat.changed' });
+            return snapshot(1);
+        });
+        const stop = startAgentChatReader({
+            onError: vi.fn(),
+            onRetry: vi.fn(),
+            onSnapshot: vi.fn(),
+            read,
+            subscribe: async (listener) => {
+                emit = listener;
+                return { unsubscribe: async () => {} };
+            },
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(read).toHaveBeenCalledTimes(8);
+        await vi.advanceTimersByTimeAsync(2_500);
+        expect(read).toHaveBeenCalledTimes(16);
         stop();
     });
 });

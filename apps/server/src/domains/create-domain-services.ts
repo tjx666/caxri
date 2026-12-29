@@ -23,7 +23,7 @@ import { createClaudeWindowService } from './claude-window-service-creation';
 import { createDeletionHandlers } from './deletion-handlers';
 import { DiagnosticsService } from './diagnostics';
 import type { DomainDependencies, DomainHandlers, DomainServices } from './domain-services';
-import { createGitReviewHandlers } from './git-review';
+import { createGitReviewHandlers, GitReviewCommentStore } from './git-review';
 import { createIntrospectionServices } from './introspection';
 import { createSessionMaintenanceServices } from './maintenance-services-creation';
 import { createMobileDomainHandlers, MobileTerminalMutationQueue } from './mobile';
@@ -234,9 +234,11 @@ export async function createDomainServices(
         liveTerminalRecord,
         terminalSupervision.keychainBlockedSessionIds,
     );
+    const reviewComments = new GitReviewCommentStore(send);
     const forgetSessionRuntime = createSessionRuntimeForgetter({
         agentChat,
         agentRuntime,
+        reviewComments,
         settlementWiring,
         terminalRestores,
         terminals,
@@ -246,6 +248,7 @@ export async function createDomainServices(
     const evictSessionCaches = (sessionIds: readonly string[]): void => {
         git.evictSessions(sessionIds);
         projectStatus.evictSessions(sessionIds);
+        sessionContext.evictSessions(sessionIds);
     };
     const snapshots = createWorkbenchSnapshots({
         automaticNamingNotices: () => agentRuntime.automaticNaming.automaticNamingNotices(),
@@ -416,7 +419,7 @@ export async function createDomainServices(
             () => agentRuntime.close(),
             () => dependencies.agentEndpoints?.close(),
         );
-        await closeEach(files, configuration, git, transcripts, watchHub, database);
+        await closeEach(files, configuration, git, sessionContext, transcripts, watchHub, database);
         rethrow();
     };
     const terminalInputs = createTerminalInputHandlers({ coordinator, database, send, terminals });
@@ -573,6 +576,7 @@ export async function createDomainServices(
             git,
             longPastes,
             send,
+            store: reviewComments,
             terminalInput,
             terminals,
         }),

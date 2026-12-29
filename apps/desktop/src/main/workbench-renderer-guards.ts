@@ -17,6 +17,22 @@ function stripHash(url: string): string {
 }
 
 /**
+ * Locks inline Agent Chat HTML card frames to their registered snapshot URL and evicts renders owned by the window when
+ * it closes. Hash-only updates stay allowed so the bootstrap can read `#caxri-theme=...`, while initial `about:blank`
+ * loads, file preview tabs (`caxri-html://<24hex>/...`), and Vite HMR remain untouched.
+ */
+export function installChatRenderWindowGuards(window: BrowserWindow): void {
+    window.webContents.on('will-frame-navigate', (details) => {
+        const frameUrl = details.frame?.url ?? '';
+        if (!frameUrl.startsWith(CHAT_RENDER_URL_PREFIX)) return;
+        if (stripHash(details.url) !== stripHash(frameUrl)) details.preventDefault();
+    });
+    // Capture `window.id` before destruction; Electron throws if read inside `closed`.
+    const windowId = window.id;
+    window.on('closed', () => evictChatRendersForWindow(windowId));
+}
+
+/**
  * Locks a Workbench Renderer to its own page and mirrors its console errors, preload failures, and hangs into Main's
  * log.
  */
@@ -31,19 +47,7 @@ function installRendererGuards(
     window.webContents.on('will-navigate', (event, url) => {
         if (url !== window.webContents.getURL()) event.preventDefault();
     });
-    /**
-     * Inline Agent Chat HTML card frames must never navigate away from their registered snapshot URL. Hash-only updates
-     * stay allowed so the bootstrap can read `#caxri-theme=...`, while initial `about:blank` loads, file preview tabs
-     * (`caxri-html://<24hex>/...`), and Vite HMR remain untouched.
-     */
-    window.webContents.on('will-frame-navigate', (details) => {
-        const frameUrl = details.frame?.url ?? '';
-        if (!frameUrl.startsWith(CHAT_RENDER_URL_PREFIX)) return;
-        if (stripHash(details.url) !== stripHash(frameUrl)) details.preventDefault();
-    });
-    // Capture `window.id` before destruction; Electron throws if read inside `closed`.
-    const windowId = window.id;
-    window.on('closed', () => evictChatRendersForWindow(windowId));
+    installChatRenderWindowGuards(window);
     /**
      * Renderer console errors are otherwise invisible in logs; mirror them so triage can see UI faults.
      */

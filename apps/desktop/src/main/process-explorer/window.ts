@@ -38,6 +38,7 @@ interface ProcessExplorerWindowOptions {
     forceRenderError?: boolean;
     logger: StructuredLogger;
     isPackaged: boolean;
+    isQuitting?: () => boolean;
     /**
      * Reads the `workbench.language` setting; `null` follows the system language.
      */
@@ -244,6 +245,7 @@ export class ProcessExplorerWindowController {
                 },
             },
             events: logEventCatalog.processExplorer,
+            isQuitting: this.options.isQuitting,
             logger: this.options.logger,
             rendererUrl: resolveProcessExplorerRendererUrl({
                 ...this.options,

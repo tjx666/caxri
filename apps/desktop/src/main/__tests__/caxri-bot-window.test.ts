@@ -4,6 +4,11 @@ import type { StructuredLogger } from '@caxri/system';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { caxriBotMenuOptions, CaxriBotWindowController } from '../caxri-bot-window';
+import {
+    chatRenderResponse,
+    clearChatRendersForTesting,
+    registerChatRender,
+} from '../html-preview/chat-render-store';
 
 const auxiliaryWindow = vi.hoisted(() => ({
     created: [] as FakeWindow[],
@@ -35,7 +40,9 @@ class FakeWebContents extends EventEmitter {
 
 // eslint-disable-next-line unicorn/prefer-event-target -- stands in for Electron's BrowserWindow, an EventEmitter
 class FakeWindow extends EventEmitter {
+    private static nextId = 100;
     private isClosed = false;
+    readonly id = (FakeWindow.nextId += 1);
     readonly webContents = new FakeWebContents();
 
     isDestroyed(): boolean {
@@ -223,5 +230,49 @@ describe('caxriBotMenuOptions', () => {
 
         expect(options.openWindowCommandPalette?.(window as never)).toBe(true);
         expect(options.openWindowCommandPalette?.(other as never)).toBe(false);
+    });
+});
+
+describe('Caxri Bot HTML render guards', () => {
+    beforeEach(() => {
+        auxiliaryWindow.created.length = 0;
+        clearChatRendersForTesting();
+    });
+
+    it('blocks non-hash navigation on chat-render frames, allows hash updates, and evicts renders on close', () => {
+        const { controller } = createController();
+        controller.open();
+        const window = lastWindow();
+
+        const blocked = {
+            frame: { url: 'caxri-html://render-abc/render.html' },
+            preventDefault: vi.fn(),
+            url: 'https://example.com/',
+        };
+        window.webContents.emit('will-frame-navigate', blocked);
+        expect(blocked.preventDefault).toHaveBeenCalledOnce();
+
+        const hashUpdate = {
+            frame: { url: 'caxri-html://render-abc/render.html' },
+            preventDefault: vi.fn(),
+            url: 'caxri-html://render-abc/render.html#caxri-theme=dark',
+        };
+        window.webContents.emit('will-frame-navigate', hashUpdate);
+        expect(hashUpdate.preventDefault).not.toHaveBeenCalled();
+
+        const ownedUrl = registerChatRender({
+            environmentId: 'local',
+            html: '<!doctype html><title>owned</title>',
+            windowId: window.id,
+        });
+        const otherUrl = registerChatRender({
+            environmentId: 'local',
+            html: '<!doctype html><title>other</title>',
+            windowId: window.id + 99,
+        });
+        expect(chatRenderResponse(new URL(ownedUrl)).status).toBe(200);
+        window.close();
+        expect(chatRenderResponse(new URL(ownedUrl)).status).toBe(404);
+        expect(chatRenderResponse(new URL(otherUrl)).status).toBe(200);
     });
 });

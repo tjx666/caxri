@@ -319,4 +319,51 @@ describe('SessionContextService', () => {
         expect(context.linearReferences).toEqual([{ identifier: 'ABC-42' }]);
         expect(context.acceptanceReferences).toEqual([{ id: acceptanceId, round: 3 }]);
     });
+
+    it('flushes open telemetry windows on Session eviction and Server close without double publishing', async () => {
+        const { logger, write } = fakeLogger();
+        const instance = service(logger);
+        await appendFile(transcript, claudeRecord('cd /worktrees/alpha', cwd));
+        const nowSpy = vi
+            .spyOn(performance, 'now')
+            .mockReturnValueOnce(0)
+            .mockReturnValueOnce(300)
+            .mockReturnValueOnce(0)
+            .mockReturnValueOnce(10);
+        try {
+            await instance.read({
+                id: 'session-evict',
+                primaryAgentTerminalId: 't1',
+            } as SessionRecord);
+            await instance.read({
+                id: 'session-close',
+                primaryAgentTerminalId: 't1',
+            } as SessionRecord);
+        } finally {
+            nowSpy.mockRestore();
+        }
+
+        instance.evictSessions(['session-evict']);
+        instance.evictSessions(['session-evict']);
+        const afterEvict = write.mock.calls.filter(
+            ([, event]) => event === 'session_context.scan_window',
+        );
+        expect(afterEvict).toHaveLength(1);
+        expect(afterEvict[0]?.[2]).toMatchObject({ fields: { sessionId: 'session-evict' } });
+
+        instance.close();
+        instance.close();
+        const afterClose = write.mock.calls.filter(
+            ([, event]) => event === 'session_context.scan_window',
+        );
+        expect(afterClose).toHaveLength(2);
+        expect(afterClose[0]?.[2]).toMatchObject({ fields: { sessionId: 'session-evict' } });
+        expect(afterClose[1]?.[2]).toMatchObject({
+            fields: {
+                scope: 'quietRollup',
+                sessions: 1,
+                scans: 1,
+            },
+        });
+    });
 });

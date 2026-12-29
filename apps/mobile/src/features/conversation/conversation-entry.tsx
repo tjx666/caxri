@@ -24,7 +24,7 @@ import { ConversationUserAttachments } from './conversation-user-attachments';
 import type { ConversationUserText } from './conversation-user-text';
 import { conversationActionText, conversationUserText } from './conversation-user-text';
 import { ConversationUserWords } from './conversation-user-words';
-import { useConversationPacedText } from './use-conversation-paced-text';
+import { useConversationPacedText } from './hooks/use-conversation-paced-text';
 
 type ToolCall = Extract<AgentTimelineItem, { type: 'toolCall' }>;
 

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { reconnectDelay } from '../connection-state';
+import { shouldScheduleMobileReconnect } from '../hooks/use-mobile-reconnect';
 import { MobileGatewayRequestError, MobileGatewayTimeoutError } from '../mobile-gateway-errors';
 import {
     countWhileDialing,
@@ -19,7 +20,6 @@ import {
     STABLE_CONNECTION_MS,
     terminationOutcome,
 } from '../reconnect-lifecycle';
-import { shouldScheduleMobileReconnect } from '../use-mobile-reconnect';
 
 describe('mobile reconnect lifecycle', () => {
     it('treats a route upgrade as a planned hand-over, not a lost connection', () => {

@@ -141,19 +141,21 @@ export class TerminalScreenState {
 
     private resetOverflowedQueue(incomingBytes: number): void {
         let droppedBytes = this.queuedWriteBytes + incomingBytes;
-        const snapshots: Array<Extract<ScreenOperation, { type: 'snapshot' }>> = [];
+        const barriers: Array<Extract<ScreenOperation, { type: 'snapshot' | 'text-tail' }>> = [];
         const pendingOperations = [...this.operations];
         this.operations.length = 0;
         for (const operation of pendingOperations) {
             if (operation.type === 'reset') droppedBytes += operation.droppedBytes;
-            else if (operation.type === 'snapshot') snapshots.push(operation);
+            else if (operation.type === 'snapshot' || operation.type === 'text-tail')
+                barriers.push(operation);
         }
         this.queuedWriteBytes = 0;
         /**
-         * A queued attach barrier now resolves from the explicit reset state. Output arriving after this overflow is
-         * appended behind those barriers and remains live-only.
+         * Queued attach and text-tail barriers now resolve from the explicit reset state instead of being dropped with
+         * unsettled promises. Output arriving after this overflow is appended behind those barriers and remains
+         * live-only.
          */
-        this.operations.push({ droppedBytes, type: 'reset' }, ...snapshots);
+        this.operations.push({ droppedBytes, type: 'reset' }, ...barriers);
         this.onOverflow?.(droppedBytes);
     }
 
@@ -178,9 +180,9 @@ export class TerminalScreenState {
             if (operation.type === 'write') {
                 const data = operation.chunks.join('');
                 this.queuedWriteBytes -= Buffer.byteLength(data, 'utf8');
-                // eslint-disable-next-line no-await-in-loop -- xterm's parser is not reentrant; each queued operation must finish before the next is written, and this await is immediately followed by a `return`, so it never repeats within a single loop pass
+                // eslint-disable-next-line no-await-in-loop -- xterm's parser is not reentrant; queued operations must finish strictly sequentially in FIFO order
                 await new Promise<void>((resolve) => this.terminal.write(data, resolve));
-                return this.drain();
+                continue;
             }
             if (operation.type === 'resize') {
                 this.terminal.resize(operation.cols, operation.rows);
@@ -189,9 +191,9 @@ export class TerminalScreenState {
             if (operation.type === 'reset') {
                 this.terminal.reset();
                 const warning = `\r\n[Caxri reset Terminal screen recovery after ${operation.droppedBytes} bytes exceeded parser backpressure]\r\n`;
-                // eslint-disable-next-line no-await-in-loop -- xterm's parser is not reentrant; each queued operation must finish before the next is written, and this await is immediately followed by a `return`, so it never repeats within a single loop pass
+                // eslint-disable-next-line no-await-in-loop -- xterm's parser is not reentrant; queued operations must finish strictly sequentially in FIFO order
                 await new Promise<void>((resolve) => this.terminal.write(warning, resolve));
-                return this.drain();
+                continue;
             }
             if (operation.type === 'text-tail') {
                 try {

@@ -276,7 +276,7 @@ while the reader follows the end, so it never covers a streaming reply.
   [Codex parser](../../apps/server/src/domains/agents/providers/codex/timeline.ts)
 - [System event classification](../../apps/server/src/domains/agents/system-event.ts)
 - [Transcript watcher](../../apps/server/src/domains/agents/transcript-watcher.ts) and
-  [mobile observer](../../apps/mobile/src/features/conversation/use-conversation-timeline.ts)
+  [mobile observer](../../apps/mobile/src/features/conversation/hooks/use-conversation-timeline.ts)
 - [Conversation UI](../../apps/mobile/src/features/conversation/conversation-view.tsx)
 
 See [Mobile transport](transport.md) for gateway framing, subscription lifecycle, and limits, and

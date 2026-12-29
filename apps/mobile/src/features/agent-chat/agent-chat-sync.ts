@@ -3,8 +3,11 @@ import {
     agentChatPatchSchema,
     applyAgentChatPatch,
     createRevisionConvergence,
+    isCaxriError,
     shouldAdoptRead,
 } from '@caxri/protocol';
+
+import { MobileGatewayRequestError } from '../connection/mobile-gateway-errors';
 
 interface AgentChatSubscription {
     unsubscribe(): Promise<void>;
@@ -19,6 +22,21 @@ export interface AgentChatSubscriptionEvent {
 }
 
 const POLL_INTERVAL_MS = 2_500;
+const MAX_READ_RETRY_MS = 30_000;
+const MAX_CONSECUTIVE_REREADS = 8;
+const PERMANENT_READ_ERROR_CODES = new Set([
+    'FORBIDDEN',
+    'INVALID_PARAMS',
+    'METHOD_NOT_FOUND',
+    'NOT_FOUND',
+    'PATH_DENIED',
+]);
+
+function isPermanentReadError(error: unknown): boolean {
+    if (error instanceof MobileGatewayRequestError || isCaxriError(error))
+        return PERMANENT_READ_ERROR_CODES.has(error.code);
+    return false;
+}
 
 /**
  * Keeps one phone copy of a Chat current. The first read travels right behind the subscribe instead of waiting for its
@@ -35,7 +53,7 @@ export const startAgentChatReader = ({
     read,
     subscribe,
 }: {
-    onError: () => void;
+    onError: (error?: unknown) => void;
     /**
      * Called after the gateway asked for a resync; the owner re-creates the reader with a new subscription.
      */
@@ -64,9 +82,28 @@ export const startAgentChatReader = ({
      * Whether the latest read in this drain failed, so `readLatest` schedules the retry.
      */
     let hasReadFailed = false;
+    let hasPermanentFailure = false;
+    let consecutiveFailures = 0;
     const convergence = createRevisionConvergence<AgentChatPatch, AgentChatSnapshot>({
         apply: applyAgentChatPatch,
     });
+
+    const stopPolling = (): void => {
+        if (poll === null) {
+            return;
+        }
+
+        clearInterval(poll);
+        poll = null;
+    };
+
+    const scheduleReadRetry = (delayMs: number, retry: () => void): void => {
+        if (readRetryTimer !== null || !isActive) return;
+        readRetryTimer = setTimeout(() => {
+            readRetryTimer = null;
+            retry();
+        }, delayMs);
+    };
 
     /**
      * Publishes what the core decided and reports whether it asked for a fresh read.
@@ -86,51 +123,80 @@ export const startAgentChatReader = ({
     const isCurrent = (): boolean => isActive;
     const hasQueuedRead = (): boolean => isReadAgain;
     const didReadFail = (): boolean => hasReadFailed;
+    const isPermanentlyFailed = (): boolean => hasPermanentFailure;
 
     /**
-     * Reads are serialized so held patches replay onto one base; a read requested meanwhile runs after this one.
+     * Reads are serialized so held patches replay onto one base; a read requested meanwhile runs iteratively in the
+     * loop up to `MAX_CONSECUTIVE_REREADS`, then yields to a timer so a permanently unstable stream cannot spin.
      */
-    const drainReads = async (): Promise<void> => {
-        isReadAgain = false;
-        convergence.beginRead();
-        try {
-            const result = await read();
-            if (!isCurrent()) return;
-            hasReadFailed = false;
-            if (shouldAdoptRead(snapshot, result)) {
-                snapshot = result;
-                onSnapshot(result);
+    const drainReads = async (): Promise<'done' | 'retry-limit'> => {
+        for (let attempt = 0; isCurrent(); attempt += 1) {
+            isReadAgain = false;
+            convergence.beginRead();
+            try {
+                // react-doctor-disable-next-line react-doctor/async-await-in-loop -- reads must serialize against one convergence base
+                const result = await read(); // eslint-disable-line no-await-in-loop -- reads must serialize against one convergence base
+                if (!isCurrent()) return 'done';
+                hasReadFailed = false;
+                hasPermanentFailure = false;
+                consecutiveFailures = 0;
+                if (shouldAdoptRead(snapshot, result)) {
+                    snapshot = result;
+                    onSnapshot(result);
+                }
+                if (requiresRead(convergence.settleRead(snapshot))) isReadAgain = true;
+            } catch (error) {
+                convergence.abandonRead();
+                if (isCurrent()) {
+                    hasReadFailed = true;
+                    consecutiveFailures += 1;
+                    if (isPermanentReadError(error)) {
+                        hasPermanentFailure = true;
+                        stopPolling();
+                    }
+                    onError(error);
+                }
+                return 'done';
             }
-            if (requiresRead(convergence.settleRead(snapshot))) isReadAgain = true;
-        } catch {
-            convergence.abandonRead();
-            if (isCurrent()) {
-                hasReadFailed = true;
-                onError();
+            if (!hasQueuedRead()) return 'done';
+            if (attempt + 1 >= MAX_CONSECUTIVE_REREADS) {
+                isReadAgain = false;
+                return 'retry-limit';
             }
         }
-        if (isCurrent() && hasQueuedRead()) await drainReads();
+        return 'done';
     };
 
     const readLatest = async (): Promise<void> => {
-        if (!isActive) return;
+        if (!isActive || isPermanentlyFailed()) return;
         if (isReading) {
             isReadAgain = true;
             return;
         }
         isReading = true;
         hasReadFailed = false;
+        let outcome: 'done' | 'retry-limit';
         try {
-            await drainReads();
+            outcome = await drainReads();
         } finally {
             isReading = false;
         }
-        // Polling already reads again on its own interval; otherwise one timer reads again after a failure.
-        if (poll !== null || readRetryTimer !== null || !isCurrent() || !didReadFail()) return;
-        readRetryTimer = setTimeout(() => {
-            readRetryTimer = null;
+        if (poll !== null || !isCurrent() || isPermanentlyFailed()) return;
+        if (outcome === 'retry-limit') {
+            scheduleReadRetry(POLL_INTERVAL_MS, () => {
+                void readLatest();
+            });
+            return;
+        }
+        // Polling already reads again on its own interval; permanent failures stop until resubscribed or recreated.
+        if (!didReadFail()) return;
+        const retryDelayMs = Math.min(
+            POLL_INTERVAL_MS * 2 ** Math.max(0, consecutiveFailures - 1),
+            MAX_READ_RETRY_MS,
+        );
+        scheduleReadRetry(retryDelayMs, () => {
             void readLatest();
-        }, POLL_INTERVAL_MS);
+        });
     };
 
     const onPatch = (payload: unknown): void => {
@@ -139,12 +205,13 @@ export const startAgentChatReader = ({
             ? convergence.receivePatch(snapshot, parsed.data, isReading)
             : convergence.receiveUntrustedPatch();
         if (requiresRead(decision)) {
+            hasPermanentFailure = false;
             void readLatest();
         }
     };
 
     const startPolling = (): void => {
-        if (poll !== null) return;
+        if (poll !== null || hasPermanentFailure) return;
         void readLatest();
         poll = setInterval(() => {
             void readLatest();
@@ -172,6 +239,7 @@ export const startAgentChatReader = ({
                     return;
                 }
                 case 'agentChat.changed': {
+                    hasPermanentFailure = false;
                     void readLatest();
                     return;
                 }
@@ -195,7 +263,7 @@ export const startAgentChatReader = ({
         isActive = false;
         convergence.dispose();
         if (handle) release(handle);
-        if (poll !== null) clearInterval(poll);
+        stopPolling();
         if (retryTimer !== null) clearTimeout(retryTimer);
         if (readRetryTimer !== null) clearTimeout(readRetryTimer);
     };

@@ -38,6 +38,7 @@ interface BrowserAuthHudControllerOptions {
     enabled?: boolean;
     isAppFocused?: () => boolean;
     isPackaged: boolean;
+    isQuitting?: () => boolean;
     isSessionShown: (sessionId: string) => boolean;
     loadLanguage: () => Promise<AppLocale | null>;
     loadTheme: () => Promise<ThemeTokens>;
@@ -286,6 +287,7 @@ export function createBrowserAuthHudController(
                 responsive: logEventCatalog.browserAuthHud.responsive,
                 unresponsive: logEventCatalog.browserAuthHud.unresponsive,
             },
+            isQuitting: () => isDisposed || (options.isQuitting?.() ?? false),
             logger: fallbackLogger,
             rendererUrl: rendererUrl(),
             showOnReady: false,

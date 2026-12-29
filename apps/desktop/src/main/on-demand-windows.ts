@@ -28,6 +28,7 @@ import type { CompanionRendererPolicy } from './workbench-ipc';
  */
 export function createOnDemandWindows(options: {
     currentDirectory: string;
+    isQuitting?: () => boolean;
     logger: StructuredLogger;
     mainWindow: () => BrowserWindow | undefined;
     sendEvent: (event: ServerEvent) => void;
@@ -54,6 +55,7 @@ export function createOnDemandWindows(options: {
         currentDirectory,
         detachTerminal: (terminalId) => supervisor.request('terminal.detach', { terminalId }),
         isPackaged: app.isPackaged,
+        isQuitting: options.isQuitting,
         loadWindowState: async () => (await auxiliaryWindowState()).caxriBot,
         logger: () => options.logger,
         rendererUrl: process.env.ELECTRON_RENDERER_URL,
@@ -74,6 +76,7 @@ export function createOnDemandWindows(options: {
     const benchmark = new BenchmarkWindowController({
         currentDirectory,
         isPackaged: app.isPackaged,
+        isQuitting: options.isQuitting,
         logger: () => options.logger,
         rendererUrl: process.env.ELECTRON_RENDERER_URL,
         sendEvent: options.sendEvent,
@@ -98,6 +101,7 @@ export function createOnDemandWindows(options: {
         new PerformanceMonitorWindowController({
             currentDirectory,
             isPackaged: app.isPackaged,
+            isQuitting: options.isQuitting,
             language: async () =>
                 (await supervisor.request('settings.get')).value['workbench.language'],
             logger: options.logger,
@@ -132,6 +136,7 @@ export function createOnDemandWindows(options: {
             process.env.CAXRI_TEST_PROCESS_EXPLORER_RENDER_ERROR === '1',
         logger: options.logger,
         isPackaged: app.isPackaged,
+        isQuitting: options.isQuitting,
         language: async () =>
             (await supervisor.request('settings.get')).value['workbench.language'],
         loadWindowState: async () => (await auxiliaryWindowState()).processExplorer,

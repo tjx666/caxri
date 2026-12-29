@@ -5,7 +5,7 @@ import type { FlashListRef } from '@shopify/flash-list';
 import {
     shouldFillConversationWithOlder,
     shouldReadOlderAtConversationTop,
-} from './conversation-scroll';
+} from '../conversation-scroll';
 import type { ConversationPagedTimeline } from './use-conversation-timeline';
 
 /**

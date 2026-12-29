@@ -89,7 +89,7 @@ overrides:
 
 patchedDependencies:
   '@xterm/addon-serialize@0.15.0-beta.334': a63cf0b6144097b86fd2286b491343e1be7ee64ab0eccbae24f9560442a60373
-  app-builder-lib: c3c23de216b0efc1b5c250ac1cae9aebbac78dd7246e5955cfe78056cc3aa110
+  app-builder-lib@26.18.0: c3c23de216b0efc1b5c250ac1cae9aebbac78dd7246e5955cfe78056cc3aa110
   braces@3.0.3: cecdb90ea3f216ffb13f31d757e9e26239b040179ba9235326e1a6041cb3b055
   node-pty@1.1.0: 99576d1b8c3b0798e1e02b1abe3c37b01f46b0d0caf8d73395e2ac704c1195fb
   react-native-webview@14.0.1: 4a299c72e013732dc59e57f9e2301aca5c37491681dcdf4cc6104839910b5a10

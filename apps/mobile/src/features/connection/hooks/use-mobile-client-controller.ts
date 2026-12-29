@@ -5,38 +5,38 @@ import type { MobileClientCloseReason, MobileSubscriptionResource } from '@caxri
 import type { CaxriMethod, MethodResult, ParametersArgument } from '@caxri/protocol';
 import * as Device from 'expo-device';
 
-import { useReadCache } from '../read-cache/read-cache-context';
-import type { MobileConnectionStatus } from './connection-state';
-import { loadMobileCredentialAtStart } from './credential-load';
-import type { MobileCredential } from './credential-store';
-import { expoMobileCredentialStore } from './expo-credential-store';
-import { expoMobileGatewayRuntime } from './expo-mobile-gateway-runtime';
-import type { MobileGatewayRouteKind } from './gateway-routes';
-import type { MobileClientContextValue } from './mobile-client-context-value';
-import type { MobileSubscriptionListener } from './mobile-frame-router';
+import { useReadCache } from '../../read-cache/read-cache-context';
+import type { MobileConnectionStatus } from '../connection-state';
+import { loadMobileCredentialAtStart } from '../credential-load';
+import type { MobileCredential } from '../credential-store';
+import { expoMobileCredentialStore } from '../expo-credential-store';
+import { expoMobileGatewayRuntime } from '../expo-mobile-gateway-runtime';
+import type { MobileGatewayRouteKind } from '../gateway-routes';
+import type { MobileClientContextValue } from '../mobile-client-context-value';
+import type { MobileSubscriptionListener } from '../mobile-frame-router';
 import {
     MobileReconnectError,
     MobileVersionMismatchError,
     pairMobileGateway,
     reconnectMobileGateway,
-} from './mobile-gateway-client';
+} from '../mobile-gateway-client';
 import type {
     MobileGatewayConnection,
     MobileGatewaySubscriptionHandle,
-} from './mobile-gateway-connection';
-import { acquireMobileSubscription } from './mobile-subscription-lease';
-import { createPairingAttemptOwner } from './pairing-attempt';
+} from '../mobile-gateway-connection';
+import { acquireMobileSubscription } from '../mobile-subscription-lease';
+import { createPairingAttemptOwner } from '../pairing-attempt';
 import {
     countWhileDialing,
     observeMobileConnectionTermination,
     requestFailureAction,
     retryAttemptAfterConnectionEnded,
     terminationOutcome,
-} from './reconnect-lifecycle';
-import { recoverMobileUpdate } from './recover-mobile-update';
-import type { MobileRelayFailureKind } from './relay-failure';
-import { relayFailureKindOf } from './relay-failure';
-import { createMobileConnectionTelemetryStore, useConnectionLifecycleEffects } from './telemetry';
+} from '../reconnect-lifecycle';
+import { recoverMobileUpdate } from '../recover-mobile-update';
+import type { MobileRelayFailureKind } from '../relay-failure';
+import { relayFailureKindOf } from '../relay-failure';
+import { createMobileConnectionTelemetryStore, useConnectionLifecycleEffects } from '../telemetry';
 import {
     useManualRetry,
     useMobileReconnect,

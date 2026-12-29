@@ -24,6 +24,10 @@ interface AuxiliaryWindowLogEvents {
 export interface AuxiliaryWindowOptions {
     browserWindow: BrowserWindowConstructorOptions;
     events: AuxiliaryWindowLogEvents;
+    /**
+     * Suppresses crash-recovery reloads and error logs once app quit has been accepted.
+     */
+    isQuitting?: () => boolean;
     logger: Pick<StructuredLogger, 'write'>;
     /**
      * Immutable entry URL; navigation to anything else is refused and crash recovery reloads exactly this URL.
@@ -69,7 +73,8 @@ export function createAuxiliaryWindow(options: AuxiliaryWindowOptions): BrowserW
         () => !window.isDestroyed(),
     );
     window.webContents.on('render-process-gone', (_event, details) => {
-        if (details.reason === 'clean-exit' || window.isDestroyed()) return;
+        if (details.reason === 'clean-exit' || options.isQuitting?.() || window.isDestroyed())
+            return;
         const recovery = decideCrashRecovery(crashTimestampsMs, Date.now());
         crashTimestampsMs = recovery.crashTimestampsMs;
         const { decision } = recovery;
@@ -83,7 +88,7 @@ export function createAuxiliaryWindow(options: AuxiliaryWindowOptions): BrowserW
                 },
             });
             setTimeout(() => {
-                if (!window.isDestroyed())
+                if (!options.isQuitting?.() && !window.isDestroyed())
                     // `render-process-gone` recovery reload is best-effort: a failed reload here re-triggers this same
                     // crash-recovery handler on the next crash event, so it is deliberately fire-and-forget.
                     // eslint-disable-next-line unicorn/prefer-await -- see comment above

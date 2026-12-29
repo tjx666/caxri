@@ -19,6 +19,7 @@ interface SessionRuntimeTeardownParts {
         revokeAutoAllow(sessionId: string, reason: 'sessionDeleted'): unknown;
         sessionRenames: { forgetSession(sessionId: string): void };
     };
+    reviewComments: { forgetSessions(sessionIds: readonly string[]): void };
     settlementWiring: { forgetSession(sessionId: string): void };
     terminalRestores: Pick<TerminalRestoreSupervisor, 'forget'>;
     terminals: Pick<TerminalManager, 'terminateSession'>;
@@ -41,6 +42,7 @@ export function createSessionRuntimeForgetter(
         parts.agentRuntime.coordinator.forgetSession(sessionId);
         parts.transcripts.forgetSession(sessionId);
         parts.settlementWiring.forgetSession(sessionId);
+        parts.reviewComments.forgetSessions([sessionId]);
         parts.terminals.terminateSession(sessionId);
         void parts.agentChat.forgetSession(sessionId);
         parts.agentRuntime.revokeAutoAllow(sessionId, 'sessionDeleted'); // Archive keeps it (caxri#1295).

@@ -7,7 +7,7 @@ import { Button } from '../../components/button';
 import { useTranslation } from '../../i18n';
 import type { MobileTheme } from '../../theme/tokens';
 import { conversationStyles as styles } from './conversation-styles';
-import type { ConversationPagedTimeline } from './use-conversation-timeline';
+import type { ConversationPagedTimeline } from './hooks/use-conversation-timeline';
 
 /**
  * The header above the oldest loaded message: the load-earlier button, its offline, expired, truncated, and error

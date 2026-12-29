@@ -37,9 +37,14 @@ const ALLOWED_REQUEST_SITES: Record<string, string[]> = {
         'Agent provider status',
         'Codex global reset forecast',
     ],
-    'apps/desktop/src/main/net-request-fetch.ts': ['Link favicons', 'Link previews'],
+    'apps/desktop/src/main/net-request-fetch.ts': [
+        'Link favicons',
+        'Link previews',
+        'Update check and download',
+    ],
     'apps/desktop/src/main/notifications/desktop-notifications.ts': ['Environment public exit'],
     'apps/desktop/src/main/public-https-fetch.ts': ['Link favicons', 'Link previews'],
+    'apps/desktop/src/main/updates/desktop-update-service.ts': ['Update check and download'],
     'apps/desktop/src/main/updates/updates.ts': ['Update check and download'],
     'apps/mobile/src/features/connection/expo-mobile-gateway-runtime.ts': [
         'Mobile gateway WebSocket',

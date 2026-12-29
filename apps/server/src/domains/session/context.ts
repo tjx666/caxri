@@ -156,4 +156,18 @@ export class SessionContextService {
             };
         });
     }
+
+    /**
+     * Publishes open telemetry windows for Sessions leaving memory (deleted or evicted).
+     */
+    evictSessions(sessionIds: readonly string[]): void {
+        this.telemetry.flush(sessionIds);
+    }
+
+    /**
+     * Publishes every remaining telemetry window on Server shutdown.
+     */
+    close(): void {
+        this.telemetry.flush();
+    }
 }

@@ -6,7 +6,7 @@ import { BlockList, isIP } from 'node:net';
  */
 export type ManualRedirectFetch = (
     url: string,
-    init: { signal: AbortSignal; headers?: Record<string, string> },
+    init: { headers?: Record<string, string>; method?: 'GET' | 'HEAD'; signal: AbortSignal },
 ) => Promise<Response>;
 
 /**

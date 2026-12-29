@@ -536,8 +536,11 @@ export default defineConfig(
     {
         files: [
             'apps/desktop/src/renderer/src/features/**/*.{ts,tsx}',
+            'apps/mobile/src/features/**/*.{ts,tsx}',
             'scripts/fixtures/eslint/feature-structure/**/*.{ts,tsx}',
         ],
+        // Root of Mobile `agent-chat/` is tracked for splitting in issue #4029; subdirectories stay covered.
+        ignores: ['apps/mobile/src/features/agent-chat/*.{ts,tsx}'],
         plugins: {
             caxri,
         },

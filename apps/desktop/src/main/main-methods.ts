@@ -309,7 +309,7 @@ export function createMainMethodHandler(options: MainMethodHandlerOptions) {
             case 'external.open':
                 return handleExternalUrl(request.params.url, {
                     allowTrust: true,
-                    window: mainWindow,
+                    window: requestWindowOr(mainWindow),
                 });
             case 'links.favicon':
                 return linkFavicon(request.params.origin, request.params.path);

@@ -1,5 +1,5 @@
 import { isAgentChatTerminal } from '../../agent-chat/agent-chat-model';
-import { useConversationTimeline } from '../../conversation/use-conversation-timeline';
+import { useConversationTimeline } from '../../conversation/hooks/use-conversation-timeline';
 import type { MobileSessionItem } from '../session-model';
 import type { SessionSegment } from '../session-ui-state';
 import { hasKnownConversationAgent, resolveSessionConversationSegment } from '../session-ui-state';

@@ -71,7 +71,7 @@ export const netRequestFetch: ManualRedirectFetch = (url, init) =>
             reject(abortReason(init.signal));
             return;
         }
-        const request = net.request({ url, method: 'GET', redirect: 'manual' });
+        const request = net.request({ url, method: init.method ?? 'GET', redirect: 'manual' });
         const headers = Object.entries(init.headers ?? {});
         for (const [name, value] of headers) request.setHeader(name, value);
         init.signal.addEventListener(
