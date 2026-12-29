@@ -25,6 +25,30 @@ export const usageTokenBreakdownSchema = z.object({
 });
 export type UsageTokenBreakdown = z.infer<typeof usageTokenBreakdownSchema>;
 
+/**
+ * Standard API unit prices in USD per 1M tokens for one model's base tier. Missing cache prices are omitted.
+ */
+export const usageModelUnitPriceSchema = z.object({
+    inputPerMillionUsd: z.number().nonnegative(),
+    outputPerMillionUsd: z.number().nonnegative(),
+    cacheReadPerMillionUsd: z.number().nonnegative().optional(),
+    cacheWritePerMillionUsd: z.number().nonnegative().optional(),
+    cacheWrite1hPerMillionUsd: z.number().nonnegative().optional(),
+});
+export type UsageModelUnitPrice = z.infer<typeof usageModelUnitPriceSchema>;
+
+/**
+ * Prompt-cache validity window (TTL) for a model or conversation. `exact` comes from explicit provider records (for
+ * example Claude Code's 5m/1h cache-creation split), `estimated` reflects documented or observed retention when
+ * transcripts omit explicit TTL fields, and `unlimited` means no fixed expiry window applies.
+ */
+export const usageCacheTtlSchema = z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('exact'), minutes: z.number().positive() }),
+    z.object({ kind: z.literal('estimated'), minutes: z.number().positive() }),
+    z.object({ kind: z.literal('unlimited') }),
+]);
+export type UsageCacheTtl = z.infer<typeof usageCacheTtlSchema>;
+
 export const usagePullRequestRowSchema = z.object({
     url: z.url(),
     number: z.number().int().positive(),

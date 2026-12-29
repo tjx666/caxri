@@ -4,8 +4,10 @@ import { agentProviderIds } from '../../agent/agents.js';
 import { identifierSchema } from '../identifiers.js';
 import {
     usageAgentProviderSchema,
+    usageCacheTtlSchema,
     usageLimitSchema,
     usageLocalDateSchema,
+    usageModelUnitPriceSchema,
     usagePullRequestRowSchema,
     usageTokenBreakdownSchema,
 } from './usage-primitives.js';
@@ -59,6 +61,9 @@ export type SessionUsageCostBreakdown = z.infer<typeof sessionUsageCostBreakdown
 
 const sessionUsageModelRowSchema = z.object({
     model: modelName,
+    resolvedModel: modelName.optional(),
+    unitPrice: usageModelUnitPriceSchema.optional(),
+    cacheTtl: usageCacheTtlSchema.optional(),
     provider: usageAgentProviderSchema,
     tokens: usageTokenBreakdownSchema,
     costUsd: usd,
@@ -158,6 +163,8 @@ const sessionUsageCacheBreakSchema = z.object({
     ttlMinutes: z.number().positive().optional(),
     fromModel: modelName.optional(),
     toModel: modelName.optional(),
+    fromResolvedModel: modelName.optional(),
+    toResolvedModel: modelName.optional(),
     provider: usageAgentProviderSchema,
     loopIndex: z.number().int().positive().optional(),
 });
@@ -178,6 +185,7 @@ const sessionUsageCacheSchema = z.object({
     missTokens: count,
     missUsd: usd,
     ttlMinutes: z.number().positive().optional(),
+    cacheTtl: usageCacheTtlSchema.optional(),
     isHistoryTruncated: z.boolean(),
     peakContextTokens: count,
     gte180kCalls: count,

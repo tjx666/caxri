@@ -344,7 +344,7 @@ export function buildSessionUsageReport(input: BuildSessionUsageReportInput): Se
             linesAdded,
             linesDeleted,
         },
-        models: buildModelRows(modelMap),
+        models: buildModelRows(modelMap, input.priceOf),
         execution: {
             ...(folded.firstActivityAt !== undefined && {
                 firstActivityAt: folded.firstActivityAt,
@@ -373,6 +373,7 @@ export function buildSessionUsageReport(input: BuildSessionUsageReportInput): Se
             missTokens: folded.cacheMissTokens,
             missUsd: folded.cacheMissUsd,
             ...(folded.cacheTtlMinutes !== undefined && { ttlMinutes: folded.cacheTtlMinutes }),
+            ...(folded.cacheTtl && { cacheTtl: folded.cacheTtl }),
             isHistoryTruncated: folded.isCacheHistoryTruncated,
             peakContextTokens: folded.peakContextTokens,
             gte180kCalls: folded.gte180kCalls,

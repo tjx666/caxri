@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { createInterface } from 'node:readline';
 
-import type { AgentProvider } from '@caxri/protocol';
+import type { AgentProvider, UsageCacheTtl } from '@caxri/protocol';
 
 import type { AgentTranscriptLocation } from '../../agents';
 import { openSafeAgentTranscript } from '../../agents';
@@ -40,6 +40,7 @@ export interface ConversationRequestSample {
     output: number;
     afterCompaction: boolean;
     cacheTtlMinutes?: number;
+    cacheTtlSource?: 'exact' | 'estimated';
     contextFloorK?: number;
     serviceTier?: ServiceTier;
     /**
@@ -97,6 +98,10 @@ export interface ConversationAnalysis {
     isPerRequestCacheAvailable: boolean;
     isTpsAvailable: boolean;
     isTtftAvailable: boolean;
+    /**
+     * Conversation-level cache TTL when known or estimated independently of individual cache-write records.
+     */
+    defaultCacheTtl?: UsageCacheTtl;
 }
 
 export function createEmptyAnalysis(

@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import type { UsageModelUnitPrice } from '@caxri/protocol';
 import { atomicWriteFile } from '@caxri/system';
 import { z } from 'zod';
 
@@ -198,15 +199,56 @@ const MODEL_PRICE_ALIASES: Readonly<Record<string, string>> = {
     'gemini-hydrogen': 'gemini-4-hydrogen',
 };
 
+function stripBracketVariant(model: string): string {
+    return model.replace(/\[[^\]]*\]$/u, '');
+}
+
+/**
+ * Returns the canonical underlying model family ID for a known Antigravity/Gemini alias, or `undefined` when the model
+ * name is already canonical or unmapped.
+ */
+export function resolveModelAlias(model: string): string | undefined {
+    const clean = stripBracketVariant(model);
+    const exact = Object.hasOwn(MODEL_PRICE_ALIASES, clean)
+        ? MODEL_PRICE_ALIASES[clean]
+        : undefined;
+    if (exact && exact !== clean) return exact;
+    const undated = clean.replace(DATE_SUFFIX_PATTERN, '');
+    if (undated !== clean && Object.hasOwn(MODEL_PRICE_ALIASES, undated)) {
+        const alias = MODEL_PRICE_ALIASES[undated];
+        if (alias !== undated) return alias;
+    }
+    return undefined;
+}
+
+function perMillionUsd(rate: number): number {
+    return Number((rate * 1_000_000).toPrecision(6));
+}
+
+/**
+ * Converts a {@link ModelPrice}'s base per-token USD rates into per-1M token unit prices rounded to strip floating-point
+ * dust (for example `2e-7 * 1e6`).
+ */
+export function modelUnitPrice(price: ModelPrice): UsageModelUnitPrice {
+    return {
+        inputPerMillionUsd: perMillionUsd(price[0]),
+        outputPerMillionUsd: perMillionUsd(price[1]),
+        ...(price[2] !== null && { cacheReadPerMillionUsd: perMillionUsd(price[2]) }),
+        ...(price[3] !== null && { cacheWritePerMillionUsd: perMillionUsd(price[3]) }),
+        ...(price[4] !== null && { cacheWrite1hPerMillionUsd: perMillionUsd(price[4]) }),
+    };
+}
+
 /**
  * Candidate price-list keys for a transcript model name, most specific first: the exact name, then with a provider
  * prefix, then without a date suffix, then dropping trailing variant segments (`grok-4.7-build` → `grok-4.7`) while at
  * least two segments remain. Orchestrator and versionless Gemini aliases expand right beside each base key.
  */
 export function modelPriceCandidates(model: string): string[] {
-    const bases: string[] = [model];
-    const undated = model.replace(DATE_SUFFIX_PATTERN, '');
-    if (undated !== model) bases.push(undated);
+    const clean = stripBracketVariant(model);
+    const bases: string[] = [clean];
+    const undated = clean.replace(DATE_SUFFIX_PATTERN, '');
+    if (undated !== clean) bases.push(undated);
     const segments = undated.split('-');
     for (let length = segments.length - 1; length >= 2; length--)
         bases.push(segments.slice(0, length).join('-'));

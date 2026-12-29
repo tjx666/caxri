@@ -5,12 +5,18 @@ import type {
     SessionUsageLoop,
     SessionUsageModelRow,
     SessionUsageReport,
+    UsageCacheTtl,
 } from '@caxri/protocol';
 import { agentProviderIds, sessionUsageContextBucketIds } from '@caxri/protocol';
 
+import { modelUnitPrice, resolveModelAlias } from '../pricing';
 import type { ModelPriceLookup } from '../summary';
 import { emptyTokenBreakdown } from '../summary';
-import { analyzeSessionCacheBreaks, createEmptyContextBuckets } from './cache-breaks';
+import {
+    analyzeSessionCacheBreaks,
+    createEmptyContextBuckets,
+    mergeCacheTtl,
+} from './cache-breaks';
 import type { ConversationAnalysis } from './types';
 import { DIRECT_WAIT_TOOLS } from './types';
 
@@ -36,6 +42,7 @@ export interface ModelAccumulator {
     ttftSamples: number[];
     longContextTokens: number;
     priorityTokens: number;
+    cacheTtl?: UsageCacheTtl;
 }
 
 export function ensureModelAccumulator(
@@ -100,6 +107,7 @@ export interface FoldedConversationAnalyses {
     cacheMissTokens: number;
     cacheMissUsd: number;
     cacheTtlMinutes?: number;
+    cacheTtl?: UsageCacheTtl;
     isCacheHistoryTruncated: boolean;
     peakContextTokens: number;
     gte180kCalls: number;
@@ -132,6 +140,7 @@ export function foldConversationAnalyses(input: {
     const allPoints: SessionUsageCachePoint[] = [];
     const allBreaks: Array<{ point: SessionUsageCachePoint; item: SessionUsageCacheBreak }> = [];
     const mergedContextBuckets = createEmptyContextBuckets();
+    const providerDefaultTtls = new Map<AgentProvider, UsageCacheTtl>();
     let cacheReadTokens = 0;
     let cacheWriteTokens = 0;
     let cacheInputTokens = 0;
@@ -140,6 +149,7 @@ export function foldConversationAnalyses(input: {
     let cacheMissTokens = 0;
     let cacheMissUsd = 0;
     let cacheTtlMinutes: number | undefined;
+    let cacheTtl: UsageCacheTtl | undefined;
     let isCacheHistoryTruncated = false;
     let peakContextTokens = 0;
     let gte180kCalls = 0;
@@ -167,6 +177,13 @@ export function foldConversationAnalyses(input: {
         if (!analysis.isTtftAvailable) providersWithoutTtft.add(row.provider);
         if (!analysis.isTpsAvailable) providersWithoutTps.add(row.provider);
         if (!analysis.isPerRequestCacheAvailable) providersWithoutPerRequestCache.add(row.provider);
+        if (analysis.defaultCacheTtl) {
+            const merged = mergeCacheTtl(
+                providerDefaultTtls.get(row.provider),
+                analysis.defaultCacheTtl,
+            );
+            if (merged) providerDefaultTtls.set(row.provider, merged);
+        }
 
         peakContextTokens = Math.max(peakContextTokens, analysis.peakContextTokens);
         const loopOffset = allLoops.length;
@@ -229,6 +246,7 @@ export function foldConversationAnalyses(input: {
                 analysis.requests,
                 input.priceOf,
                 loopOffset,
+                analysis.defaultCacheTtl,
             );
             cacheReadTokens += cacheResult.readTokens;
             cacheWriteTokens += cacheResult.writeTokens;
@@ -238,6 +256,11 @@ export function foldConversationAnalyses(input: {
             cacheMissTokens += cacheResult.missTokens;
             cacheMissUsd += cacheResult.missUsd;
             if (cacheResult.ttlMinutes !== undefined) cacheTtlMinutes = cacheResult.ttlMinutes;
+            cacheTtl = mergeCacheTtl(cacheTtl, cacheResult.cacheTtl);
+            for (const [modelName, modelTtl] of cacheResult.modelCacheTtls) {
+                const target = ensureModelAccumulator(input.modelMap, row.provider, modelName);
+                target.cacheTtl = mergeCacheTtl(target.cacheTtl, modelTtl);
+            }
             isCacheHistoryTruncated ||= cacheResult.isHistoryTruncated;
             peakContextTokens = Math.max(peakContextTokens, cacheResult.peakContextTokens);
             gte180kCalls += cacheResult.gte180kCalls;
@@ -254,6 +277,7 @@ export function foldConversationAnalyses(input: {
             }
         } else {
             cacheCompactions += analysis.compactions;
+            cacheTtl = mergeCacheTtl(cacheTtl, analysis.defaultCacheTtl);
         }
 
         if (analysis.isToolDataAvailable) isToolDataAvailable = true;
@@ -279,6 +303,10 @@ export function foldConversationAnalyses(input: {
         }
         for (const [slug, count] of analysis.skills)
             skillTotals.set(slug, (skillTotals.get(slug) ?? 0) + count);
+    }
+
+    for (const modelRow of input.modelMap.values()) {
+        modelRow.cacheTtl ??= providerDefaultTtls.get(modelRow.provider);
     }
 
     allLoops.sort((a, b) => a.startedAt - b.startedAt);
@@ -364,6 +392,7 @@ export function foldConversationAnalyses(input: {
         cacheMissTokens,
         cacheMissUsd,
         ...(cacheTtlMinutes !== undefined && { cacheTtlMinutes }),
+        ...(cacheTtl && { cacheTtl }),
         isCacheHistoryTruncated,
         peakContextTokens,
         gte180kCalls,
@@ -399,7 +428,10 @@ export function foldConversationAnalyses(input: {
     };
 }
 
-export function buildModelRows(map: Map<string, ModelAccumulator>): SessionUsageModelRow[] {
+export function buildModelRows(
+    map: Map<string, ModelAccumulator>,
+    priceOf: ModelPriceLookup,
+): SessionUsageModelRow[] {
     return map
         .values()
         .map((row) => {
@@ -409,8 +441,14 @@ export function buildModelRows(map: Map<string, ModelAccumulator>): SessionUsage
                     : undefined;
             const avgTtftMs = average(row.ttftSamples);
             const p50TtftMs = median(row.ttftSamples);
+            const resolvedModel = resolveModelAlias(row.model);
+            const price = priceOf(row.model);
+            const unitPrice = price ? modelUnitPrice(price) : undefined;
             return {
                 model: row.model,
+                ...(resolvedModel && { resolvedModel }),
+                ...(unitPrice && { unitPrice }),
+                ...(row.cacheTtl && { cacheTtl: row.cacheTtl }),
                 provider: row.provider,
                 tokens: row.tokens,
                 costUsd: row.costUsd,

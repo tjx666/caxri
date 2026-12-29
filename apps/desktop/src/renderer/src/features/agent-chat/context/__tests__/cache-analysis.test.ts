@@ -121,6 +121,53 @@ describe('analyzeContextCache', () => {
         );
         expect(analysis.breaks[0].changes).toEqual([changes[1]]);
     });
+
+    it('uses per-model warm baselines within an epoch and attributes changes since that baseline', () => {
+        const changes: AgentChatContextChange[] = [
+            { at: 2 * MINUTE + 30_000, kind: 'skillsAdded', names: ['new-skill'] },
+        ];
+        const analysis = analyzeContextCache(
+            [
+                request(0, { model: 'planner', cacheWrite: 50_000 }),
+                request(MINUTE, { model: 'worker', cacheRead: 0, cacheWrite: 40_000 }),
+                request(2 * MINUTE, { model: 'planner', cacheRead: 50_000, cacheWrite: 1_000 }),
+                request(3 * MINUTE, { model: 'worker', cacheRead: 40_000, cacheWrite: 1_000 }),
+                request(4 * MINUTE, { model: 'planner', cacheRead: 10_000, cacheWrite: 41_000 }),
+            ],
+            changes,
+            5,
+        );
+
+        expect(analysis.breaks.map((item) => item.kind)).toEqual(['model', 'prefix']);
+        expect(analysis.breaks[0]).toMatchObject({ fromModel: 'planner', toModel: 'worker' });
+        expect(analysis.breaks[1].fromModel).toBeUndefined();
+        expect(analysis.breaks[1].changes).toEqual(changes);
+    });
+
+    it('keeps each model TTL on consecutive read-only misses after alternating back', () => {
+        const analysis = analyzeContextCache(
+            [
+                request(0, { model: 'claude-opus', cacheWrite: 30_000, cacheTtlMinutes: 60 }),
+                request(MINUTE, {
+                    model: 'claude-sonnet',
+                    cacheRead: 0,
+                    cacheWrite: 30_000,
+                    cacheTtlMinutes: 5,
+                }),
+                request(2 * MINUTE, { model: 'claude-opus', cacheRead: 30_000, cacheWrite: 0 }),
+                request(10 * MINUTE, {
+                    model: 'claude-opus',
+                    cacheRead: 0,
+                    cacheWrite: 30_000,
+                }),
+            ],
+            [],
+            5,
+        );
+
+        expect(analysis.breaks.map((item) => item.kind)).toEqual(['model', 'prefix']);
+        expect(analysis.breaks[1].ttlMinutes).toBe(60);
+    });
 });
 
 //END

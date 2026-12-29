@@ -7,6 +7,7 @@ import { useTranslation } from '../../../i18n';
 import { formatCount } from '../../../lib/locale-format';
 import { localizedDuration } from '../../../lib/usage-format';
 import { cn } from '../../../lib/utilities';
+import { displayModelName, formatCacheTtl } from '../usage-presentation';
 import { formatClockTime, sessionCacheBreakCauseKey, sessionContextBucketLabel } from './format';
 
 function ContextDistributionStrip({ report }: { report: SessionUsageReport }) {
@@ -90,14 +91,30 @@ function ContextDistributionStrip({ report }: { report: SessionUsageReport }) {
     );
 }
 
+function cacheBreakCauseClass(kind: SessionUsageCacheBreak['kind']): string {
+    if (kind === 'compaction')
+        return 'inline-flex items-center rounded-sm border border-border bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-muted';
+    if (kind === 'ttl')
+        return 'inline-flex items-center rounded-sm bg-warning-badge px-1.5 py-0.5 text-[10px] font-medium text-warning-badge-foreground';
+    return 'inline-flex items-center rounded-sm bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-foreground';
+}
+
+function cacheBreakModelSwitch(
+    item: SessionUsageCacheBreak,
+): { label: string; rawLabel: string; hasAlias: boolean } | undefined {
+    if (!item.fromModel || !item.toModel) return undefined;
+    const fromPrimary = displayModelName(item.fromModel, item.fromResolvedModel);
+    const toPrimary = displayModelName(item.toModel, item.toResolvedModel);
+    return {
+        label: `${fromPrimary} → ${toPrimary}`,
+        rawLabel: `${item.fromModel} → ${item.toModel}`,
+        hasAlias: fromPrimary !== item.fromModel || toPrimary !== item.toModel,
+    };
+}
+
 function CacheBreakRow({ item, timeZone }: { item: SessionUsageCacheBreak; timeZone: string }) {
     const { t } = useTranslation();
-    const causeClass =
-        item.kind === 'compaction'
-            ? 'inline-flex items-center rounded-sm border border-border bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-muted'
-            : item.kind === 'ttl'
-              ? 'inline-flex items-center rounded-sm bg-warning-badge px-1.5 py-0.5 text-[10px] font-medium text-warning-badge-foreground'
-              : 'inline-flex items-center rounded-sm bg-elevated px-1.5 py-0.5 text-[10px] font-medium text-foreground';
+    const modelSwitch = cacheBreakModelSwitch(item);
     return (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border px-2.5 py-1.5 text-[11px]">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -109,11 +126,13 @@ function CacheBreakRow({ item, timeZone }: { item: SessionUsageCacheBreak; timeZ
                         {t('usage.session.loopTag', { index: item.loopIndex })}
                     </span>
                 )}
-                <span className={causeClass}>{t(sessionCacheBreakCauseKey(item.kind))}</span>
-                {item.fromModel && item.toModel && (
-                    <span className="truncate font-mono text-muted">
-                        {item.fromModel} → {item.toModel}
-                    </span>
+                <span className={cacheBreakCauseClass(item.kind)}>
+                    {t(sessionCacheBreakCauseKey(item.kind))}
+                </span>
+                {modelSwitch && (
+                    <Tooltip content={modelSwitch.rawLabel} disabled={!modelSwitch.hasAlias}>
+                        <span className="truncate font-mono text-muted">{modelSwitch.label}</span>
+                    </Tooltip>
                 )}
                 {item.idleMs > 0 && item.kind === 'ttl' && (
                     <span className="text-muted">
@@ -158,13 +177,21 @@ export function CacheCard({ report }: { report: SessionUsageReport }) {
         1,
         ...cache.points.map((point) => point.read + point.write + point.input),
     );
-    const caption = cache.isPerRequestAvailable
+    const baseCaption = cache.isPerRequestAvailable
         ? t('usage.session.cache.caption', {
               rate: formatPercent(cache.hitRate),
               misses: formatCount(cache.misses, t.locale),
               compactions: formatCount(cache.compactions, t.locale),
           })
         : t('usage.session.cache.captionUnavailable');
+    const caption = [
+        baseCaption,
+        cache.cacheTtl
+            ? t('usage.session.cache.ttlCaption', { ttl: formatCacheTtl(t, cache.cacheTtl) })
+            : undefined,
+    ]
+        .filter(Boolean)
+        .join(' · ');
 
     return (
         <ReportCard title={t('usage.session.cache.title')} caption={caption}>

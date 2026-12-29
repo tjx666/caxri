@@ -490,6 +490,39 @@ describe('unpriced usage', () => {
         expect(insights.some((insight) => insight.startsWith('Most spend'))).toBe(false);
     });
 
+    it('uses the resolved canonical model name in the top-spend insight', () => {
+        const insights = buildUsageInsights(translate, {
+            activity: [],
+            models: [
+                {
+                    model: 'gemini-pro-orchestrator',
+                    resolvedModel: 'gemini-4-carbon',
+                    provider: 'antigravity',
+                    costUsd: 2.5,
+                    isPriced: true,
+                    tokens: {
+                        input: 100,
+                        output: 10,
+                        cacheRead: 0,
+                        cacheWrite: 0,
+                        reasoning: 0,
+                        total: 110,
+                    },
+                },
+            ],
+            projects: [],
+            totals: {
+                activeMs: 0,
+                cacheSavingsUsd: 0,
+                costUsd: 2.5,
+                pullRequestsMerged: 0,
+                tokens: { output: 10 },
+            },
+        });
+        expect(insights.some((insight) => insight.includes('gemini-4-carbon'))).toBe(true);
+        expect(insights.some((insight) => insight.includes('gemini-pro-orchestrator'))).toBe(false);
+    });
+
     it('treats a range as unpriced only when it has usage and nothing in it could be priced', () => {
         const report = (costUsd: number, total: number, unpricedModels: string[]) => ({
             coverage: {

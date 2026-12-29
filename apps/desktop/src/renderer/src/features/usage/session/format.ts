@@ -11,6 +11,7 @@ import type { Translate, TranslationKey } from '../../../i18n';
 import { formatCount } from '../../../lib/locale-format';
 import { localizedDuration } from '../../../lib/usage-format';
 import { formatTimestampDate } from '../usage-metrics';
+import { displayModelName } from '../usage-presentation';
 
 export interface SessionCostSegment {
     key: 'uncachedInput' | 'cacheRead' | 'cacheWrite' | 'output' | 'delegated';
@@ -165,7 +166,7 @@ export function sessionHighlightFacts(t: Translate, report: SessionUsageReport):
     if (topModel && totals.cost.ownCostUsd > 0 && topModel.costUsd > 0) {
         facts.push(
             t('usage.session.highlight.topModel', {
-                model: topModel.model,
+                model: displayModelName(topModel.model, topModel.resolvedModel),
                 percent: formatPercent(topModel.costUsd / totals.cost.ownCostUsd),
             }),
         );

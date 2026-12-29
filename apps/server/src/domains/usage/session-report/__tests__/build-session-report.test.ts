@@ -98,6 +98,7 @@ describe('buildSessionUsageReport', () => {
                 model: 'claude-x',
             },
         );
+        claudeAnalysis.defaultCacheTtl = { kind: 'exact', minutes: 60 };
         claudeAnalysis.requests.push(
             {
                 at: NOW - 590_000,
@@ -105,9 +106,11 @@ describe('buildSessionUsageReport', () => {
                 input: 100,
                 cacheRead: 0,
                 cacheWrite: 20_000,
-                cacheWrite1h: 0,
+                cacheWrite1h: 20_000,
                 output: 200,
                 afterCompaction: false,
+                cacheTtlMinutes: 60,
+                cacheTtlSource: 'exact',
                 contextFloorK: 0,
                 loopLocalIndex: 0,
             },
@@ -150,6 +153,7 @@ describe('buildSessionUsageReport', () => {
             costUsd: 0.02,
             model: 'codex-x',
         });
+        codexAnalysis.defaultCacheTtl = { kind: 'unlimited' };
         codexAnalysis.requests.push({
             at: NOW - 440_000,
             model: 'codex-x',
@@ -288,5 +292,19 @@ describe('buildSessionUsageReport', () => {
         expect(report.coverage.providersWithoutTps).toEqual(['codex']);
         expect(report.tools.skills).toEqual([{ name: 'unit-testing', count: 1 }]);
         expect(report.tools.largeOutputCalls).toBe(1);
+        expect(report.cache.cacheTtl).toEqual({ kind: 'exact', minutes: 60 });
+        expect(report.models.find((item) => item.model === 'claude-x')).toMatchObject({
+            cacheTtl: { kind: 'exact', minutes: 60 },
+            unitPrice: {
+                inputPerMillionUsd: 1,
+                outputPerMillionUsd: 5,
+                cacheReadPerMillionUsd: 0.1,
+                cacheWritePerMillionUsd: 1.25,
+                cacheWrite1hPerMillionUsd: 2,
+            },
+        });
+        expect(report.models.find((item) => item.model === 'codex-x')?.cacheTtl).toEqual({
+            kind: 'unlimited',
+        });
     });
 });

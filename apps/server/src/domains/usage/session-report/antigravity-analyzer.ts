@@ -27,6 +27,12 @@ import {
     toolOutputByteLength,
 } from './types';
 
+/**
+ * Empirical retention window for Antigravity implicit prompt caches (observed high hit rates up to ~60m, dropping
+ * sharply past 70m). Kept local to `usage` to avoid importing `agent-chat`.
+ */
+const ANTIGRAVITY_CACHE_TTL_MINUTES = 60;
+
 function antigravityLogRoots(databasePath: string, conversationId: string) {
     const stateDirectory = dirname(dirname(databasePath));
     const brainRoot = join(stateDirectory, 'brain');
@@ -73,6 +79,7 @@ export async function analyzeAntigravityConversation(
         isTpsAvailable: true,
         isTtftAvailable: true,
     });
+    analysis.defaultCacheTtl = { kind: 'estimated', minutes: ANTIGRAVITY_CACHE_TTL_MINUTES };
     const data = readAntigravityConversationAnalysisData(files.main.path);
     const stepLoopIndex = new Map<number, number>();
     const checkpointStepIndices: number[] = [];
@@ -144,6 +151,8 @@ export async function analyzeAntigravityConversation(
                 cacheWrite1h: 0,
                 output: generation.output,
                 afterCompaction: isPendingCompaction,
+                cacheTtlMinutes: ANTIGRAVITY_CACHE_TTL_MINUTES,
+                cacheTtlSource: 'estimated',
                 contextFloorK: floorK,
                 ...(loopLocalIndex !== undefined && { loopLocalIndex }),
             });

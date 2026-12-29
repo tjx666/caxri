@@ -11,6 +11,7 @@ import {
     formatTimestampDate,
     WEEKDAYS,
 } from './usage-metrics';
+import { displayModelName } from './usage-presentation';
 
 /**
  * The Usage page's prose: the coverage footnotes under the report and the Highlights card's sentences. Kept apart from
@@ -123,7 +124,11 @@ export function buildUsageInsights(
         );
     // A model whose spend is $0 (unpriced, or nothing billed yet) does not receive "most spend".
     if (topModel && topModel.costUsd > 0)
-        insights.push(t('usage.insights.topModel', { model: topModel.model }));
+        insights.push(
+            t('usage.insights.topModel', {
+                model: displayModelName(topModel.model, topModel.resolvedModel),
+            }),
+        );
     if (totals.cacheSavingsUsd > 0)
         insights.push(
             t('usage.insights.cacheSavings', {
