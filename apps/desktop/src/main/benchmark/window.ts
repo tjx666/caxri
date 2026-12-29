@@ -25,6 +25,7 @@ import { admitBenchmarkWindowRequest, isBenchmarkWindowEvent } from './window-po
 interface BenchmarkWindowOptions {
     currentDirectory: string;
     isPackaged: boolean;
+    isQuitting?: () => boolean;
     logger: () => StructuredLogger | undefined;
     rendererUrl?: string;
     sendEvent: (event: ServerEvent) => void;
@@ -81,6 +82,7 @@ export class BenchmarkWindowController {
                 },
             },
             events: logEventCatalog.benchmarkWindow,
+            isQuitting: this.options.isQuitting,
             logger,
             rendererUrl: resolveRendererEntryUrl({
                 currentDirectory: this.options.currentDirectory,

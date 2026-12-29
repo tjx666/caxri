@@ -65,3 +65,26 @@ export function settingsSourceWithTrustedFolders(
         4,
     );
 }
+
+/**
+ * The whole settings source with `workbench.theme.followSystem` set explicitly.
+ */
+export function settingsSourceWithFollowSystem(
+    settings: Record<string, unknown>,
+    shouldFollowSystem: boolean,
+): string {
+    return JSON.stringify(
+        { ...settings, 'workbench.theme.followSystem': shouldFollowSystem },
+        null,
+        4,
+    );
+}
+
+/**
+ * Applies a theme JSON source and disables `workbench.theme.followSystem` so the chosen palette takes effect even on a
+ * fresh profile where follow-system defaults to `true`.
+ */
+export async function applyForcedTheme(page: Page, source: string): Promise<void> {
+    await request(page, 'theme.update', { source });
+    await updateSettings(page, (settings) => settingsSourceWithFollowSystem(settings, false));
+}

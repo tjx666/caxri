@@ -8,7 +8,6 @@ import { TooltipProvider } from '../../components/ui/tooltip';
 import { useContainerWidth } from '../../hooks/use-container-width';
 import { useTranslation } from '../../i18n';
 import { createVisibilityAwarePoll } from '../../lib/poll-scheduler';
-import { applyCssTheme } from '../../lib/theme-css';
 import { cn } from '../../lib/utilities';
 import {
     PROCESS_GRID_MIN_WIDTH,
@@ -198,19 +197,9 @@ export function ProcessExplorerApp() {
             SAMPLE_INTERVAL_MS,
             refresh,
         );
-        async function loadTheme(): Promise<void> {
-            try {
-                applyCssTheme(await globalThis.processExplorer.theme());
-            } catch {
-                // Theme sync is best-effort; the process tree still renders with the default theme.
-            }
-        }
-        void loadTheme();
-        const unsubscribeTheme = globalThis.processExplorer.onThemeChanged(applyCssTheme);
         return () => {
             clearTimeout(initialRefresh);
             poll.dispose();
-            unsubscribeTheme();
         };
     }, [refresh]);
     const roots = useMemo(

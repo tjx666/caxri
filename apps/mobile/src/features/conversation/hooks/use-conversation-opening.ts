@@ -4,7 +4,7 @@ import { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reani
 
 import type { FlashListRef } from '@shopify/flash-list';
 
-import { PANEL_ENTER_MS, segmentEnterOffset } from '../sessions/hooks/use-segment-entering';
+import { PANEL_ENTER_MS, segmentEnterOffset } from '../../sessions/hooks/use-segment-entering';
 
 /**
  * The longest an opening list stays hidden while older pages fill its viewport; a slow page then lands in view.

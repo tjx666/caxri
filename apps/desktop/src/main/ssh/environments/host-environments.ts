@@ -12,6 +12,7 @@ import type { StructuredLogger } from '@caxri/system';
 
 import type { DesktopServerSupervisor } from '../../connection/server-attachment';
 import type { DesktopServerConnection } from '../../connection/server-connection';
+import { evictChatRendersForEnvironment } from '../../html-preview/chat-render-store';
 import type { MainEnvironmentMethods } from '../../main-environment-methods';
 import type { SshHostRendererRoute } from '../../workbench-ipc';
 import { SshHostEnvironmentController } from './host-environment-controller';
@@ -217,6 +218,7 @@ export function createSshHostEnvironments(options: SshHostEnvironmentsOptions) {
         const environment = environments.get(id);
         if (!environment) return;
         environments.delete(id);
+        evictChatRendersForEnvironment(id);
         notifyChanged();
         await environment.dispose();
     }
@@ -308,6 +310,7 @@ export function createSshHostEnvironments(options: SshHostEnvironmentsOptions) {
         async detachAll(): Promise<void> {
             const all = environments.values().toArray();
             environments.clear();
+            for (const environment of all) evictChatRendersForEnvironment(environment.id);
             await Promise.allSettled(all.map((environment) => environment.dispose()));
         },
         /**

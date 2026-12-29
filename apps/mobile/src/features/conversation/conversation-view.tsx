@@ -31,15 +31,15 @@ import {
 } from './conversation-model';
 import { createConversationFollower } from './conversation-scroll';
 import { conversationStyles as styles } from './conversation-styles';
-import { ConversationMessageIndexControl } from './message-index/conversation-message-index-control';
-import { isTimelineMessageClipped, MessageReadOfflineError } from './read-whole-message';
-import { useConversationOlderPages } from './use-conversation-older-pages';
-import { useConversationOpening } from './use-conversation-opening';
+import { useConversationOlderPages } from './hooks/use-conversation-older-pages';
+import { useConversationOpening } from './hooks/use-conversation-opening';
 import type {
     ConversationPagedTimeline,
     ConversationTimelineState,
-} from './use-conversation-timeline';
-import { useConversationTurnSpacer } from './use-conversation-turn-spacer';
+} from './hooks/use-conversation-timeline';
+import { useConversationTurnSpacer } from './hooks/use-conversation-turn-spacer';
+import { ConversationMessageIndexControl } from './message-index/conversation-message-index-control';
+import { isTimelineMessageClipped, MessageReadOfflineError } from './read-whole-message';
 
 const ConversationStatus = ({
     historyExpired,

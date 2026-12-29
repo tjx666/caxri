@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 
-import { useMobileClient } from './mobile-client-provider';
+import { useMobileClient } from '../mobile-client-provider';
 
 /**
  * Drives the Forget this computer confirmation, which only Settings offers. The caller mounts a `ConfirmSheet` while

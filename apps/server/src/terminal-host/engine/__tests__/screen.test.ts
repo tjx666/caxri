@@ -312,4 +312,33 @@ describe('TerminalScreenState', () => {
         expect((await snapshot).payload).toContain('exceeded parser backpressure');
         screen.dispose();
     });
+
+    it('settles a pending textTail barrier in order after parser overflow instead of hanging', async () => {
+        const screen = new TerminalScreenState('', 40, 6, { maximumQueuedBytes: 64 });
+        screen.write('before-overflow');
+        const tail = screen.textTail(200);
+        const snapshot = screen.snapshot();
+        screen.write('x'.repeat(65));
+
+        const [resolvedTail, resolvedSnapshot] = await Promise.all([tail, snapshot]);
+        expect(resolvedTail.full).toContain('exceeded parser backpressure');
+        expect(resolvedSnapshot.payload).toContain('exceeded parser backpressure');
+        screen.dispose();
+    });
+
+    it('drains a burst of sequential writes iteratively in exact order', async () => {
+        const screen = new TerminalScreenState('', 80, 24);
+        const widths = [80, 82, 84];
+        for (let index = 0; index < 150; index += 1) {
+            screen.write(`m${index}\r\n`);
+            if (index % 2 === 0) screen.resize(widths[index % widths.length], 24);
+        }
+        const tail = await screen.textTail(2_000);
+        const lines = tail.full.trim().split('\n');
+        expect(lines.slice(-3)).toEqual(['m147', 'm148', 'm149']);
+        for (let index = 120; index < 149; index += 1) {
+            expect(tail.full).toContain(`m${index}\nm${index + 1}`);
+        }
+        screen.dispose();
+    });
 });

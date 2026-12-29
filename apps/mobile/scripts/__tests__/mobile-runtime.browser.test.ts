@@ -73,7 +73,7 @@ describe('mobile runtime browser boundaries', () => {
             `
             import { createElement } from 'react';
             import { createRoot } from 'react-dom/client';
-            import { useMobileClientController } from '${root}/src/features/connection/use-mobile-client-controller.ts';
+            import { useMobileClientController } from '${root}/src/features/connection/hooks/use-mobile-client-controller.ts';
             globalThis.fixture = { saved: null, delayed: {}, closed: [] };
             function Harness() {
                 globalThis.fixture.client = useMobileClientController();
@@ -105,7 +105,7 @@ describe('mobile runtime browser boundaries', () => {
                 'react-native': `export const AppState = { currentState: 'active', addEventListener: () => ({ remove() {} }) };`,
                 'expo-device': `export const modelName = 'Fixture phone';`,
                 'expo-network': `export const addNetworkStateListener = () => ({ remove() {} });`,
-                './expo-credential-store': `
+                '../expo-credential-store': `
                     import { createMobileCredentialStore } from '${root}/src/features/connection/credential-store.ts';
                     export const expoMobileCredentialStore = createMobileCredentialStore({
                         getItemAsync: async () => globalThis.fixture.saved,
@@ -113,8 +113,8 @@ describe('mobile runtime browser boundaries', () => {
                         deleteItemAsync: async () => { globalThis.fixture.saved = null; }
                     });
                 `,
-                './expo-mobile-gateway-runtime': `export const expoMobileGatewayRuntime = {};`,
-                './mobile-gateway-client': `
+                '../expo-mobile-gateway-runtime': `export const expoMobileGatewayRuntime = {};`,
+                '../mobile-gateway-client': `
                     export class MobileGatewayRequestError extends Error {}
                     export class MobileGatewayTimeoutError extends Error {}
                     export class MobileReconnectError extends Error {}
@@ -411,7 +411,7 @@ describe('mobile runtime browser boundaries', () => {
             `
             import { createElement } from 'react';
             import { createRoot } from 'react-dom/client';
-            import { useMobileClientController } from '${root}/src/features/connection/use-mobile-client-controller.ts';
+            import { useMobileClientController } from '${root}/src/features/connection/hooks/use-mobile-client-controller.ts';
             globalThis.fixture = { renders: 0, observation: null, termination: null };
             function Harness() {
                 globalThis.fixture.renders++;
@@ -424,9 +424,9 @@ describe('mobile runtime browser boundaries', () => {
                 'react-native': `export const AppState = { currentState: 'active', addEventListener: () => ({ remove() {} }) };`,
                 'expo-device': `export const modelName = 'Fixture phone';`,
                 'expo-network': `export const addNetworkStateListener = () => ({ remove() {} });`,
-                './expo-credential-store': `export const expoMobileCredentialStore = { load: async () => null, clear: async () => {} };`,
-                './expo-mobile-gateway-runtime': `export const expoMobileGatewayRuntime = {};`,
-                './mobile-gateway-client': `
+                '../expo-credential-store': `export const expoMobileCredentialStore = { load: async () => null, clear: async () => {} };`,
+                '../expo-mobile-gateway-runtime': `export const expoMobileGatewayRuntime = {};`,
+                '../mobile-gateway-client': `
                 export class MobileGatewayRequestError extends Error {}
                 export class MobileGatewayTimeoutError extends Error {}
                 export class MobileReconnectError extends Error {}

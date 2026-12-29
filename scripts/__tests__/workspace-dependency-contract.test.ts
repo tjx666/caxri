@@ -184,7 +184,7 @@ describe('pnpm dependency contract', () => {
             'GHSA-vfj7-8cjw-p6xm',
         ]);
         expect(workspace.patchedDependencies).toEqual({
-            'app-builder-lib': 'patches/app-builder-lib.patch',
+            'app-builder-lib@26.18.0': 'patches/app-builder-lib.patch',
             'braces@3.0.3': 'patches/braces@3.0.3.patch',
             'react-native-webview@14.0.1': 'patches/react-native-webview.patch',
             'sonner@2.0.8': 'patches/sonner.patch',

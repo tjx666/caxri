@@ -3,6 +3,11 @@ import { CaxriError } from '@caxri/protocol';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { DesktopServerConnection } from '../../../connection/server-connection';
+import {
+    chatRenderResponse,
+    clearChatRendersForTesting,
+    registerChatRender,
+} from '../../../html-preview/chat-render-store';
 import type {
     SshHostEnvironmentHooks,
     SshHostEnvironmentsOptions,
@@ -396,5 +401,35 @@ describe('SSH Host environments', () => {
             'ssh_host.phase_changed',
             { fields: { phase: 'probing', previousPhase: 'connecting' } },
         ]);
+    });
+
+    it('evicts cached HTML chat renders for disconnected or detached SSH Host environments', async () => {
+        clearChatRendersForTesting();
+        const { environments } = setup();
+        const id = await environments.connect('dev@build-box');
+        const sshUrl = registerChatRender({
+            environmentId: id,
+            html: '<!doctype html><title>ssh</title>',
+            windowId: 1,
+        });
+        const localUrl = registerChatRender({
+            environmentId: 'local',
+            html: '<!doctype html><title>local</title>',
+            windowId: 1,
+        });
+
+        await environments.disconnect(id);
+        expect(chatRenderResponse(new URL(sshUrl)).status).toBe(404);
+        expect(chatRenderResponse(new URL(localUrl)).status).toBe(200);
+
+        const idTwo = await environments.connect('dev@other-box');
+        const sshTwoUrl = registerChatRender({
+            environmentId: idTwo,
+            html: '<!doctype html><title>ssh-two</title>',
+            windowId: 1,
+        });
+        await environments.detachAll();
+        expect(chatRenderResponse(new URL(sshTwoUrl)).status).toBe(404);
+        expect(chatRenderResponse(new URL(localUrl)).status).toBe(200);
     });
 });

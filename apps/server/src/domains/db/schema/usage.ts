@@ -49,6 +49,7 @@ export const agentSessionUsage = sqliteTable(
     (table) => [
         primaryKey({ columns: [table.provider, table.agentSessionId] }),
         index('agent_session_usage_session').on(table.sessionId),
+        index('agent_session_usage_agent_session').on(table.agentSessionId),
     ],
 );
 

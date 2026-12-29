@@ -1,1 +1,1 @@
-export { createGitReviewHandlers } from './comments';
+export { createGitReviewHandlers, GitReviewCommentStore } from './comments';

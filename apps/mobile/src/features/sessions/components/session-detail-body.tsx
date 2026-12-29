@@ -10,7 +10,7 @@ import type { SessionAgentChat } from '../../agent-chat/use-session-agent-chat';
 import { AttentionCards } from '../../conversation/attention-cards';
 import { ConversationFileOpener } from '../../conversation/conversation-file-opener';
 import { ConversationView } from '../../conversation/conversation-view';
-import type { useConversationTimeline } from '../../conversation/use-conversation-timeline';
+import type { useConversationTimeline } from '../../conversation/hooks/use-conversation-timeline';
 import { useOpenSessionFile } from '../../file-viewer/use-open-session-file';
 import { primaryTerminalExitPresentation } from '../../terminal/terminal-exit-presentation';
 import { TerminalLiveView } from '../../terminal/terminal-live-view';

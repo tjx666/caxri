@@ -125,6 +125,25 @@ export class GitReviewCommentStore {
     }
 
     /**
+     * Drops every review comment owned by the deleted Sessions so they cannot linger in quit prompts or navigation.
+     * Emits `gitReview.changed` once per affected `(sessionId, repositoryId)` scope.
+     */
+    forgetSessions(sessionIds: readonly string[]): void {
+        if (sessionIds.length === 0) return;
+        const removedIds = new Set(sessionIds);
+        const scopes = new Map<string, { sessionId: string; repositoryId: string }>();
+        for (const [id, comment] of this.comments) {
+            if (!removedIds.has(comment.sessionId)) continue;
+            this.comments.delete(id);
+            scopes.set(scopeKey(comment.sessionId, comment.repositoryId), {
+                sessionId: comment.sessionId,
+                repositoryId: comment.repositoryId,
+            });
+        }
+        for (const scope of scopes.values()) this.emitChanged(scope.sessionId, scope.repositoryId);
+    }
+
+    /**
      * A changed anchor is invalidated instead of migrating silently to an unrelated line.
      */
     refresh(
@@ -204,18 +223,22 @@ interface GitReviewHandlersOptions {
     git: Pick<GitService, 'repositoryIdentity'>;
     longPastes: LongPasteService;
     send: (event: ServerEvent) => void;
+    /**
+     * Pre-created store shared with Session teardown; omitted callers get an isolated store.
+     */
+    store?: GitReviewCommentStore;
     terminalInput: DomainHandlers['terminal.input'];
     terminals: Pick<TerminalManager, 'agentLaunchId' | 'writeAgentExact'>;
 }
 
 /**
  * Single composition entry point for the whole `gitReview.*` surface (CRUD plus Terminal send), so the Server's
- * composition root only needs one call instead of constructing the store and both handler groups itself.
+ * composition root only needs one call instead of constructing both handler groups itself.
  */
 export function createGitReviewHandlers(
     options: GitReviewHandlersOptions,
 ): Pick<DomainHandlers, GitReviewCommentMethod | 'gitReview.send'> {
-    const store = new GitReviewCommentStore(options.send);
+    const store = options.store ?? new GitReviewCommentStore(options.send);
     return {
         ...createGitReviewCommentHandlers(store, options.git),
         'gitReview.send': createGitReviewSendHandler({ ...options, reviewComments: store }),

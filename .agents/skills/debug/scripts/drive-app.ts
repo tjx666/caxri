@@ -25,7 +25,8 @@
  * - `ready [seconds]`: waits until a dev instance just started with `switch-worktree dev` answers over CDP as this
  *   worktree's window and its Workbench reports the Runtime ready, instead of a fixed sleep.
  * - `theme <built-in id|absolute JSON path>`: replaces the active theme with a built-in palette (such as
- *   `solarized-light`) or a theme file, the way an imported theme lands, without the native import dialog.
+ *   `solarized-light`) or a theme file, the way an imported theme lands, without the native import dialog, and sets
+ *   `workbench.theme.followSystem` to `false`.
  * - `select-session <id prefix|title>`: clicks that Session in the sidebar, as a user opening it would.
  * - `new-session [shell|claude|codex|grok|antigravity]`: creates a Session in the selected Project (a Shell Terminal by
  *   default, an Agent in Chat), opens it from the sidebar, and prints its id.
@@ -59,6 +60,7 @@ import { IDLE_POLL_MS, waitForIdle } from './drive-app/idle';
 import { holdPress, splitHeldChord } from './drive-app/keys';
 import { stubFolderDialog, stubMessageBox } from './drive-app/main-dialogs';
 import {
+    applyForcedTheme,
     request,
     settingsSourceWithLanguage,
     settingsSourceWithTrustedFolders,
@@ -460,7 +462,7 @@ async function runStep(page: Page, command: DriveCommand): Promise<void> {
             const source = isAbsolute(argument)
                 ? await readFile(argument, 'utf8')
                 : JSON.stringify(builtinThemes.find((theme) => theme.id === argument));
-            await request(page, 'theme.update', { source });
+            await applyForcedTheme(page, source);
             return;
         }
         case 'select-session': {

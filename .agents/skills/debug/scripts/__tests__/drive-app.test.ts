@@ -8,6 +8,7 @@ import { chatChoiceName, parseDriveCommand } from '../drive-app';
 import { idleComparableText } from '../drive-app/idle';
 import { splitHeldChord } from '../drive-app/keys';
 import {
+    settingsSourceWithFollowSystem,
     settingsSourceWithLanguage,
     settingsSourceWithTrustedFolders,
 } from '../drive-app/settings';
@@ -68,6 +69,17 @@ describe('drive-app', () => {
         expect(() => parseDriveCommand(['theme', 'light'], {})).toThrow(/solarized-light/u);
         expect(() => parseDriveCommand(['theme', 'theme.json'], {})).toThrow(/absolute/u);
         expect(() => parseDriveCommand(['theme'], {})).toThrow(/needs an argument/u);
+        expect(
+            JSON.parse(
+                settingsSourceWithFollowSystem(
+                    { 'workbench.language': 'en', 'workbench.theme.followSystem': true },
+                    false,
+                ),
+            ),
+        ).toEqual({
+            'workbench.language': 'en',
+            'workbench.theme.followSystem': false,
+        });
     });
 
     it('opens a Chat only for a known Agent provider', () => {

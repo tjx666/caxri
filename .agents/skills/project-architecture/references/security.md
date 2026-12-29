@@ -140,9 +140,12 @@ threat model.
   through Mihomo" expectation is enabled. 3 s timeout, 2 MiB cap for `/proxies` and 4 MiB for
   `/connections`; the optional secret travels only as a `Bearer` header to that endpoint. Caxri
   never requests the asserted domain itself; see [Notifications](../../../../docs/notifications.md).
-- **Update check and download** (`apps/desktop/src/main/updates/updates.ts`): the GitHub latest-release API,
-  once automatically per packaged launch (skipped in E2E and acceptance discovery) and on a manual
-  check. 15 s timeout and 1 MiB response cap; 404 and rate-limit responses degrade to
+- **Update check and download** (`apps/desktop/src/main/updates/desktop-update-service.ts`,
+  `apps/desktop/src/main/updates/updates.ts`): the GitHub latest-release API, once automatically
+  per packaged launch (skipped in E2E and acceptance discovery) and on a manual check. Main routes
+  standard API, checksum, and streamed DMG requests through Electron `net.fetch`, and routes the
+  manual-redirect `HEAD` fallback through `netRequestFetch` (`net.request`), so the system proxy
+  applies. 15 s timeout and 1 MiB response cap; 404 and rate-limit responses degrade to
   `unavailable`. Only a user-started download fetches the release checksum (4 KiB cap) and DMG
   (1 GiB cap).
 
@@ -272,8 +275,9 @@ bounded to 64 entries and 64 MiB, evicted on window or environment close. The ha
 `/render.html` with `HTML_RENDER_CSP` (offline: `default-src 'none'`, `connect-src 'none'`,
 `script-src 'unsafe-inline'`, `style-src 'unsafe-inline'`, `img-src data: blob:`, `font-src data:`,
 no frames, objects, workers, forms, or base URI), `cache-control: no-store`,
-`referrer-policy: no-referrer`, `x-content-type-options: nosniff`, and no CORS header. Main's
-`will-frame-navigate` guard (`apps/desktop/src/main/workbench-renderer-guards.ts`) locks every
+`referrer-policy: no-referrer`, `x-content-type-options: nosniff`, and no CORS header. Main's `installChatRenderWindowGuards`
+(`apps/desktop/src/main/workbench-renderer-guards.ts`) attaches the `will-frame-navigate` lock and
+window-close render eviction to both Workbench and Caxri Bot windows, locking every
 `caxri-html://render-...` frame to its own origin and path while ignoring `#hash` theme updates,
 and Renderer callers validate `event.source` plus `instanceId` before applying height messages. On
 Mobile, fullscreen viewing uses `buildMobileHtmlRenderOuterDocument` to enforce `HTML_RENDER_CSP` on

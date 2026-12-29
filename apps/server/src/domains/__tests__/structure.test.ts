@@ -292,8 +292,7 @@ describe('Runtime domain structure', () => {
          * `foo.ts` base file next to two or more `foo-*.ts` siblings directly under `domains/` is exactly that cluster
          * still sitting flat (this is how `project-status.ts` plus its twelve `project-status-*.ts` siblings, and later
          * `theme.ts` plus `theme-colors.ts` and `theme-import-source.ts`, looked before each family moved into its own
-         * `domains/` directory). Families that predate this guard and have not been folded into a directory yet are
-         * listed here explicitly so a _fourth_ file in the same family still fails instead of silently growing.
+         * `domains/` directory). All historical exceptions have been retired; this set stays empty.
          */
         const allowedFlatFamilies = new Set<string>();
         const rootEntries = await readdir(domainsRoot, { withFileTypes: true });

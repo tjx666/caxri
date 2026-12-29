@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 
 import type { MobileClientCloseReason } from '@caxri/mobile-transport';
 
-import { expoMobileGatewayRuntime } from './expo-mobile-gateway-runtime';
-import type { MobileGatewayConnection } from './mobile-gateway-connection';
-import type { MobileRoutePreference } from './route-preference';
-import { DEFAULT_MOBILE_ROUTE_PREFERENCE, isRouteAllowedByPreference } from './route-preference';
+import { expoMobileGatewayRuntime } from '../expo-mobile-gateway-runtime';
+import type { MobileGatewayConnection } from '../mobile-gateway-connection';
+import type { MobileRoutePreference } from '../route-preference';
+import { DEFAULT_MOBILE_ROUTE_PREFERENCE, isRouteAllowedByPreference } from '../route-preference';
 
 /**
  * The connection method chosen in Settings. Reconnects read the stored choice themselves (see

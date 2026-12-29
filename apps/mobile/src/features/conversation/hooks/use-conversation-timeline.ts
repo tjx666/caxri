@@ -2,24 +2,24 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { AgentTimelineItem, MobileTimelineReadResult } from '@caxri/protocol';
 
-import { translate } from '../../i18n';
-import { useMobileClient } from '../connection/mobile-client-provider';
-import { useReadCache } from '../read-cache/read-cache-context';
+import { translate } from '../../../i18n';
+import { useMobileClient } from '../../connection/mobile-client-provider';
+import { useReadCache } from '../../read-cache/read-cache-context';
 import {
     cachedTimelineSchema,
     liveReadSaveScope,
     READ_CACHE_MAX_ITEMS,
     trimTimelineItems,
-} from '../read-cache/read-cache-model';
+} from '../../read-cache/read-cache-model';
 import {
     applyLatestConversationPage,
     applyOlderConversationPage,
     CONVERSATION_BLUR_GRACE_MS,
     isConversationObservableThroughBlur,
     visibleConversationStatus,
-} from './conversation-model';
-import { startConversationReader } from './conversation-observation';
-import { readWholeMessage } from './read-whole-message';
+} from '../conversation-model';
+import { startConversationReader } from '../conversation-observation';
+import { readWholeMessage } from '../read-whole-message';
 
 export interface ConversationTimelineState {
     error: string | null;

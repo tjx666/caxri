@@ -12,7 +12,7 @@ import { useMobileClient } from '../connection/mobile-client-provider';
 import type {
     ConversationLoadOlderOptions,
     ConversationPagedTimeline,
-} from '../conversation/use-conversation-timeline';
+} from '../conversation/hooks/use-conversation-timeline';
 import {
     adoptOpeningAgentChatHistory,
     canLoadOlderAgentChatHistory,

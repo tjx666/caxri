@@ -1,0 +1,1 @@
+CREATE INDEX `agent_session_usage_agent_session` ON `agent_session_usage` (`agent_session_id`);

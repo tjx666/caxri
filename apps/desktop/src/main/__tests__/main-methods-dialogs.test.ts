@@ -18,7 +18,7 @@ import type { ProcessExplorerWindowController } from '../process-explorer/window
 import type { UpdateService } from '../updates/updates';
 import type { createWorkbenchRootAuthority } from '../workbench-root-authority';
 
-const window = {};
+const window = { isDestroyed: () => false };
 
 function requestMock(
     handlers: Partial<Record<string, (parameters?: unknown) => Promise<unknown>>>,

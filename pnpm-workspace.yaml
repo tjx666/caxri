@@ -95,7 +95,8 @@ auditConfig:
     - GHSA-vfj7-8cjw-p6xm
 
 patchedDependencies:
-  app-builder-lib: patches/app-builder-lib.patch
+  # Strip `--loglevel=error` from `PnpmNodeModulesCollector.getArgs()`, which pnpm deploy/list rejects.
+  app-builder-lib@26.18.0: patches/app-builder-lib.patch
   # Bound recursive brace parsing before compile/expand/stringify can exhaust the Node.js stack.
   # https://github.com/micromatch/braces/pull/72
   braces@3.0.3: patches/braces@3.0.3.patch

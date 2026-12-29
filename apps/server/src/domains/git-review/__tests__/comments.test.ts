@@ -283,6 +283,48 @@ describe('GitReviewCommentStore', () => {
             { sessionId: 'session-1', repositoryId: 'repo-1', count: 2 },
         ]);
     });
+
+    it('forgets all comments for deleted Sessions, emits changed once per scope, and preserves others', () => {
+        const send = vi.fn();
+        const store = new GitReviewCommentStore(send);
+        store.add(makeComment({ id: 'a', sessionId: 'deleted-1', repositoryId: 'repo-1' }));
+        store.add(
+            makeComment({
+                id: 'b',
+                sessionId: 'deleted-1',
+                repositoryId: 'repo-1',
+                status: 'sent',
+            }),
+        );
+        store.add(
+            makeComment({
+                id: 'c',
+                sessionId: 'deleted-1',
+                repositoryId: 'repo-2',
+                status: 'outdated',
+            }),
+        );
+        store.add(makeComment({ id: 'keep', sessionId: 'survivor', repositoryId: 'repo-1' }));
+        send.mockClear();
+
+        store.forgetSessions(['deleted-1', 'empty']);
+
+        expect(store.list('deleted-1', 'repo-1')).toEqual([]);
+        expect(store.list('deleted-1', 'repo-2')).toEqual([]);
+        expect(store.list('survivor', 'repo-1').map((comment) => comment.id)).toEqual(['keep']);
+        expect(store.pendingCounts()).toEqual([
+            { sessionId: 'survivor', repositoryId: 'repo-1', count: 1 },
+        ]);
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(send).toHaveBeenCalledWith({
+            event: 'gitReview.changed',
+            payload: { sessionId: 'deleted-1', repositoryId: 'repo-1' },
+        });
+        expect(send).toHaveBeenCalledWith({
+            event: 'gitReview.changed',
+            payload: { sessionId: 'deleted-1', repositoryId: 'repo-2' },
+        });
+    });
 });
 
 describe('gitReview.* handlers', () => {

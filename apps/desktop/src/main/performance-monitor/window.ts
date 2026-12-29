@@ -39,6 +39,7 @@ const STATE_TICK_MS = 2_000;
 interface PerformanceMonitorWindowOptions {
     currentDirectory: string;
     isPackaged: boolean;
+    isQuitting?: () => boolean;
     language: () => Promise<AppLocale | null>;
     logger: StructuredLogger;
     /**
@@ -416,6 +417,7 @@ export class PerformanceMonitorWindowController {
                 },
             },
             events: logEventCatalog.performanceMonitor,
+            isQuitting: this.options.isQuitting,
             logger: this.options.logger,
             rendererUrl: this.rendererUrl(),
             showOnReady: this.options.windowMode === 'visible',

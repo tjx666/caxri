@@ -6,7 +6,7 @@ import { errorMessage } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 import { errorLogFields, logEventCatalog } from '@caxri/system';
 import type { MessageBoxOptions } from 'electron';
-import { app, BrowserWindow, dialog, powerMonitor, shell } from 'electron';
+import { app, BrowserWindow, dialog, net, powerMonitor, shell } from 'electron';
 
 import { createAcceptanceUpdateFixture } from '../acceptance/update';
 import type { DesktopServerConnection } from '../connection/server-connection';
@@ -14,6 +14,8 @@ import { translateMain } from '../locale';
 import type { createMainQuitHandler, createQuitIntent } from '../main-quit-wiring';
 import { didUpdateReadinessChange } from '../menu/update-readiness';
 import { exportProjectsAndSessions } from '../native-file-dialogs';
+import { netRequestFetch } from '../net-request-fetch';
+import type { ManualRedirectFetch } from '../public-https-fetch';
 import { packagedSourceMapFlavor } from '../source-map-flavor';
 import { offerMoveToApps } from './move-to-apps';
 import type { InPlaceInstallTarget } from './update-install';
@@ -25,12 +27,42 @@ import {
     stageUpdateBundle,
 } from './update-install';
 import { recordLaunchVersion } from './update-launch-version';
+import type { UpdateFetch } from './update-service-contract';
 import { createUpdateStateLogGate } from './update-state-log';
 import { UpdateService } from './updates';
 
 const EXPORT_BUTTON = 0;
 const UPDATE_BUTTON = 1;
 const CANCEL_BUTTON = 2;
+const MANUAL_REDIRECT_TIMEOUT_MS = 15_000;
+
+function plainHeaders(headers: HeadersInit | undefined): Record<string, string> | undefined {
+    if (!headers) return undefined;
+    return Object.fromEntries(new Headers(headers).entries());
+}
+
+/**
+ * Routes update requests through Electron's network stack so the system proxy applies. Manual-redirect probes (the
+ * GitHub latest-release `HEAD` fallback) use `net.request` because `net.fetch` rejects on redirects without exposing
+ * their `Location` header; normal API, checksum, and streamed `Range` DMG downloads use `net.fetch`.
+ */
+export function createDesktopUpdateFetch(dependencies?: {
+    fetch?: typeof net.fetch;
+    manualRedirectFetch?: ManualRedirectFetch;
+}): UpdateFetch {
+    const electronFetch = dependencies?.fetch ?? ((input, init) => net.fetch(input, init));
+    const manualRedirectFetch = dependencies?.manualRedirectFetch ?? netRequestFetch;
+    return (input, init) => {
+        if (init?.redirect === 'manual') {
+            return manualRedirectFetch(input, {
+                headers: plainHeaders(init.headers),
+                method: init.method === 'HEAD' ? 'HEAD' : 'GET',
+                signal: init.signal ?? AbortSignal.timeout(MANUAL_REDIRECT_TIMEOUT_MS),
+            });
+        }
+        return electronFetch(input, init);
+    };
+}
 
 /**
  * Warns before restarting into an update that clears the Project and Session list, and offers the export that lets the
@@ -137,6 +169,7 @@ export function createDesktopUpdateService(options: {
         currentVersion: options.currentVersion,
         downloadDirectory,
         enabled: app.isPackaged,
+        fetch: createDesktopUpdateFetch(),
         openPath: (path) => shell.openPath(path),
         prepareInstall: async ({ dmgPath, version }) => {
             stagedPath = undefined;

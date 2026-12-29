@@ -15,7 +15,7 @@ import { useSessionAgentChat } from '../../agent-chat/use-session-agent-chat';
 import { ChangesPanel } from '../../changes/changes-panel';
 import { COMMIT_DRAFT, OPEN_PULL_REQUEST_DRAFT } from '../../changes/changes-view';
 import { useChangesList } from '../../changes/use-changes';
-import type { useConversationTimeline } from '../../conversation/use-conversation-timeline';
+import type { useConversationTimeline } from '../../conversation/hooks/use-conversation-timeline';
 import { ProjectPanelView } from '../../panels/panels-view';
 import { useSessionPanels } from '../../panels/use-panels';
 import { useDrawerPresence } from '../hooks/use-drawer-motion';
