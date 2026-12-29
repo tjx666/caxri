@@ -44,11 +44,32 @@ export function createIntrospectionServices(
                 currentSessionId: () => presence.currentSessionId(),
                 // Hidden Projects stay out of CLI queries exactly as they stay out of the Workbench.
                 projects: () => database.listVisibleProjects(),
+                topLevelProjects: () => database.visibleRecords.listTopLevelProjects(),
+                projectById: (id) => database.visibleRecords.getProject(id),
                 sessions: () => database.listVisibleSessions(),
+                sessionById: (id) => database.visibleRecords.getSession(id),
+                activeSessionsWithArchivedCreators: () =>
+                    database.visibleRecords.listActiveSessionsWithArchivedCreators(),
                 // `RecordQueryService` never exposes `subagents`, so skip the per-terminal SQLite lookup here.
                 terminals: () =>
                     database
                         .listTerminals()
+                        .map((terminal) =>
+                            liveTerminalRecord(terminal, { includeSubagents: false }),
+                        ),
+                terminalById: (id) => {
+                    const terminal = database.getTerminal(id);
+                    return terminal && liveTerminalRecord(terminal, { includeSubagents: false });
+                },
+                terminalsBySessionId: (sessionId) =>
+                    database
+                        .listTerminals(sessionId)
+                        .map((terminal) =>
+                            liveTerminalRecord(terminal, { includeSubagents: false }),
+                        ),
+                activeTerminals: () =>
+                    database.visibleRecords
+                        .listActiveTerminals()
                         .map((terminal) =>
                             liveTerminalRecord(terminal, { includeSubagents: false }),
                         ),

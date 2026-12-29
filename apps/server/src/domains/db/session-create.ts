@@ -12,6 +12,14 @@ import { assertTerminalCapacity } from './terminal-capacity';
 
 export interface CreateSessionOptions {
     /**
+     * Client-generated Session UUID used for optimistic local Session opening.
+     */
+    sessionId?: string;
+    /**
+     * Client-generated Terminal UUID used for optimistic local Session opening.
+     */
+    terminalId?: string;
+    /**
      * Remote creation may preserve the Desktop's current selection.
      */
     selection?: 'select' | 'preserve';
@@ -56,6 +64,7 @@ export function createSession(
             'Sessions cannot be created inside an auto-registered worktree Project',
         );
     const session = database.sessions.insert({
+        ...(options.sessionId !== undefined && { id: options.sessionId }),
         projectId,
         title: options.title ?? DEFAULT_SESSION_TITLE,
         ...(options.createdBySessionId && {
@@ -78,6 +87,7 @@ export function createSession(
     if (kind) {
         assertTerminalCapacity(database.terminals);
         terminal = database.terminals.insert({
+            ...(options.terminalId !== undefined && { id: options.terminalId }),
             sessionId: session.id,
             kind,
             cwd: cwd ?? project.rootPath,

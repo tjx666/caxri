@@ -380,15 +380,19 @@ class CodexChatSession implements AgentChatProviderSession {
     async start(): Promise<'resumed' | 'started'> {
         this.timings.reset();
         const outcome = await this.open();
-        // react-doctor-disable-next-line react-doctor/server-sequential-independent-await -- Listing needs the connection `open` creates, and the default effort reads the thread it reported.
-        const modelState = await this.timings.measure('modelsLoadMs', () =>
-            this.models.load(this.requireConnection()),
-        );
+        const connection = this.requireConnection();
+        /**
+         * `account/read` only refines the idle prompt-cache expiry estimate (`CodexUsage`), which can take > 1s over a
+         * network round-trip; run it in the background so a new Codex Chat accepts input as soon as the thread opens.
+         */
+        void this.timings
+            .measure('signInLoadMs', () => this.usage.loadSignIn(connection))
+            .catch(() => {});
+        const [modelState] = await Promise.all([
+            this.timings.measure('modelsLoadMs', () => this.models.load(connection)),
+            this.timings.measure('goalsLoadMs', () => this.goals.load(connection)),
+        ]);
         this.options.apply([{ op: 'state', state: { commands: CODEX_COMMANDS, ...modelState } }]);
-        await this.timings.measure('goalsLoadMs', () => this.goals.load(this.requireConnection()));
-        await this.timings.measure('signInLoadMs', () =>
-            this.usage.loadSignIn(this.requireConnection()),
-        );
         void this.tasks.reconcileTerminals();
         return outcome;
     }

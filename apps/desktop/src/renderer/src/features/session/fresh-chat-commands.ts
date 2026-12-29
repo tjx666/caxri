@@ -2,12 +2,18 @@ import type { TerminalKind } from '@caxri/protocol';
 
 import { translate } from '../../i18n';
 import { caxri } from '../../lib/caxri';
-import { sessionsByEnvironment } from '../../lib/environment-routing';
+import { environmentOfProject, sessionsByEnvironment } from '../../lib/environment-routing';
 import { useChromeLayoutStore } from '../../stores/chrome-layout';
 import { clearPendingSession } from '../../stores/dialogs';
 import { getBootstrap, selectSelectedProject } from '../../stores/selectors';
 import { pushToast, tryCommand } from '../../stores/toasts';
 import { refreshWorkbench } from '../../stores/workbench';
+import {
+    applyCreatedSessionResult,
+    beginOptimisticChatSessionCreation,
+    pendingOptimisticSessionCreation,
+} from '../../stores/workbench/session-creation';
+import { markEnvironmentChanged } from '../../stores/workbench-environments';
 import { topLevelProjects } from '../primary-sidebar/project-visibility';
 import {
     rememberActivitySessionProject,
@@ -27,20 +33,44 @@ import { pressSplitNewSession } from './session-creation-commands';
  * toast.
  */
 function createFreshChat(projectId: string, kind: TerminalKind): Promise<string | undefined> {
-    return tryCommand(
-        translate('session.errors.createFailed'),
-        async () => {
+    return tryCommand(translate('session.errors.createFailed'), async () => {
+        const optimistic = beginOptimisticChatSessionCreation(projectId, kind);
+        if (optimistic) {
+            clearPendingSession();
+            markFreshChatSession(optimistic.sessionId);
+        }
+        try {
             const created = await caxri.request('session.create', {
                 projectId,
                 defaultAgent: kind,
                 surface: 'chat',
+                ...(optimistic && {
+                    sessionId: optimistic.sessionId,
+                    terminalId: optimistic.terminalId,
+                }),
             });
             clearPendingSession();
-            markFreshChatSession(created.session.id);
+            if (optimistic) {
+                optimistic.settle(created);
+            } else {
+                markFreshChatSession(created.session.id);
+                const sshHostEnvironmentId = environmentOfProject(projectId);
+                if (sshHostEnvironmentId !== undefined) {
+                    markEnvironmentChanged(sshHostEnvironmentId);
+                    await refreshWorkbench();
+                } else {
+                    applyCreatedSessionResult(created);
+                }
+            }
             return created.session.id;
-        },
-        { refresh: refreshWorkbench },
-    );
+        } catch (error) {
+            if (optimistic) {
+                didClaimFreshChatSession(optimistic.sessionId);
+                optimistic.rollback();
+            }
+            throw error;
+        }
+    });
 }
 
 function currentFreshChatKind(): TerminalKind | undefined {
@@ -90,6 +120,8 @@ export function didStartActivitySessionFromCommand(): boolean {
  * received a message in the meantime always stays. Answers whether it was discarded.
  */
 async function wasDiscardedIfEmpty(sessionId: string): Promise<boolean> {
+    const pendingCreation = pendingOptimisticSessionCreation(sessionId);
+    if (pendingCreation && !(await pendingCreation)) return false;
     const [[environmentId] = [undefined]] = sessionsByEnvironment([sessionId]);
     const { discarded } = await caxri
         .in(environmentId)

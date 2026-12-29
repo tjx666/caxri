@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-import type { CaxriMethod, ServerEvent } from '@caxri/protocol';
+import type { CaxriMethod } from '@caxri/protocol';
 import type { QueryClient } from '@tanstack/react-query';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -22,6 +22,7 @@ import {
 import {
     invalidateDeliveryStatusQueries,
     invalidateProjectStatusQuery,
+    invalidatePullRequestsOnStateChanged,
     invalidateSessionPullRequestDependentQueries,
     PULL_REQUESTS_QUERY_KEY,
 } from './invalidation-delivery';
@@ -71,17 +72,6 @@ const CHAT_DEFAULTS_QUERY_KEY: readonly [CaxriMethod] = ['agentChat.readDefaults
  */
 const BOT_STATUS_QUERY_KEY: readonly [CaxriMethod] = ['bot.status'];
 /**
- * The Airplane Mode dialog's read. Its event carries the whole state, so a change is written into the cache directly.
- */
-/**
- * Reasons whose Session membership change must refresh the shared pull-request query at once. Typed from the event
- * contract so a renamed reason fails typecheck rather than silently never matching.
- */
-type FullStateChangeReason = Extract<
-    Extract<ServerEvent, { event: 'state.changed' }>['payload'],
-    { kind: 'full' }
->['reason'];
-/**
  * Git reads a `git.changed` event covers for one Session.
  */
 const SESSION_SCOPED_GIT_METHODS = [
@@ -91,12 +81,6 @@ const SESSION_SCOPED_GIT_METHODS = [
     'git.blame',
     'git.fileHead',
 ] as const satisfies readonly [CaxriMethod, ...CaxriMethod[]];
-
-const PULL_REQUEST_MEMBERSHIP_REASONS: ReadonlySet<FullStateChangeReason> = new Set([
-    'session.create',
-    'session.unarchive',
-    'terminal.moveToNewSession',
-]);
 
 function isDirectoryAffected(
     directory: string | undefined,
@@ -431,6 +415,11 @@ export function subscribeRuntimeQueryInvalidation(queryClient: QueryClient): () 
         if (event.event === 'state.changed') {
             if (event.payload.kind === 'selection') return;
             void queryClient.invalidateQueries({ queryKey: BOT_STATUS_QUERY_KEY });
+            invalidatePullRequestsOnStateChanged(
+                queryClient,
+                event.payload,
+                getBootstrap()?.sessions,
+            );
             if (event.payload.kind === 'full') invalidateAgentTranscriptQuery(queryClient);
             else {
                 delegationFeed.invalidate(event.payload.sessionIds);
@@ -445,16 +434,6 @@ export function subscribeRuntimeQueryInvalidation(queryClient: QueryClient): () 
                  */
                 removeAgentActionQueries(queryClient);
                 void queryClient.invalidateQueries();
-            }
-            /**
-             * The Server sweeps pull requests only when a snapshot is requested, and the sidebar otherwise re-asks on a
-             * one-minute poll. Membership changes must refresh that shared query immediately.
-             */
-            if (
-                event.payload.kind === 'full' &&
-                PULL_REQUEST_MEMBERSHIP_REASONS.has(event.payload.reason)
-            ) {
-                void queryClient.invalidateQueries({ queryKey: PULL_REQUESTS_QUERY_KEY });
             }
             return;
         }

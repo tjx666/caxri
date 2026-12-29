@@ -14,7 +14,7 @@ import {
     projectChatDefaultsSchema,
     projectIconSchema,
 } from '@caxri/protocol';
-import { asc, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import type { CaxriDrizzleDatabase } from '../connection';
 import { projects } from '../schema';
@@ -50,6 +50,7 @@ function projectRecord(row: typeof projects.$inferSelect): ProjectRecord {
  */
 export class ProjectsModel {
     private listStatement?: ReturnType<ProjectsModel['prepareList']>;
+    private visibleTopLevelStatement?: ReturnType<ProjectsModel['prepareVisibleTopLevel']>;
     private hiddenIdsStatement?: ReturnType<ProjectsModel['prepareHiddenIds']>;
     private rootPathsStatement?: ReturnType<ProjectsModel['prepareRootPaths']>;
 
@@ -59,6 +60,15 @@ export class ProjectsModel {
         return this.database
             .select()
             .from(projects)
+            .orderBy(asc(projects.orderIndex), asc(projects.createdAt), asc(projects.id))
+            .prepare();
+    }
+
+    private prepareVisibleTopLevel() {
+        return this.database
+            .select()
+            .from(projects)
+            .where(and(isNull(projects.hiddenAt), isNull(projects.ownerProjectId)))
             .orderBy(asc(projects.orderIndex), asc(projects.createdAt), asc(projects.id))
             .prepare();
     }
@@ -83,6 +93,15 @@ export class ProjectsModel {
     list(): ProjectRecord[] {
         this.listStatement ??= this.prepareList();
         return this.listStatement.all().map(projectRecord);
+    }
+
+    /**
+     * Unhidden top-level Projects in running order, skipping thousands of auto-registered worktree Project rows on
+     * paired-device and Agent catalog reads.
+     */
+    listVisibleTopLevel(): ProjectRecord[] {
+        this.visibleTopLevelStatement ??= this.prepareVisibleTopLevel();
+        return this.visibleTopLevelStatement.all().map(projectRecord);
     }
 
     /**

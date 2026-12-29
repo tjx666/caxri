@@ -324,7 +324,8 @@ export class CodexUsage {
     }
 
     async loadSignIn(connection: JsonRpcConnection): Promise<void> {
-        this.setCacheTtl(await readCodexCacheTtlMinutes(connection));
+        const minutes = await readCodexCacheTtlMinutes(connection);
+        if (connection.isOpen) this.setCacheTtl(minutes);
     }
 
     /**

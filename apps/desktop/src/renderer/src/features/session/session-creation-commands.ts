@@ -2,6 +2,7 @@ import type { AgentProvider, TerminalKind } from '@caxri/protocol';
 
 import { translate } from '../../i18n';
 import { caxri } from '../../lib/caxri';
+import { environmentOfProject } from '../../lib/environment-routing';
 import { isPrimarySidebarShown, useChromeLayoutStore } from '../../stores/chrome-layout';
 import type { CreateSessionAnchor } from '../../stores/dialogs';
 import { clearPendingSession, useDialogStore } from '../../stores/dialogs';
@@ -9,6 +10,11 @@ import { useEnvironmentStore } from '../../stores/environment';
 import { getBootstrap } from '../../stores/selectors';
 import { pushToast, tryCommand } from '../../stores/toasts';
 import { refreshWorkbench } from '../../stores/workbench';
+import {
+    applyCreatedSessionResult,
+    beginOptimisticChatSessionCreation,
+} from '../../stores/workbench/session-creation';
+import { markEnvironmentChanged } from '../../stores/workbench-environments';
 import { pickProjectMachine, pickSshHostFolder } from '../ssh-host/ssh-host-dialogs-store';
 import { typeAgentSignInCommand } from '../terminal/agent-sign-in';
 import { newAgentSurface } from '../terminal/new-terminal-agent';
@@ -27,29 +33,47 @@ function createSession(
     projectId: string,
     defaultAgent: TerminalKind | null,
 ): Promise<string | undefined> {
-    return tryCommand(
-        translate('session.errors.createFailed'),
-        async () => {
-            /**
-             * `session.openAgentsInChat` covers every Session entry: the anchored menu, the centered dialog, and direct
-             * creation with a configured default Agent. A Chat-incapable Agent quietly stays a PTY.
-             */
-            const surface = defaultAgent
-                ? newAgentSurface(
-                      defaultAgent,
-                      getBootstrap()?.settings['session.openAgentsInChat'],
-                  )
-                : 'pty';
+    return tryCommand(translate('session.errors.createFailed'), async () => {
+        /**
+         * `session.openAgentsInChat` covers every Session entry: the anchored menu, the centered dialog, and direct
+         * creation with a configured default Agent. A Chat-incapable Agent quietly stays a PTY.
+         */
+        const surface = defaultAgent
+            ? newAgentSurface(defaultAgent, getBootstrap()?.settings['session.openAgentsInChat'])
+            : 'pty';
+        const optimistic =
+            surface === 'chat'
+                ? beginOptimisticChatSessionCreation(projectId, defaultAgent)
+                : undefined;
+        if (optimistic) clearPendingSession();
+        try {
             const created = await caxri.request('session.create', {
                 projectId,
                 defaultAgent,
                 ...(surface === 'chat' && { surface }),
+                ...(optimistic && {
+                    sessionId: optimistic.sessionId,
+                    terminalId: optimistic.terminalId,
+                }),
             });
             clearPendingSession();
+            if (optimistic) {
+                optimistic.settle(created);
+            } else {
+                const sshHostEnvironmentId = environmentOfProject(projectId);
+                if (sshHostEnvironmentId !== undefined) {
+                    markEnvironmentChanged(sshHostEnvironmentId);
+                    await refreshWorkbench();
+                } else {
+                    applyCreatedSessionResult(created);
+                }
+            }
             return created.terminal?.id;
-        },
-        { refresh: refreshWorkbench },
-    );
+        } catch (error) {
+            optimistic?.rollback();
+            throw error;
+        }
+    });
 }
 
 function createProjectSession(

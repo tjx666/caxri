@@ -1,4 +1,4 @@
-import type { CaxriMethod } from '@caxri/protocol';
+import type { CaxriMethod, ServerEvent, SessionRecord } from '@caxri/protocol';
 import type { QueryClient } from '@tanstack/react-query';
 
 import { isQueryMethod } from './client';
@@ -13,6 +13,39 @@ import { isQueryMethod } from './client';
  * compile error here, instead of a predicate that quietly stops matching anything.
  */
 export const PULL_REQUESTS_QUERY_KEY: readonly [CaxriMethod] = ['session.pullRequests'];
+
+type FullStateChangeReason = Extract<
+    Extract<ServerEvent, { event: 'state.changed' }>['payload'],
+    { kind: 'full' }
+>['reason'];
+
+const PULL_REQUEST_MEMBERSHIP_REASONS: ReadonlySet<FullStateChangeReason> = new Set([
+    'session.create',
+    'session.unarchive',
+    'terminal.moveToNewSession',
+]);
+
+/**
+ * Refreshes the shared `session.pullRequests` query when a `state.changed` event introduces a new Session (targeted
+ * `records` creation broadcast or a membership-changing `full` refresh).
+ */
+export function invalidatePullRequestsOnStateChanged(
+    queryClient: QueryClient,
+    payload: Extract<ServerEvent, { event: 'state.changed' }>['payload'],
+    knownSessions: readonly SessionRecord[] | undefined,
+): void {
+    if (
+        knownSessions &&
+        payload.kind === 'records' &&
+        payload.sessionIds.some((id) => knownSessions.every((session) => session.id !== id))
+    ) {
+        void queryClient.invalidateQueries({ queryKey: PULL_REQUESTS_QUERY_KEY });
+        return;
+    }
+    if (payload.kind === 'full' && PULL_REQUEST_MEMBERSHIP_REASONS.has(payload.reason)) {
+        void queryClient.invalidateQueries({ queryKey: PULL_REQUESTS_QUERY_KEY });
+    }
+}
 
 const TERMINAL_REFERENCE_PREVIEW_QUERY_KEY: readonly [CaxriMethod] = ['terminal.reference.preview'];
 

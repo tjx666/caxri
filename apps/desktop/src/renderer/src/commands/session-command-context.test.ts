@@ -26,7 +26,13 @@ vi.mock('../lib/copy-file-path', () => ({ copyFilePath: vi.fn(() => Promise.reso
 vi.mock('../lib/external-link', () => ({ openExternalUrl: vi.fn(() => Promise.resolve()) }));
 vi.mock('../queries/client', () => ({
     caxriQueryKey: (method: string, parameters: unknown) => [method, parameters],
-    queryClient: { getQueriesData: vi.fn(() => []), getQueryData: vi.fn() },
+    queryClient: {
+        getQueriesData: vi.fn(() => []),
+        getQueryData: vi.fn(),
+        invalidateQueries: vi.fn(() => Promise.resolve()),
+        removeQueries: vi.fn(),
+        setQueryData: vi.fn(),
+    },
 }));
 vi.mock('../stores/chrome-layout', () => ({
     isPrimarySidebarShown: (state: { primarySidebarVisible: boolean }) =>
@@ -70,7 +76,7 @@ vi.mock('../stores/session-command-convergence', () => ({
 }));
 vi.mock('../stores/workbench', () => ({
     refreshWorkbench: mocks.refreshWorkbench,
-    useWorkbenchStore: { getState: () => ({ bootstrap: undefined }) },
+    useWorkbenchStore: { getState: () => ({ bootstrap: undefined }), setState: vi.fn() },
 }));
 
 import { useActivitySessionProjectStore } from '../features/session/activity-session-project-store';

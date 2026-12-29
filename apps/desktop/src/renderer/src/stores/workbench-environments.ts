@@ -131,11 +131,13 @@ export function applySelectionToSnapshot(
                 ? { ...session, lastVisitedAt: payload.lastVisitedAt }
                 : session,
         ),
-        projects: snapshot.projects.map((project) =>
-            project.id === payload.projectId
-                ? { ...project, lastVisitedAt: payload.lastVisitedAt }
-                : project,
-        ),
+        ...(Array.isArray(snapshot.projects) && {
+            projects: snapshot.projects.map((project) =>
+                project.id === payload.projectId
+                    ? { ...project, lastVisitedAt: payload.lastVisitedAt }
+                    : project,
+            ),
+        }),
         ...(otherWindowOpenSessionIds !== undefined && { otherWindowOpenSessionIds }),
         ...(isMyWindow && {
             selectedSessionId: payload.sessionId,
@@ -162,6 +164,16 @@ export function noteLocalSelectionApplied(payload: SelectionPayload): void {
             sessionIds: previous.sessionIds,
         });
     snapshots.local = applySelectionToSnapshot(snapshots.local, payload);
+}
+
+/**
+ * Applies an in-place local Session mutation (optimistic creation, creation response reconciliation, or rollback) to
+ * the cached local snapshot so a subsequent multi-host re-composition never resurrects stale local records.
+ */
+export function mutateLocalSnapshot(updater: (current: BootstrapState) => BootstrapState): void {
+    if (!snapshots.local) return;
+    snapshots.local = updater(snapshots.local);
+    snapshots.selections.set('', selectionOf(snapshots.local));
 }
 
 /**

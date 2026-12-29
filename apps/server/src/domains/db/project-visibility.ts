@@ -60,6 +60,13 @@ export function isRestorableProjectRoot(
     );
 }
 
+function excludedVisibleProjectIds(database: CaxriDatabaseConnection): Set<string> {
+    const excludedProjectIds = new Set(database.projects.listHiddenIds());
+    const botProjectId = caxriBotProjectId(database);
+    if (botProjectId) excludedProjectIds.add(botProjectId);
+    return excludedProjectIds;
+}
+
 /**
  * Projects the Workbench presents. Authorization and root identity still read the full Project list, because a hidden
  * row keeps its root registered for the moment it is added back. Caxri Bot's system Project is never presented: it
@@ -72,14 +79,36 @@ export function listVisibleProjects(database: CaxriDatabaseConnection): ProjectR
         .filter((project) => project.hiddenAt === undefined && project.id !== botProjectId);
 }
 
+function listVisibleTopLevelProjects(database: CaxriDatabaseConnection): ProjectRecord[] {
+    const botProjectId = caxriBotProjectId(database);
+    const topLevel = database.projects.listVisibleTopLevel();
+    return botProjectId ? topLevel.filter((project) => project.id !== botProjectId) : topLevel;
+}
+
+function getVisibleProject(
+    database: CaxriDatabaseConnection,
+    id: string,
+): ProjectRecord | undefined {
+    const project = database.projects.get(id);
+    if (!project || project.hiddenAt !== undefined) return undefined;
+    return project.id === caxriBotProjectId(database) ? undefined : project;
+}
+
+function getVisibleSession(
+    database: CaxriDatabaseConnection,
+    id: string,
+): SessionRecord | undefined {
+    const session = database.sessions.get(id);
+    if (!session) return undefined;
+    return getVisibleProject(database, session.projectId) ? session : undefined;
+}
+
 /**
  * Sessions whose Project is not hidden. Anything that exists only to feed the Workbench (bootstrap, status polling,
  * pull-request lookup, CLI queries) reads this instead of the full Session list.
  */
 export function listVisibleSessions(database: CaxriDatabaseConnection): SessionRecord[] {
-    const excludedProjectIds = new Set(database.projects.listHiddenIds());
-    const botProjectId = caxriBotProjectId(database);
-    if (botProjectId) excludedProjectIds.add(botProjectId);
+    const excludedProjectIds = excludedVisibleProjectIds(database);
     const sessions = database.sessions.list();
     return excludedProjectIds.size === 0
         ? sessions
@@ -310,5 +339,78 @@ export function listWorkSummaryRows(database: CaxriDatabaseConnection): {
                     left.orderIndex - right.orderIndex,
             )
             .map(mapTerminal),
+    };
+}
+
+/**
+ * Unarchived visible Sessions plus only the archived creator Session rows they directly reference, so the mobile
+ * dashboard can mark `createdBySessionArchived` without scanning thousands of archived historical Sessions.
+ */
+function listActiveSessionsWithArchivedCreators(
+    database: CaxriDatabaseConnection,
+): SessionRecord[] {
+    const excludedProjectIds = excludedVisibleProjectIds(database);
+    const activeRows = database.db
+        .select(sessionSelection)
+        .from(sessions)
+        .innerJoin(workbenchProjects, eq(workbenchProjects.id, effectiveWorkbenchRootProjectId))
+        .where(isNull(sessions.archivedAt))
+        .orderBy(asc(sessions.createdAt), asc(sessions.id))
+        .all();
+    const activeVisible = activeRows
+        .map(mapSession)
+        .filter((session) => !excludedProjectIds.has(session.projectId));
+    const activeIds = new Set(activeVisible.map(({ id }) => id));
+    const creatorIds = [
+        ...new Set(
+            activeVisible.flatMap(({ createdBySessionId }) =>
+                createdBySessionId && !activeIds.has(createdBySessionId)
+                    ? [createdBySessionId]
+                    : [],
+            ),
+        ),
+    ];
+    const archivedCreators: SessionRecord[] = [];
+    for (let start = 0; start < creatorIds.length; start += ID_CHUNK) {
+        const chunk = creatorIds.slice(start, start + ID_CHUNK);
+        const rows = database.db
+            .select(sessionSelection)
+            .from(sessions)
+            .innerJoin(workbenchProjects, eq(workbenchProjects.id, effectiveWorkbenchRootProjectId))
+            .where(and(inArray(sessions.id, chunk), isNotNull(sessions.archivedAt)))
+            .all();
+        for (const row of rows) {
+            const mapped = mapSession(row);
+            if (!excludedProjectIds.has(mapped.projectId)) archivedCreators.push(mapped);
+        }
+    }
+    return [...activeVisible, ...archivedCreators];
+}
+
+/**
+ * Terminals owned by unarchived visible Sessions, in `TerminalsModel.list()` order.
+ */
+function listActiveVisibleTerminals(database: CaxriDatabaseConnection): TerminalRecord[] {
+    const excludedProjectIds = excludedVisibleProjectIds(database);
+    const rows = database.db
+        .select({ projectId: sessions.projectId, terminal: terminals })
+        .from(terminals)
+        .innerJoin(sessions, eq(sessions.id, terminals.sessionId))
+        .where(isNull(sessions.archivedAt))
+        .orderBy(asc(terminals.sessionId), asc(terminals.orderIndex))
+        .all();
+    return rows
+        .filter(({ projectId }) => !excludedProjectIds.has(projectId))
+        .map(({ terminal }) => mapTerminal(terminal));
+}
+
+export function createVisibleRecordQueries(database: CaxriDatabaseConnection) {
+    return {
+        getProject: (id: string) => getVisibleProject(database, id),
+        getSession: (id: string) => getVisibleSession(database, id),
+        listActiveSessionsWithArchivedCreators: () =>
+            listActiveSessionsWithArchivedCreators(database),
+        listActiveTerminals: () => listActiveVisibleTerminals(database),
+        listTopLevelProjects: () => listVisibleTopLevelProjects(database),
     };
 }

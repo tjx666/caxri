@@ -30,7 +30,7 @@ interface SessionSelectionHandlerOptions {
 /**
  * Maps every window's current Open Sessions into the bounded wire map carried by `state.changed` (`kind: 'selection'`).
  */
-function snapshotWindowOpenSessions(
+export function snapshotWindowOpenSessions(
     database: Pick<CaxriDatabase, 'windowOpenSessions'>,
 ): Record<string, string[]> {
     const map: Record<string, string[]> = {};

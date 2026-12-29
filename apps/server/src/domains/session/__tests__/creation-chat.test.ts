@@ -2,7 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { TerminalKind } from '@caxri/protocol';
+import type { ServerEvent, TerminalKind } from '@caxri/protocol';
+import { emptyAgentChatSnapshot } from '@caxri/protocol';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { CaxriDatabase } from '../../db/index';
@@ -16,20 +17,32 @@ async function fixture() {
         await rm(directory, { recursive: true, force: true });
     });
     const project = database.createProject(directory);
-    const startChat = vi.fn();
+    const startChat = vi.fn((terminalId: string) => emptyAgentChatSnapshot(terminalId));
     const start = vi.fn(() => Promise.resolve());
     const noteWindowViewing = vi.fn();
+    const send = vi.fn<(event: ServerEvent) => void>();
+    const sendFullStateChange = vi.fn();
     const create = createSessionCreator({
         coordinator: { prepareTerminalStart: vi.fn(), probeTerminal: vi.fn() },
         database,
         noteWindowViewing,
-        sendFullStateChange: vi.fn(),
+        send,
+        sendFullStateChange,
         startChat,
         terminalSuspension: { observeVisibility: vi.fn() },
         terminalWorkingDirectory: ({ defaultRoot }) => Promise.resolve(defaultRoot),
         terminals: { start } as never,
     });
-    return { create, database, noteWindowViewing, project, start, startChat };
+    return {
+        create,
+        database,
+        noteWindowViewing,
+        project,
+        send,
+        sendFullStateChange,
+        start,
+        startChat,
+    };
 }
 
 describe('session.create with the chat surface', () => {
@@ -58,6 +71,57 @@ describe('session.create with the chat surface', () => {
             expect(startChat).not.toHaveBeenCalled();
         },
     );
+
+    it('persists client-supplied UUIDs, returns inline sessionState and chatSnapshot, and broadcasts targeted events', async () => {
+        const { create, database, project, send, sendFullStateChange } = await fixture();
+        const sessionId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+        const terminalId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+        const created = await create(
+            project.id,
+            'codex',
+            { windowKey: 'main' },
+            undefined,
+            'chat',
+            undefined,
+            { sessionId, terminalId },
+        );
+
+        expect(created.session.id).toBe(sessionId);
+        expect(created.terminal?.id).toBe(terminalId);
+        expect(created.sessionState).toMatchObject({
+            sessionId,
+            revision: 1,
+            workbenchRootProjectId: project.id,
+        });
+        expect(created.chatSnapshot).toMatchObject({ terminalId, revision: 0 });
+        expect(created.windowOpenSessions).toEqual({ main: [sessionId] });
+        expect(sendFullStateChange).not.toHaveBeenCalled();
+        expect(send.mock.calls.map(([event]) => event)).toEqual([
+            {
+                event: 'state.changed',
+                payload: { kind: 'records', sessionIds: [sessionId], terminalIds: [terminalId] },
+            },
+            {
+                event: 'state.changed',
+                payload: {
+                    kind: 'selection',
+                    projectId: project.id,
+                    sessionId,
+                    windowKey: 'main',
+                    windowOpenSessions: { main: [sessionId] },
+                    lastVisitedAt: created.session.lastVisitedAt,
+                },
+            },
+        ]);
+
+        await expect(
+            create(project.id, 'codex', { windowKey: 'main' }, undefined, 'chat', undefined, {
+                sessionId,
+            }),
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+        expect(database.listSessions()).toHaveLength(1);
+    });
 });
 
 describe('session creation for a forked Chat', () => {
@@ -73,6 +137,7 @@ describe('session creation for a forked Chat', () => {
         database.setProjectChatDefault(project.id, 'codex', { permissionMode: 'fullAccess' });
         startChat.mockImplementation((terminalId: string) => {
             expect(database.getTerminal(terminalId)?.agentSessionId).toBe('forked-thread');
+            return emptyAgentChatSnapshot(terminalId);
         });
 
         const created = await create(project.id, 'codex', 'preserve', undefined, 'chat', {
@@ -107,6 +172,27 @@ describe('session creation for a forked Chat', () => {
             permissionMode: 'readOnly',
             planMode: false,
         });
+    });
+
+    it('rejects a colliding client terminalId without leaving an orphan empty Session behind', async () => {
+        const { create, database, project } = await fixture();
+        const first = await create(
+            project.id,
+            'claude',
+            { windowKey: 'window-1' },
+            undefined,
+            'chat',
+        );
+        const existingCount = database.listSessions().length;
+
+        await expect(
+            create(project.id, 'claude', { windowKey: 'window-1' }, undefined, 'chat', undefined, {
+                sessionId: '88888888-8888-4888-8888-888888888888',
+                terminalId: first.terminal!.id,
+            }),
+        ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+        expect(database.listSessions()).toHaveLength(existingCount);
     });
 });
 

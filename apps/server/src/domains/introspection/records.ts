@@ -19,8 +19,15 @@ export interface RecordQuerySource {
     currentProjectId(): string | undefined;
     currentSessionId(): string | undefined;
     projects(): readonly ProjectRecord[];
+    topLevelProjects?(): readonly ProjectRecord[];
+    projectById?(id: string): ProjectRecord | undefined;
     sessions(): readonly SessionRecord[];
+    sessionById?(id: string): SessionRecord | undefined;
+    activeSessionsWithArchivedCreators?(): readonly SessionRecord[];
     terminals(): readonly TerminalRecord[];
+    terminalById?(id: string): TerminalRecord | undefined;
+    terminalsBySessionId?(sessionId: string): readonly TerminalRecord[];
+    activeTerminals?(): readonly TerminalRecord[];
     /**
      * Cheaper input for {@link RecordQueryService.workSummary}: only unarchived Sessions and their Terminals, plus the
      * archived creators of those Sessions. Falls back to the full lists when a source does not provide it.
@@ -61,11 +68,11 @@ function scopeFor(principal: Principal): ReadonlySet<string> | undefined {
  */
 function catalogScopeFor(
     principal: Principal,
-    projects: readonly ProjectRecord[],
+    topLevelProjects: () => readonly ProjectRecord[],
 ): ReadonlySet<string> | undefined {
     const scope = scopeFor(principal);
     if (!scope || principal.kind !== 'agent') return scope;
-    return new Set([...scope, ...projects.filter(isTopLevelProject).map(({ id }) => id)]);
+    return new Set([...scope, ...topLevelProjects().map(({ id }) => id)]);
 }
 
 /**
@@ -137,20 +144,74 @@ export class RecordQueryService {
         return `$PROJECT/${projectId}`;
     }
 
+    private topLevelProjects(): readonly ProjectRecord[] {
+        return this.source.topLevelProjects?.() ?? this.source.projects().filter(isTopLevelProject);
+    }
+
+    private visibleProjects(scope: ReadonlySet<string> | undefined): readonly ProjectRecord[] {
+        return this.source.projects().filter(({ id }) => !scope || scope.has(id));
+    }
+
+    private activeSessionsWithArchivedCreators(): readonly SessionRecord[] {
+        if (this.source.activeSessionsWithArchivedCreators)
+            return this.source.activeSessionsWithArchivedCreators();
+        const all = this.source.sessions();
+        const creatorIds = new Set(
+            all.flatMap((session) =>
+                session.archivedAt === undefined && session.createdBySessionId
+                    ? [session.createdBySessionId]
+                    : [],
+            ),
+        );
+        return all.filter(
+            (session) => session.archivedAt === undefined || creatorIds.has(session.id),
+        );
+    }
+
     project(query: ProjectQuery, principal: Principal): ProjectQueryResult {
-        const scope = catalogScopeFor(principal, this.source.projects());
-        const visible = this.source.projects().filter(({ id }) => !scope || scope.has(id));
+        const scope = catalogScopeFor(principal, () => this.topLevelProjects());
         if (scope && query.mode === 'current')
             throw new CaxriError(
                 'FORBIDDEN',
                 'Agent current Project requires an endpoint-bound context',
             );
-        const selected =
-            query.mode === 'list'
-                ? listedProjects(visible, principal)
-                : query.mode === 'show'
-                  ? [select(visible, query.selector, 'Project', ({ title }) => title)]
-                  : [selectCurrent(visible, this.source.currentProjectId(), 'Project')];
+        let selected: readonly ProjectRecord[];
+        if (query.mode === 'current') {
+            if (this.source.projectById) {
+                const currentId = this.source.currentProjectId();
+                if (!currentId)
+                    throw new CaxriError('NOT_FOUND', 'No current Project is available');
+                const record = this.source.projectById(currentId);
+                if (!record || (scope && !scope.has(record.id)))
+                    throw new CaxriError('NOT_FOUND', 'Current Project is unavailable');
+                selected = [record];
+            } else {
+                selected = [
+                    selectCurrent(
+                        this.visibleProjects(scope),
+                        this.source.currentProjectId(),
+                        'Project',
+                    ),
+                ];
+            }
+        } else if (query.mode === 'show') {
+            const byId = this.source.projectById?.(query.selector);
+            selected =
+                byId && (!scope || scope.has(byId.id))
+                    ? [byId]
+                    : [
+                          select(
+                              this.visibleProjects(scope),
+                              query.selector,
+                              'Project',
+                              ({ title }) => title,
+                          ),
+                      ];
+        } else if (principal.kind === 'paired-device' && this.source.topLevelProjects) {
+            selected = this.source.topLevelProjects().filter(({ id }) => !scope || scope.has(id));
+        } else {
+            selected = listedProjects(this.visibleProjects(scope), principal);
+        }
         if (scope)
             return {
                 view: principalView(principal) as ScopedPrincipal['kind'],
@@ -169,25 +230,53 @@ export class RecordQueryService {
     }
 
     session(query: SessionQuery, principal: Principal): SessionQueryResult {
-        const scope = catalogScopeFor(principal, this.source.projects());
-        const visible = this.source
-            .sessions()
-            .filter(
-                ({ projectId }) =>
-                    (!scope || scope.has(projectId)) &&
-                    (!('projectId' in query) || !query.projectId || query.projectId === projectId),
-            );
+        const scope = catalogScopeFor(principal, () => this.topLevelProjects());
         if (scope && query.mode === 'current')
             throw new CaxriError(
                 'FORBIDDEN',
                 'Agent current Session requires an endpoint-bound context',
             );
-        const selected =
-            query.mode === 'list'
-                ? visible
-                : query.mode === 'show'
-                  ? [select(visible, query.selector, 'Session', ({ title }) => title)]
-                  : [selectCurrent(visible, this.source.currentSessionId(), 'Session')];
+        const projectFilter = 'projectId' in query ? query.projectId : undefined;
+        const isVisible = ({ projectId }: Pick<SessionRecord, 'projectId'>): boolean =>
+            (!scope || scope.has(projectId)) && (!projectFilter || projectFilter === projectId);
+        let selected: readonly SessionRecord[];
+        if (query.mode === 'current') {
+            if (this.source.sessionById) {
+                const currentId = this.source.currentSessionId();
+                if (!currentId)
+                    throw new CaxriError('NOT_FOUND', 'No current Session is available');
+                const record = this.source.sessionById(currentId);
+                if (!record || !isVisible(record))
+                    throw new CaxriError('NOT_FOUND', 'Current Session is unavailable');
+                selected = [record];
+            } else {
+                selected = [
+                    selectCurrent(
+                        this.source.sessions().filter(isVisible),
+                        this.source.currentSessionId(),
+                        'Session',
+                    ),
+                ];
+            }
+        } else if (query.mode === 'show') {
+            const byId = this.source.sessionById?.(query.selector);
+            selected =
+                byId && isVisible(byId)
+                    ? [byId]
+                    : [
+                          select(
+                              this.source.sessions().filter(isVisible),
+                              query.selector,
+                              'Session',
+                              ({ title }) => title,
+                          ),
+                      ];
+        } else {
+            const sourceSessions = query.activeWithArchivedCreators
+                ? this.activeSessionsWithArchivedCreators()
+                : this.source.sessions();
+            selected = sourceSessions.filter(isVisible);
+        }
         return {
             view: principalView(principal),
             sessions: selected.map(
@@ -254,20 +343,54 @@ export class RecordQueryService {
 
     terminal(query: TerminalQuery, principal: Principal): TerminalQueryResult {
         const scope = scopeFor(principal);
-        const visibleSessionIds = new Set<string>();
-        for (const { id, projectId } of this.source.sessions())
-            if (!scope || scope.has(projectId)) visibleSessionIds.add(id);
-        const visible = this.source
-            .terminals()
-            .filter(
+        let selected: readonly TerminalRecord[] | undefined;
+        if (query.mode === 'show' && this.source.terminalById && this.source.sessionById) {
+            const byId = this.source.terminalById(query.selector);
+            if (byId && (!query.sessionId || query.sessionId === byId.sessionId)) {
+                const owningSession = this.source.sessionById(byId.sessionId);
+                if (owningSession && (!scope || scope.has(owningSession.projectId)))
+                    selected = [byId];
+            }
+        }
+        if (
+            !selected &&
+            query.sessionId &&
+            this.source.sessionById &&
+            this.source.terminalsBySessionId
+        ) {
+            const owningSession = this.source.sessionById(query.sessionId);
+            const visible =
+                owningSession && (!scope || scope.has(owningSession.projectId))
+                    ? this.source.terminalsBySessionId(query.sessionId)
+                    : [];
+            selected =
+                query.mode === 'list'
+                    ? visible
+                    : [select(visible, query.selector, 'Terminal', ({ title }) => title)];
+        }
+        if (!selected) {
+            const isActiveOnly = query.mode === 'list' && query.activeSessionsOnly === true;
+            const visibleSessionIds = new Set<string>();
+            const sourceSessions = isActiveOnly
+                ? this.activeSessionsWithArchivedCreators().filter(
+                      (session) => session.archivedAt === undefined,
+                  )
+                : this.source.sessions();
+            for (const { id, projectId } of sourceSessions)
+                if (!scope || scope.has(projectId)) visibleSessionIds.add(id);
+            const sourceTerminals = isActiveOnly
+                ? (this.source.activeTerminals?.() ?? this.source.terminals())
+                : this.source.terminals();
+            const visible = sourceTerminals.filter(
                 ({ sessionId }) =>
                     visibleSessionIds.has(sessionId) &&
                     (!query.sessionId || query.sessionId === sessionId),
             );
-        const selected =
-            query.mode === 'list'
-                ? visible
-                : [select(visible, query.selector, 'Terminal', ({ title }) => title)];
+            selected =
+                query.mode === 'list'
+                    ? visible
+                    : [select(visible, query.selector, 'Terminal', ({ title }) => title)];
+        }
         return {
             view: principalView(principal),
             terminals: selected.map(

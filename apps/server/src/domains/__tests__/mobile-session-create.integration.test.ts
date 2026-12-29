@@ -155,7 +155,11 @@ describe('mobile Session creation', () => {
             );
             expect(events).toContainEqual({
                 event: 'state.changed',
-                payload: { kind: 'full', reason: 'session.create' },
+                payload: {
+                    kind: 'records',
+                    sessionIds: [created.sessionId],
+                    terminalIds: [created.terminalId!],
+                },
             });
         } finally {
             await runtime.close();
@@ -217,7 +221,11 @@ describe('mobile Session creation', () => {
             });
             expect(events).toContainEqual({
                 event: 'state.changed',
-                payload: { kind: 'full', reason: 'session.create' },
+                payload: {
+                    kind: 'records',
+                    sessionIds: [created.sessionId],
+                    terminalIds: [created.terminalId!],
+                },
             });
         } finally {
             await runtime.close();

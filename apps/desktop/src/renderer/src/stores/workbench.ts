@@ -516,8 +516,7 @@ export function subscribeWorkbenchEvents(handlers: WorkbenchEventHandlers): () =
                             current.bootstrap ? { bootstrap: updater(current.bootstrap) } : current,
                         ),
                     refreshWorkbench,
-                    enqueueRecords: (sessionIds, terminalIds) =>
-                        recordReads.applyRecordsChange(sessionIds, terminalIds),
+                    enqueueRecords: recordReads.applyRecordsChange,
                 });
                 return;
             }

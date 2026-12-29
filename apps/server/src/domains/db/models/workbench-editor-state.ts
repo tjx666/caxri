@@ -12,7 +12,100 @@ import { z } from 'zod';
 
 import { isOutsideRoot, isSameOrInside } from '../../path-security';
 import type { CaxriDrizzleDatabase } from '../connection';
-import { sessionViews as sessionViewsTable } from '../schema';
+import { sessions, sessionViews as sessionViewsTable } from '../schema';
+import type { SessionStateRevisions } from './session-state-revisions';
+
+export interface SessionWorkbenchBinding {
+    projectId: string;
+    workbenchRootProjectId: string;
+    rootDevice?: string;
+    rootInode?: string;
+}
+
+export function readSessionWorkbenchBinding(
+    database: CaxriDrizzleDatabase,
+    id: string,
+): SessionWorkbenchBinding | undefined {
+    const row = database
+        .select({
+            projectId: sessions.projectId,
+            workbenchRootProjectId: sessions.workbenchRootProjectId,
+            rootDevice: sessions.workbenchRootDevice,
+            rootInode: sessions.workbenchRootInode,
+        })
+        .from(sessions)
+        .where(eq(sessions.id, id))
+        .get();
+    if (!row) return undefined;
+    return {
+        projectId: row.projectId,
+        workbenchRootProjectId: row.workbenchRootProjectId ?? row.projectId,
+        rootDevice: row.rootDevice ?? undefined,
+        rootInode: row.rootInode ?? undefined,
+    };
+}
+
+export function didWriteSessionWorkbenchProject(
+    database: CaxriDrizzleDatabase,
+    sessionId: string,
+    projectId: string,
+    identity?: { device: string; inode: string },
+): boolean {
+    const owner = database
+        .select({ projectId: sessions.projectId })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId))
+        .get();
+    if (!owner) return false;
+    const isAlternate = projectId !== owner.projectId;
+    return (
+        database
+            .update(sessions)
+            .set({
+                workbenchRootProjectId: isAlternate ? projectId : null,
+                workbenchRootDevice: isAlternate ? (identity?.device ?? null) : null,
+                workbenchRootInode: isAlternate ? (identity?.inode ?? null) : null,
+            })
+            .where(eq(sessions.id, sessionId))
+            .run().changes === 1
+    );
+}
+
+export function resetSessionWorkbenchProject(
+    database: CaxriDrizzleDatabase,
+    revisions: SessionStateRevisions,
+    projectId: string,
+): string[] {
+    const stateRows = database
+        .select({
+            sessionId: sessionViewsTable.sessionId,
+            rootsJson: sessionViewsTable.rootsJson,
+        })
+        .from(sessionViewsTable)
+        .all();
+    for (const row of stateRows) {
+        const pruned = pruneWorkbenchEditorState(row.rootsJson, projectId);
+        if (pruned !== undefined)
+            revisions.rewriteRootStates(row.sessionId, pruned, 'projectPruned');
+    }
+    const sessionIds = database
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.workbenchRootProjectId, projectId))
+        .all()
+        .map(({ id }) => id);
+    if (sessionIds.length > 0)
+        database
+            .update(sessions)
+            .set({
+                workbenchRootProjectId: null,
+                workbenchRootDevice: null,
+                workbenchRootInode: null,
+            })
+            .where(eq(sessions.workbenchRootProjectId, projectId))
+            .run();
+    return sessionIds;
+}
 
 /**
  * One Workbench Root's durable snapshot. Terminal processes are Session-global; only their placement lives here, so
@@ -40,7 +133,7 @@ export function parseWorkbenchEditorStates(source: string): WorkbenchEditorState
     }
 }
 
-export function pruneWorkbenchEditorState(source: string, projectId: string): string | undefined {
+function pruneWorkbenchEditorState(source: string, projectId: string): string | undefined {
     try {
         const parsed = JSON.parse(source) as unknown;
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;

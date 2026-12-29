@@ -14,19 +14,24 @@ type DashboardProjection = Omit<
  * The row's pull request and worktree label come from reads Desktop already keeps warm: the cached pull request
  * snapshot (a stale entry refreshes in the background, as for a Desktop poll) and the full Project list.
  */
-async function readRowContext(domainService: ServerDomainService) {
+async function readRowContext(domainService: ServerDomainService, requiresWorktreeProjects = true) {
     const [pullRequests, allProjects] = await Promise.all([
         domainService.request('session.pullRequests', {}),
-        domainService.request('project.list', {}),
+        requiresWorktreeProjects
+            ? domainService.request('project.list', {})
+            : Promise.resolve(undefined),
     ]);
     return {
         pullRequests: pullRequests.pullRequests,
-        worktreeProjects: allProjects.projects
-            // The in-process handler answers full Project records; the union type only narrows per view.
-            .filter(
-                (project) => 'ownerProjectId' in project && project.ownerProjectId !== undefined,
-            )
-            .map(({ id, title }) => ({ id, title })),
+        worktreeProjects: allProjects
+            ? allProjects.projects
+                  // The in-process handler answers full Project records; the union type only narrows per view.
+                  .filter(
+                      (project) =>
+                          'ownerProjectId' in project && project.ownerProjectId !== undefined,
+                  )
+                  .map(({ id, title }) => ({ id, title }))
+            : [],
     };
 }
 
@@ -47,11 +52,11 @@ async function readMobileDashboard(
         }),
         domainService.request('session.queryForPrincipal', {
             principal,
-            query: { mode: 'list' },
+            query: { mode: 'list', activeWithArchivedCreators: true },
         }),
         domainService.request('terminal.queryForPrincipal', {
             principal,
-            query: { mode: 'list' },
+            query: { mode: 'list', activeSessionsOnly: true },
         }),
         readRowContext(domainService),
     ]);
@@ -128,7 +133,7 @@ async function showMobileSession(
                   principal,
                   query: { mode: 'list', sessionId: session.id },
               }),
-        readRowContext(domainService),
+        readRowContext(domainService, session.workbenchRootProjectId !== session.projectId),
     ]);
     // The home list's own bounds: an archived Session, or one outside the Projects the device may see, has no row.
     if (

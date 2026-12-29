@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { agentChatSnapshotSchema } from '../agent/agent-chat-contract.js';
 import type { MethodSpec } from '../transport/method-spec.js';
 import { commandPolicy, ownerOnlyCommandPolicy } from '../transport/method-spec.js';
 import { bootstrapStateSchema } from './bootstrap.js';
@@ -242,6 +243,11 @@ export const sessionMethods = {
              */
             surface: terminalSurfaceSchema.optional(),
             /**
+             * Client-generated UUIDs used when the Renderer optimistically mounts the new Session before IPC settles.
+             */
+            sessionId: z.uuid().optional(),
+            terminalId: z.uuid().optional(),
+            /**
              * The window that becomes active on the new Session. Supplied by Desktop Main.
              */
             ...windowKeyParameter,
@@ -249,6 +255,11 @@ export const sessionMethods = {
         result: z.object({
             session: sessionRecordSchema,
             terminal: terminalRecordSchema.nullable(),
+            sessionState: sessionStateSchema.optional(),
+            chatSnapshot: agentChatSnapshotSchema.optional(),
+            windowOpenSessions: z
+                .record(windowKeySchema, z.array(identifierSchema).max(64))
+                .optional(),
         }),
     },
     'session.delete': {
