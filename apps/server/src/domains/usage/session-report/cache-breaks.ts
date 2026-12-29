@@ -122,9 +122,9 @@ export function createEmptyContextBuckets(): Map<
 /**
  * Replays one conversation's ordered per-request usage samples to locate prompt-cache breaks, classify their causes,
  * estimate rewrite weight, and populate request-level context-size distribution buckets. Tracks a per-model baseline
- * inside each compaction epoch so alternating between models with warm caches (for example planner/executor
- * orchestration) does not invent false model-switch breaks. Running per conversation avoids inventing false breaks at
- * the boundary between two unrelated conversations in one Session.
+ * and shared context growth inside each compaction epoch so short warm alternations with asymmetric system prompts do
+ * not invent false breaks, while multi-step catch-up and early evictions on return are accurately attributed. Running
+ * per conversation avoids inventing false breaks at the boundary between two unrelated conversations in one Session.
  */
 export function analyzeSessionCacheBreaks(
     provider: AgentProvider,
@@ -144,6 +144,7 @@ export function analyzeSessionCacheBreaks(
             prompt: number;
             epoch: number;
             ttlMinutes?: number;
+            missedSharedGrowth: number;
         }
     >();
     const defaultTtlMinutes =
@@ -207,27 +208,55 @@ export function analyzeSessionCacheBreaks(
         const hasSameModelBaseline = Boolean(
             sameModel && !request.afterCompaction && sameModel.epoch === compactionEpoch,
         );
-        const isUseSameModelBaseline = isModelSwitch && hasSameModelBaseline;
         let breakKind: SessionUsageCacheBreakKind | undefined;
         if (previous) {
-            const baseline = isUseSameModelBaseline ? sameModel!.request : previous;
-            const expected = isUseSameModelBaseline ? sameModel!.prompt : previousPrompt;
+            const expected = request.afterCompaction
+                ? previousPrompt
+                : isModelSwitch
+                  ? hasSameModelBaseline
+                      ? Math.min(
+                            prompt,
+                            sameModel!.prompt +
+                                sameModel!.missedSharedGrowth +
+                                Math.max(0, previous.output),
+                        )
+                      : Math.min(prompt, previousPrompt)
+                  : previousPrompt;
             const lost = expected - request.cacheRead;
             if (lost >= MISS_MIN_TOKENS && lost > expected * MISS_MIN_SHARE) {
-                const idleMs = Math.max(0, request.at - baseline.at);
-                const isReportedModelSwitch = isModelSwitch && !isUseSameModelBaseline;
+                const previousIdleMs = Math.max(0, request.at - previous.at);
+                const sameModelIdleMs = hasSameModelBaseline
+                    ? Math.max(0, request.at - sameModel!.request.at)
+                    : previousIdleMs;
                 const hasSameModelTtl = hasSameModelBaseline && sameModel!.ttlMinutes !== undefined;
                 const expiryTtl = hasSameModelTtl ? sameModel!.ttlMinutes : previousTtlMinutes;
                 const rewriteTtl =
                     request.cacheTtlMinutes ??
                     (hasSameModelTtl ? sameModel!.ttlMinutes : ttlMinutes);
+                const ownPrefixLostTokens = hasSameModelBaseline
+                    ? sameModel!.prompt - request.cacheRead
+                    : 0;
+                const isOwnPrefixLost =
+                    hasSameModelBaseline &&
+                    ownPrefixLostTokens >= MISS_MIN_TOKENS &&
+                    ownPrefixLostTokens > sameModel!.prompt * MISS_MIN_SHARE;
+                const isSameModelTtlExpired =
+                    isOwnPrefixLost &&
+                    expiryTtl !== undefined &&
+                    sameModelIdleMs > expiryTtl * 60_000;
+                const isConsecutiveTtlExpired =
+                    !isModelSwitch &&
+                    expiryTtl !== undefined &&
+                    previousIdleMs > expiryTtl * 60_000;
                 breakKind = request.afterCompaction
                     ? 'compaction'
-                    : isReportedModelSwitch
-                      ? 'model'
-                      : expiryTtl !== undefined && idleMs > expiryTtl * 60_000
-                        ? 'ttl'
+                    : isSameModelTtlExpired || isConsecutiveTtlExpired
+                      ? 'ttl'
+                      : isModelSwitch
+                        ? 'model'
                         : 'prefix';
+                const idleMs =
+                    isSameModelTtlExpired || isModelSwitch ? sameModelIdleMs : previousIdleMs;
                 if (breakKind === 'compaction') compactions += 1;
                 const { rewritten, rewriteUsd } = estimateRewriteUsd(
                     request,
@@ -235,12 +264,11 @@ export function analyzeSessionCacheBreaks(
                     rewriteTtl,
                     priceOf,
                 );
-                const fromResolvedModel = isReportedModelSwitch
+                const isModelBreak = breakKind === 'model';
+                const fromResolvedModel = isModelBreak
                     ? resolveModelAlias(previous.model)
                     : undefined;
-                const toResolvedModel = isReportedModelSwitch
-                    ? resolveModelAlias(request.model)
-                    : undefined;
+                const toResolvedModel = isModelBreak ? resolveModelAlias(request.model) : undefined;
                 allBreaks.push({
                     index,
                     at: request.at,
@@ -251,7 +279,7 @@ export function analyzeSessionCacheBreaks(
                     ...(rewriteUsd !== undefined && { rewriteUsd }),
                     idleMs,
                     ...(expiryTtl !== undefined && { ttlMinutes: expiryTtl }),
-                    ...(isReportedModelSwitch && {
+                    ...(isModelBreak && {
                         fromModel: previous.model,
                         toModel: request.model,
                         ...(fromResolvedModel && { fromResolvedModel }),
@@ -260,6 +288,21 @@ export function analyzeSessionCacheBreaks(
                     provider,
                     ...(loopIndex !== undefined && { loopIndex }),
                 });
+            }
+        }
+        // Accumulate shared context growth onto other models in the current epoch after evaluating the current request
+        // so previous.output is never double-counted on the model currently being switched back to.
+        if (previous && !request.afterCompaction) {
+            const sharedGrowth =
+                previous.model === request.model
+                    ? Math.max(0, prompt - previousPrompt)
+                    : Math.max(0, previous.output);
+            if (sharedGrowth > 0) {
+                for (const [model, entry] of lastByModel) {
+                    if (entry.epoch === compactionEpoch && model !== request.model) {
+                        entry.missedSharedGrowth += sharedGrowth;
+                    }
+                }
             }
         }
         if (request.model) {
@@ -271,6 +314,7 @@ export function analyzeSessionCacheBreaks(
                 request,
                 prompt,
                 epoch: compactionEpoch,
+                missedSharedGrowth: 0,
                 ...(modelTtlMinutes !== undefined && { ttlMinutes: modelTtlMinutes }),
             });
         }
