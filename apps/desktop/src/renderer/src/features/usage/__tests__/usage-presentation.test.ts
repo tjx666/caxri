@@ -4,6 +4,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { translate } from '../../../i18n';
 import { useLocaleStore } from '../../../i18n/locale-store';
 import {
+    displayModelName,
+    formatCacheTtl,
+    formatCacheTtlTooltip,
+    formatModelUnitPriceCompact,
+    formatModelUnitPriceTooltip,
+    formatPerMillionUsd,
     limitBarTone,
     pullRequestTileDetail,
     usageRowStatusLabel,
@@ -158,5 +164,44 @@ describe('share basis wording', () => {
         expect(usageShareCaption(translate, 'tokens')).toBe('Share of tokens');
         expect(usageShareLabel(translate, 0.42, 'cost')).toBe('42% of cost');
         expect(usageShareLabel(translate, 0.05, 'tokens')).toBe('5.0% of tokens');
+    });
+});
+
+describe('model display, unit price, and cache TTL formatters', () => {
+    afterEach(() => {
+        useLocaleStore.setState({ locale: 'en' });
+    });
+
+    it('prefers resolvedModel and formats per-1M unit prices concisely', () => {
+        expect(displayModelName('gemini-flash-worker-agy', 'gemini-helium')).toBe('gemini-helium');
+        expect(displayModelName('claude-sonnet-4-5')).toBe('claude-sonnet-4-5');
+        expect(formatPerMillionUsd(0)).toBe('$0');
+        expect(formatPerMillionUsd(4)).toBe('$4');
+        expect(formatPerMillionUsd(0.075)).toBe('$0.075');
+        expect(formatPerMillionUsd(0.0001)).toBe('<$0.001');
+
+        const price = {
+            inputPerMillionUsd: 1.5,
+            outputPerMillionUsd: 7.5,
+            cacheReadPerMillionUsd: 0.075,
+        };
+        expect(formatModelUnitPriceCompact(translate, price)).toBe('$1.5 / $7.5 /1M');
+        expect(formatModelUnitPriceTooltip(translate, price)).toBe(
+            'In $1.5/1M · Out $7.5/1M · Cache read $0.075/1M',
+        );
+    });
+
+    it('distinguishes exact, estimated, and unlimited cache TTLs in both locales', () => {
+        expect(formatCacheTtl(translate, { kind: 'exact', minutes: 60 })).toBe('1h');
+        expect(formatCacheTtl(translate, { kind: 'estimated', minutes: 60 })).toBe('~1h');
+        expect(formatCacheTtl(translate, { kind: 'unlimited' })).toBe('Unlimited');
+        expect(formatCacheTtlTooltip(translate, { kind: 'exact', minutes: 5 })).toContain('5m');
+        expect(formatCacheTtlTooltip(translate, { kind: 'estimated', minutes: 30 })).toContain(
+            '~30m',
+        );
+
+        useLocaleStore.setState({ locale: 'zh-CN' });
+        expect(formatCacheTtl(translate, { kind: 'estimated', minutes: 60 })).toBe('约 1 小时');
+        expect(formatCacheTtl(translate, { kind: 'unlimited' })).toBe('不限期');
     });
 });

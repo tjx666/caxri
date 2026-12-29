@@ -125,6 +125,37 @@ describe('buildUsageReport', () => {
         expect(result.hourOfDay[12]).toBe(1_000_000);
         expect(result.totals.sessionsCreated).toBe(1);
         expect(result.totals.sessionsArchived).toBe(1);
+        expect(result.models[0]).toMatchObject({
+            model: 'claude-x',
+            unitPrice: {
+                inputPerMillionUsd: 1,
+                outputPerMillionUsd: 2,
+                cacheReadPerMillionUsd: 0.1,
+            },
+        });
+    });
+
+    it('attaches resolvedModel and unitPrice for aliased models in global usage reports', () => {
+        const result = report({
+            entries: [
+                {
+                    row: row({ provider: 'antigravity' }),
+                    record: usage(NOW, 1_000_000, { models: ['gemini-flash-worker-agy'] }),
+                },
+            ],
+            priceOf: (model) => (model === 'gemini-flash-worker-agy' ? PRICE : undefined),
+        });
+
+        expect(usageReportSchema.parse(result)).toEqual(result);
+        expect(result.models[0]).toMatchObject({
+            model: 'gemini-flash-worker-agy',
+            resolvedModel: 'gemini-helium',
+            unitPrice: {
+                inputPerMillionUsd: 1,
+                outputPerMillionUsd: 2,
+                cacheReadPerMillionUsd: 0.1,
+            },
+        });
     });
 
     it('keeps out-of-range usage in the heatmap but not in the range totals', () => {

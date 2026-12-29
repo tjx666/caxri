@@ -85,12 +85,22 @@ function blob(value: unknown): Uint8Array | undefined {
 }
 
 /**
- * Normalizes `ChatModelMetadata.model_display_name` (for example `"Gemini Neon (High)"` or `"Claude Opus 5.5 (High)"`)
- * to a slug used only when `response_model` (field 19) is absent.
+ * Normalizes `ChatModelMetadata.model_display_name` (for example `"Gemini Neon (High)"`, `"Claude Opus 5.5 (High)"`, or
+ * `"Orchestrator (Neon)"`) to a slug used only when `response_model` (field 19) is absent.
  */
 export function normalizeModelDisplayName(raw: string): string {
-    const withoutLevel = raw
-        .trim()
+    const trimmed = raw.trim();
+    const orchestratorMatch = /^orchestrator\s*\(([^()]+)\)$/iu.exec(trimmed);
+    if (orchestratorMatch) {
+        const variant = orchestratorMatch[1]
+            .trim()
+            .toLowerCase()
+            .replaceAll(/[^a-z0-9]+/gu, '-')
+            .replaceAll(/^-+|-+$/gu, '');
+        if (!variant || variant === 'carbon') return 'gemini-pro-orchestrator';
+        return `gemini-pro-orchestrator-${variant}`;
+    }
+    const withoutLevel = trimmed
         .replace(/\s*\([^()]*\)\s*$/u, '')
         .trim()
         .toLowerCase();

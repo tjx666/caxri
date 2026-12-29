@@ -16,6 +16,7 @@ import { agentProviderIds, shiftLocalDate } from '@caxri/protocol';
 import type { AgentSessionUsageRow, ExternalAgentUsageRow, PullRequestOutcomeRow } from '../db';
 import { LocalClock } from './local-clock';
 import type { PricingSource } from './pricing';
+import { modelUnitPrice, resolveModelAlias } from './pricing';
 import { parsePullRequestUrl } from './pull-requests';
 import type { UsageRecord } from './record';
 import type { ModelPriceLookup, PricedUsageBucket } from './summary';
@@ -504,6 +505,16 @@ export function buildUsageReport(input: UsageReportInput): UsageReport {
         }),
         models: models
             .values()
+            .map((row) => {
+                const resolvedModel = resolveModelAlias(row.model);
+                const price = input.priceOf(row.model);
+                const unitPrice = price ? modelUnitPrice(price) : undefined;
+                return {
+                    ...row,
+                    ...(resolvedModel && { resolvedModel }),
+                    ...(unitPrice && { unitPrice }),
+                };
+            })
             .toArray()
             .toSorted((a, b) => b.costUsd - a.costUsd || b.tokens.total - a.tokens.total)
             .slice(0, MAX_MODELS),

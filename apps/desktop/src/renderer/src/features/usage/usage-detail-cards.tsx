@@ -86,7 +86,7 @@ function ModelsCard({ report }: { report: UsageReport }) {
                  * that hides columns, since a resting overlay scrollbar gives no sign of them.
                  */
                 <HorizontalScrollArea>
-                    <table className="w-full min-w-[30rem] table-fixed border-collapse">
+                    <table className="w-full min-w-[34rem] table-fixed border-collapse">
                         <thead>
                             <tr>
                                 <th className={tableHeadClass}>{t('usage.models.model')}</th>
@@ -103,7 +103,11 @@ function ModelsCard({ report }: { report: UsageReport }) {
                                     <td className={cellClass}>
                                         <span className="flex min-w-0 items-center gap-2">
                                             <AgentIdentityIcon identity={row.provider} size={12} />
-                                            <UsageModelName model={row.model} />
+                                            <UsageModelName
+                                                model={row.model}
+                                                resolvedModel={row.resolvedModel}
+                                                unitPrice={row.unitPrice}
+                                            />
                                         </span>
                                     </td>
                                     <td className={numericCellClass}>

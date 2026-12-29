@@ -28,7 +28,7 @@ interface ClaudeMessageState {
     cacheWrite1h: number;
     output: number;
     afterCompaction: boolean;
-    cacheTtlMinutes: number;
+    cacheTtlMinutes?: number;
     loopLocalIndex?: number;
 }
 
@@ -232,7 +232,12 @@ export async function analyzeClaudeConversation(
                     cacheWrite1h,
                     output,
                     afterCompaction: isPendingCompaction,
-                    cacheTtlMinutes: cacheWrite1h > 0 ? 60 : 5,
+                    // Read-only hits carry no creation split, so leave TTL unset instead of clobbering an active 1h cache.
+                    ...(cacheWrite1h > 0
+                        ? { cacheTtlMinutes: 60 }
+                        : cacheWrite > 0
+                          ? { cacheTtlMinutes: 5 }
+                          : {}),
                     ...(activeLoopIndex !== undefined && { loopLocalIndex: activeLoopIndex }),
                 };
                 isPendingCompaction = false;
@@ -245,6 +250,8 @@ export async function analyzeClaudeConversation(
                 existing.cacheWrite1h = Math.max(existing.cacheWrite1h, cacheWrite1h);
                 existing.output = Math.max(existing.output, output);
                 if (cacheWrite1h > 0) existing.cacheTtlMinutes = 60;
+                else if (cacheWrite > 0 && existing.cacheTtlMinutes === undefined)
+                    existing.cacheTtlMinutes = 5;
             }
             if (activeLoopIndex !== undefined && !messageStepsCounted.has(id)) {
                 messageStepsCounted.add(id);
@@ -274,9 +281,11 @@ export async function analyzeClaudeConversation(
         for (const blocks of blocksList) scanToolsInBlocks(blocks, false, undefined);
     }
 
+    let lastMeasuredTtlMinutes: number | undefined;
     for (const id of messageOrder) {
         const message = messages.get(id);
         if (!message) continue;
+        if (message.cacheTtlMinutes !== undefined) lastMeasuredTtlMinutes = message.cacheTtlMinutes;
         const prompt = message.input + message.cacheRead + message.cacheWrite;
         analysis.peakContextTokens = Math.max(analysis.peakContextTokens, prompt);
         const floorK = contextFloorK(prompt);
@@ -289,7 +298,10 @@ export async function analyzeClaudeConversation(
             cacheWrite1h: message.cacheWrite1h,
             output: message.output,
             afterCompaction: message.afterCompaction,
-            cacheTtlMinutes: message.cacheTtlMinutes,
+            ...(message.cacheTtlMinutes !== undefined && {
+                cacheTtlMinutes: message.cacheTtlMinutes,
+                cacheTtlSource: 'exact' as const,
+            }),
             contextFloorK: floorK,
             ...(message.loopLocalIndex !== undefined && { loopLocalIndex: message.loopLocalIndex }),
         });
@@ -317,6 +329,8 @@ export async function analyzeClaudeConversation(
         }
     }
 
+    if (lastMeasuredTtlMinutes !== undefined)
+        analysis.defaultCacheTtl = { kind: 'exact', minutes: lastMeasuredTtlMinutes };
     analysis.timings.push(...timingsByKey.values());
     closeActiveLoop();
     return analysis;

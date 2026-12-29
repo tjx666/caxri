@@ -36,7 +36,9 @@ async function extraTranscriptStamp(
     provider: AgentProvider,
     agentSessionId: string,
     files: UsageTranscriptFiles,
+    options?: { codexCacheForever?: boolean },
 ): Promise<string> {
+    if (provider === 'codex') return options?.codexCacheForever ? 'forever' : 'ttl';
     if (provider !== 'antigravity') return '';
     const logsRoot = join(
         dirname(dirname(files.main.path)),
@@ -61,9 +63,10 @@ export async function analyzeConversation(
     agentSessionId: string,
     files: UsageTranscriptFiles,
     priceOf: ModelPriceLookup,
+    options?: { codexCacheForever?: boolean },
 ): Promise<ConversationAnalysis> {
     const key = `${provider}:${agentSessionId}`;
-    const extraStamp = await extraTranscriptStamp(provider, agentSessionId, files);
+    const extraStamp = await extraTranscriptStamp(provider, agentSessionId, files, options);
     const cached = analysisCache.get(key);
     if (cached && cached.fingerprint === files.fingerprint && cached.extraStamp === extraStamp) {
         rememberBounded(analysisCache, key, cached, MAX_CACHED_ANALYSES);
@@ -77,7 +80,7 @@ export async function analyzeConversation(
             break;
         }
         case 'codex': {
-            analysis = await analyzeCodexConversation(files, priceOf);
+            analysis = await analyzeCodexConversation(files, priceOf, options);
             break;
         }
         case 'antigravity': {

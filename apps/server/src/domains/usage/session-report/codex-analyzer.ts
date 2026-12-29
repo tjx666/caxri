@@ -29,6 +29,11 @@ interface CodexTotals {
     reasoning: number;
 }
 
+/**
+ * Empirical retention window for Codex prompt caches when auth mode does not grant unlimited retention. Kept local to
+ * `usage` to avoid importing `agent-chat`.
+ */
+const CODEX_CACHE_TTL_MINUTES = 30;
 const CODEX_REPLAY_BURST_GAP_MS = 1_000;
 const CODEX_CALL_TYPES = new Set([
     'function_call',
@@ -137,7 +142,9 @@ function isCodexOutputFailed(payload: Record<string, unknown>): boolean {
 export async function analyzeCodexConversation(
     files: UsageTranscriptFiles,
     priceOf: ModelPriceLookup,
+    options?: { codexCacheForever?: boolean },
 ): Promise<ConversationAnalysis> {
+    const isForeverCache = options?.codexCacheForever === true;
     const analysis = createEmptyAnalysis('codex', {
         isToolDataAvailable: true,
         isOutputBytesAvailable: true,
@@ -145,6 +152,9 @@ export async function analyzeCodexConversation(
         isTpsAvailable: true,
         isTtftAvailable: true,
     });
+    analysis.defaultCacheTtl = isForeverCache
+        ? { kind: 'unlimited' }
+        : { kind: 'estimated', minutes: CODEX_CACHE_TTL_MINUTES };
     const scanner = createCodexThroughputScanner();
     const timingsByKey = new Map<string, ConversationModelTiming>();
     let model = 'unknown';
@@ -234,6 +244,10 @@ export async function analyzeCodexConversation(
             cacheWrite1h: 0,
             output,
             afterCompaction: isPendingCompaction,
+            ...(!isForeverCache && {
+                cacheTtlMinutes: CODEX_CACHE_TTL_MINUTES,
+                cacheTtlSource: 'estimated' as const,
+            }),
             contextFloorK: floorK,
             ...(event.serviceTier && { serviceTier: event.serviceTier }),
             ...(activeLoopIndex !== undefined && { loopLocalIndex: activeLoopIndex }),

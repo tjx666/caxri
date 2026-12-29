@@ -13,9 +13,11 @@ import {
     estimateResponseUsd,
     modelPriceCandidates,
     ModelPricing,
+    modelUnitPrice,
     offlinePriceListFetch,
     projectLiteLlmPrices,
     ratesFor,
+    resolveModelAlias,
 } from '../pricing';
 
 async function userDataPath() {
@@ -35,6 +37,10 @@ describe('modelPriceCandidates', () => {
         expect(candidates).toContain('grok-4.7-build');
         expect(candidates).toContain('xai/grok-4.7');
         expect(candidates).not.toContain('grok');
+        expect(modelPriceCandidates('claude-opus-5-5[1m]').slice(0, 2)).toEqual([
+            'claude-opus-5-5',
+            'anthropic/claude-opus-5-5',
+        ]);
     });
 
     it('expands Antigravity Orchestrator worker and Gemini 4 Helium aliases to gemini-helium', () => {
@@ -254,5 +260,28 @@ describe('cache rewrite estimates', () => {
         const heliumUsd = estimateResponseUsd(inputOnly, 'gemini-helium');
         expect(estimateResponseUsd(inputOnly, 'gemini-4-helium')).toBe(heliumUsd);
         expect(estimateResponseUsd(inputOnly, 'gemini-flash-worker-agy')).toBe(heliumUsd);
+    });
+
+    it('resolves known aliases and rounds per-1M unit prices cleanly', () => {
+        expect(resolveModelAlias('gemini-pro-orchestrator')).toBe('gemini-4-carbon');
+        expect(resolveModelAlias('gemini-pro-orchestrator-neon')).toBe('gemini-4-neon');
+        expect(resolveModelAlias('gemini-flash-worker-agy')).toBe('gemini-helium');
+        expect(resolveModelAlias('gemini-4-helium')).toBe('gemini-helium');
+        expect(resolveModelAlias('gemini-4-helium[1m]')).toBe('gemini-helium');
+        expect(resolveModelAlias('gemini-helium')).toBeUndefined();
+        expect(resolveModelAlias('claude-sonnet-4-5')).toBeUndefined();
+
+        expect(modelUnitPrice([4e-6, 20e-6, 2e-7, null, null])).toEqual({
+            inputPerMillionUsd: 4,
+            outputPerMillionUsd: 20,
+            cacheReadPerMillionUsd: 0.2,
+        });
+        expect(modelUnitPrice([1.5e-6, 7.5e-6, 7.5e-8, 1.25e-6, 2e-6])).toEqual({
+            inputPerMillionUsd: 1.5,
+            outputPerMillionUsd: 7.5,
+            cacheReadPerMillionUsd: 0.075,
+            cacheWritePerMillionUsd: 1.25,
+            cacheWrite1hPerMillionUsd: 2,
+        });
     });
 });

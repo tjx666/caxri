@@ -101,9 +101,8 @@ function promptTokens(request: AgentChatContextRequest): number {
 }
 
 /**
- * Replays the requests to find where the prompt cache broke and why. Each request's prompt starts with the previous
- * one's, so a request that reads markedly less than the previous prompt held lost the rest: the cache broke right after
- * the `cacheRead` tokens it kept.
+ * Replays the requests to find where the prompt cache broke and why. Tracks a per-model baseline inside each compaction
+ * epoch so alternating between models with warm caches does not invent false model-switch breaks.
  */
 export function analyzeContextCache(
     requests: readonly AgentChatContextRequest[],
@@ -112,13 +111,50 @@ export function analyzeContextCache(
 ): CacheAnalysis {
     const points: CacheRequestPoint[] = [];
     const breaks: CacheBreak[] = [];
+    const lastByModel = new Map<
+        string,
+        { request: AgentChatContextRequest; prompt: number; epoch: number; ttlMinutes: number }
+    >();
+    let compactionEpoch = 0;
     let ttlMinutes = fallbackTtlMinutes;
     let totals = { read: 0, write: 0, input: 0, writeUsd: 0, isUnpriced: false };
     for (const [index, request] of requests.entries()) {
+        if (request.afterCompaction) compactionEpoch += 1;
         const previous = index > 0 ? requests[index - 1] : null;
-        const found = previous && findBreak(request, previous, index, ttlMinutes, changes);
+        const sameModel = request.model ? lastByModel.get(request.model) : undefined;
+        const isModelSwitch = Boolean(
+            previous && request.model && previous.model && request.model !== previous.model,
+        );
+        const hasSameModelBaseline = Boolean(
+            sameModel && !request.afterCompaction && sameModel.epoch === compactionEpoch,
+        );
+        const isUseSameModelBaseline = isModelSwitch && hasSameModelBaseline;
+        const baseline = isUseSameModelBaseline ? sameModel!.request : previous;
+        const effectiveTtl = hasSameModelBaseline ? sameModel!.ttlMinutes : ttlMinutes;
+        const found =
+            baseline &&
+            findBreak(
+                request,
+                baseline,
+                index,
+                effectiveTtl,
+                changes,
+                isModelSwitch && !isUseSameModelBaseline,
+            );
         if (found) breaks.push(found);
         if (request.cacheTtlMinutes) ttlMinutes = request.cacheTtlMinutes;
+        if (request.model) {
+            const modelTtlMinutes =
+                request.cacheTtlMinutes ??
+                (sameModel?.epoch === compactionEpoch ? sameModel.ttlMinutes : undefined) ??
+                ttlMinutes;
+            lastByModel.set(request.model, {
+                request,
+                prompt: promptTokens(request),
+                epoch: compactionEpoch,
+                ttlMinutes: modelTtlMinutes,
+            });
+        }
         totals = {
             read: totals.read + request.cacheRead,
             write: totals.write + request.cacheWrite,
@@ -158,21 +194,19 @@ export function analyzeContextCache(
 
 function findBreak(
     request: AgentChatContextRequest,
-    previous: AgentChatContextRequest,
+    baseline: AgentChatContextRequest,
     index: number,
     ttlMinutes: number,
     changes: readonly AgentChatContextChange[],
+    isReportedModelSwitch: boolean,
 ): CacheBreak | undefined {
-    const expected = promptTokens(previous);
+    const expected = promptTokens(baseline);
     const lost = expected - request.cacheRead;
     if (lost < MISS_MIN_TOKENS || lost <= expected * MISS_MIN_SHARE) return undefined;
-    const idleMs = request.at - previous.at;
-    const isModelSwitch = Boolean(
-        request.model && previous.model && request.model !== previous.model,
-    );
+    const idleMs = request.at - baseline.at;
     const kind: CacheBreakKind = request.afterCompaction
         ? 'compaction'
-        : isModelSwitch
+        : isReportedModelSwitch
           ? 'model'
           : idleMs > ttlMinutes * 60_000
             ? 'ttl'
@@ -187,10 +221,10 @@ function findBreak(
         ...(request.cacheWriteUsd !== undefined && { rewriteUsd: request.cacheWriteUsd }),
         idleMs,
         ttlMinutes,
-        ...(isModelSwitch && { fromModel: previous.model, toModel: request.model }),
+        ...(isReportedModelSwitch && { fromModel: baseline.model, toModel: request.model }),
         changes: changes.filter(
             (change) =>
-                change.at > previous.at && change.at <= request.at + CHANGE_ATTRIBUTION_SLACK_MS,
+                change.at > baseline.at && change.at <= request.at + CHANGE_ATTRIBUTION_SLACK_MS,
         ),
     };
 }

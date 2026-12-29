@@ -8,6 +8,7 @@ import { agentProviderIds, isDelegationActive } from '@caxri/protocol';
 
 import { delegatedDescendants } from '../../agent-delegation';
 import type { AgentEnvironment } from '../../agents';
+import { hasForeverCodexCache, readCodexAuthMode } from '../../agents';
 import type { CaxriDatabase } from '../../db';
 import type { SessionRowSync } from '../ledger-sync/session-row-sync';
 import type { LiveAgentUsage } from '../live-usage';
@@ -105,6 +106,10 @@ export async function collectSessionUsageReport(
     const entries = entryMap.values().toArray();
     dependencies.pullRequestPass.schedule(entries);
 
+    const hasCodexEntry = entries.some(({ row }) => row.provider === 'codex');
+    const codexCacheForever = hasCodexEntry
+        ? hasForeverCodexCache(await readCodexAuthMode(environment))
+        : false;
     const locator = new UsageTranscriptLocator(environment, dependencies.claudeMisses, () =>
         dependencies.now(),
     );
@@ -117,7 +122,13 @@ export async function collectSessionUsageReport(
                 if (!files) return;
                 analyses.set(
                     key,
-                    await analyzeConversation(row.provider, row.agentSessionId, files, priceOf),
+                    await analyzeConversation(
+                        row.provider,
+                        row.agentSessionId,
+                        files,
+                        priceOf,
+                        row.provider === 'codex' ? { codexCacheForever } : undefined,
+                    ),
                 );
             } catch {
                 // Missing or unreadable transcripts degrade to ledger aggregates without failing the report.

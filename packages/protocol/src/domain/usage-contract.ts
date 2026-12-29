@@ -14,6 +14,7 @@ import {
     usageCreditsSchema,
     usageLimitSchema,
     usageLocalDateSchema,
+    usageModelUnitPriceSchema,
     usageNoticeSchema,
     usagePullRequestRowSchema,
     usageTokenBreakdownSchema,
@@ -22,8 +23,10 @@ import { weeklyLimitActivitySchema } from './usage/weekly-limit-activity.js';
 
 export type { DelegationCostSummary, SessionCost } from './usage/session-cost.js';
 export type {
+    UsageCacheTtl,
     UsageCredits,
     UsageLimit,
+    UsageModelUnitPrice,
     UsageNotice,
     UsagePullRequestRow,
     UsagePullRequestState,
@@ -98,6 +101,8 @@ const usageProviderRowSchema = z.object({
 
 const usageModelRowSchema = z.object({
     model: z.string().min(1).max(200),
+    resolvedModel: z.string().min(1).max(200).optional(),
+    unitPrice: usageModelUnitPriceSchema.optional(),
     provider: agentProvider,
     costUsd: usd,
     tokens: usageTokenBreakdownSchema,

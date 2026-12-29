@@ -221,6 +221,12 @@ export const usage = {
     'usage.models.input': 'Input',
     'usage.models.output': 'Output',
     'usage.models.cache': 'Cache',
+    'usage.models.unitPriceCompact': '{{input}} / {{output}} /1M',
+    'usage.models.unitPriceInput': 'In {{price}}/1M',
+    'usage.models.unitPriceOutput': 'Out {{price}}/1M',
+    'usage.models.unitPriceCacheRead': 'Cache read {{price}}/1M',
+    'usage.models.unitPriceCacheWrite': 'Cache write {{price}}/1M',
+    'usage.models.unitPriceCacheWrite1h': 'Cache write (1h) {{price}}/1M',
     'usage.sessions.title': 'Most expensive Sessions',
     'usage.sessions.empty': 'No Session usage in this range.',
     'usage.sessions.session': 'Session',
@@ -299,14 +305,24 @@ export const usage = {
 
     'usage.session.models.title': 'Models & speed',
     'usage.session.models.requests': 'Requests',
+    'usage.session.models.cacheTtl': 'Cache TTL',
     'usage.session.models.tps': 'TPS',
     'usage.session.models.ttft': 'TTFT',
     'usage.session.models.tpsTooltip': 'Weighted {{avg}} · Peak {{peak}} ({{samples}} samples)',
     'usage.session.models.ttftTooltip': 'Median {{p50}} · Avg {{avg}} ({{samples}} samples)',
 
+    'usage.session.cacheTtl.unlimited': 'Unlimited',
+    'usage.session.cacheTtl.unlimitedTooltip':
+        'No fixed cache expiry for this provider or auth mode',
+    'usage.session.cacheTtl.estimated': '~{{duration}}',
+    'usage.session.cacheTtl.estimatedTooltip':
+        'Estimated cache TTL (not explicitly recorded in transcript): ~{{duration}}',
+    'usage.session.cacheTtl.exactTooltip': 'Exact cache TTL from transcript: {{duration}}',
+
     'usage.session.cache.title': 'Context cache & breaks',
     'usage.session.cache.caption':
         '{{rate}} read share · {{misses}} misses · {{compactions}} compactions',
+    'usage.session.cache.ttlCaption': 'TTL {{ttl}}',
     'usage.session.cache.captionUnavailable': 'Per-request cache timeline unavailable',
     'usage.session.cache.unavailableDescription':
         'This provider does not expose per-request cache read/write records for this Session.',

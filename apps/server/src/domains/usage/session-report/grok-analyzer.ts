@@ -18,6 +18,11 @@ import {
     toolOutputByteLength,
 } from './types';
 
+/**
+ * Estimated retention window for Grok Build prompt caches. Kept local to `usage` to avoid importing `agent-chat`.
+ */
+const GROK_CACHE_TTL_MINUTES = 60;
+
 const GROK_COMPACTION_EVENTS = new Set([
     'auto_compact_completed',
     'context_compacted',
@@ -60,6 +65,7 @@ export async function analyzeGrokConversation(
         isTpsAvailable: false,
         isTtftAvailable: false,
     });
+    analysis.defaultCacheTtl = { kind: 'estimated', minutes: GROK_CACHE_TTL_MINUTES };
     const seenToolCalls = new Map<string, string>();
     const countedToolFailures = new Set<string>();
     const countedToolBytes = new Map<string, number>();

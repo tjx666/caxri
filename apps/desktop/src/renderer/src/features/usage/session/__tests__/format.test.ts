@@ -212,7 +212,9 @@ describe('session-usage-format', () => {
 
     it('builds singular/plural highlights and coverage notes', () => {
         const report = sampleReport();
+        report.models[0].resolvedModel = 'claude-sonnet-canonical';
         const facts = sessionHighlightFacts(translate, report);
+        expect(facts.some((line) => line.includes('claude-sonnet-canonical'))).toBe(true);
         expect(facts.some((line) => line.includes('Loop #2 ran 3m'))).toBe(true);
         expect(facts.some((line) => line.includes('Cache broke 1 time'))).toBe(true);
         expect(facts.some((line) => line.includes('1 delegated Session added'))).toBe(true);

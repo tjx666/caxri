@@ -5,10 +5,11 @@ import type {
     SessionUsageCachePoint,
     SessionUsageContextBucket,
     SessionUsageContextBucketId,
+    UsageCacheTtl,
 } from '@caxri/protocol';
 import { sessionUsageContextBucketIds } from '@caxri/protocol';
 
-import { cacheWritePrice, ratesFor } from '../pricing';
+import { cacheWritePrice, ratesFor, resolveModelAlias } from '../pricing';
 import type { ModelPriceLookup } from '../summary';
 import type { ConversationRequestSample } from './types';
 
@@ -83,11 +84,27 @@ export interface SessionCacheBreakResult {
     missTokens: number;
     missUsd: number;
     ttlMinutes?: number;
+    cacheTtl?: UsageCacheTtl;
+    modelCacheTtls: Map<string, UsageCacheTtl>;
     isHistoryTruncated: boolean;
     peakContextTokens: number;
     gte180kCalls: number;
     gte200kCalls: number;
     contextBuckets: SessionUsageContextBucket[];
+}
+
+/**
+ * Merges two cache TTL readings, preferring `exact` provider measurements over `estimated` or `unlimited` defaults
+ * while letting newer readings replace older ones of the same precision.
+ */
+export function mergeCacheTtl(
+    current: UsageCacheTtl | undefined,
+    next: UsageCacheTtl | undefined,
+): UsageCacheTtl | undefined {
+    if (!next) return current;
+    if (!current) return next;
+    if (current.kind === 'exact' && next.kind !== 'exact') return current;
+    return next;
 }
 
 export function createEmptyContextBuckets(): Map<
@@ -104,18 +121,35 @@ export function createEmptyContextBuckets(): Map<
 
 /**
  * Replays one conversation's ordered per-request usage samples to locate prompt-cache breaks, classify their causes,
- * estimate rewrite weight, and populate request-level context-size distribution buckets. Running per conversation
- * avoids inventing false breaks at the boundary between two unrelated conversations in one Session.
+ * estimate rewrite weight, and populate request-level context-size distribution buckets. Tracks a per-model baseline
+ * inside each compaction epoch so alternating between models with warm caches (for example planner/executor
+ * orchestration) does not invent false model-switch breaks. Running per conversation avoids inventing false breaks at
+ * the boundary between two unrelated conversations in one Session.
  */
 export function analyzeSessionCacheBreaks(
     provider: AgentProvider,
     requests: readonly ConversationRequestSample[],
     priceOf: ModelPriceLookup,
     loopIndexOffset = 0,
+    defaultCacheTtl?: UsageCacheTtl,
 ): SessionCacheBreakResult {
     const allPoints: SessionUsageCachePoint[] = [];
     const allBreaks: SessionUsageCacheBreak[] = [];
     const buckets = createEmptyContextBuckets();
+    const modelCacheTtls = new Map<string, UsageCacheTtl>();
+    const lastByModel = new Map<
+        string,
+        {
+            request: ConversationRequestSample;
+            prompt: number;
+            epoch: number;
+            ttlMinutes?: number;
+        }
+    >();
+    const defaultTtlMinutes =
+        defaultCacheTtl && defaultCacheTtl.kind !== 'unlimited'
+            ? defaultCacheTtl.minutes
+            : undefined;
     let readTokens = 0;
     let writeTokens = 0;
     let inputTokens = 0;
@@ -123,10 +157,15 @@ export function analyzeSessionCacheBreaks(
     let peakContextTokens = 0;
     let gte180kCalls = 0;
     let gte200kCalls = 0;
-    let ttlMinutes: number | undefined;
+    let compactionEpoch = 0;
+    let ttlMinutes: number | undefined = defaultTtlMinutes;
+    let cacheTtl: UsageCacheTtl | undefined = defaultCacheTtl;
+    let previous: ConversationRequestSample | undefined;
+    let previousPrompt = 0;
 
     for (const [index, request] of requests.entries()) {
         const prompt = promptTokensOf(request);
+        if (request.afterCompaction) compactionEpoch += 1;
         const loopIndex =
             request.loopLocalIndex === undefined
                 ? undefined
@@ -141,32 +180,67 @@ export function analyzeSessionCacheBreaks(
         bucket.calls += 1;
         bucket.inputTokens += prompt;
 
+        const requestTtl: UsageCacheTtl | undefined =
+            request.cacheTtlMinutes !== undefined
+                ? {
+                      kind: request.cacheTtlSource ?? 'exact',
+                      minutes: request.cacheTtlMinutes,
+                  }
+                : undefined;
+        const previousTtlMinutes = ttlMinutes;
         if (request.cacheTtlMinutes !== undefined) ttlMinutes = request.cacheTtlMinutes;
+        if (requestTtl) cacheTtl = mergeCacheTtl(cacheTtl, requestTtl);
+        if (request.model) {
+            const existing = modelCacheTtls.get(request.model);
+            const fallback =
+                !existing && defaultCacheTtl && defaultCacheTtl.kind !== 'exact'
+                    ? defaultCacheTtl
+                    : undefined;
+            const merged = mergeCacheTtl(existing, requestTtl ?? fallback);
+            if (merged) modelCacheTtls.set(request.model, merged);
+        }
+
+        const sameModel = request.model ? lastByModel.get(request.model) : undefined;
+        const isModelSwitch = Boolean(
+            previous && request.model && previous.model && request.model !== previous.model,
+        );
+        const hasSameModelBaseline = Boolean(
+            sameModel && !request.afterCompaction && sameModel.epoch === compactionEpoch,
+        );
+        const isUseSameModelBaseline = isModelSwitch && hasSameModelBaseline;
         let breakKind: SessionUsageCacheBreakKind | undefined;
-        if (index > 0) {
-            const previous = requests[index - 1];
-            const expected = promptTokensOf(previous);
+        if (previous) {
+            const baseline = isUseSameModelBaseline ? sameModel!.request : previous;
+            const expected = isUseSameModelBaseline ? sameModel!.prompt : previousPrompt;
             const lost = expected - request.cacheRead;
             if (lost >= MISS_MIN_TOKENS && lost > expected * MISS_MIN_SHARE) {
-                const idleMs = Math.max(0, request.at - previous.at);
-                const isModelSwitch = Boolean(
-                    request.model && previous.model && request.model !== previous.model,
-                );
-                const effectiveTtl = request.cacheTtlMinutes ?? ttlMinutes;
+                const idleMs = Math.max(0, request.at - baseline.at);
+                const isReportedModelSwitch = isModelSwitch && !isUseSameModelBaseline;
+                const hasSameModelTtl = hasSameModelBaseline && sameModel!.ttlMinutes !== undefined;
+                const expiryTtl = hasSameModelTtl ? sameModel!.ttlMinutes : previousTtlMinutes;
+                const rewriteTtl =
+                    request.cacheTtlMinutes ??
+                    (hasSameModelTtl ? sameModel!.ttlMinutes : ttlMinutes);
                 breakKind = request.afterCompaction
                     ? 'compaction'
-                    : isModelSwitch
+                    : isReportedModelSwitch
                       ? 'model'
-                      : effectiveTtl !== undefined && idleMs > effectiveTtl * 60_000
+                      : expiryTtl !== undefined && idleMs > expiryTtl * 60_000
                         ? 'ttl'
                         : 'prefix';
                 if (breakKind === 'compaction') compactions += 1;
                 const { rewritten, rewriteUsd } = estimateRewriteUsd(
                     request,
                     lost,
-                    effectiveTtl,
+                    rewriteTtl,
                     priceOf,
                 );
+                const fromResolvedModel = isReportedModelSwitch
+                    ? resolveModelAlias(previous.model)
+                    : undefined;
+                const toResolvedModel = isReportedModelSwitch
+                    ? resolveModelAlias(request.model)
+                    : undefined;
                 allBreaks.push({
                     index,
                     at: request.at,
@@ -176,13 +250,32 @@ export function analyzeSessionCacheBreaks(
                     rewritten,
                     ...(rewriteUsd !== undefined && { rewriteUsd }),
                     idleMs,
-                    ...(effectiveTtl !== undefined && { ttlMinutes: effectiveTtl }),
-                    ...(isModelSwitch && { fromModel: previous.model, toModel: request.model }),
+                    ...(expiryTtl !== undefined && { ttlMinutes: expiryTtl }),
+                    ...(isReportedModelSwitch && {
+                        fromModel: previous.model,
+                        toModel: request.model,
+                        ...(fromResolvedModel && { fromResolvedModel }),
+                        ...(toResolvedModel && { toResolvedModel }),
+                    }),
                     provider,
                     ...(loopIndex !== undefined && { loopIndex }),
                 });
             }
         }
+        if (request.model) {
+            const modelTtlMinutes =
+                request.cacheTtlMinutes ??
+                (sameModel?.epoch === compactionEpoch ? sameModel.ttlMinutes : undefined) ??
+                defaultTtlMinutes;
+            lastByModel.set(request.model, {
+                request,
+                prompt,
+                epoch: compactionEpoch,
+                ...(modelTtlMinutes !== undefined && { ttlMinutes: modelTtlMinutes }),
+            });
+        }
+        previous = request;
+        previousPrompt = prompt;
         allPoints.push({
             at: request.at,
             read: request.cacheRead,
@@ -215,6 +308,8 @@ export function analyzeSessionCacheBreaks(
         missTokens: misses.reduce((sum, item) => sum + item.rewritten, 0),
         missUsd: misses.reduce((sum, item) => sum + (item.rewriteUsd ?? 0), 0),
         ...(ttlMinutes !== undefined && { ttlMinutes }),
+        ...(cacheTtl && { cacheTtl }),
+        modelCacheTtls,
         isHistoryTruncated: sliceStart > 0 || allBreaks.length > breaks.length,
         peakContextTokens,
         gte180kCalls,

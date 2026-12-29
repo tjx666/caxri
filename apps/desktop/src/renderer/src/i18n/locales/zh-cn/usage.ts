@@ -217,6 +217,12 @@ export const usage: TranslatedNamespace<typeof source> = {
     'usage.models.input': '输入',
     'usage.models.output': '输出',
     'usage.models.cache': '缓存',
+    'usage.models.unitPriceCompact': '{{input}} / {{output}} /1M',
+    'usage.models.unitPriceInput': '输入 {{price}}/1M',
+    'usage.models.unitPriceOutput': '输出 {{price}}/1M',
+    'usage.models.unitPriceCacheRead': '缓存读 {{price}}/1M',
+    'usage.models.unitPriceCacheWrite': '缓存写 {{price}}/1M',
+    'usage.models.unitPriceCacheWrite1h': '1h 缓存写 {{price}}/1M',
     'usage.sessions.title': '花费最多的会话',
     'usage.sessions.empty': '此时间范围内没有会话用量。',
     'usage.sessions.session': '会话',
@@ -293,14 +299,23 @@ export const usage: TranslatedNamespace<typeof source> = {
 
     'usage.session.models.title': '模型与速度',
     'usage.session.models.requests': '请求数',
+    'usage.session.models.cacheTtl': '缓存有效期',
     'usage.session.models.tps': 'TPS',
     'usage.session.models.ttft': 'TTFT',
     'usage.session.models.tpsTooltip': '加权 {{avg}} · 峰值 {{peak}}（{{samples}} 个样本）',
     'usage.session.models.ttftTooltip': '中位数 {{p50}} · 平均 {{avg}}（{{samples}} 个样本）',
 
+    'usage.session.cacheTtl.unlimited': '不限期',
+    'usage.session.cacheTtl.unlimitedTooltip': '当前认证模式下缓存无固定过期时间',
+    'usage.session.cacheTtl.estimated': '约 {{duration}}',
+    'usage.session.cacheTtl.estimatedTooltip':
+        '估算缓存有效期（对话记录未显式提供 TTL）：约 {{duration}}',
+    'usage.session.cacheTtl.exactTooltip': '来自对话记录的精确缓存有效期：{{duration}}',
+
     'usage.session.cache.title': '上下文缓存与断点',
     'usage.session.cache.caption':
         '读取占比 {{rate}} · 意外断开 {{misses}} 次 · 压缩 {{compactions}} 次',
+    'usage.session.cache.ttlCaption': '有效期 {{ttl}}',
     'usage.session.cache.captionUnavailable': '无法获取逐请求缓存明细',
     'usage.session.cache.unavailableDescription': '该 Agent 未为本会话记录逐请求的缓存读写明细。',
     'usage.session.cache.timelineLabel': '逐请求 Prompt 缓存时间线',

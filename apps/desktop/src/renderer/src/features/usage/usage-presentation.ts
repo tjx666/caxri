@@ -1,8 +1,14 @@
-import type { UsageReport, UsageSessionRow } from '@caxri/protocol';
+import type {
+    UsageCacheTtl,
+    UsageModelUnitPrice,
+    UsageReport,
+    UsageSessionRow,
+} from '@caxri/protocol';
 import { formatPercent, LIMIT_WARNING_PERCENT } from '@caxri/protocol';
 
 import type { Translate } from '../../i18n';
 import { formatCount } from '../../lib/locale-format';
+import { localizedDuration } from '../../lib/usage-format';
 import { sessionTitleForDisplay } from '../session/session-title';
 
 /**
@@ -123,4 +129,87 @@ export function usageSessionTitle(
     if (row.isOutsideCaxri) return row.title;
     if (row.isDeleted) return t('usage.sessions.deletedTitle');
     return sessionTitleForDisplay(row.title, t);
+}
+
+/**
+ * Returns the canonical resolved model name when an alias mapping exists, otherwise the raw transcript model name.
+ */
+export function displayModelName(model: string, resolvedModel?: string): string {
+    return resolvedModel ?? model;
+}
+
+/**
+ * Formats a per-1M-token USD unit price without stripping meaningful sub-cent precision (for example `$0.075`).
+ */
+export function formatPerMillionUsd(value: number): string {
+    if (!Number.isFinite(value) || value < 0) return '—';
+    if (value === 0) return '$0';
+    if (value < 0.001) return '<$0.001';
+    return `$${Number(value.toFixed(4))}`;
+}
+
+/**
+ * Compact input/output unit price sub-line shown under a model name (`$1.5 / $7.5 /1M`).
+ */
+export function formatModelUnitPriceCompact(t: Translate, price: UsageModelUnitPrice): string {
+    return t('usage.models.unitPriceCompact', {
+        input: formatPerMillionUsd(price.inputPerMillionUsd),
+        output: formatPerMillionUsd(price.outputPerMillionUsd),
+    });
+}
+
+/**
+ * Full unit price breakdown tooltip including cache read and cache write tiers when known.
+ */
+export function formatModelUnitPriceTooltip(t: Translate, price: UsageModelUnitPrice): string {
+    const parts = [
+        t('usage.models.unitPriceInput', { price: formatPerMillionUsd(price.inputPerMillionUsd) }),
+        t('usage.models.unitPriceOutput', {
+            price: formatPerMillionUsd(price.outputPerMillionUsd),
+        }),
+    ];
+    if (price.cacheReadPerMillionUsd !== undefined)
+        parts.push(
+            t('usage.models.unitPriceCacheRead', {
+                price: formatPerMillionUsd(price.cacheReadPerMillionUsd),
+            }),
+        );
+    if (price.cacheWritePerMillionUsd !== undefined)
+        parts.push(
+            t('usage.models.unitPriceCacheWrite', {
+                price: formatPerMillionUsd(price.cacheWritePerMillionUsd),
+            }),
+        );
+    if (price.cacheWrite1hPerMillionUsd !== undefined)
+        parts.push(
+            t('usage.models.unitPriceCacheWrite1h', {
+                price: formatPerMillionUsd(price.cacheWrite1hPerMillionUsd),
+            }),
+        );
+    return parts.join(' · ');
+}
+
+/**
+ * Formats a prompt-cache TTL label while distinguishing `estimated` and `unlimited` windows from `exact` records.
+ */
+export function formatCacheTtl(t: Translate, ttl: UsageCacheTtl): string {
+    if (ttl.kind === 'unlimited') return t('usage.session.cacheTtl.unlimited');
+    const duration = localizedDuration(ttl.minutes * 60_000, t);
+    return ttl.kind === 'estimated'
+        ? t('usage.session.cacheTtl.estimated', { duration })
+        : duration;
+}
+
+/**
+ * Tooltip explaining whether a displayed prompt-cache TTL is exact, estimated, or unlimited.
+ */
+export function formatCacheTtlTooltip(t: Translate, ttl: UsageCacheTtl): string {
+    if (ttl.kind === 'unlimited') return t('usage.session.cacheTtl.unlimitedTooltip');
+    const duration = localizedDuration(ttl.minutes * 60_000, t);
+    return t(
+        ttl.kind === 'exact'
+            ? 'usage.session.cacheTtl.exactTooltip'
+            : 'usage.session.cacheTtl.estimatedTooltip',
+        { duration },
+    );
 }
