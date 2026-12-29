@@ -116,6 +116,20 @@ A warm reconnect now costs about three Relay round trips (E): the phone's TLS se
 `hello` and challenge, and the confirmation and `ready`. The cold round still waits out the grace,
 but the Relay socket's TLS setup now overlaps it.
 
+Medians of five warm rounds on 2026-12-29, after consecutive Relay reconnects on the same network
+state drop the 300 ms direct-only head start to 0 ms (while direct candidates still dial in
+parallel):
+
+| Profile     |   E | cold `readyMs` | `readyMs` | `firstDashboardMs` | `sessionOpenMs` |
+| ----------- | --: | -------------: | --------: | -----------------: | --------------: |
+| `local`     |   0 |          1,016 |        13 |                 21 |               8 |
+| `sg-proxy`  | 150 |          1,159 |       433 |                592 |             157 |
+| `cn-direct` | 290 |          1,305 |       994 |              1,292 |             301 |
+
+When the Relay WebSocket opens faster than 300 ms (`local`, or a nearby regional Relay), dropping the
+consecutive Relay grace eliminates the remaining idle timer floor (`311 → 13 ms` on `local`, `460 → 433 ms`
+on `sg-proxy`).
+
 ## Release gate still required
 
 Before distribution:

@@ -6,7 +6,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
     bytesToHex,
+    createHtmlRenderCache,
     decodeBase64ToBytes,
+    HTML_RENDER_CHUNK_CONCURRENCY,
     loadMobileChatHtmlRender,
 } from '../agent-chat-html-render-loader';
 
@@ -131,5 +133,61 @@ describe('loadMobileChatHtmlRender', () => {
                 signal: controller.signal,
             }),
         ).rejects.toMatchObject({ name: 'AbortError' });
+    });
+
+    it('fetches remaining chunks concurrently up to HTML_RENDER_CHUNK_CONCURRENCY and reassembles out-of-order arrivals', async () => {
+        const html = `<!doctype html><html><body>${Array.from({ length: 40 }, (_, index) => `<section data-i="${index}">区块 ${index}</section>`).join('')}</body></html>`;
+        const chunks = makeChunks(html, 48);
+        expect(chunks.length).toBeGreaterThan(8);
+
+        let inFlight = 0;
+        let maxInFlight = 0;
+        const pending: Array<() => void> = [];
+        const loadedPromise = loadMobileChatHtmlRender({
+            readChunk: (index) => {
+                if (index === 0) return Promise.resolve(chunks[0]);
+                inFlight += 1;
+                maxInFlight = Math.max(maxInFlight, inFlight);
+                return new Promise((resolve) => {
+                    pending.push(() => {
+                        inFlight -= 1;
+                        resolve(chunks[index] ?? null);
+                    });
+                });
+            },
+            sha256Hex,
+        });
+
+        await vi.waitFor(() => expect(pending).toHaveLength(HTML_RENDER_CHUNK_CONCURRENCY));
+        while (pending.length > 0) {
+            // Release in reverse (LIFO) order to verify index-addressed reassembly.
+            pending.pop()?.();
+            // eslint-disable-next-line no-await-in-loop -- drains each wave of concurrent chunk promises in test time.
+            await Promise.resolve();
+        }
+
+        const loaded = await loadedPromise;
+        expect(maxInFlight).toBe(HTML_RENDER_CHUNK_CONCURRENCY);
+        expect(loaded?.html).toBe(html);
+    });
+});
+
+describe('createHtmlRenderCache', () => {
+    it('returns cached cards and evicts the least recently read entry past maxEntries', () => {
+        const cache = createHtmlRenderCache(2);
+        const card = (id: string) => ({
+            height: 240,
+            html: `<p>${id}</p>`,
+            renderId: id,
+            title: id,
+        });
+        cache.set('one', card('one'));
+        cache.set('two', card('two'));
+        expect(cache.get('one')?.html).toBe('<p>one</p>');
+        cache.set('three', card('three'));
+
+        expect(cache.get('two')).toBeUndefined();
+        expect(cache.get('one')?.html).toBe('<p>one</p>');
+        expect(cache.get('three')?.html).toBe('<p>three</p>');
     });
 });

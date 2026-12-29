@@ -1,5 +1,9 @@
 import type { MobileDashboardParameters, MobileDashboardResult } from '@caxri/protocol';
-import { MOBILE_DASHBOARD_GROUP_PAGE_SIZE } from '@caxri/protocol';
+import {
+    MOBILE_DASHBOARD_GROUP_PAGE_SIZE,
+    MOBILE_DASHBOARD_PAGE_MAX,
+    MOBILE_DASHBOARD_SESSIONS_MAX,
+} from '@caxri/protocol';
 
 import type { SessionListGroupStates } from '../session-list-groups';
 import type { MobileSessionListGroup } from '../session-model';
@@ -39,7 +43,10 @@ export const dashboardFirstPageBounds = (
         working: 0,
         idle: 0,
     };
-    for (const session of first.sessions) held[mobileSessionListGroup(session)] += 1;
+    for (const session of first.sessions) {
+        const group = mobileSessionListGroup(session);
+        held[group] = Math.min(held[group] + 1, MOBILE_DASHBOARD_GROUP_PAGE_SIZE);
+    }
     return { held, totals: first.groupTotals };
 };
 
@@ -89,26 +96,46 @@ export const dashboardScopeKey = (scope: DashboardScope): string =>
  */
 const MAXIMUM_PAGE_READS = 128;
 
+const firstPageSlice = (initial: MobileDashboardResult): MobileDashboardResult => {
+    const counts: Record<MobileSessionListGroup, number> = {
+        pinned: 0,
+        attention: 0,
+        working: 0,
+        idle: 0,
+    };
+    const sessions = initial.sessions.filter((session) => {
+        const group = mobileSessionListGroup(session);
+        if (counts[group] >= MOBILE_DASHBOARD_GROUP_PAGE_SIZE) return false;
+        counts[group] += 1;
+        return true;
+    });
+    return sessions.length === initial.sessions.length
+        ? initial
+        : { ...initial, sessions, truncated: sessions.length < initial.total };
+};
+
 /**
- * Reads the Session home for a scope: the first read, then for each group that wants more rows than it answered, `page`
- * reads from the end of what is held until the group holds what it wants or the Server has no more. Every read of a
- * poll repeats the same pages, so background refreshes keep the rows a reader revealed.
+ * Reads the Session home for a scope: asks the Server for every group's wanted prefix in the first request, then issues
+ * follow-up `page` reads only when the 48 KiB frame budget cut a group short before reaching its wanted count.
  *
- * `first` is the first read alone, the copy the phone saves; `merged` adds every page, without a Session twice when it
- * changed group between two reads.
+ * `first` is the unpaged first-page slice (at most `MOBILE_DASHBOARD_GROUP_PAGE_SIZE` per group), the compact copy the
+ * phone saves for offline use; `merged` holds every row returned across the first read and any continuation pages,
+ * without duplicating a Session that changed group between two reads.
  */
 export const readDashboardPages = async (
     read: (parameters: MobileDashboardParameters) => Promise<MobileDashboardResult>,
     scope: DashboardScope,
 ): Promise<{ first: MobileDashboardResult; merged: MobileDashboardResult }> => {
     const filter = scope.projectId === undefined ? {} : { projectId: scope.projectId };
-    const first = await read(filter);
+    const hasWants = Object.keys(scope.wants).length > 0;
+    const initial = await read(hasWants ? { ...filter, wants: scope.wants } : filter);
+    const first = hasWants ? firstPageSlice(initial) : initial;
     const held = new Map<MobileSessionListGroup, number>();
-    for (const session of first.sessions) {
+    for (const session of initial.sessions) {
         const group = mobileSessionListGroup(session);
         held.set(group, (held.get(group) ?? 0) + 1);
     }
-    const sessions = [...first.sessions];
+    const sessions = [...initial.sessions];
     const seen = new Set(sessions.map(({ id }) => id));
     const keep = (rows: MobileDashboardResult['sessions']): void => {
         for (const session of rows)
@@ -119,12 +146,22 @@ export const readDashboardPages = async (
     };
     let reads = 0;
     const readGroup = async (group: MobileSessionListGroup): Promise<void> => {
-        const wanted = Math.min(scope.wants[group] ?? 0, first.groupTotals[group]);
+        const wanted = Math.min(scope.wants[group] ?? 0, initial.groupTotals[group]);
         let count = held.get(group) ?? 0;
         while (count < wanted && reads < MAXIMUM_PAGE_READS) {
             reads += 1;
+            const remaining = wanted - count;
             // eslint-disable-next-line no-await-in-loop -- each page starts where the previous one ended.
-            const page = await read({ ...filter, page: { group, offset: count } });
+            const page = await read({
+                ...filter,
+                page: {
+                    group,
+                    offset: count,
+                    ...(remaining > MOBILE_DASHBOARD_PAGE_MAX && {
+                        limit: Math.min(remaining, MOBILE_DASHBOARD_SESSIONS_MAX),
+                    }),
+                },
+            });
             if (page.sessions.length === 0) return;
             count += page.sessions.length;
             keep(page.sessions);
@@ -135,6 +172,6 @@ export const readDashboardPages = async (
         await readGroup(group); // eslint-disable-line no-await-in-loop -- see above
     return {
         first,
-        merged: { ...first, sessions, truncated: sessions.length < first.total },
+        merged: { ...initial, sessions, truncated: sessions.length < initial.total },
     };
 };

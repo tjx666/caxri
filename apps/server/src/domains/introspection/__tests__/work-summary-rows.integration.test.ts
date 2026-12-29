@@ -2,8 +2,10 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { Principal } from '@caxri/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { buildMobileDashboard } from '../../../core/mobile/dashboard';
 import { CaxriDatabase } from '../../db/repository';
 import { RecordQueryService } from '../records';
 
@@ -63,7 +65,12 @@ function service(database: CaxriDatabase, isTrimmed: boolean) {
             projects: () => database.listVisibleProjects(),
             sessions: () => database.listVisibleSessions(),
             terminals: () => database.listTerminals(),
-            ...(isTrimmed && { workSummaryRows: () => database.listWorkSummaryRows() }),
+            ...(isTrimmed && {
+                activeSessionsWithArchivedCreators: () =>
+                    database.visibleRecords.listActiveSessionsWithArchivedCreators(),
+                activeTerminals: () => database.visibleRecords.listActiveTerminals(),
+                workSummaryRows: () => database.listWorkSummaryRows(),
+            }),
         },
         '/home',
     );
@@ -100,6 +107,53 @@ describe('work summary rows', () => {
         // Reported for the performance record; the equivalence test above owns correctness.
         console.log(
             `CAXRI_WORK_SUMMARY_BENCHMARK full=${full.toFixed(1)}ms trimmed=${trimmed.toFixed(1)}ms`,
+        );
+        expect(trimmed).toBeLessThan(full);
+    }, 60_000);
+
+    it('serves active-session paired-device dashboard reads identically to full scans while skipping archived history', async () => {
+        const database = await seed(1500);
+        const visibleProjects = database.listVisibleProjects();
+        const device: Extract<Principal, { kind: 'paired-device' }> = {
+            deviceId: 'device-1',
+            generation: 1,
+            id: 'device-1',
+            kind: 'paired-device',
+            projectIds: visibleProjects.map(({ id }) => id),
+            role: 'control',
+        };
+        const readDashboard = (isTrimmed: boolean) => {
+            const reader = service(database, isTrimmed);
+            const projects = reader.project({ mode: 'list' }, device).projects;
+            const sessionResult = reader.session(
+                { activeWithArchivedCreators: isTrimmed, mode: 'list' },
+                device,
+            );
+            const terminals = reader.terminal(
+                { activeSessionsOnly: isTrimmed, mode: 'list' },
+                device,
+            ).terminals;
+            return buildMobileDashboard({
+                deviceRole: device.role,
+                hostDisplayName: 'Workstation',
+                projects,
+                sessions: sessionResult.sessions,
+                terminals,
+            });
+        };
+
+        expect(readDashboard(true)).toEqual(readDashboard(false));
+
+        const measure = (isTrimmed: boolean): number => {
+            readDashboard(isTrimmed);
+            const startedAt = performance.now();
+            for (let run = 0; run < 5; run += 1) readDashboard(isTrimmed);
+            return (performance.now() - startedAt) / 5;
+        };
+        const full = measure(false);
+        const trimmed = measure(true);
+        console.log(
+            `CAXRI_MOBILE_DASHBOARD_ACTIVE_ONLY_BENCHMARK full=${full.toFixed(1)}ms trimmed=${trimmed.toFixed(1)}ms`,
         );
         expect(trimmed).toBeLessThan(full);
     }, 60_000);

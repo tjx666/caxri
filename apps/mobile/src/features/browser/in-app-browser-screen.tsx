@@ -1,5 +1,5 @@
 /* eslint-disable no-use-before-define, @typescript-eslint/no-use-before-define -- React Native styles stay after the component they describe. */
-import type { ComponentType } from 'react';
+import type { ComponentType, RefObject } from 'react';
 import { useCallback, useRef, useState } from 'react';
 import type { HostInstance } from 'react-native';
 import { BackHandler, Pressable, Share, StyleSheet, Text, View } from 'react-native';
@@ -39,6 +39,7 @@ import {
     browserResumeUrl,
     isSecurePage,
 } from './browser-url';
+import { useBrowserInitialTarget } from './use-browser-initial-target';
 
 /**
  * What a browser paints behind a page that sets no background of its own (the CSS canvas default). The app's dark theme
@@ -52,6 +53,36 @@ interface PageState {
     title: string;
     url: string;
 }
+
+const resolveBrowserChrome = (input: {
+    hasLoadFailed: boolean;
+    initialUrl: string;
+    isReady: boolean;
+    label: string | undefined;
+    page: PageState;
+    recoveredUrl: string | null;
+}) => {
+    const currentUrl =
+        input.page.url === 'about:blank' && input.initialUrl !== 'about:blank'
+            ? input.initialUrl
+            : input.page.url;
+    const host = input.isReady
+        ? (browserPageLabel(input.label, input.initialUrl, currentUrl) ??
+          browserDisplayHost(currentUrl))
+        : (input.label ?? '');
+    const title = input.isReady
+        ? browserPillTitle(
+              { ...input.page, hasLoadFailed: input.hasLoadFailed, url: currentUrl },
+              host,
+          )
+        : host;
+    return {
+        currentUrl,
+        host,
+        sourceUrl: input.recoveredUrl ?? input.initialUrl,
+        title,
+    };
+};
 
 const MenuAction = ({
     icon: Icon,
@@ -77,6 +108,116 @@ const MenuAction = ({
     </Pressable>
 );
 
+const BrowserToolbar = ({
+    bottomOffset,
+    canGoBack,
+    currentUrl,
+    isMenuOpen,
+    isPageLoading,
+    isReady,
+    menuAnchor,
+    onBack,
+    onClose,
+    onOpenMenu,
+    onReloadOrStop,
+    theme,
+    title,
+}: {
+    bottomOffset: number;
+    canGoBack: boolean;
+    currentUrl: string;
+    isMenuOpen: boolean;
+    isPageLoading: boolean;
+    isReady: boolean;
+    menuAnchor: RefObject<HostInstance | null>;
+    onBack: () => void;
+    onClose: () => void;
+    onOpenMenu: () => void;
+    onReloadOrStop: () => void;
+    theme: MobileTheme;
+    title: string;
+}) => {
+    const { t } = useTranslation();
+    return (
+        <View
+            pointerEvents="box-none"
+            style={[styles.toolbar, { bottom: bottomOffset }]}
+            testID="in-app-browser-toolbar"
+        >
+            <View
+                style={[
+                    styles.round,
+                    { backgroundColor: theme.elevated, borderColor: theme.border },
+                ]}
+            >
+                <IconButton
+                    accessibilityLabel={t('browser.close')}
+                    icon={X}
+                    onPress={onClose}
+                    testID="in-app-browser-close"
+                    theme={theme}
+                />
+            </View>
+            <View
+                collapsable={false}
+                ref={menuAnchor}
+                style={[
+                    styles.pill,
+                    { backgroundColor: theme.elevated, borderColor: theme.border },
+                ]}
+            >
+                <Pressable
+                    accessibilityHint={t('browser.menuHint')}
+                    accessibilityLabel={`${t('browser.menu')}: ${title}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: isMenuOpen }}
+                    disabled={!isReady}
+                    onPress={onOpenMenu}
+                    style={styles.pillButton}
+                    testID="in-app-browser-menu"
+                >
+                    {isSecurePage(currentUrl) ? <Lock color={theme.muted} size={14} /> : null}
+                    <Text numberOfLines={1} style={[styles.pillText, { color: theme.text }]}>
+                        {title}
+                    </Text>
+                    <Ellipsis color={theme.muted} size={18} />
+                </Pressable>
+            </View>
+            {canGoBack ? (
+                <View
+                    style={[
+                        styles.round,
+                        { backgroundColor: theme.elevated, borderColor: theme.border },
+                    ]}
+                >
+                    <IconButton
+                        accessibilityLabel={t('browser.back')}
+                        icon={ArrowLeft}
+                        onPress={onBack}
+                        testID="in-app-browser-back"
+                        theme={theme}
+                    />
+                </View>
+            ) : null}
+            <View
+                style={[
+                    styles.round,
+                    { backgroundColor: theme.elevated, borderColor: theme.border },
+                ]}
+            >
+                <IconButton
+                    accessibilityLabel={t(isPageLoading ? 'browser.stop' : 'browser.reload')}
+                    disabled={!isReady}
+                    icon={isPageLoading ? X : RotateCw}
+                    onPress={onReloadOrStop}
+                    testID="in-app-browser-reload"
+                    theme={theme}
+                />
+            </View>
+        </View>
+    );
+};
+
 /**
  * A web page shown over the app, like X's in-app browser: the page fills the screen and a floating toolbar at the
  * bottom closes it, names the page, offers copy/share/open-elsewhere, goes back, and reloads. Closing returns to the
@@ -90,10 +231,25 @@ export const InAppBrowserScreen = () => {
     const theme = useMobileTheme();
     const { t } = useTranslation();
     const insets = useSafeAreaInsets();
-    const { label, url: initialUrl = 'about:blank' } = useLocalSearchParams<{
+    const {
+        label,
+        previewOpenId,
+        url: routeUrl,
+    } = useLocalSearchParams<{
         label?: string;
+        previewOpenId?: string;
         url?: string;
     }>();
+    const close = useCallback(() => {
+        if (router.canGoBack()) router.back();
+    }, []);
+    const initialTarget = useBrowserInitialTarget({
+        initialUrl: routeUrl,
+        onPreviewFailed: close,
+        previewOpenId,
+    });
+    const isReady = initialTarget.status === 'ready';
+    const initialUrl = isReady ? initialTarget.url : 'about:blank';
     const webview = useRef<WebView>(null);
     const [page, setPage] = useState<PageState>({
         canGoBack: false,
@@ -111,11 +267,18 @@ export const InAppBrowserScreen = () => {
      */
     const [generation, setGeneration] = useState(0);
     /**
-     * What the WebView loads when it (re)mounts: the opening URL first, then the page the reader was on after a
-     * renderer death. It changes only with `generation`, never on a navigation, so a page change never restarts the
-     * load.
+     * Override URL loaded after a renderer death; otherwise the WebView loads `initialUrl` once resolved.
      */
-    const [sourceUrl, setSourceUrl] = useState(initialUrl);
+    const [recoveredUrl, setRecoveredUrl] = useState<string | null>(null);
+    const isPageLoading = initialTarget.status === 'pending' || page.isLoading;
+    const { currentUrl, host, sourceUrl, title } = resolveBrowserChrome({
+        hasLoadFailed,
+        initialUrl,
+        isReady,
+        label,
+        page,
+        recoveredUrl,
+    });
     const menuAnchor = useRef<HostInstance>(null);
     const menu = usePopoverAnchor(menuAnchor, { side: 'above' });
 
@@ -131,9 +294,6 @@ export const InAppBrowserScreen = () => {
         }, [page.canGoBack]),
     );
 
-    const close = useCallback(() => {
-        if (router.canGoBack()) router.back();
-    }, []);
     const onNavigationStateChange = useCallback((navigation: WebViewNavigation) => {
         setPage({
             canGoBack: navigation.canGoBack,
@@ -143,12 +303,13 @@ export const InAppBrowserScreen = () => {
         });
     }, []);
     const reloadOrStop = useCallback(() => {
+        if (!isReady) return;
         if (page.isLoading) {
             webview.current?.stopLoading();
             return;
         }
         webview.current?.reload();
-    }, [page.isLoading]);
+    }, [isReady, page.isLoading]);
     const runMenuAction = useCallback(
         (action: () => Promise<unknown> | void) => {
             menu.close();
@@ -157,14 +318,12 @@ export const InAppBrowserScreen = () => {
         [menu],
     );
 
-    const host = browserPageLabel(label, initialUrl, page.url) ?? browserDisplayHost(page.url);
-    const title = browserPillTitle({ ...page, hasLoadFailed }, host);
     return (
         <View
             style={[styles.root, { backgroundColor: theme.background, paddingTop: insets.top }]}
             testID="in-app-browser"
         >
-            {page.isLoading && progress < 1 ? (
+            {isPageLoading && progress < 1 ? (
                 <View style={[styles.progressTrack, { top: insets.top }]}>
                     <View
                         style={[
@@ -177,123 +336,68 @@ export const InAppBrowserScreen = () => {
                     />
                 </View>
             ) : null}
-            <WebView
-                key={generation}
-                ref={webview}
-                allowsBackForwardNavigationGestures
-                allowsInlineMediaPlayback
-                javaScriptCanOpenWindowsAutomatically={false}
-                onError={() => setHasLoadFailed(true)}
-                onLoadStart={() => setHasLoadFailed(false)}
-                onLoadProgress={(event) => setProgress(event.nativeEvent.progress)}
-                onNavigationStateChange={onNavigationStateChange}
-                onRenderProcessGone={() => {
-                    setSourceUrl(browserResumeUrl(page.url, initialUrl));
-                    setGeneration((current) => current + 1);
-                }}
-                onShouldStartLoadWithRequest={(request) => {
-                    if (browserNavigation(request.url) === 'load') return true;
-                    void openExternalLink(request.url);
-                    return false;
-                }}
-                originWhitelist={['*']}
-                pullToRefreshEnabled
-                // The WebView swaps this in while its load has failed, so Chromium's own error page never shows.
-                renderError={() => (
-                    <View
-                        style={[styles.error, { backgroundColor: theme.background }]}
-                        testID="in-app-browser-error"
-                    >
-                        <ScreenState
-                            actionLabel={t('browser.reload')}
-                            detail={t('browser.errorBody')}
-                            kind="error"
-                            onAction={() => webview.current?.reload()}
-                            testID="in-app-browser-error-state"
-                            theme={theme}
-                            title={t('browser.errorTitle')}
-                        />
-                    </View>
-                )}
-                setSupportMultipleWindows={false}
-                source={{ uri: sourceUrl }}
-                style={[styles.webview, { backgroundColor: PAGE_CANVAS }]}
-                testID="in-app-browser-webview"
+            {isReady ? (
+                <WebView
+                    key={generation}
+                    ref={webview}
+                    allowsBackForwardNavigationGestures
+                    allowsInlineMediaPlayback
+                    javaScriptCanOpenWindowsAutomatically={false}
+                    onError={() => setHasLoadFailed(true)}
+                    onLoadStart={() => setHasLoadFailed(false)}
+                    onLoadProgress={(event) => setProgress(event.nativeEvent.progress)}
+                    onNavigationStateChange={onNavigationStateChange}
+                    onRenderProcessGone={() => {
+                        setRecoveredUrl(browserResumeUrl(currentUrl, initialUrl));
+                        setGeneration((current) => current + 1);
+                    }}
+                    onShouldStartLoadWithRequest={(request) => {
+                        if (browserNavigation(request.url) === 'load') return true;
+                        void openExternalLink(request.url);
+                        return false;
+                    }}
+                    originWhitelist={['*']}
+                    pullToRefreshEnabled
+                    // The WebView swaps this in while its load has failed, so Chromium's own error page never shows.
+                    renderError={() => (
+                        <View
+                            style={[styles.error, { backgroundColor: theme.background }]}
+                            testID="in-app-browser-error"
+                        >
+                            <ScreenState
+                                actionLabel={t('browser.reload')}
+                                detail={t('browser.errorBody')}
+                                kind="error"
+                                onAction={() => webview.current?.reload()}
+                                testID="in-app-browser-error-state"
+                                theme={theme}
+                                title={t('browser.errorTitle')}
+                            />
+                        </View>
+                    )}
+                    setSupportMultipleWindows={false}
+                    source={{ uri: sourceUrl }}
+                    style={[styles.webview, { backgroundColor: PAGE_CANVAS }]}
+                    testID="in-app-browser-webview"
+                />
+            ) : (
+                <View style={[styles.webview, { backgroundColor: theme.background }]} />
+            )}
+            <BrowserToolbar
+                bottomOffset={insets.bottom + 12}
+                canGoBack={page.canGoBack}
+                currentUrl={currentUrl}
+                isMenuOpen={menu.isOpen}
+                isPageLoading={isPageLoading}
+                isReady={isReady}
+                menuAnchor={menuAnchor}
+                onBack={() => webview.current?.goBack()}
+                onClose={close}
+                onOpenMenu={menu.open}
+                onReloadOrStop={reloadOrStop}
+                theme={theme}
+                title={title}
             />
-            <View
-                pointerEvents="box-none"
-                style={[styles.toolbar, { bottom: insets.bottom + 12 }]}
-                testID="in-app-browser-toolbar"
-            >
-                <View
-                    style={[
-                        styles.round,
-                        { backgroundColor: theme.elevated, borderColor: theme.border },
-                    ]}
-                >
-                    <IconButton
-                        accessibilityLabel={t('browser.close')}
-                        icon={X}
-                        onPress={close}
-                        testID="in-app-browser-close"
-                        theme={theme}
-                    />
-                </View>
-                <View
-                    collapsable={false}
-                    ref={menuAnchor}
-                    style={[
-                        styles.pill,
-                        { backgroundColor: theme.elevated, borderColor: theme.border },
-                    ]}
-                >
-                    <Pressable
-                        accessibilityHint={t('browser.menuHint')}
-                        accessibilityLabel={`${t('browser.menu')}: ${title}`}
-                        accessibilityRole="button"
-                        accessibilityState={{ expanded: menu.isOpen }}
-                        onPress={menu.open}
-                        style={styles.pillButton}
-                        testID="in-app-browser-menu"
-                    >
-                        {isSecurePage(page.url) ? <Lock color={theme.muted} size={14} /> : null}
-                        <Text numberOfLines={1} style={[styles.pillText, { color: theme.text }]}>
-                            {title}
-                        </Text>
-                        <Ellipsis color={theme.muted} size={18} />
-                    </Pressable>
-                </View>
-                {page.canGoBack ? (
-                    <View
-                        style={[
-                            styles.round,
-                            { backgroundColor: theme.elevated, borderColor: theme.border },
-                        ]}
-                    >
-                        <IconButton
-                            accessibilityLabel={t('browser.back')}
-                            icon={ArrowLeft}
-                            onPress={() => webview.current?.goBack()}
-                            testID="in-app-browser-back"
-                            theme={theme}
-                        />
-                    </View>
-                ) : null}
-                <View
-                    style={[
-                        styles.round,
-                        { backgroundColor: theme.elevated, borderColor: theme.border },
-                    ]}
-                >
-                    <IconButton
-                        accessibilityLabel={t(page.isLoading ? 'browser.stop' : 'browser.reload')}
-                        icon={page.isLoading ? X : RotateCw}
-                        onPress={reloadOrStop}
-                        testID="in-app-browser-reload"
-                        theme={theme}
-                    />
-                </View>
-            </View>
             <PopoverMenu
                 closeLabel={t('browser.closeMenu')}
                 onClose={menu.close}
@@ -308,7 +412,7 @@ export const InAppBrowserScreen = () => {
                     label={t('browser.copyLink')}
                     onPress={() =>
                         runMenuAction(async () => {
-                            await Clipboard.setStringAsync(page.url);
+                            await Clipboard.setStringAsync(currentUrl);
                             showToast('success', t('browser.copied'));
                         })
                     }
@@ -319,7 +423,7 @@ export const InAppBrowserScreen = () => {
                     icon={Share2}
                     label={t('browser.share')}
                     onPress={() =>
-                        runMenuAction(() => Share.share({ message: page.url, url: page.url }))
+                        runMenuAction(() => Share.share({ message: currentUrl, url: currentUrl }))
                     }
                     testID="in-app-browser-share"
                     theme={theme}
@@ -327,7 +431,7 @@ export const InAppBrowserScreen = () => {
                 <MenuAction
                     icon={ExternalLink}
                     label={t('browser.openExternal')}
-                    onPress={() => runMenuAction(() => openExternalLink(page.url))}
+                    onPress={() => runMenuAction(() => openExternalLink(currentUrl))}
                     testID="in-app-browser-open-external"
                     theme={theme}
                 />

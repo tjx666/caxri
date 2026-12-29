@@ -276,17 +276,20 @@ export const buildMobileDashboard = (
     const page = input.query?.page;
     const candidates: Array<{ group: MobileDashboardGroup; session: DashboardSession }> = [];
     if (page) {
-        const pageRows = groups[page.group].slice(
-            page.offset,
-            page.offset + MOBILE_DASHBOARD_PAGE_MAX,
-        );
+        const pageLimit = page.limit ?? MOBILE_DASHBOARD_PAGE_MAX;
+        const pageRows = groups[page.group].slice(page.offset, page.offset + pageLimit);
         for (const session of pageRows) candidates.push({ group: page.group, session });
-    } else
-        for (let index = 0; index < MOBILE_DASHBOARD_GROUP_PAGE_SIZE; index += 1)
-            for (const group of MOBILE_DASHBOARD_GROUPS) {
-                const session = groups[group].at(index);
-                if (session) candidates.push({ group, session });
-            }
+    } else {
+        const limitFor = (group: MobileDashboardGroup): number =>
+            Math.max(MOBILE_DASHBOARD_GROUP_PAGE_SIZE, input.query?.wants?.[group] ?? 0);
+        const maxLimit = Math.max(...MOBILE_DASHBOARD_GROUPS.map(limitFor));
+        for (let index = 0; index < maxLimit; index += 1)
+            for (const group of MOBILE_DASHBOARD_GROUPS)
+                if (index < limitFor(group)) {
+                    const session = groups[group].at(index);
+                    if (session) candidates.push({ group, session });
+                }
+    }
     const reply = {
         hostDisplayName: input.hostDisplayName,
         deviceRole: input.deviceRole,

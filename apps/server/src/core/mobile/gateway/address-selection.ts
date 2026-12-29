@@ -39,13 +39,45 @@ function classifyMobileInterfaceExclusion(
     return undefined;
 }
 
+const BRIDGE_CACHE_TTL_MS = 60_000;
+
+const bridgeMemberCache: {
+    current?: {
+        expiresAt: number;
+        members: Record<string, string[]>;
+        signature: string;
+    };
+} = {};
+
+function bridgeInterfaceSignature(interfaces: NodeJS.Dict<NetworkInterfaceInfo[]>): string {
+    const parts: string[] = [];
+    for (const [name, entries] of Object.entries(interfaces)) {
+        if (!/^bridge\d+$/u.test(name)) continue;
+        const addresses = (entries ?? [])
+            .filter((entry) => entry.family === 'IPv4' && !entry.internal)
+            .map((entry) => entry.address)
+            .join(',');
+        parts.push(`${name}:${addresses}`);
+    }
+    return parts.toSorted((left, right) => left.localeCompare(right)).join('|');
+}
+
 /**
- * Reads macOS bridge membership from `ifconfig`; empty elsewhere or on any failure.
+ * Reads macOS bridge membership from `ifconfig`; empty elsewhere, when no `bridgeN` interface exists, or on failure.
+ * Cached while the set of `bridgeN` interfaces and their IPv4 addresses is unchanged so `mobile.computer.routes` on
+ * every reconnect does not block the Server Core event loop spawning `/sbin/ifconfig`.
  */
-function readMacBridgeMembers(): Record<string, string[]> {
+function readMacBridgeMembers(
+    interfaces: NodeJS.Dict<NetworkInterfaceInfo[]>,
+): Record<string, string[]> {
     if (process.platform !== 'darwin') return {};
+    const signature = bridgeInterfaceSignature(interfaces);
+    if (!signature) return {};
+    const now = Date.now();
+    const cached = bridgeMemberCache.current;
+    if (cached?.signature === signature && cached.expiresAt > now) return cached.members;
     try {
-        // oxlint-disable-next-line node/no-sync -- address selection is synchronous at gateway start; bounded by a 2s timeout.
+        // oxlint-disable-next-line node/no-sync -- address selection is synchronous; bounded by a 2s timeout and cached per bridge signature.
         const output = execFileSync('/sbin/ifconfig', ['-a'], {
             encoding: 'utf8',
             timeout: 2000,
@@ -63,6 +95,11 @@ function readMacBridgeMembers(): Record<string, string[]> {
                 if (member) currentMembers.push(member[1]);
             }
         }
+        bridgeMemberCache.current = {
+            expiresAt: now + BRIDGE_CACHE_TTL_MS,
+            members: result,
+            signature,
+        };
         return result;
     } catch {
         return {};
@@ -78,7 +115,7 @@ export function selectMobileGatewayAddress(
 
 export function selectMobileGatewayAddresses(
     interfaces: NodeJS.Dict<NetworkInterfaceInfo[]> = networkInterfaces(),
-    bridgeMembers: Readonly<Record<string, readonly string[]>> = readMacBridgeMembers(),
+    bridgeMembers: Readonly<Record<string, readonly string[]>> = readMacBridgeMembers(interfaces),
 ): string[] {
     const candidates: Array<{ entry: NetworkInterfaceInfoIPv4; name: string }> = [];
     for (const [name, entries] of Object.entries(interfaces)) {

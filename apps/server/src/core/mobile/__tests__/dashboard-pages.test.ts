@@ -172,4 +172,66 @@ describe('buildMobileDashboard pages', () => {
             Array.from({ length: attentionIds.length }, (_, index) => `attention-${14 - index}`),
         );
     });
+
+    it('honors wants on the initial read and custom page limits within the 48 KiB frame budget', () => {
+        const sessions = [
+            ...Array.from({ length: 120 }, (_, index) => attention(index)),
+            ...Array.from({ length: 850 }, (_, index) => idle(index)),
+        ];
+        const LegacyPageCount = 1 + Math.ceil((400 - 15) / 50);
+        expect(LegacyPageCount).toBe(9);
+
+        const startedAt = performance.now();
+        const first = dashboard(sessions, { wants: { idle: 400 } });
+        const combinedIdleIds = first.sessions
+            .filter(({ id }) => id.startsWith('idle-'))
+            .map(({ id }) => id);
+        let calls = 1;
+        const pageBytes: number[] = [Buffer.byteLength(JSON.stringify(first), 'utf8')];
+        while (combinedIdleIds.length < 400) {
+            calls += 1;
+            const continuation = dashboard(sessions, {
+                page: {
+                    group: 'idle',
+                    limit: 400 - combinedIdleIds.length,
+                    offset: combinedIdleIds.length,
+                },
+            });
+            pageBytes.push(Buffer.byteLength(JSON.stringify(continuation), 'utf8'));
+            expect(continuation.sessions.length).toBeGreaterThan(0);
+            combinedIdleIds.push(...continuation.sessions.map(({ id }) => id));
+        }
+        const elapsedMs = performance.now() - startedAt;
+
+        console.log(
+            `CAXRI_DASHBOARD_WANTS_BENCHMARK calls=${calls} legacyCalls=${LegacyPageCount} firstFrameRows=${first.sessions.length} elapsed=${elapsedMs.toFixed(2)}ms`,
+        );
+
+        expect(calls).toBeLessThan(LegacyPageCount);
+        for (const bytes of pageBytes)
+            expect(bytes).toBeLessThanOrEqual(MOBILE_DASHBOARD_MAX_BYTES);
+        expect(first.sessions.filter(({ id }) => id.startsWith('attention-'))).toHaveLength(15);
+        expect(combinedIdleIds).toEqual(
+            Array.from({ length: 400 }, (_, index) => `idle-project-1-${849 - index}`),
+        );
+    });
+
+    it('hides delegated children whose creator was archived even when sessions omits archived rows', () => {
+        const result = buildMobileDashboard({
+            archivedCreatorSessionIds: ['archived-creator'],
+            deviceRole: 'control',
+            hostDisplayName: 'Workstation',
+            projects: [{ id: 'project-1', title: 'One' }],
+            sessions: [
+                row('active-main'),
+                row('delegated-child', {
+                    createdByRelation: 'delegated',
+                    createdBySessionId: 'archived-creator',
+                }),
+            ],
+            terminals: [],
+        });
+        expect(result.sessions.map(({ id }) => id)).toEqual(['active-main']);
+        expect(result.total).toBe(1);
+    });
 });

@@ -19,12 +19,14 @@ export const useOpenPreview = (
     const { open } = previews;
     return useCallback(
         async (target) => {
-            if (!(await open(target)))
+            const reportFailure = (): void => {
                 showToast(
                     'error',
                     t('browser.preview.openFailedTitle'),
                     t('browser.preview.openFailedBody'),
                 );
+            };
+            if (!(await open(target, { onFailed: reportFailure }))) reportFailure();
         },
         [open, t],
     );

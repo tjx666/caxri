@@ -43,7 +43,7 @@ type PreviewRequest = Extract<
 export const createMobilePreviewRequests = (options: {
     logger?: Pick<StructuredLogger, 'write'>;
     random: (bytes: number) => Uint8Array;
-    readListening?: () => Promise<ListeningProcesses>;
+    readListening?: (port?: number) => Promise<ListeningProcesses>;
     registry: Pick<MobileDeviceRegistry, 'currentPrincipal'>;
 }) => {
     const readListening = options.readListening ?? readListeningProcesses;
@@ -62,10 +62,18 @@ export const createMobilePreviewRequests = (options: {
         ...(options.logger && { logger: options.logger }),
         random: options.random,
     });
+    const readListeningOrThrow = async (port?: number) => {
+        try {
+            return await readListening(port);
+        } catch {
+            throw new CaxriError('UNAVAILABLE', 'Listening ports could not be read');
+        }
+    };
     const targets = async (
         domainService: ServerDomainService,
         principal: Extract<Principal, { kind: 'paired-device' }>,
         sessionId: string,
+        port?: number,
     ) => {
         const { roots } = await domainService.request('mobile.preview.rootsInternal', {
             principal,
@@ -73,13 +81,10 @@ export const createMobilePreviewRequests = (options: {
         });
         // `lsof` reports each process's resolved working directory, while a Session root may be stored through a
         // symlink (macOS `/tmp` and `/var` live under `/private`), so both spellings of every root count.
-        const resolved = await Promise.all(roots.map((root) => resolvedRoot(root)));
-        let listening: ListeningProcesses;
-        try {
-            listening = await readListening();
-        } catch {
-            throw new CaxriError('UNAVAILABLE', 'Listening ports could not be read');
-        }
+        const [resolved, listening] = await Promise.all([
+            Promise.all(roots.map((root) => resolvedRoot(root))),
+            readListeningOrThrow(port),
+        ]);
         return previewTargetsForRoots(
             listening,
             [...new Set([...roots, ...resolved])],
@@ -101,7 +106,8 @@ export const createMobilePreviewRequests = (options: {
              */
             if (request.method === 'mobile.preview.list' && !canReachGateway(connectionAddress))
                 return { targets: [] };
-            const found = await targets(domainService, principal, request.params.sessionId);
+            const port = request.method === 'mobile.preview.open' ? request.params.port : undefined;
+            const found = await targets(domainService, principal, request.params.sessionId, port);
             reauthorize();
             if (request.method === 'mobile.preview.list')
                 return { targets: found.map(({ port, processName }) => ({ port, processName })) };

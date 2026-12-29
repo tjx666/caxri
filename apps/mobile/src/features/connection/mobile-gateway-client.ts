@@ -226,6 +226,14 @@ export const pairMobileGateway = async (input: {
     }
 };
 
+const isCellularNetwork = async (runtime: MobileGatewayRuntime): Promise<boolean> => {
+    try {
+        return (await runtime.isCellular?.()) ?? false;
+    } catch {
+        return false;
+    }
+};
+
 export const reconnectMobileGateway = async (
     credential: MobileCredential,
     runtime: MobileGatewayRuntime,
@@ -235,11 +243,19 @@ export const reconnectMobileGateway = async (
     const clientSecretKey = runtime.randomBytes(X25519_KEY_BYTES);
     const clientPublicKey = mobilePublicKey(clientSecretKey);
     const clientNonce = runtime.randomBytes(HANDSHAKE_NONCE_BYTES);
-    const endpoint = await resolveDirectEndpoint(credential, runtime.directEndpoints);
+    const [endpoint, isCellular] = await Promise.all([
+        resolveDirectEndpoint(credential, runtime.directEndpoints),
+        isCellularNetwork(runtime),
+    ]);
     const [directGraceMs, preference] = await Promise.all([
         options.directGraceMs !== undefined
             ? Promise.resolve(options.directGraceMs)
-            : reconnectDirectGrace({ ...runtime, ...credential, ...endpoint }),
+            : reconnectDirectGrace({
+                  ...runtime,
+                  ...credential,
+                  ...endpoint,
+                  isCellular: () => Promise.resolve(isCellular),
+              }),
         loadRoutePreference(runtime),
     ]);
     const availableRoutes = pairedGatewayRoutes({
@@ -289,7 +305,8 @@ export const reconnectMobileGateway = async (
             expectReady: {
                 deviceId: credential.deviceId,
                 generation: credential.generation,
-                onReady: () => runtime.routeHints?.save(credential.serverId, session.route),
+                onReady: () =>
+                    runtime.routeHints?.save(credential.serverId, session.route, { isCellular }),
             },
         },
     );

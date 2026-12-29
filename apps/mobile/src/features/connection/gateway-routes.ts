@@ -57,18 +57,22 @@ export const isTailnetAddress = (address: string): boolean => {
 };
 
 /**
- * How long direct candidates race alone. The full grace applies unless the Relay won last time for this computer, or
- * the phone is on cellular data and no stored address is on a tailnet.
+ * How long direct candidates race alone. When the Relay won last time and direct candidates already failed recently on
+ * the same network state, the Relay releases immediately at 0 ms while direct candidates still race in parallel.
+ * Otherwise the full grace applies unless the Relay won last time or cellular data has no tailnet address.
  */
 export const directRouteGraceFor = (input: {
     addresses: readonly string[];
+    hasRecentDirectFailure?: boolean;
     isCellular: boolean;
     lastRoute: MobileGatewayRouteKind | undefined;
-}): number =>
-    input.lastRoute === 'relay' ||
-    (input.isCellular && input.addresses.every((address) => !isTailnetAddress(address)))
+}): number => {
+    if (input.lastRoute === 'relay' && input.hasRecentDirectFailure) return 0;
+    return input.lastRoute === 'relay' ||
+        (input.isCellular && input.addresses.every((address) => !isTailnetAddress(address)))
         ? SHORT_DIRECT_ROUTE_GRACE_MS
         : DIRECT_ROUTE_GRACE_MS;
+};
 /**
  * Counted from the moment the Relay is released, it covers opening the socket if it is still connecting, two Relay
  * round trips, and the Relay's own host dial-back deadline; a slower answer is a closed `host-timeout` from the Relay.
