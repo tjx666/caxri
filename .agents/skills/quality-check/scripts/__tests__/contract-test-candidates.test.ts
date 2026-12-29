@@ -182,3 +182,37 @@ describe('SSH Host vocabulary contract selection', () => {
         expect(contractTestCandidates([], ['docs/testing.md'])).not.toContain(VOCABULARY);
     });
 });
+
+describe('Mobile runtime browser contract selection', () => {
+    const BROWSER_TEST = 'apps/mobile/scripts/__tests__/mobile-runtime.browser.test.ts';
+
+    it('selects the browser bundle test when bundled Mobile feature sources change', () => {
+        expect(
+            contractTestCandidates(
+                ['apps/mobile/src/features/connection/use-mobile-client-controller.ts'],
+                [],
+            ),
+        ).toContain(BROWSER_TEST);
+        expect(
+            contractTestCandidates(['apps/mobile/src/features/terminal/use-live-terminal.ts'], []),
+        ).toContain(BROWSER_TEST);
+        expect(
+            contractTestCandidates(
+                ['apps/mobile/src/features/read-cache/read-cache-context.tsx'],
+                [],
+            ),
+        ).toContain(BROWSER_TEST);
+    });
+
+    it('skips tests and unbundled Mobile features', () => {
+        expect(
+            contractTestCandidates(
+                ['apps/mobile/src/features/connection/__tests__/reconnect-lifecycle.test.ts'],
+                [],
+            ),
+        ).not.toContain(BROWSER_TEST);
+        expect(
+            contractTestCandidates(['apps/mobile/src/features/settings/settings-screen.tsx'], []),
+        ).not.toContain(BROWSER_TEST);
+    });
+});
