@@ -50,7 +50,7 @@ describe('agentChatUsageLimitHeadline', () => {
 });
 
 describe('agentChatUsageGuardDetailKey', () => {
-    it('keeps the compaction promise only while the 5-hour group has budget left', () => {
+    it('keeps the compaction promise only while the 5-hour group has budget left and explains custom caps', () => {
         expect(
             translate(agentChatUsageGuardDetailKey({ window: 'session', usedPercent: 97.2 })),
         ).toBe(
@@ -62,6 +62,30 @@ describe('agentChatUsageGuardDetailKey', () => {
         expect(agentChatUsageGuardDetailKey({ window: 'weekly', usedPercent: 100 })).toBe(
             'chat.usageGuard.detail',
         );
+        expect(
+            agentChatUsageGuardDetailKey({
+                provider: 'antigravity',
+                group: 'Gemini',
+                window: 'weekly',
+                usedPercent: 99,
+            }),
+        ).toBe('chat.usageGuard.groupWeeklyDetail');
+        expect(
+            agentChatUsageGuardDetailKey({
+                provider: 'claude',
+                window: 'session',
+                thresholdPercent: 80,
+                usedPercent: 82,
+            }),
+        ).toBe('chat.usageGuard.customDetail');
+        expect(
+            agentChatUsageGuardDetailKey({
+                provider: 'claude',
+                window: 'weekly',
+                thresholdPercent: 80,
+                usedPercent: 100,
+            }),
+        ).toBe('chat.usageGuard.customDetailUsedUp');
     });
 });
 

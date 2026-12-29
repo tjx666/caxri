@@ -6,7 +6,11 @@ import type {
     AgentChatModelSwitchState,
     AgentChatUsageGuard,
 } from '@caxri/protocol';
-import { agentChatUsageGuardOffer, agentProviderCatalog } from '@caxri/protocol';
+import {
+    agentChatUsageGuardOffer,
+    agentProviderCatalog,
+    usageGuardReservePercent,
+} from '@caxri/protocol';
 import * as Clipboard from 'expo-clipboard';
 import { Clock, Copy, FileText, Gauge } from 'lucide-react-native';
 
@@ -98,10 +102,11 @@ const HandoffDocument = ({
 /**
  * The top of the Chat while its provider account is at the weekly usage guard (issue #2580), after Desktop's card: how
  * much of the week is used and when it resets, why new requests are paused, whether the stopped turn continues on its
- * own, the hand-off document, and the ways forward: Generate hand-off, Cancel the automatic continuation, and Continue
- * anyway. A control device also continues in another Agent from here, and every device sees where the work continued.
- * Without reply access or a connection the buttons are disabled with the reason beneath them. A 5-hour guard of one
- * model group (issue #4339) offers Compact and continue with {model} on another group's model instead of the hand-off.
+ * own, the hand-off document, and the ways forward: Generate hand-off, Cancel the automatic continuation, Allow this
+ * Chat, and Continue all. A control device also continues in another Agent from here, and every device sees where the
+ * work continued. Without reply access or a connection the buttons are disabled with the reason beneath them. A 5-hour
+ * guard of one model group (issue #4339) offers Compact and continue with {model} on another group's model instead of
+ * the hand-off.
  */
 export const AgentChatUsageGuardCard = ({
     blockedReason,
@@ -128,7 +133,16 @@ export const AgentChatUsageGuardCard = ({
         guard,
         agentProviderCatalog[guard.provider].capabilities.chatSideQuestion,
     );
-    const isSession = guard.window === 'session';
+    const percent = Math.floor(guard.usedPercent);
+    const threshold = guard.thresholdPercent ?? 100;
+    const headline =
+        guard.window === 'weekly'
+            ? guard.group !== undefined
+                ? t('chat.usageGuard.groupWeeklyHeadline', { group: guard.group, percent })
+                : t('chat.usageGuard.headline', { provider, percent })
+            : guard.group !== undefined
+              ? t('chat.usageGuard.sessionHeadline', { group: guard.group, percent })
+              : t('chat.usageGuard.providerSessionHeadline', { provider, percent });
     return (
         <Card style={styles.card} testID="agent-chat-usage-guard" theme={theme}>
             <View style={styles.inline}>
@@ -137,15 +151,7 @@ export const AgentChatUsageGuardCard = ({
                     accessibilityRole="alert"
                     style={[styles.title, styles.grow, { color: theme.warning }]}
                 >
-                    {isSession
-                        ? t('chat.usageGuard.sessionHeadline', {
-                              group: guard.group ?? provider,
-                              percent: Math.floor(guard.usedPercent),
-                          })
-                        : t('chat.usageGuard.headline', {
-                              provider,
-                              percent: Math.floor(guard.usedPercent),
-                          })}
+                    {headline}
                     <Text style={{ color: theme.muted }}>
                         {' · '}
                         {resetText(guard.resetsAt, now, t)}
@@ -153,7 +159,10 @@ export const AgentChatUsageGuardCard = ({
                 </Text>
             </View>
             <Text style={[styles.meta, { color: theme.muted }]}>
-                {t(agentChatUsageGuardDetailKey(guard))}
+                {t(agentChatUsageGuardDetailKey(guard), {
+                    reserve: usageGuardReservePercent(threshold),
+                    threshold,
+                })}
                 {offer.used ? ` ${t('chat.usageGuard.used')}` : ''}
             </Text>
             {guard.autoContinue ? (

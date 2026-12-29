@@ -501,5 +501,12 @@ describe('mobile Agent Chat projection', () => {
         expect(generate.safeParse({ terminalId: 'terminal-1', provider: 'codex' }).success).toBe(
             false,
         );
+        const bypass = mobileAgentChatMethods['mobile.agentChat.bypassUsageGuard'].params;
+        expect(bypass.safeParse({ terminalId: 'terminal-1' }).success).toBe(true);
+        expect(bypass.safeParse({ terminalId: 'terminal-1', scope: 'chat' }).success).toBe(true);
+        expect(bypass.safeParse({ terminalId: 'terminal-1', scope: 'all' }).success).toBe(true);
+        expect(bypass.safeParse({ terminalId: 'terminal-1', scope: 'invalid' }).success).toBe(
+            false,
+        );
     });
 });

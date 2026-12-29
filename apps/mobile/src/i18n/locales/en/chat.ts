@@ -177,10 +177,17 @@ export const chat = {
         '{{provider}} weekly usage at {{percent}}%: requests continue on extra usage, {{balance}} left this month',
     'chat.usageActions.access': 'Reply access is required to act on usage limits.',
     'chat.usageActions.offline': 'Reconnect to act on usage limits.',
-    'chat.usageGuard.continueAnyway': 'Continue anyway',
+    'chat.usageGuard.allowChat': 'Allow this Chat',
+    'chat.usageGuard.allowChatHint':
+        'Lets only this Chat spend the reserved quota until reset. Other paused Chats, queues, and delegations stay paused.',
+    'chat.usageGuard.continueAll': 'Continue all',
+    'chat.usageGuard.continueAllHint':
+        'Resumes all requests on this {{provider}} account until the weekly limit resets.',
+    'chat.usageGuard.continueAllSessionHint':
+        'Resumes all requests on {{group}} until the 5-hour limit resets.',
+    'chat.usageGuard.continueAllGroupWeeklyHint':
+        'Resumes all requests on {{group}} until the weekly limit resets.',
     'chat.usageGuard.continueAnywayFailed': "Couldn't resume requests",
-    'chat.usageGuard.continueAnywayHint':
-        'Resumes requests on this {{provider}} account until the weekly limit resets. This spends the allowance reserved for a hand-off.',
     'chat.usageGuard.copied': 'Hand-off copied',
     'chat.usageGuard.copy': 'Copy hand-off',
     'chat.usageGuard.copyFailed': "Couldn't copy the hand-off",
@@ -205,9 +212,19 @@ export const chat = {
     'chat.usageGuard.resetHours': '{{hours}}h {{minutes}}m',
     'chat.usageGuard.used': 'This account already wrote a hand-off this week',
     'chat.usageGuard.sessionHeadline': '{{group}} models are at {{percent}}% of their 5-hour limit',
+    'chat.usageGuard.groupWeeklyHeadline':
+        '{{group}} models are at {{percent}}% of their weekly limit',
+    'chat.usageGuard.providerSessionHeadline':
+        '{{provider}} is at {{percent}}% of its 5-hour limit',
     'chat.usageGuard.sessionDetail':
         'Caxri paused new requests, keeping the rest to compact this conversation before switching models.',
     'chat.usageGuard.sessionDetailUsedUp': 'Caxri paused new requests to these models.',
+    'chat.usageGuard.groupWeeklyDetail':
+        'Caxri paused new requests to these models. Switch models or allow this Chat to continue.',
+    'chat.usageGuard.providerSessionDetail': 'Caxri paused new requests.',
+    'chat.usageGuard.customDetail':
+        'Caxri paused new requests at your {{threshold}}% limit (reserving {{reserve}}%).',
+    'chat.usageGuard.customDetailUsedUp': 'Caxri paused new requests.',
     'chat.usageGuard.compactAndSwitch': 'Compact and continue with {{model}}',
     'chat.usageGuard.compactAndSwitchHint':
         'Compacts this conversation on the current model while its cache is warm, then continues on {{model}}.',
@@ -215,8 +232,6 @@ export const chat = {
     'chat.usageGuard.waitingToSwitch': 'Waiting to switch to {{model}}…',
     'chat.usageGuard.switchingTo': 'Switching to {{model}}…',
     'chat.usageGuard.compactAndSwitchFailed': "Couldn't compact and switch models",
-    'chat.usageGuard.sessionContinueAnywayHint':
-        'Resumes requests on {{group}} models until the 5-hour limit resets. This spends the allowance reserved for compacting.',
     'chat.usageLimit.guardStopped':
         '{{provider}} is close to its weekly limit, so Caxri stopped this turn',
     'chat.usageLimit.guardStoppedSession':

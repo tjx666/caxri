@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
 import { identifierSchema } from '../domain/identifiers.js';
+import {
+    DEFAULT_ANTIGRAVITY_SESSION_USAGE_GUARD_PERCENT,
+    DEFAULT_WEEKLY_USAGE_GUARD_PERCENT,
+    MAX_USAGE_GUARD_PERCENT,
+    MIN_USAGE_GUARD_PERCENT,
+} from '../domain/usage/usage-guard-settings.js';
 import type { UsageCredits, UsageLimit } from '../domain/usage-contract.js';
 import { hasUsableCredits } from '../domain/usage-contract.js';
 import { commandPolicy, ownerOnlyCommandPolicy } from '../transport/method-spec.js';
@@ -8,20 +14,20 @@ import { agentChatModelSchema } from './agent-chat-models.js';
 import { agentProviderSchema } from './agents.js';
 
 /**
- * Raw weekly usage, in percent, at which Server Core stops ordinary model requests for the provider's account and keeps
- * the rest for one hand-off (issue #2580). Compared against the provider's own figure, never a rounded display value.
+ * Default raw weekly usage, in percent, at which Server Core stops ordinary model requests for the provider's account
+ * and keeps the rest for one hand-off (issue #2580). Compared against the provider's own figure, never a rounded
+ * display value.
  */
-const AGENT_USAGE_GUARD_PERCENT = 99;
+const AGENT_USAGE_GUARD_PERCENT = DEFAULT_WEEKLY_USAGE_GUARD_PERCENT;
 
 /**
- * Raw 5-hour usage, in percent, of the model group a Chat runs on at which Server Core stops that group's ordinary
- * requests (issue #4339). Only Antigravity reports per-group windows, and switching to another group's model is its way
- * forward, so the guard keeps the rest for one compaction while the conversation's cache is still warm: the model that
- * takes over then writes a short summary into its cache instead of the whole conversation. Measured on `agy` 1.5.28, a
- * used-up group already refuses requests with about 0.5% left, and readings come at most once a minute, so the reserve
- * is three percent rather than one.
+ * Default raw 5-hour usage, in percent, of an Antigravity model group at which Server Core stops that group's ordinary
+ * requests (issue #4339). Switching to another group's model is its way forward, so the guard keeps the rest for one
+ * compaction while the conversation's cache is still warm: the model that takes over then writes a short summary into
+ * its cache instead of the whole conversation. Measured on `agy` 1.5.28, a used-up group already refuses requests with
+ * about 0.5% left, and readings come at most once a minute, so the reserve is three percent rather than one.
  */
-export const AGENT_SESSION_GUARD_PERCENT = 97;
+const AGENT_SESSION_GUARD_PERCENT = DEFAULT_ANTIGRAVITY_SESSION_USAGE_GUARD_PERCENT;
 
 /**
  * Which plan window a provider reported as used up: `session` is the 5-hour window, `weekly` the account's general
@@ -160,20 +166,29 @@ export type AgentChatModelSwitchState = z.infer<typeof agentChatModelSwitchState
 const agentUsageHandoffLeaseSchema = z.enum(['available', 'generating', 'used']);
 
 /**
- * A provider account at or above {@link AGENT_USAGE_GUARD_PERCENT} of its weekly window, or one Antigravity model group
- * at or above {@link AGENT_SESSION_GUARD_PERCENT} of its 5-hour window: every ordinary model request (of that group's
- * models, for a `session` guard) is refused until `resetsAt`.
+ * A provider account at or above its configured weekly threshold (default {@link AGENT_USAGE_GUARD_PERCENT}) or 5-hour
+ * threshold (default {@link AGENT_SESSION_GUARD_PERCENT} for Antigravity model groups, disabled otherwise): ordinary
+ * model requests (of that group's models, when `group` is set) are refused until `resetsAt`.
  */
 export const agentUsageGuardSchema = z.strictObject({
     provider: agentProviderSchema,
     /**
-     * The window the guard protects: the account's weekly window, or a model group's 5-hour window.
+     * The window the guard protects: the account's weekly window or 5-hour window.
      */
     window: z.enum(['session', 'weekly']).default('weekly'),
     /**
-     * The model group a `session` guard covers, as the usage reading names it (`Gemini`).
+     * The model group a grouped guard covers, as the usage reading names it (`Gemini`).
      */
     group: z.string().min(1).max(80).optional(),
+    /**
+     * The active threshold (1 to 99) that armed or governs this guard.
+     */
+    thresholdPercent: z
+        .number()
+        .int()
+        .min(MIN_USAGE_GUARD_PERCENT)
+        .max(MAX_USAGE_GUARD_PERCENT)
+        .optional(),
     usedPercent: z.number().min(0).max(100),
     resetsAt: z.number().int().positive(),
     handoff: agentUsageHandoffLeaseSchema,
@@ -225,13 +240,14 @@ export type AgentChatUsageGuard = z.infer<typeof agentChatUsageGuardSchema>;
 export function agentChatUsageGuardOffer(
     guard: Pick<
         AgentChatUsageGuard,
-        'document' | 'handoff' | 'switchModel' | 'usedPercent' | 'window'
+        'document' | 'group' | 'handoff' | 'switchModel' | 'usedPercent' | 'window'
     >,
     canAskSideQuestion: boolean,
 ): { generate: boolean; used: boolean; compactAndSwitch: boolean; switchOnly: boolean } {
-    // A 5-hour guard keeps its reserve for one compaction before another group's model takes over, not a hand-off.
-    // Once the group is used up there is nothing left to compact with, so the card only switches.
-    if (guard.window === 'session') {
+    // A model-group guard (Antigravity 5-hour or weekly) keeps its reserve for one compaction before another group's
+    // model takes over, not a hand-off. Once the group is used up there is nothing left to compact with, so the card
+    // only switches.
+    if (guard.group !== undefined) {
         const canSwitch = guard.switchModel !== undefined;
         return {
             generate: false,
@@ -239,6 +255,10 @@ export function agentChatUsageGuardOffer(
             compactAndSwitch: canSwitch && guard.usedPercent < 100,
             switchOnly: canSwitch && guard.usedPercent >= 100,
         };
+    }
+    // An ungrouped 5-hour guard (Claude or Codex custom cap) has no model-group switch or weekly hand-off lease.
+    if (guard.window === 'session') {
+        return { generate: false, used: false, compactAndSwitch: false, switchOnly: false };
     }
     const isOpen = guard.handoff === 'available' && guard.document === undefined;
     return {
@@ -275,50 +295,62 @@ export type AgentChatContinuationTarget = z.infer<typeof agentChatContinuationTa
 export const CREDITS_NOTICE_DISMISS_MS = 24 * 60 * 60_000;
 
 /**
- * The provider's general weekly window when its raw usage is at or past {@link AGENT_USAGE_GUARD_PERCENT} and it has not
- * reset by `now`. A window without a known reset cannot be held to an end, so it never qualifies; nor does a
- * model-specific window, which the parsers leave unscoped.
+ * Weekly windows whose raw usage is at or past `threshold` (default {@link AGENT_USAGE_GUARD_PERCENT}) and that have not
+ * reset by `now`. A window without a known reset cannot be held to an end, so it never qualifies.
  */
-function weeklyWindowAtGuard(
+function weeklyWindowsAtGuard(
     limit: Pick<UsageLimit, 'windows'> | null | undefined,
     now: number,
-): { usedPercent: number; resetsAt: number } | undefined {
-    const window = limit?.windows.find((candidate) => candidate.scope === 'weekly');
-    if (!window?.resetsAt || window.resetsAt <= now) return undefined;
-    if (window.usedPercent < AGENT_USAGE_GUARD_PERCENT) return undefined;
-    return { usedPercent: window.usedPercent, resetsAt: window.resetsAt };
-}
-
-/**
- * The model groups' 5-hour windows at or past {@link AGENT_SESSION_GUARD_PERCENT} that have not reset by `now`. Only a
- * window that names its group qualifies (Antigravity's), since only there another group's model is a way forward.
- */
-export function sessionGuardWindows(
-    limit: Pick<UsageLimit, 'windows'> | null | undefined,
-    now: number,
-): Array<{ group: string; usedPercent: number; resetsAt: number }> {
+    threshold: number = AGENT_USAGE_GUARD_PERCENT,
+): Array<{ group?: string; usedPercent: number; resetsAt: number }> {
     return (limit?.windows ?? []).flatMap(({ group, scope, usedPercent, resetsAt }) =>
-        group !== undefined &&
-        scope === 'session' &&
-        resetsAt !== undefined &&
-        resetsAt > now &&
-        usedPercent >= AGENT_SESSION_GUARD_PERCENT
-            ? [{ group, usedPercent, resetsAt }]
+        scope === 'weekly' && resetsAt !== undefined && resetsAt > now && usedPercent >= threshold
+            ? [{ ...(group !== undefined && { group }), usedPercent, resetsAt }]
             : [],
     );
 }
 
 /**
- * The weekly window that arms the usage guard ({@link weeklyWindowAtGuard}). An account with usable credits keeps
- * working past its weekly window by spending them, so there is no last percent to protect; it gets the credits notice
- * instead ({@link weeklyCreditsNotice}).
+ * 5-hour windows at or past `threshold` (default {@link AGENT_SESSION_GUARD_PERCENT}) that have not reset by `now`.
+ * Supports both grouped (Antigravity) and ungrouped (Claude, Codex) windows; `null` disables the check.
+ */
+export function sessionGuardWindows(
+    limit: Pick<UsageLimit, 'windows'> | null | undefined,
+    now: number,
+    threshold: number | null = AGENT_SESSION_GUARD_PERCENT,
+): Array<{ group?: string; usedPercent: number; resetsAt: number }> {
+    if (threshold === null) return [];
+    return (limit?.windows ?? []).flatMap(({ group, scope, usedPercent, resetsAt }) =>
+        scope === 'session' && resetsAt !== undefined && resetsAt > now && usedPercent >= threshold
+            ? [{ ...(group !== undefined && { group }), usedPercent, resetsAt }]
+            : [],
+    );
+}
+
+/**
+ * Weekly windows that arm the usage guard. At the built-in threshold (99%), an account with usable credits keeps
+ * working past its weekly window by spending them, so it gets the credits notice instead ({@link weeklyCreditsNotice}).
+ * A custom threshold below 99% is honored even when usable credits are present.
+ */
+export function weeklyUsageGuardWindows(
+    limit: Pick<UsageLimit, 'windows' | 'credits'> | undefined,
+    now: number,
+    threshold: number | null = AGENT_USAGE_GUARD_PERCENT,
+): Array<{ group?: string; usedPercent: number; resetsAt: number }> {
+    if (threshold === null) return [];
+    if (threshold >= AGENT_USAGE_GUARD_PERCENT && hasUsableCredits(limit?.credits)) return [];
+    return weeklyWindowsAtGuard(limit, now, threshold);
+}
+
+/**
+ * The first weekly window that arms the usage guard ({@link weeklyUsageGuardWindows}).
  */
 export function weeklyUsageGuardWindow(
     limit: Pick<UsageLimit, 'windows' | 'credits'> | undefined,
     now: number,
-): { usedPercent: number; resetsAt: number } | undefined {
-    if (hasUsableCredits(limit?.credits)) return undefined;
-    return weeklyWindowAtGuard(limit, now);
+    threshold: number | null = AGENT_USAGE_GUARD_PERCENT,
+): { group?: string; usedPercent: number; resetsAt: number } | undefined {
+    return weeklyUsageGuardWindows(limit, now, threshold)[0];
 }
 
 /**
@@ -331,8 +363,9 @@ export function weeklyCreditsWindow(
 ): { usedPercent: number; resetsAt: number; credits: UsageCredits } | undefined {
     const credits = limit?.credits;
     if (!credits || !hasUsableCredits(credits)) return undefined;
-    const window = weeklyWindowAtGuard(limit, now);
-    return window && { ...window, credits };
+    const window = weeklyWindowsAtGuard(limit, now, AGENT_USAGE_GUARD_PERCENT).at(0);
+    if (!window) return undefined;
+    return { usedPercent: window.usedPercent, resetsAt: window.resetsAt, credits };
 }
 
 /**
@@ -416,13 +449,16 @@ export const agentChatUsageMethods = {
         result: z.null(),
     },
     /**
-     * The usage guard's "Continue anyway": admits every request of this Chat's provider account for the rest of the
-     * guard's weekly window, spending the budget the guard kept. A later reading of the same window does not arm it
-     * again. Does nothing when the account is not at the guard.
+     * Admits requests past the active guard for the rest of its window. `scope: 'chat'` admits only this Chat's direct
+     * requests without waking other paused Chats, queues, or delegations; `scope: 'all'` (the default) lifts the guard
+     * for the whole provider account (or model group). Does nothing when no guard is active.
      */
     'agentChat.bypassUsageGuard': {
         ...ownerOnlyCommandPolicy('server', 'control'),
-        params: z.strictObject(terminalTarget),
+        params: z.strictObject({
+            ...terminalTarget,
+            scope: z.enum(['chat', 'all']).optional(),
+        }),
         result: z.null(),
     },
     /**

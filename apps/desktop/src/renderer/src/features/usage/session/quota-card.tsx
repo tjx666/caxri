@@ -1,12 +1,15 @@
-import type { SessionUsageReport, UsageLimit } from '@caxri/protocol';
+import type { AgentUsageGuardSettings, SessionUsageReport, UsageLimit } from '@caxri/protocol';
 import {
+    agentProviderCatalog,
     currentResetCredits,
+    defaultAgentUsageGuardSettings,
     formatPlanName,
     formatWeeklyDailyTargetPercent,
     formatWeeklyLimitPercent,
     isResetCreditRedeemable,
     isWeeklyLimitWindow,
     remainingLimitPercent,
+    usageGuardThresholdForWindow,
     weeklyLimitDailyTargetPercent,
 } from '@caxri/protocol';
 
@@ -17,7 +20,7 @@ import { useTranslation } from '../../../i18n';
 import { formatCount } from '../../../lib/locale-format';
 import { limitWindowKey, localizedLimitWindowLabel } from '../../../lib/usage-format';
 import { cn } from '../../../lib/utilities';
-import { useSessionAgentTerminalId } from '../../../stores/selectors';
+import { useSessionAgentTerminalId, useSettings } from '../../../stores/selectors';
 import {
     agentUsageResetCreditsValue,
     dailyWeeklyLimitSeries,
@@ -26,6 +29,12 @@ import {
 import { StatusBars } from '../../status-bar/status-bars';
 import { ProviderLabel } from '../provider-label';
 import { ResetCreditAction } from '../reset-credit/reset-credit-action';
+import { UsageGuardQuickControl } from '../usage-guard/usage-guard-quick-control';
+import {
+    customWindowThresholdPercent,
+    usageWindowGuardScope,
+    windowCapMarkerPercent,
+} from '../usage-guard/usage-guard-values';
 import { limitWindowState } from '../usage-metrics';
 import { limitBarTone } from '../usage-presentation';
 
@@ -36,6 +45,7 @@ function QuotaWindowRow({
     observedAgo,
     provider,
     today,
+    usageGuard,
     weeklyLimitActivity,
     window,
 }: {
@@ -43,6 +53,7 @@ function QuotaWindowRow({
     observedAgo: string | undefined;
     provider: UsageLimit['provider'];
     today: string;
+    usageGuard: AgentUsageGuardSettings;
     weeklyLimitActivity: SessionUsageReport['weeklyLimitActivity'];
     window: UsageLimit['windows'][number];
 }) {
@@ -52,6 +63,12 @@ function QuotaWindowRow({
     const isReset = state.kind === 'reset';
     const remaining = remainingLimitPercent(window.usedPercent);
     const showWeeklyChart = !isReset && isWeeklyLimitWindow(window);
+    const scope = usageWindowGuardScope(window);
+    const threshold = scope ? usageGuardThresholdForWindow(usageGuard, scope) : null;
+    const customThreshold = scope
+        ? customWindowThresholdPercent(provider, scope, usageGuard)
+        : undefined;
+    const markerPercent = scope ? windowCapMarkerPercent(provider, scope, usageGuard) : undefined;
 
     let weeklyChart = null;
     if (showWeeklyChart) {
@@ -129,18 +146,79 @@ function QuotaWindowRow({
                         {state.resetLabel && (
                             <span className="text-muted"> · {state.resetLabel}</span>
                         )}
+                        {customThreshold !== undefined && (
+                            <span className="text-muted">
+                                {' '}
+                                · {t('usage.limits.max', { percent: customThreshold })}
+                            </span>
+                        )}
                     </span>
                 )}
             </div>
             <Progress
-                variant={limitBarTone(window.usedPercent) === 'warning' ? 'meterWarning' : 'meter'}
+                variant={
+                    limitBarTone(window.usedPercent, threshold) === 'warning'
+                        ? 'meterWarning'
+                        : 'meter'
+                }
                 aria-label={t(isReset ? 'usage.limits.resetLabel' : 'usage.limits.leftLabel', {
                     name,
                 })}
                 className={cn(isReset && 'opacity-40')}
+                marker={markerPercent === undefined ? undefined : { percent: markerPercent }}
                 value={remaining}
             />
             {weeklyChart}
+        </div>
+    );
+}
+
+function ProviderQuotaFooter({
+    codexTerminalId,
+    credits,
+    isRedeemable,
+    limit,
+    resetCreditValue,
+}: {
+    codexTerminalId: string | undefined;
+    credits: ReturnType<typeof currentResetCredits>;
+    isRedeemable: boolean;
+    limit: UsageLimit;
+    resetCreditValue: string | undefined;
+}) {
+    const { t } = useTranslation();
+    if (!(resetCreditValue ?? limit.credits)) return null;
+    return (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-[11px] text-muted">
+            {resetCreditValue ? (
+                <span className="flex flex-wrap items-center gap-1 tabular-nums">
+                    <span>{t('statusBar.usage.resetCredits')}:</span>
+                    <span className="text-foreground">{resetCreditValue}</span>
+                    {limit.provider === 'codex' && credits && codexTerminalId && (
+                        <ResetCreditAction
+                            credits={credits}
+                            disabledReason={t('statusBar.usage.useResetCreditBlockedNote')}
+                            isEnabled={isRedeemable}
+                            terminalId={codexTerminalId}
+                        />
+                    )}
+                </span>
+            ) : (
+                <span />
+            )}
+            {limit.credits && (
+                <span className="tabular-nums">
+                    {limit.credits.unlimited
+                        ? t('usage.session.quota.unlimitedCredits')
+                        : limit.credits.balance !== undefined
+                          ? t('usage.session.quota.creditBalance', {
+                                balance: limit.credits.currency
+                                    ? `${limit.credits.currency} ${limit.credits.balance.toFixed(2)}`
+                                    : formatCount(limit.credits.balance, t.locale),
+                            })
+                          : null}
+                </span>
+            )}
         </div>
     );
 }
@@ -160,10 +238,15 @@ function ProviderQuotaBlock({
 }) {
     const { t } = useTranslation();
     const observedAgo = useRelativeTime(limit.observedAt);
+    const settings = useSettings();
     const plan = formatPlanName(limit.provider, limit.planType, limit.rateLimitTier);
     const credits = currentResetCredits(limit, generatedAt);
     const isRedeemable = isResetCreditRedeemable(limit, generatedAt);
     const resetCreditValue = agentUsageResetCreditsValue(limit, generatedAt, t);
+    const usageGuard =
+        settings?.['agents.providers'][limit.provider].usageGuard ??
+        defaultAgentUsageGuardSettings(limit.provider);
+    const hasPlanLimits = agentProviderCatalog[limit.provider].capabilities.planLimits;
 
     return (
         <div className="grid gap-2.5 rounded-sm border border-border bg-elevated/25 p-3">
@@ -183,44 +266,24 @@ function ProviderQuotaBlock({
                         observedAgo={observedAgo}
                         provider={limit.provider}
                         today={today}
+                        usageGuard={usageGuard}
                         weeklyLimitActivity={weeklyLimitActivity}
                         window={window}
                     />
                 ))}
             </div>
-            {(resetCreditValue ?? limit.credits) && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-[11px] text-muted">
-                    {resetCreditValue ? (
-                        <span className="flex flex-wrap items-center gap-1 tabular-nums">
-                            <span>{t('statusBar.usage.resetCredits')}:</span>
-                            <span className="text-foreground">{resetCreditValue}</span>
-                            {limit.provider === 'codex' && credits && codexTerminalId && (
-                                <ResetCreditAction
-                                    credits={credits}
-                                    disabledReason={t('statusBar.usage.useResetCreditBlockedNote')}
-                                    isEnabled={isRedeemable}
-                                    terminalId={codexTerminalId}
-                                />
-                            )}
-                        </span>
-                    ) : (
-                        <span />
-                    )}
-                    {limit.credits && (
-                        <span className="tabular-nums">
-                            {limit.credits.unlimited
-                                ? t('usage.session.quota.unlimitedCredits')
-                                : limit.credits.balance !== undefined
-                                  ? t('usage.session.quota.creditBalance', {
-                                        balance: limit.credits.currency
-                                            ? `${limit.credits.currency} ${limit.credits.balance.toFixed(2)}`
-                                            : formatCount(limit.credits.balance, t.locale),
-                                    })
-                                  : null}
-                        </span>
-                    )}
+            {hasPlanLimits && (
+                <div className="border-t border-border pt-2">
+                    <UsageGuardQuickControl provider={limit.provider} value={usageGuard} />
                 </div>
             )}
+            <ProviderQuotaFooter
+                codexTerminalId={codexTerminalId}
+                credits={credits}
+                isRedeemable={isRedeemable}
+                limit={limit}
+                resetCreditValue={resetCreditValue}
+            />
         </div>
     );
 }

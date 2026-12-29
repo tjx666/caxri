@@ -4,7 +4,10 @@ import type {
     AgentProvider,
     AgentUsageGuard,
 } from '@caxri/protocol';
-import { AGENT_CHAT_AUTO_CONTINUE_MAX_ATTEMPTS } from '@caxri/protocol';
+import {
+    AGENT_CHAT_AUTO_CONTINUE_MAX_ATTEMPTS,
+    isCustomUsageGuardThreshold,
+} from '@caxri/protocol';
 
 import type { Translate } from '../../../i18n';
 import { localizedDuration, localizedLimitReset } from '../../../lib/usage-format';
@@ -51,18 +54,35 @@ export function agentChatContinuationUnavailableLabel(
 }
 
 /**
- * The usage guard card's explanation: the weekly guard keeps its rest for a hand-off, a 5-hour guard for one compaction
- * before switching models (issue #4339), and a 5-hour guard whose group is already used up has nothing left to keep.
+ * The usage guard card's explanation: custom thresholds show the reserved share; the built-in weekly guard keeps its
+ * rest for a hand-off; a grouped 5-hour guard keeps it for one compaction before switching models (issue #4339); a
+ * grouped weekly guard offers switching models or allowing this Chat; and a used-up window has nothing left to keep.
  */
 export function agentChatUsageGuardDetailKey(
-    guard: Pick<AgentUsageGuard, 'usedPercent' | 'window'>,
+    guard: Pick<AgentUsageGuard, 'usedPercent' | 'window'> &
+        Partial<Pick<AgentUsageGuard, 'group' | 'provider' | 'thresholdPercent'>>,
 ):
     | 'agentChat.usageGuard.detail'
     | 'agentChat.usageGuard.sessionDetail'
-    | 'agentChat.usageGuard.sessionDetailUsedUp' {
-    if (guard.window !== 'session') return 'agentChat.usageGuard.detail';
-    return guard.usedPercent >= 100
-        ? 'agentChat.usageGuard.sessionDetailUsedUp'
+    | 'agentChat.usageGuard.sessionDetailUsedUp'
+    | 'agentChat.usageGuard.groupWeeklyDetail'
+    | 'agentChat.usageGuard.providerSessionDetail'
+    | 'agentChat.usageGuard.customDetail'
+    | 'agentChat.usageGuard.customDetailUsedUp' {
+    if (
+        guard.provider !== undefined &&
+        isCustomUsageGuardThreshold(guard.provider, guard.window, guard.thresholdPercent)
+    )
+        return guard.usedPercent >= 100
+            ? 'agentChat.usageGuard.customDetailUsedUp'
+            : 'agentChat.usageGuard.customDetail';
+    if (guard.window !== 'session')
+        return guard.group !== undefined
+            ? 'agentChat.usageGuard.groupWeeklyDetail'
+            : 'agentChat.usageGuard.detail';
+    if (guard.usedPercent >= 100) return 'agentChat.usageGuard.sessionDetailUsedUp';
+    return guard.group === undefined && guard.provider !== undefined
+        ? 'agentChat.usageGuard.providerSessionDetail'
         : 'agentChat.usageGuard.sessionDetail';
 }
 

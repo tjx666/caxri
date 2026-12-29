@@ -64,6 +64,17 @@ export const settingsAgents = {
     'settings.providerRecovery.waitBeforeEsc': 'Wait before Esc',
     'settings.providerRecovery.waitBeforeContinue': 'Wait before Continue',
     'settings.providerRecovery.delayAriaLabel': '{{provider}} {{label}}',
+    // Max usage limits editor
+    'settings.providerUsageGuard.fiveHourLabel': '5-hour limit',
+    'settings.providerUsageGuard.weeklyLabel': 'Weekly limit',
+    'settings.providerUsageGuard.inputAriaLabel': '{{provider}} {{label}}',
+    'settings.providerUsageGuard.noLimit': 'No limit',
+    'settings.providerUsageGuard.rangeError':
+        'Enter an integer from {{min}} to {{max}}, or leave blank for no limit.',
+    'settings.providerUsageGuard.reserveHint': 'Reserves {{reserve}}% remaining',
+    'settings.providerUsageGuard.noLimitHint': 'Never pauses this window',
+    'settings.providerUsageGuard.groupedNote':
+        'Applies independently to each model group (Gemini, Claude & GPT).',
     // Agent commands & skills editor
     'settings.agentActionsEditor.listLabel': '{{provider}} Agent commands and skills',
     'settings.agentActionsEditor.builtIn': 'Built-in',

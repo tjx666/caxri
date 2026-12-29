@@ -3,6 +3,7 @@ import {
     agentProviderCatalog,
     agentUsageCostLabel,
     currentResetCredits,
+    defaultAgentUsageGuardSettings,
     defaultAppSettings,
     formatTokens,
     isPlanPaceDismissed,
@@ -20,6 +21,7 @@ import { cn } from '../../lib/utilities';
 import { useSettings } from '../../stores/selectors';
 import { ResetCreditAction } from '../usage/reset-credit/reset-credit-action';
 import { useUsageFilterStore } from '../usage/usage-filter-store';
+import { UsageGuardQuickControl } from '../usage/usage-guard/usage-guard-quick-control';
 import { openUsagePageForTerminal } from '../usage/usage-page-request';
 import { AgentDailyCostBars } from './agent-daily-cost-bars';
 import {
@@ -56,6 +58,104 @@ function describeTokens(tokens: AgentUsageReadout['tokens'], t: Translate): stri
     });
 }
 
+function buildAgentUsageRows({
+    cost,
+    hasPlanLimits,
+    isResetCreditUsable,
+    limitObservedAgo,
+    now,
+    providerUsageGuard,
+    readout,
+    spendableCredits,
+    t,
+    terminalId,
+    usageScope,
+    weeklyWindow,
+}: {
+    cost: string | undefined;
+    hasPlanLimits: boolean;
+    isResetCreditUsable: boolean;
+    limitObservedAgo: string | undefined;
+    now: number;
+    providerUsageGuard: ReturnType<typeof defaultAgentUsageGuardSettings>;
+    readout: AgentUsageReadout;
+    spendableCredits: ReturnType<typeof currentResetCredits>;
+    t: Translate;
+    terminalId: string;
+    usageScope: ReturnType<typeof useUsageFilterStore.getState>['scope'];
+    weeklyWindow: ReturnType<typeof activeWeeklyLimitWindow>;
+}) {
+    const resetCreditsLabel = t('statusBar.usage.resetCredits');
+    const usageRows = agentUsageLimitRows(
+        readout.limit,
+        now,
+        limitObservedAgo,
+        t,
+        providerUsageGuard,
+    ).map((row) =>
+        spendableCredits && row.label === resetCreditsLabel
+            ? {
+                  ...row,
+                  value: (
+                      <>
+                          {row.value}
+                          <ResetCreditAction
+                              credits={spendableCredits}
+                              disabledReason={t('statusBar.usage.useResetCreditBlockedNote')}
+                              isEnabled={isResetCreditUsable}
+                              terminalId={terminalId}
+                          />
+                      </>
+                  ),
+              }
+            : row,
+    );
+    return [
+        { label: t('statusBar.usage.tokens'), value: describeTokens(readout.tokens, t) },
+        {
+            label: t('statusBar.usage.estimatedCost'),
+            value: cost ?? t('statusBar.usage.noPrice'),
+        },
+        ...(cost && readout.unpricedModels.length > 0
+            ? [
+                  {
+                      label: t('statusBar.usage.noPrice'),
+                      value: readout.unpricedModels.join(', '),
+                  },
+              ]
+            : []),
+        {
+            label: dailyWeeklyLimitRowLabel(weeklyWindow, usageScope, t),
+            value: (
+                <AgentDailyCostBars
+                    now={now}
+                    provider={readout.provider}
+                    weeklyWindow={weeklyWindow}
+                />
+            ),
+        },
+        {
+            label: t('statusBar.usage.models'),
+            value: readout.models.join(', '),
+            isCode: true,
+        },
+        ...usageRows,
+        ...(hasPlanLimits
+            ? [
+                  {
+                      label: t('statusBar.usage.maxLimits'),
+                      value: (
+                          <UsageGuardQuickControl
+                              provider={readout.provider}
+                              value={providerUsageGuard}
+                          />
+                      ),
+                  },
+              ]
+            : []),
+    ];
+}
+
 /**
  * Running tokens and estimated cost of the conversation in the active Agent Terminal, plus the newest account-wide
  * rate-limit window. Clicking opens the Usage page narrowed to this Terminal's Session, the closest unit the report
@@ -75,14 +175,18 @@ export function AgentUsageStatus({ terminalId }: { terminalId: string }) {
     const settings = useSettings();
     const usageScope = useUsageFilterStore((state) => state.scope);
     if (!readout) return null;
+    const providerUsageGuard =
+        settings?.['agents.providers'][readout.provider].usageGuard ??
+        defaultAgentUsageGuardSettings(readout.provider);
+    const hasPlanLimits = agentProviderCatalog[readout.provider].capabilities.planLimits;
     const chipOptions = {
         limitWindows:
             settings?.['statusBar.usage.limitWindows'] ??
             defaultAppSettings['statusBar.usage.limitWindows'],
+        usageGuard: providerUsageGuard,
     };
     const label = agentUsageLabel(readout, now, chipOptions, t);
     const agentName = agentProviderCatalog[readout.provider].displayName;
-    const { tokens } = readout;
     const cost = agentUsageCostLabel(readout);
     const isPaceDismissed = isPlanPaceDismissed(readout.limit, now);
     const limitTone = agentUsageLimitTone(readout, now, chipOptions, isPaceDismissed);
@@ -98,75 +202,41 @@ export function AgentUsageStatus({ terminalId }: { terminalId: string }) {
     const spendableCredits =
         readout.provider === 'codex' ? currentResetCredits(readout.limit, now) : undefined;
     const isResetCreditUsable = isResetCreditRedeemable(readout.limit, now);
-    const resetCreditsLabel = t('statusBar.usage.resetCredits');
-    const usageRows = agentUsageLimitRows(readout.limit, now, limitObservedAgo, t).map((row) =>
-        spendableCredits && row.label === resetCreditsLabel
-            ? {
-                  ...row,
-                  value: (
-                      <>
-                          {row.value}
-                          <ResetCreditAction
-                              credits={spendableCredits}
-                              disabledReason={t('statusBar.usage.useResetCreditBlockedNote')}
-                              isEnabled={isResetCreditUsable}
-                              terminalId={terminalId}
-                          />
-                      </>
-                  ),
-              }
-            : row,
-    );
+    const rows = buildAgentUsageRows({
+        cost,
+        hasPlanLimits,
+        isResetCreditUsable,
+        limitObservedAgo,
+        now,
+        providerUsageGuard,
+        readout,
+        spendableCredits,
+        t,
+        terminalId,
+        usageScope,
+        weeklyWindow,
+    });
+    const notes = [
+        ...(resetCreditsNote ? [resetCreditsNote] : []),
+        ...(spendableCredits && !isResetCreditUsable
+            ? [t('statusBar.usage.useResetCreditBlockedNote')]
+            : []),
+        ...(paceNote ? [paceNote] : []),
+    ];
     return (
         <StatusItem
             ariaLabel={ariaLabel}
             className={cn('statusbar-agent-usage', limitTone === 'warning' && 'text-warning')}
             icon={<ChartColumn />}
-            interactiveTitle={spendableCredits !== undefined}
+            interactiveTitle={spendableCredits !== undefined || hasPlanLimits}
             isUrgent={limitTone === 'warning'}
             onClick={() => openUsagePageForTerminal(terminalId)}
             title={
                 <StructuredTooltip
                     eyebrow={t('statusBar.usage.eyebrow', { agent: agentName })}
                     title={label}
-                    rows={[
-                        { label: t('statusBar.usage.tokens'), value: describeTokens(tokens, t) },
-                        {
-                            label: t('statusBar.usage.estimatedCost'),
-                            value: cost ?? t('statusBar.usage.noPrice'),
-                        },
-                        ...(cost && readout.unpricedModels.length > 0
-                            ? [
-                                  {
-                                      label: t('statusBar.usage.noPrice'),
-                                      value: readout.unpricedModels.join(', '),
-                                  },
-                              ]
-                            : []),
-                        {
-                            label: dailyWeeklyLimitRowLabel(weeklyWindow, usageScope, t),
-                            value: (
-                                <AgentDailyCostBars
-                                    now={now}
-                                    provider={readout.provider}
-                                    weeklyWindow={weeklyWindow}
-                                />
-                            ),
-                        },
-                        {
-                            label: t('statusBar.usage.models'),
-                            value: readout.models.join(', '),
-                            isCode: true,
-                        },
-                        ...usageRows,
-                    ]}
-                    notes={[
-                        ...(resetCreditsNote ? [resetCreditsNote] : []),
-                        ...(spendableCredits && !isResetCreditUsable
-                            ? [t('statusBar.usage.useResetCreditBlockedNote')]
-                            : []),
-                        ...(paceNote ? [paceNote] : []),
-                    ]}
+                    rows={rows}
+                    notes={notes}
                     hint={t('statusBar.usage.clickToOpen')}
                 />
             }

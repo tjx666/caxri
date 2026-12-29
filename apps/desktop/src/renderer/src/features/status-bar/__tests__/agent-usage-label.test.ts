@@ -81,6 +81,26 @@ describe('agent usage hover card limit rows', () => {
     it('is empty without a reading', () => {
         expect(agentUsageLimitRows(undefined, NOW, undefined, translate)).toEqual([]);
     });
+
+    it('appends the active custom threshold suffix only when it diverges from defaults', () => {
+        const limit: UsageLimit = {
+            provider: 'claude',
+            observedAt: NOW,
+            windows: [
+                { windowMinutes: 300, usedPercent: 40, resetsAt: NOW + 3_600_000 },
+                { windowMinutes: 10_080, usedPercent: 50, resetsAt: NOW + 86_400_000 },
+            ],
+        };
+        expect(
+            agentUsageLimitRows(limit, NOW, undefined, translate, {
+                fiveHourMaxPercent: 80,
+                weeklyMaxPercent: 99,
+            }),
+        ).toEqual([
+            { label: '5-hour limit', value: '60% left · resets in 1h · max 80%' },
+            { label: 'Weekly limit', value: '50% left · resets in 1d 0h' },
+        ]);
+    });
 });
 
 describe('agent usage chip label', () => {
@@ -197,11 +217,23 @@ describe('agent usage limit tone', () => {
         });
     }
 
-    it('warns while any displayed window crosses the Usage page warning threshold', () => {
+    it('warns while any displayed window crosses the Usage page warning threshold or custom cap', () => {
         expect(agentUsageLimitTone(withWindows(89.4, 40), NOW, ALL_WINDOWS)).toBeUndefined();
         expect(agentUsageLimitTone(withWindows(89.6, 40), NOW, ALL_WINDOWS)).toBe('warning');
         expect(agentUsageLimitTone(withWindows(10, 95), NOW, ALL_WINDOWS)).toBe('warning');
         expect(agentUsageLimitTone(withWindows(10, 99, NOW - 1), NOW, ALL_WINDOWS)).toBeUndefined();
+        expect(
+            agentUsageLimitTone(withWindows(75, 40), NOW, {
+                limitWindows: 'both',
+                usageGuard: { fiveHourMaxPercent: 75, weeklyMaxPercent: 99 },
+            }),
+        ).toBe('warning');
+        expect(
+            agentUsageLimitTone(withWindows(74, 40), NOW, {
+                limitWindows: 'both',
+                usageGuard: { fiveHourMaxPercent: 75, weeklyMaxPercent: 99 },
+            }),
+        ).toBeUndefined();
     });
 
     it('ignores the pace of a window the chip does not show', () => {

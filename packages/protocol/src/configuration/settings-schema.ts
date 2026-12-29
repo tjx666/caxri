@@ -15,6 +15,10 @@ import {
     MIN_AGENT_OUTPUT_RECOVERY_DELAY_MS,
 } from '../agent/agents.js';
 import { agentDelegationSettingsSchema } from '../agent/delegation/agent-delegation-settings.js';
+import {
+    agentUsageGuardSettingsFileSchema,
+    agentUsageGuardSettingsSchema,
+} from '../domain/usage/usage-guard-settings.js';
 import { configurationSourceSchema as configSourceSchema } from './configuration-contract.js';
 import {
     environmentMonitorMihomoSettingsFileSchema,
@@ -115,10 +119,12 @@ const agentProviderSettingsSchema = z.object({
     launch: agentLaunchSettingsSchema,
     messaging: agentMessagingSettingsSchema,
     recovery: agentOutputRecoverySettingsSchema,
+    usageGuard: agentUsageGuardSettingsSchema,
 });
 
 const agentProviderSettingsFileSchema = agentProviderSettingsSchema.partial().extend({
     actions: agentActionsSettingsFileSchema.optional(),
+    usageGuard: agentUsageGuardSettingsFileSchema.optional(),
 });
 
 /**
@@ -446,15 +452,23 @@ const agentProvidersFileSchema = z
     .transform(
         (value) =>
             Object.fromEntries(
-                agentProviderIds.map((provider) => [
-                    provider,
-                    value[provider]
-                        ? {
-                              ...structuredClone(defaultAgentProviderSettings[provider]),
-                              ...value[provider],
-                          }
-                        : structuredClone(defaultAgentProviderSettings[provider]),
-                ]),
+                agentProviderIds.map((provider) => {
+                    const defaults = structuredClone(defaultAgentProviderSettings[provider]);
+                    const override = value[provider];
+                    return [
+                        provider,
+                        override
+                            ? {
+                                  ...defaults,
+                                  ...override,
+                                  usageGuard: {
+                                      ...defaults.usageGuard,
+                                      ...override.usageGuard,
+                                  },
+                              }
+                            : defaults,
+                    ];
+                }),
             ) as unknown as Record<AgentProvider, AgentProviderSettings>,
     );
 

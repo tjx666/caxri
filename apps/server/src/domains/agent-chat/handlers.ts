@@ -121,8 +121,8 @@ export function createAgentChatHandlers(
             usage().generateHandoff(terminalId);
             return null;
         },
-        'agentChat.bypassUsageGuard': ({ terminalId }) => {
-            usage().bypassGuard(terminalId);
+        'agentChat.bypassUsageGuard': ({ terminalId, scope }) => {
+            usage().bypassGuard(terminalId, scope);
             return null;
         },
         'agentChat.continueWithModel': async ({ terminalId, model, turnId, compact }) => {

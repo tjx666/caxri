@@ -68,9 +68,15 @@ export const agentChatUsageLimit: TranslatedNamespace<typeof source> = {
     'agentChat.usageGuard.used': '此账号本周已生成过交接文档',
     'agentChat.usageGuard.generateFailed': '无法生成交接文档',
     'agentChat.usageGuard.openElsewhere': '在其他 Agent 中继续',
-    'agentChat.usageGuard.continueAnyway': '仍然继续',
-    'agentChat.usageGuard.continueAnywayTooltip':
-        '在每周额度重置前恢复此 {{provider}} 账号的请求，会用掉为交接预留的额度',
+    'agentChat.usageGuard.allowChat': '仅当前会话继续',
+    'agentChat.usageGuard.allowChatTooltip':
+        '仅允许当前会话在重置前使用预留额度；其他已暂停的会话、队列和委派仍保持暂停',
+    'agentChat.usageGuard.continueAll': '全部继续',
+    'agentChat.usageGuard.continueAllTooltip': '在每周额度重置前恢复此 {{provider}} 账号的全部请求',
+    'agentChat.usageGuard.continueAllSessionTooltip':
+        '在 5 小时额度重置前恢复 {{group}} 的全部请求',
+    'agentChat.usageGuard.continueAllGroupWeeklyTooltip':
+        '在每周额度重置前恢复 {{group}} 的全部请求',
     'agentChat.usageGuard.continueAnywayFailed': '无法恢复请求',
     'agentChat.usageGuard.document': '交接文档',
     'agentChat.usageGuard.copy': '复制交接文档',
@@ -80,9 +86,17 @@ export const agentChatUsageLimit: TranslatedNamespace<typeof source> = {
     'agentChat.usageGuard.failed.empty': '交接文档为空。在其他 Agent 中继续仍会带上这段对话',
     'agentChat.usageGuard.continuedIn': '已在此继续',
     'agentChat.usageGuard.sessionHeadline': '{{group}} 模型的 5 小时额度已用 {{percent}}%',
+    'agentChat.usageGuard.groupWeeklyHeadline': '{{group}} 模型的每周额度已用 {{percent}}%',
+    'agentChat.usageGuard.providerSessionHeadline': '{{provider}} 的 5 小时额度已用 {{percent}}%',
     'agentChat.usageGuard.sessionDetail':
         'Caxri 已暂停新请求（{{reset}}），剩余额度留给切换模型前压缩这段对话。',
     'agentChat.usageGuard.sessionDetailUsedUp': 'Caxri 已暂停这些模型的新请求（{{reset}}）。',
+    'agentChat.usageGuard.groupWeeklyDetail':
+        'Caxri 已暂停这些模型的新请求（{{reset}}）。可切换模型或仅放行当前会话继续。',
+    'agentChat.usageGuard.providerSessionDetail': 'Caxri 已暂停新请求（{{reset}}）。',
+    'agentChat.usageGuard.customDetail':
+        'Caxri 已在你设定的 {{threshold}}% 上限处暂停新请求（预留 {{reserve}}%，{{reset}}）。',
+    'agentChat.usageGuard.customDetailUsedUp': 'Caxri 已暂停新请求（{{reset}}）。',
     'agentChat.usageGuard.compactAndSwitch': '压缩后用 {{model}} 继续',
     'agentChat.usageGuard.compactAndSwitchTooltip':
         '趁缓存仍有效，先用当前模型压缩这段对话，再改用 {{model}} 继续',
@@ -90,6 +104,4 @@ export const agentChatUsageLimit: TranslatedNamespace<typeof source> = {
     'agentChat.usageGuard.waitingToSwitch': '压缩完成后将切换到 {{model}}…',
     'agentChat.usageGuard.switchingTo': '正在切换到 {{model}}…',
     'agentChat.usageGuard.compactAndSwitchFailed': '无法压缩并切换模型',
-    'agentChat.usageGuard.sessionContinueAnywayTooltip':
-        '在 5 小时额度重置前恢复 {{group}} 模型的请求，会用掉为压缩预留的额度',
 };

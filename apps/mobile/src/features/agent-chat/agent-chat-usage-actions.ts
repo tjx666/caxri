@@ -10,11 +10,12 @@ import type { Translate, TranslationKey } from '../../i18n';
 
 /**
  * What a usage-limit or usage guard card can do: answer the Chat's wait for its limit to reset, the guard's Generate
- * hand-off and Continue anyway, or continue on another quota group's model (issue #4339): `continueWithModel` from a
- * failed turn, `compactAndSwitch` from the 5-hour guard, `switchModel` from a 5-hour guard whose group is used up. Each
- * maps to one `mobile.agentChat.*` method.
+ * hand-off, Allow this Chat, and Continue all, or continue on another quota group's model (issue #4339):
+ * `continueWithModel` from a failed turn, `compactAndSwitch` from the 5-hour guard, `switchModel` from a 5-hour guard
+ * whose group is used up. Each maps to one `mobile.agentChat.*` method.
  */
 export type AgentChatUsageAction =
+    | 'allowChatUsageGuard'
     | 'bypassUsageGuard'
     | 'cancel'
     | 'compactAndSwitch'
@@ -123,8 +124,8 @@ export const agentChatUsageLimitButtons = (
  * hand-off is on offer, or, for a 5-hour guard (issue #4339), Compact and continue with {model} on another quota
  * group's model, or Continue with {model} once the group is used up and nothing is left to compact with
  * (`agentChatUsageGuardOffer`); Cancel while the turn the guard stopped waits to continue on its own (nothing can
- * continue now while the guard holds), and Continue anyway. The offered way forward is the one filled answer; Continue
- * anyway spends the kept budget, so it never is.
+ * continue now while the guard holds), Allow this Chat, and Continue all. The offered way forward is the one filled
+ * answer; bypass actions spend the kept budget, so they never are.
  */
 export const agentChatUsageGuardButtons = (
     guard: Pick<
@@ -181,13 +182,21 @@ export const agentChatUsageGuardButtons = (
           ]
         : []),
     {
+        action: 'allowChatUsageGuard',
+        hint: 'chat.usageGuard.allowChatHint',
+        isPrimary: false,
+        label: 'chat.usageGuard.allowChat',
+    },
+    {
         action: 'bypassUsageGuard',
         hint:
             guard.window === 'session'
-                ? 'chat.usageGuard.sessionContinueAnywayHint'
-                : 'chat.usageGuard.continueAnywayHint',
+                ? 'chat.usageGuard.continueAllSessionHint'
+                : guard.group !== undefined
+                  ? 'chat.usageGuard.continueAllGroupWeeklyHint'
+                  : 'chat.usageGuard.continueAllHint',
         isPrimary: false,
-        label: 'chat.usageGuard.continueAnyway',
+        label: 'chat.usageGuard.continueAll',
         ...(guard.group && { params: { group: guard.group } }),
     },
 ];
@@ -196,6 +205,7 @@ export const agentChatUsageGuardButtons = (
  * Each action's suffix on its button's `testID`, in the lowercase kebab-case Android Acceptance requires of check ids.
  */
 export const AGENT_CHAT_USAGE_ACTION_IDS = {
+    allowChatUsageGuard: 'allow-chat',
     bypassUsageGuard: 'continue-anyway',
     cancel: 'cancel',
     compactAndSwitch: 'compact-and-switch',
@@ -209,6 +219,7 @@ export const AGENT_CHAT_USAGE_ACTION_IDS = {
  * The toast an action shows when the Server refuses it, in Desktop's words.
  */
 export const AGENT_CHAT_USAGE_ACTION_FAILURES = {
+    allowChatUsageGuard: 'chat.usageGuard.continueAnywayFailed',
     bypassUsageGuard: 'chat.usageGuard.continueAnywayFailed',
     cancel: 'chat.usageLimit.auto.cancelFailed',
     compactAndSwitch: 'chat.usageGuard.compactAndSwitchFailed',

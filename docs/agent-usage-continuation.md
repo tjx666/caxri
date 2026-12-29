@@ -100,25 +100,37 @@ by itself once the limit resets (issue #2220). Owner: `continuation/chat-usage-l
   notice while its wait is `waiting` or `missed`. A 15-second sweep fires due waits one Chat at a
   time.
 
-## Weekly usage guard
+## Usage guards (5-hour and weekly)
 
-- **Arming.** Any reading of the provider's general weekly window (a transcript, `/usage`, or a live
-  rate-limit event) at or above `AGENT_USAGE_GUARD_PERCENT` (99) with a future `resetsAt` arms the
-  guard for that provider account. Only a window the provider names as its weekly one counts, never a
-  model-specific window of the same length. The guard is persisted in `app_state`
-  (`agentUsageGuards`), so a restart keeps it, and it lifts itself at `resetsAt`.
-- **Another window.** A reading below the guard whose weekly `resetsAt` differs from the guard's by an
-  hour or more lifts it: a later reset means the week rolled over early (`window_reset`), an earlier
-  one can only be another account's week after the user signed in to it (`window_changed`). A lower
-  reading of the same window keeps the guard, and a reading of a window that already reset is
-  ignored.
-- **Credits.** A reading that reports usable pay-as-you-go credits never arms the guard and lifts an
-  armed one, because the account keeps working past its weekly window by spending them. Codex reports
-  `credits` (unlimited, or a positive balance) in every rate-limit reading. Claude Code reports extra
-  usage in its `/usage` answer (`rate_limits.extra_usage`: enabled, monthly cap and spend in minor
-  units), read as the cap's remainder in its currency, and in each `rate_limit_event`
-  (`overageStatus` allowed, or overage in use, keeps the account on credits; `rejected` takes them
-  away). A reading with a zero balance protects the last percent again.
+- **Thresholds.** Each provider with plan limits (`claude`, `codex`, `antigravity`; `grok` has none)
+  exposes `agents.providers.<provider>.usageGuard` (`fiveHourMaxPercent` and `weeklyMaxPercent`,
+  each an integer from `1` to `99` or `null` for no limit; see
+  `packages/protocol/src/domain/usage/usage-guard-settings.ts`). Shipped defaults preserve the
+  previous behavior: `claude` and `codex` keep `5h` off and `weekly` at `99%`; `antigravity` keeps
+  `5h` at `97%` and `weekly` at `99%`, applied independently to each model group (`Gemini`,
+  `Claude & GPT`). Editing a threshold in **Settings › Agents › `<Provider>`** or in any inline
+  quick editor calls `reconcileThresholds()` synchronously on Server Core so guards arm, lift, or
+  update immediately from cached readings; tightening a threshold below the stored guard's threshold
+  also clears any active bypass.
+- **Arming.** Any reading of a provider's `session` (5-hour) or `weekly` window (from a transcript,
+  `/usage`, or a live rate-limit event) at or above its configured threshold with a future
+  `resetsAt` arms a guard keyed by `(provider, window, group?)`. Only a window carrying the matching
+  scope counts. Guards are persisted in `app_state` (`agentUsageGuards`), so a restart keeps them,
+  and each lifts itself at `resetsAt`.
+- **Another window.** A reading below the guard whose `resetsAt` differs from the guard's by an
+  hour or more lifts it: a later reset means the window rolled over early (`window_reset`), an
+  earlier one can only be another account's window after the user signed in to it
+  (`window_changed`). A lower reading of the same window keeps the guard, and a reading of a window
+  that already reset is ignored.
+- **Credits.** At the built-in `99%` weekly cap, a reading that reports usable pay-as-you-go credits
+  never arms the weekly guard and lifts an armed one, because the account keeps working past its
+  weekly window by spending them. A custom weekly cap below `99%` still enforces the reserve even
+  when credits are available. Codex reports `credits` (unlimited, or a positive balance) in every
+  rate-limit reading. Claude Code reports extra usage in its `/usage` answer
+  (`rate_limits.extra_usage`: enabled, monthly cap and spend in minor units), read as the cap's
+  remainder in its currency, and in each `rate_limit_event` (`overageStatus` allowed, or overage in
+  use, keeps the account on credits; `rejected` takes them away). A reading with a zero balance
+  protects the last percent again.
 - **Credits notice.** While the weekly window is at the guard and the account has usable credits,
   the composer shows a one-line notice in place of the guard card: `Codex weekly usage at 99%:
 requests continue on credits, 1,250 left` (Claude: `... on extra usage, $37.40 left this month`).
@@ -138,25 +150,32 @@ requests continue on credits, 1,250 left` (Claude: `... on extra usage, $37.40 l
   kept budget on one tool-less turn in which the Chat's own model writes a hand-off document; the
   lease is one per account per weekly window, shared by every Chat of that account. `Open in another
 Agent` continues from the deterministic package, with the hand-off document first when one exists.
-  `Continue anyway` (`agentChat.bypassUsageGuard`) admits the account's requests for the rest of the
-  window: the record stays, marked `bypassed`, so a later reading of the same window does not arm it
-  again, and the paused queues resume. Clicking the card's headline folds the rest of it, hand-off
-  document included, remembered per Chat for the window's lifetime.
+  `Allow this Chat` (`agentChat.bypassUsageGuard` with `scope: 'chat'`) appends this Chat's
+  `terminalId` to `bypassedTerminalIds` on the stored guard (capped at 64), letting only its direct
+  requests (`chat_send`, `chat_command`, `chat_queue`, `chat_side_question`) spend the reserved
+  quota while other paused Chats, queues, delegations, dispatches, and background chores stay
+  blocked. `Continue all` (`scope: 'all'`) marks the stored guard `bypassed` for the rest of the
+  window and resumes all paused queues for that account (or model group). Clicking the card's
+  headline folds the rest of it, hand-off document included, remembered per Chat for the window's
+  lifetime.
 - **Mobile** shows the guard as a card at the top of the Chat with the same headline, reset, wait
-  line, and hand-off document, and disables send. Its `Generate hand-off`, `Cancel`, and `Continue
-anyway` forward through `mobile.agentChat.generateHandoff`, `mobile.agentChat.usageLimitWait`, and
-  `mobile.agentChat.bypassUsageGuard` (reply access, like sending); without reply access or offline
-  the buttons are disabled with the reason beneath them. Continuing in another Agent stays in the
-  Session menu's `Continue in Another Agent…`. **Caxri Bot window**
-  has no Workbench to show a new Session, so it offers the hand-off but no continuation.
+  line, and hand-off document, and disables send. Its `Generate hand-off`, `Cancel`, `Allow this
+Chat`, and `Continue all` forward through `mobile.agentChat.generateHandoff`,
+  `mobile.agentChat.usageLimitWait`, and `mobile.agentChat.bypassUsageGuard` (`scope: 'chat'` or
+  `'all'`, reply access, like sending); without reply access or offline the buttons are disabled
+  with the reason beneath them. Continuing in another Agent stays in the Session menu's
+  `Continue in Another Agent…`. **Caxri Bot window** has no Workbench to show a new Session, so it
+  offers the hand-off but no continuation.
 
 ### PTY Terminals
 
 A PTY Agent runs the provider CLI directly, so the guard is informational there (issue #2608). While the
-provider's account is at the guard, Server Core projects `TerminalRecord.usageGuard` (`usedPercent`,
-`resetsAt`; runtime-only, PTY Agent Terminals only) and pushes `state.changed` for those Terminals when the
-guard arms or lifts (`usage/terminal-usage-guard-push.ts`). The pane shows a one-line row above the recovery
-row (`terminal/terminal-usage-guard.tsx`): the weekly usage, the reset, and that the Terminal keeps running.
+provider's account is at a guard (for grouped providers such as Antigravity, when every known group is
+guarded), Server Core projects `TerminalRecord.usageGuard` (`usedPercent`, `resetsAt`, `window`, and
+optional `thresholdPercent`; runtime-only, PTY Agent Terminals only) and pushes `state.changed` for those
+Terminals when the guard arms, updates, or lifts (`usage/terminal-usage-guard-push.ts`). The pane shows
+a one-line row above the recovery row (`terminal/terminal-usage-guard.tsx`): the guarded 5-hour or weekly
+usage (mentioning custom caps when configured), the reset, and that the Terminal keeps running.
 A new PTY Agent Session of that provider shows the same row from its first frame. Nothing is refused: a
 running PTY is not interrupted, `--resume` still works, and input is not intercepted. There is no hand-off or
 `Open in another Agent` in a PTY, because the continuation brief is built from a Chat's projection.
@@ -190,10 +209,10 @@ and the hidden continue prompt are the same.
 
 All four events are content-free and use closed enums (`packages/protocol/src/domain/logging/logging-usage.ts`):
 
-- `usage.guard`: `provider` and `outcome` (`armed` with `resetsInMs`, the distance to the window's reset, `window_reset` or `credits_available` with its
-  duration, `refused` with
-  its closed `path`, `handoff_started`, `handoff_generated`, `handoff_failed` with its closed
-  `reason`).
+- `usage.guard`: `provider`, optional `window` (`session` or `weekly`), and `outcome` (`armed` with
+  `resetsInMs`, `window_reset`, `window_changed`, `threshold_changed`, or `credits_available` with
+  its duration, `bypassed` with `scope` `'chat'` or `'all'`, `refused` with its closed `path`,
+  `handoff_started`, `handoff_generated`, `handoff_failed` with its closed `reason`).
 - `usage.credits_notice_dismissed`: `provider` and the weekly window's `usedPercent` when the user
   hid the credits notice.
 - `usage.continuation`: source and target `provider`, `trigger` (`usageLimit`, `usageGuard`,

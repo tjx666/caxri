@@ -6,20 +6,17 @@ import type {
     AppSettings,
     ArgvConfigChanges,
 } from '@caxri/protocol';
-import { agentProviderCatalog, hasProviderAutonomy, settingsSpecByKey } from '@caxri/protocol';
+import { settingsSpecByKey } from '@caxri/protocol';
 
 import { FieldDescription } from '../../components/ui/field';
-import { Input } from '../../components/ui/input';
 import { Switch } from '../../components/ui/switch';
 import type { Translate } from '../../i18n';
 import { useTranslation } from '../../i18n';
 import { AgentIdentityIcon } from '../../icons/agents/agent-identity-icon';
 import { WorkingFigure } from '../agent-chat/loading';
 import { TranslucentSidebarStatus } from '../primary-sidebar/translucent-sidebar-status';
-import { AgentActionSettingsEditor } from './agent-action-settings-editor';
 import { AgentSecretsForm } from './agent-secrets/agent-secrets-form';
 import { ArchivedSessionsEntry } from './archived-sessions-entry';
-import { ChatDefaultsForm } from './chat-defaults/chat-defaults-form';
 import { ClaudeWindowsForm } from './claude-windows/claude-windows-form';
 import { DelegationFieldControl } from './delegation-field-control';
 import { DelegationPresetsSection } from './delegation-presets/delegation-presets-section';
@@ -28,12 +25,10 @@ import { FilesExcludeEditor } from './files-exclude-editor';
 import { HostsSettingsForm, ShowHostNamesSwitch } from './hosts-settings-form';
 import { IgnoredChecksForm } from './ignored-checks-form';
 import { IntegerControl } from './integer-control';
-import { LaunchArgumentsField } from './launch-arguments-field';
 import { MobileAccessForm } from './mobile-access-form';
 import { NotificationHelperStatus } from './notification-helper-status';
-import { hookHealthCaption, hookHealthTone, isHookAdapterAvailable } from './provider-health';
-import { ProviderRecoveryEditor } from './provider-recovery-editor';
-import { ProviderSkillHealth } from './provider-skill-health';
+import type { ProviderRowBinding } from './provider-rows/provider-setting-row-control';
+import { ProviderSettingRowControl } from './provider-rows/provider-setting-row-control';
 import { RelayConnectionStatus } from './relay-connection-status';
 import { SessionMenuForm } from './session-menu-form';
 import { SettingEnumControl } from './setting-enum-control';
@@ -42,13 +37,7 @@ import { isFullWidthRow } from './setting-row-layout';
 import { settingTitle } from './setting-spec-text';
 import type { SettingRowDescriptor } from './settings-registry';
 import type { SettingsValueContext } from './settings-values';
-import {
-    isRowEnabled,
-    isRowModified,
-    isRowResettable,
-    withProviderAutonomyField,
-    withProviderField,
-} from './settings-values';
+import { isRowEnabled, isRowModified, isRowResettable } from './settings-values';
 import { StringControl } from './string-control';
 import { TerminalReferenceLinksForm } from './terminal-reference-links-form';
 import { TrustedDomainsForm } from './trusted-domains-form';
@@ -104,21 +93,22 @@ function optionIconRenderer(
     return undefined;
 }
 
-function rowControl(
-    t: Translate,
-    properties: SettingRowProperties,
-): {
+interface RowControlResult {
     control: ReactNode;
     status?: ReactNode;
     isStatusFirst?: boolean;
     toggle?: ReactNode;
     labelFor?: string;
-} {
-    const { row, context, agentHookHealth, agentSkillHealth, trustedDomainsFocusRequestId } =
-        properties;
+}
+
+function rowControl(
+    t: Translate,
+    properties: SettingRowProperties,
+    binding: Exclude<SettingRowDescriptor['binding'], { type: `provider-${string}` }>,
+): RowControlResult {
+    const { row, context, trustedDomainsFocusRequestId } = properties;
     const { onFieldChange, onArgvConfigChange } = properties.handlers;
     const { settings, argvConfig } = context;
-    const binding = row.binding;
     const controlId = `setting-${row.id.replaceAll('.', '-')}`;
 
     switch (binding.type) {
@@ -233,191 +223,6 @@ function rowControl(
             // Other complex specs always carry a dedicated binding.
             return { control: undefined };
         }
-        case 'provider-toggle': {
-            const providerName = agentProviderCatalog[binding.provider].displayName;
-            const providerSettings = settings['agents.providers'][binding.provider];
-            const supported =
-                binding.field === 'hooks' ||
-                agentProviderCatalog[binding.provider].capabilities[binding.field];
-            const isEnabled = supported && providerSettings[binding.field].enabled;
-            // A stored `true` for an adapter this platform cannot run is a preference, not a state. The switch shows
-            // what is actually in force; the caption under it says why.
-            const isAvailable =
-                binding.field !== 'hooks' ||
-                isHookAdapterAvailable(agentHookHealth?.[binding.provider]);
-            const status =
-                binding.field === 'hooks' ? (
-                    <FieldDescription
-                        role="status"
-                        tone={hookHealthTone(isEnabled, agentHookHealth?.[binding.provider])}
-                    >
-                        {hookHealthCaption(t, isEnabled, agentHookHealth?.[binding.provider])}
-                    </FieldDescription>
-                ) : !supported ? (
-                    <FieldDescription>
-                        {t('settings.row.providerMessaging.unavailable', {
-                            provider: providerName,
-                        })}
-                    </FieldDescription>
-                ) : undefined;
-            const label = t(
-                binding.field === 'hooks'
-                    ? 'settings.row.providerHooks.label'
-                    : 'settings.row.providerMessaging.label',
-                { provider: providerName },
-            );
-            return {
-                labelFor: controlId,
-                status,
-                isStatusFirst: binding.field === 'messaging' && !supported,
-                control: (
-                    <Switch
-                        id={controlId}
-                        aria-label={label}
-                        checked={isEnabled && isAvailable}
-                        disabled={!supported || !isAvailable}
-                        className="mt-0.5"
-                        onCheckedChange={(checked) =>
-                            onFieldChange(
-                                'agents.providers',
-                                withProviderField(settings, binding.provider, {
-                                    [binding.field]: { enabled: checked },
-                                }),
-                            )
-                        }
-                    />
-                ),
-            };
-        }
-        case 'provider-autonomy': {
-            const providerName = agentProviderCatalog[binding.provider].displayName;
-            const launch = settings['agents.providers'][binding.provider].launch;
-            return {
-                labelFor: controlId,
-                control: (
-                    <Switch
-                        id={controlId}
-                        aria-label={t('settings.row.providerAutonomy.label', {
-                            provider: providerName,
-                        })}
-                        checked={hasProviderAutonomy(launch.args, binding.provider)}
-                        className="mt-0.5"
-                        onCheckedChange={(checked) =>
-                            onFieldChange(
-                                'agents.providers',
-                                withProviderAutonomyField(settings, binding.provider, checked),
-                            )
-                        }
-                    />
-                ),
-            };
-        }
-        case 'provider-launch': {
-            const providerName = agentProviderCatalog[binding.provider].displayName;
-            const launch = settings['agents.providers'][binding.provider].launch;
-            if (binding.field === 'executable')
-                return {
-                    labelFor: controlId,
-                    control: (
-                        <Input
-                            id={controlId}
-                            aria-label={t('settings.row.providerExecutable.label', {
-                                provider: providerName,
-                            })}
-                            className="bg-background text-foreground"
-                            value={launch.executable}
-                            onChange={(event) =>
-                                onFieldChange(
-                                    'agents.providers',
-                                    withProviderField(settings, binding.provider, {
-                                        launch: { ...launch, executable: event.target.value },
-                                    }),
-                                )
-                            }
-                        />
-                    ),
-                };
-            return {
-                labelFor: controlId,
-                control: (
-                    <LaunchArgumentsField
-                        id={controlId}
-                        label={t('settings.row.providerArgs.label', { provider: providerName })}
-                        args={launch.args}
-                        onChange={(arguments_) =>
-                            onFieldChange(
-                                'agents.providers',
-                                withProviderField(settings, binding.provider, {
-                                    launch: { ...launch, args: arguments_ },
-                                }),
-                            )
-                        }
-                    />
-                ),
-            };
-        }
-        case 'provider-recovery': {
-            const recovery = settings['agents.providers'][binding.provider].recovery;
-            const applyRecovery = (value: typeof recovery): void =>
-                onFieldChange(
-                    'agents.providers',
-                    withProviderField(settings, binding.provider, { recovery: value }),
-                );
-            return {
-                labelFor: controlId,
-                toggle: (
-                    <Switch
-                        id={controlId}
-                        aria-label={t('settings.row.providerRecovery.label', {
-                            provider: agentProviderCatalog[binding.provider].displayName,
-                        })}
-                        checked={recovery.enabled}
-                        className="mt-0.5"
-                        onCheckedChange={(enabled) => applyRecovery({ ...recovery, enabled })}
-                    />
-                ),
-                control: recovery.enabled ? (
-                    <ProviderRecoveryEditor
-                        id={controlId}
-                        provider={binding.provider}
-                        value={recovery}
-                        onChange={applyRecovery}
-                    />
-                ) : undefined,
-            };
-        }
-        case 'provider-actions':
-            return {
-                control: !agentProviderCatalog[binding.provider].capabilities.actions ? (
-                    <FieldDescription>
-                        {t('settings.row.providerActions.unavailable', {
-                            provider: agentProviderCatalog[binding.provider].displayName,
-                        })}
-                    </FieldDescription>
-                ) : (
-                    <AgentActionSettingsEditor
-                        provider={binding.provider}
-                        value={settings['agents.providers'][binding.provider].actions}
-                        onChange={(actions) =>
-                            onFieldChange(
-                                'agents.providers',
-                                withProviderField(settings, binding.provider, { actions }),
-                            )
-                        }
-                    />
-                ),
-            };
-        case 'provider-chat-defaults':
-            return { control: <ChatDefaultsForm provider={binding.provider} /> };
-        case 'provider-skill-health':
-            return {
-                control: (
-                    <ProviderSkillHealth
-                        agentSkillHealth={agentSkillHealth}
-                        provider={binding.provider}
-                    />
-                ),
-            };
         case 'trusted-domains':
             return {
                 control: (
@@ -567,10 +372,36 @@ function rowControl(
  * One Settings row: shared chrome (title, description, modified bar, reset) around the control resolved from the row's
  * binding.
  */
+function isProviderRowBinding(
+    binding: SettingRowDescriptor['binding'],
+): binding is ProviderRowBinding {
+    return binding.type.startsWith('provider-');
+}
+
 export function SettingRow(properties: SettingRowProperties) {
-    const { row, context, handlers } = properties;
+    const { row, context, handlers, agentHookHealth, agentSkillHealth, showAdvancedTag } =
+        properties;
     const { t } = useTranslation();
-    const { control, status, isStatusFirst, toggle, labelFor } = rowControl(t, properties);
+    const controlId = `setting-${row.id.replaceAll('.', '-')}`;
+    if (isProviderRowBinding(row.binding))
+        return (
+            <ProviderSettingRowControl
+                agentHookHealth={agentHookHealth}
+                agentSkillHealth={agentSkillHealth}
+                binding={row.binding}
+                context={context}
+                controlId={controlId}
+                row={row}
+                showAdvancedTag={showAdvancedTag}
+                onFieldChange={handlers.onFieldChange}
+                onReset={() => handlers.onResetRow(row)}
+            />
+        );
+    const { control, status, isStatusFirst, toggle, labelFor } = rowControl(
+        t,
+        properties,
+        row.binding,
+    );
     return (
         <SettingRowChrome
             control={control}
@@ -580,7 +411,7 @@ export function SettingRow(properties: SettingRowProperties) {
             modified={isRowModified(row.binding, context)}
             resettable={isRowResettable(row.binding)}
             row={row}
-            showAdvancedTag={properties.showAdvancedTag}
+            showAdvancedTag={showAdvancedTag}
             status={status}
             toggle={toggle}
             onReset={() => handlers.onResetRow(row)}

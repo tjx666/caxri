@@ -118,9 +118,15 @@ describe('agentChatUsageGuardButtons', () => {
                 model: 'claude-opus',
             },
             {
+                action: 'allowChatUsageGuard',
+                isPrimary: false,
+                label: 'Allow this Chat',
+                model: undefined,
+            },
+            {
                 action: 'bypassUsageGuard',
                 isPrimary: false,
-                label: 'Continue anyway',
+                label: 'Continue all',
                 model: undefined,
             },
         ]);
@@ -149,23 +155,28 @@ describe('agentChatUsageGuardButtons', () => {
                 model: 'claude-opus',
             },
             {
+                action: 'allowChatUsageGuard',
+                isPrimary: false,
+                label: 'Allow this Chat',
+                model: undefined,
+            },
+            {
                 action: 'bypassUsageGuard',
                 isPrimary: false,
-                label: 'Continue anyway',
+                label: 'Continue all',
                 model: undefined,
             },
         ]);
         expect(buttons[0]?.busyLabel && translate(buttons[0].busyLabel)).toBe('Compacting…');
         expect(
-            translate(buttons[1]?.hint ?? 'chat.usageGuard.continueAnyway', buttons[1]?.params),
-        ).toBe(
-            'Resumes requests on Gemini models until the 5-hour limit resets. This spends the allowance reserved for compacting.',
-        );
+            translate(buttons[2]?.hint ?? 'chat.usageGuard.continueAll', buttons[2]?.params),
+        ).toBe('Resumes all requests on Gemini until the 5-hour limit resets.');
     });
-    it('leads with Generate hand-off while the hand-off is on offer, then Continue anyway', () => {
+    it('leads with Generate hand-off while the hand-off is on offer, then Allow this Chat and Continue all', () => {
         expect(summary(agentChatUsageGuardButtons({}, { generate: true }))).toEqual([
             { action: 'generateHandoff', isPrimary: true, label: 'Generate hand-off' },
-            { action: 'bypassUsageGuard', isPrimary: false, label: 'Continue anyway' },
+            { action: 'allowChatUsageGuard', isPrimary: false, label: 'Allow this Chat' },
+            { action: 'bypassUsageGuard', isPrimary: false, label: 'Continue all' },
         ]);
     });
 
@@ -176,14 +187,15 @@ describe('agentChatUsageGuardButtons', () => {
         } as const;
         expect(summary(agentChatUsageGuardButtons(guard, { generate: false }))).toEqual([
             { action: 'cancel', isPrimary: false, label: 'Cancel' },
-            { action: 'bypassUsageGuard', isPrimary: false, label: 'Continue anyway' },
+            { action: 'allowChatUsageGuard', isPrimary: false, label: 'Allow this Chat' },
+            { action: 'bypassUsageGuard', isPrimary: false, label: 'Continue all' },
         ]);
         expect(
             agentChatUsageGuardButtons(
                 { autoContinue: guard.autoContinue },
                 { generate: false },
             ).map(({ action }) => action),
-        ).toEqual(['bypassUsageGuard']);
+        ).toEqual(['allowChatUsageGuard', 'bypassUsageGuard']);
     });
 });
 

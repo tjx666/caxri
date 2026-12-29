@@ -1,6 +1,8 @@
 import { expandLaunchArguments } from '@caxri/utils';
 import { z } from 'zod';
 
+import type { AgentUsageGuardSettings } from '../domain/usage/usage-guard-settings.js';
+import { defaultAgentUsageGuardSettings } from '../domain/usage/usage-guard-settings.js';
 import type { AgentActionsSettings } from './agent-action-settings.js';
 import { defaultAgentActionsSettings } from './agent-action-settings.js';
 
@@ -77,6 +79,7 @@ export interface AgentProviderSettings {
     launch: AgentLaunchSettings;
     messaging: AgentMessagingSettings;
     recovery: AgentOutputRecoverySettings;
+    usageGuard: AgentUsageGuardSettings;
 }
 
 /**
@@ -125,6 +128,11 @@ export interface AgentProviderCatalogEntry {
         chatSideQuestion: boolean;
         messaging: boolean;
         nativeRename: boolean;
+        /**
+         * Whether the provider reports subscription plan-limit windows (5-hour or weekly quota) that Caxri displays and
+         * enforces usage guards on.
+         */
+        planLimits: boolean;
         /**
          * Whether Caxri can generate a Session title from this provider's conversation: automatic naming and
          * `session.suggestTitle` (Rename with AI). A provider without it names its conversation itself and Caxri only
@@ -184,6 +192,7 @@ export const agentProviderCatalog: Record<AgentProvider, AgentProviderCatalogEnt
             chatSideQuestion: true,
             messaging: true,
             nativeRename: true,
+            planLimits: true,
             titleSuggestion: true,
         },
         defaultLaunchArgs: ['--dangerously-skip-permissions'],
@@ -211,6 +220,7 @@ export const agentProviderCatalog: Record<AgentProvider, AgentProviderCatalogEnt
             chatSideQuestion: true,
             messaging: true,
             nativeRename: true,
+            planLimits: true,
             titleSuggestion: true,
         },
         defaultLaunchArgs: ['--dangerously-bypass-approvals-and-sandbox'],
@@ -245,6 +255,7 @@ export const agentProviderCatalog: Record<AgentProvider, AgentProviderCatalogEnt
             chatSideQuestion: false,
             messaging: false,
             nativeRename: false,
+            planLimits: false,
             titleSuggestion: false,
         },
         defaultLaunchArgs: ['--yolo'],
@@ -277,6 +288,7 @@ export const agentProviderCatalog: Record<AgentProvider, AgentProviderCatalogEnt
             chatSideQuestion: false,
             messaging: false,
             nativeRename: false,
+            planLimits: true,
             /**
              * Antigravity's own title is English whatever the conversation's language, so Caxri generates one with a
              * headless `agy` run and deletes that run's conversation afterwards (`generateAntigravityTitle`). The title
@@ -336,6 +348,7 @@ export const defaultAgentProviderSettings = Object.fromEntries(
             hooks: { enabled: false },
             messaging: { enabled: agentProviderCatalog[provider].capabilities.messaging },
             recovery: { ...defaultAgentOutputRecoverySettings, patterns: [] },
+            usageGuard: defaultAgentUsageGuardSettings(provider),
             launch: {
                 executable: agentProviderCatalog[provider].executableName,
                 args: [...agentProviderCatalog[provider].defaultLaunchArgs],

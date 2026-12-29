@@ -1,4 +1,5 @@
 import type { TerminalRecord } from '@caxri/protocol';
+import { isCustomUsageGuardThreshold } from '@caxri/protocol';
 import { Gauge, X } from 'lucide-react';
 
 import { useClockTick } from '@/hooks/use-clock-tick';
@@ -28,9 +29,21 @@ export function TerminalUsageGuard({ terminal }: { terminal: TerminalRecord | un
     const { provider } = terminal;
     const guard = terminal.usageGuard;
     if (!guard || isUsageGuardHidden(hiddenUntil, terminal.provider, now)) return null;
-    const detail = t('terminal.usageGuard.detail', {
+    const guardWindow = guard.window ?? 'weekly';
+    const isCustom = isCustomUsageGuardThreshold(provider, guardWindow, guard.thresholdPercent);
+    const detail = t(isCustom ? 'terminal.usageGuard.customDetail' : 'terminal.usageGuard.detail', {
         reset: localizedLimitReset(guard.resetsAt, now, t),
+        threshold: guard.thresholdPercent ?? 0,
     });
+    const headline = t(
+        guardWindow === 'session'
+            ? 'terminal.usageGuard.sessionHeadline'
+            : 'terminal.usageGuard.headline',
+        {
+            provider: resolveAgentIcon(terminal.provider).label,
+            percent: Math.floor(guard.usedPercent),
+        },
+    );
     return (
         <div
             aria-live="polite"
@@ -39,12 +52,7 @@ export function TerminalUsageGuard({ terminal }: { terminal: TerminalRecord | un
             role="status"
         >
             <Gauge aria-hidden className="size-3.5 flex-none text-warning" />
-            <span className="flex-none text-warning">
-                {t('terminal.usageGuard.headline', {
-                    provider: resolveAgentIcon(terminal.provider).label,
-                    percent: Math.floor(guard.usedPercent),
-                })}
-            </span>
+            <span className="flex-none text-warning">{headline}</span>
             <Tooltip content={detail}>
                 <span className="min-w-0 truncate">{detail}</span>
             </Tooltip>

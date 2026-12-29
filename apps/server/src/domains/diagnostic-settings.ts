@@ -91,6 +91,10 @@ function projectAgentProviders(providers: AppSettings['agents.providers']) {
                     settleDelayMs: settings.recovery.settleDelayMs,
                     continueDelayMs: settings.recovery.continueDelayMs,
                 } satisfies Projection<AgentProviderSettings['recovery']>,
+                usageGuard: {
+                    fiveHourMaxPercent: settings.usageGuard.fiveHourMaxPercent,
+                    weeklyMaxPercent: settings.usageGuard.weeklyMaxPercent,
+                } satisfies Projection<AgentProviderSettings['usageGuard']>,
             } satisfies Projection<AgentProviderSettings>,
         ]),
     );

@@ -124,7 +124,12 @@ export const terminalRecordSchema = z.object({
      * read and never stored on the Terminal row.
      */
     usageGuard: z
-        .object({ usedPercent: z.number().min(0).max(100), resetsAt: z.number().int().positive() })
+        .object({
+            usedPercent: z.number().min(0).max(100),
+            resetsAt: z.number().int().positive(),
+            window: z.enum(['session', 'weekly']).optional(),
+            thresholdPercent: z.number().int().min(1).max(99).optional(),
+        })
         .optional(),
     /**
      * Present only on a Chat Terminal that has started subagents: their persisted summaries, in no particular order.

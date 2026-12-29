@@ -71,8 +71,11 @@ export const terminal = {
     'terminal.hookSuggestion.enableAndRestart': 'Turn On Hooks and Restart',
     'terminal.hookSuggestion.dontAskAgain': "Don't Ask Again",
     'terminal.usageGuard.headline': '{{provider}} is at {{percent}}% of its weekly limit',
+    'terminal.usageGuard.sessionHeadline': '{{provider}} is at {{percent}}% of its 5-hour limit',
     'terminal.usageGuard.detail':
         'Chats on this account are paused until the limit resets ({{reset}}). This Terminal keeps running.',
+    'terminal.usageGuard.customDetail':
+        'Chats are paused at your {{threshold}}% limit until reset ({{reset}}). This Terminal keeps running.',
     'terminal.usageGuard.hide': 'Hide for a day',
     'terminal.hookSuggestion.dismiss': 'Dismiss',
     'terminal.hookSuggestion.enableFailed': 'Could not turn on lifecycle hooks',

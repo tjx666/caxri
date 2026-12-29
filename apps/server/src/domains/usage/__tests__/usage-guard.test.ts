@@ -1,4 +1,5 @@
-import type { UsageLimit } from '@caxri/protocol';
+import type { AgentProvider, AgentUsageGuardSettings, UsageLimit } from '@caxri/protocol';
+import { defaultAgentUsageGuardSettings } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,7 +19,10 @@ function reading(usedPercent: number, resetsAt = RESET): Pick<UsageLimit, 'windo
     };
 }
 
-function harness(stored: Record<string, unknown> = {}) {
+function harness(
+    stored: Record<string, unknown> = {},
+    initialThresholds: Partial<Record<AgentProvider, AgentUsageGuardSettings>> = {},
+) {
     const state = stored;
     const database = {
         getAppState: (key: string) => state[key],
@@ -28,9 +32,14 @@ function harness(stored: Record<string, unknown> = {}) {
     } as unknown as Pick<CaxriDatabase, 'getAppState' | 'setAppState'>;
     const write = vi.fn<StructuredLogger['write']>();
     let now = T0;
+    const thresholdMap: Partial<Record<AgentProvider, AgentUsageGuardSettings>> = {
+        ...initialThresholds,
+    };
     const guards = new AgentUsageGuards({
         database,
         logger: { write } as unknown as StructuredLogger,
+        thresholds: (provider) =>
+            thresholdMap[provider] ?? defaultAgentUsageGuardSettings(provider),
         now: () => now,
     });
     return {
@@ -38,6 +47,9 @@ function harness(stored: Record<string, unknown> = {}) {
         state,
         write,
         outcomes: () => write.mock.calls.map((call) => call[2]?.fields?.outcome),
+        setThresholds: (provider: AgentProvider, next: AgentUsageGuardSettings) => {
+            thresholdMap[provider] = next;
+        },
         advance: (ms: number) => {
             now += ms;
         },
@@ -57,6 +69,7 @@ describe('AgentUsageGuards', () => {
         expect(guards.current('claude')).toEqual({
             provider: 'claude',
             window: 'weekly',
+            thresholdPercent: 99,
             usedPercent: 99,
             resetsAt: RESET,
             handoff: 'available',
@@ -257,6 +270,7 @@ describe('AgentUsageGuards 5-hour guard of a model group (issue #4339)', () => {
             provider: 'antigravity',
             window: 'session',
             group: 'Gemini',
+            thresholdPercent: 97,
             usedPercent: 97.2,
             resetsAt: FIVE,
             handoff: 'available',
@@ -298,5 +312,200 @@ describe('AgentUsageGuards 5-hour guard of a model group (issue #4339)', () => {
         advance(2 * HOUR + 1);
         expect(guards.currentFor('antigravity', 'gemini-4-neon')).toBeUndefined();
         guards.close();
+    });
+
+    it('guards each Antigravity group on the configured weekly cap and reports account-wide only when all groups are guarded', () => {
+        const { guards } = harness(
+            {},
+            { antigravity: { fiveHourMaxPercent: 97, weeklyMaxPercent: 80 } },
+        );
+        const grouped = (geminiWeekly: number, claudeWeekly: number) => ({
+            windows: [
+                {
+                    windowMinutes: 10_080,
+                    usedPercent: geminiWeekly,
+                    resetsAt: RESET,
+                    scope: 'weekly' as const,
+                    group: 'Gemini',
+                },
+                {
+                    windowMinutes: 10_080,
+                    usedPercent: claudeWeekly,
+                    resetsAt: RESET + HOUR,
+                    scope: 'weekly' as const,
+                    group: 'Claude & GPT',
+                },
+            ],
+        });
+        guards.observe('antigravity', grouped(81, 40));
+        expect(guards.currentFor('antigravity', 'gemini-4-neon')).toMatchObject({
+            window: 'weekly',
+            group: 'Gemini',
+            thresholdPercent: 80,
+        });
+        expect(guards.currentFor('antigravity', 'claude-opus-5-5')).toBeUndefined();
+        expect(guards.current('antigravity')).toBeUndefined();
+
+        guards.observe('antigravity', grouped(81, 82));
+        expect(guards.current('antigravity')).toMatchObject({
+            window: 'weekly',
+            group: 'Gemini',
+            resetsAt: RESET,
+        });
+        guards.close();
+    });
+});
+
+describe('AgentUsageGuards custom thresholds and per-Chat bypass (issue #4496)', () => {
+    it('enforces a custom 5-hour threshold on Claude and ignores usable credits below 99% weekly', () => {
+        const { guards } = harness(
+            {},
+            { claude: { fiveHourMaxPercent: 75, weeklyMaxPercent: 85 } },
+        );
+        guards.observe('claude', {
+            windows: [
+                { windowMinutes: 300, usedPercent: 76, resetsAt: T0 + HOUR, scope: 'session' },
+                { windowMinutes: 10_080, usedPercent: 86, resetsAt: RESET, scope: 'weekly' },
+            ],
+            credits: { unlimited: false, balance: 500 },
+        });
+        expect(guards.current('claude')).toMatchObject({
+            window: 'weekly',
+            thresholdPercent: 85,
+            usedPercent: 86,
+        });
+        expect(() => guards.assertAdmitted('claude', 'chat_send')).toThrow(
+            expect.objectContaining({ code: 'USAGE_LIMITED' }),
+        );
+        guards.close();
+
+        const sessionOnly = harness(
+            {},
+            { codex: { fiveHourMaxPercent: 60, weeklyMaxPercent: null } },
+        );
+        sessionOnly.guards.observe('codex', {
+            windows: [
+                { windowMinutes: 300, usedPercent: 61, resetsAt: T0 + HOUR, scope: 'session' },
+                { windowMinutes: 10_080, usedPercent: 99.9, resetsAt: RESET, scope: 'weekly' },
+            ],
+        });
+        expect(sessionOnly.guards.current('codex')).toMatchObject({
+            window: 'session',
+            thresholdPercent: 60,
+            usedPercent: 61,
+        });
+        sessionOnly.guards.close();
+    });
+
+    it('reconciles active guards immediately when settings change and clears bypass when tightened', () => {
+        const { guards, setThresholds, outcomes } = harness(
+            {},
+            { claude: { fiveHourMaxPercent: null, weeklyMaxPercent: 80 } },
+        );
+        guards.observe('claude', { ...reading(82), credits: { unlimited: false, balance: 100 } });
+        expect(guards.current('claude')).toMatchObject({ thresholdPercent: 80 });
+
+        // Tightening after a bypass clears the bypass so the stricter reserve holds.
+        guards.bypass('claude', undefined, { scope: 'chat', terminalId: 'chat-1' });
+        expect(guards.currentFor('claude', undefined, 'chat-1')).toBeUndefined();
+        setThresholds('claude', { fiveHourMaxPercent: null, weeklyMaxPercent: 70 });
+        guards.reconcileThresholds();
+        expect(guards.currentFor('claude', undefined, 'chat-1')).toMatchObject({
+            thresholdPercent: 70,
+        });
+
+        // Raising to 99 with usable credits lifts the weekly guard.
+        setThresholds('claude', { fiveHourMaxPercent: null, weeklyMaxPercent: 99 });
+        guards.reconcileThresholds();
+        expect(guards.current('claude')).toBeUndefined();
+
+        // Lowering below the cached reading arms immediately without waiting for a new reading.
+        setThresholds('claude', { fiveHourMaxPercent: null, weeklyMaxPercent: 75 });
+        guards.reconcileThresholds();
+        expect(guards.current('claude')).toMatchObject({ thresholdPercent: 75, usedPercent: 82 });
+
+        // Clearing the threshold lifts the guard.
+        setThresholds('claude', { fiveHourMaxPercent: null, weeklyMaxPercent: null });
+        guards.reconcileThresholds();
+        expect(guards.current('claude')).toBeUndefined();
+        expect(outcomes()).toEqual(
+            expect.arrayContaining(['armed', 'bypassed', 'threshold_changed']),
+        );
+        guards.close();
+    });
+
+    it('keeps sticky peak usage and ignores expired or mismatched-window readings when reconciling thresholds', () => {
+        const { guards, setThresholds } = harness(
+            {},
+            { claude: { fiveHourMaxPercent: null, weeklyMaxPercent: 80 } },
+        );
+        // Arm at 85%, then cache a transient dip to 79% for the same weekly window.
+        guards.observe('claude', reading(85));
+        guards.observe('claude', reading(79, RESET + 5 * 60_000));
+        setThresholds('claude', { fiveHourMaxPercent: null, weeklyMaxPercent: 82 });
+        guards.reconcileThresholds();
+        expect(guards.current('claude')).toMatchObject({
+            window: 'weekly',
+            thresholdPercent: 82,
+            usedPercent: 85,
+        });
+
+        // Cache an expired reading (already reset) with low usage: reconcile must ignore it instead of lifting.
+        const stale = harness({}, { claude: { fiveHourMaxPercent: null, weeklyMaxPercent: 80 } });
+        stale.guards.observe('claude', reading(85));
+        stale.guards.observe('claude', reading(10, T0 - 1));
+        stale.setThresholds('claude', { fiveHourMaxPercent: null, weeklyMaxPercent: 82 });
+        stale.guards.reconcileThresholds();
+        expect(stale.guards.current('claude')).toMatchObject({
+            window: 'weekly',
+            thresholdPercent: 82,
+            usedPercent: 85,
+        });
+        stale.guards.close();
+
+        // A reading for a different window (reset shifted by 24h) below the threshold is handled by `observe`
+        // as a window change, while a reading higher than the guard peak in another window must not inflate the old guard.
+        const shifted = harness({}, { claude: { fiveHourMaxPercent: null, weeklyMaxPercent: 80 } });
+        shifted.guards.observe('claude', reading(85));
+        shifted.guards.observe('claude', reading(95, RESET + 24 * HOUR));
+        shifted.setThresholds('claude', { fiveHourMaxPercent: null, weeklyMaxPercent: 82 });
+        shifted.guards.reconcileThresholds();
+        expect(shifted.guards.current('claude')).toMatchObject({
+            window: 'weekly',
+            thresholdPercent: 82,
+            resetsAt: RESET + 24 * HOUR,
+            usedPercent: 95,
+        });
+        shifted.guards.close();
+        guards.close();
+    });
+
+    it('supports per-Chat bypass without lifting the guard for other Chats or restarts', () => {
+        const first = harness({}, { claude: { fiveHourMaxPercent: null, weeklyMaxPercent: 80 } });
+        first.guards.observe('claude', reading(85));
+        first.guards.bypass('claude', undefined, { scope: 'chat', terminalId: 'chat-1' });
+        expect(first.guards.currentFor('claude', undefined, 'chat-1')).toBeUndefined();
+        expect(first.guards.currentFor('claude', undefined, 'chat-2')).toMatchObject({
+            window: 'weekly',
+            thresholdPercent: 80,
+        });
+        expect(first.guards.current('claude')).toBeDefined();
+        expect(() =>
+            first.guards.assertAdmitted('claude', 'chat_send', undefined, 'chat-1'),
+        ).not.toThrow();
+        expect(() =>
+            first.guards.assertAdmitted('claude', 'chat_send', undefined, 'chat-2'),
+        ).toThrow(expect.objectContaining({ code: 'USAGE_LIMITED' }));
+        first.guards.close();
+
+        const restarted = harness(first.state, {
+            claude: { fiveHourMaxPercent: null, weeklyMaxPercent: 80 },
+        });
+        expect(restarted.guards.currentFor('claude', undefined, 'chat-1')).toBeUndefined();
+        expect(restarted.guards.currentFor('claude', undefined, 'chat-2')).toBeDefined();
+        restarted.guards.bypass('claude', undefined, { scope: 'all' });
+        expect(restarted.guards.currentFor('claude', undefined, 'chat-2')).toBeUndefined();
+        expect(restarted.guards.current('claude')).toBeUndefined();
+        restarted.guards.close();
     });
 });

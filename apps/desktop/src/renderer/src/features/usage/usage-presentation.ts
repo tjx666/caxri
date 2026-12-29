@@ -11,10 +11,16 @@ import { sessionTitleForDisplay } from '../session/session-title';
  */
 /**
  * The fill role of a plan-limit bar. A limit bar is a quantity (`--chart`), not the screen's focus (`--accent`), and it
- * turns `--warning` at `LIMIT_WARNING_PERCENT`, close enough to the cap that the next long turn may hit it.
+ * turns `--warning` at `LIMIT_WARNING_PERCENT` or at the user's configured `thresholdPercent`, close enough to the cap
+ * that the next long turn may hit it.
  */
-export function limitBarTone(usedPercent: number): 'chart' | 'warning' {
-    return usedPercent >= LIMIT_WARNING_PERCENT ? 'warning' : 'chart';
+export function limitBarTone(
+    usedPercent: number,
+    thresholdPercent?: number | null,
+): 'chart' | 'warning' {
+    if (usedPercent >= LIMIT_WARNING_PERCENT) return 'warning';
+    if (thresholdPercent != null && usedPercent >= thresholdPercent) return 'warning';
+    return 'chart';
 }
 
 /**

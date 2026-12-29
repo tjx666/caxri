@@ -60,14 +60,18 @@ export async function invokeMobileAgentChatUsageRequest(
             });
             return null;
         }
-        case 'mobile.agentChat.generateHandoff':
-        case 'mobile.agentChat.bypassUsageGuard': {
+        case 'mobile.agentChat.generateHandoff': {
             await forward({
-                method:
-                    request.method === 'mobile.agentChat.generateHandoff'
-                        ? 'agentChat.generateHandoff'
-                        : 'agentChat.bypassUsageGuard',
+                method: 'agentChat.generateHandoff',
                 params: { terminalId },
+            });
+            return null;
+        }
+        case 'mobile.agentChat.bypassUsageGuard': {
+            const { scope } = request.params;
+            await forward({
+                method: 'agentChat.bypassUsageGuard',
+                params: { terminalId, ...(scope !== undefined && { scope }) },
             });
             return null;
         }

@@ -10,6 +10,7 @@ import {
     defaultAgentActionsSettings,
     defaultAgentOutputRecoverySettings,
     defaultAgentProviderSettings,
+    defaultAgentUsageGuardSettings,
 } from '@caxri/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -88,6 +89,7 @@ describe('AgentEndpointLifecycle', () => {
                 launch: { executable: 'codex', args: [] },
                 messaging: { enabled: true },
                 recovery: defaultAgentOutputRecoverySettings,
+                usageGuard: defaultAgentUsageGuardSettings('codex'),
             }),
         ).resolves.toMatchObject({
             CAXRI_MANAGED_AGENT: '1',
@@ -130,6 +132,7 @@ describe('AgentEndpointLifecycle', () => {
                 launch: { executable: '/bin/zsh', args: [] },
                 messaging: { enabled: true },
                 recovery: defaultAgentOutputRecoverySettings,
+                usageGuard: defaultAgentUsageGuardSettings('codex'),
             }),
         ).resolves.toEqual({});
         expect(begin).toHaveBeenCalledTimes(1);
@@ -217,6 +220,7 @@ describe('AgentEndpointLifecycle', () => {
             launch: { executable: 'codex', args: [] },
             messaging: { enabled: true },
             recovery: defaultAgentOutputRecoverySettings,
+            usageGuard: defaultAgentUsageGuardSettings('codex'),
         };
         await lifecycle.environment(terminal(), 'project-1', settings);
         await lifecycle.environment(terminal(), 'project-1', settings);
@@ -255,6 +259,7 @@ describe('AgentEndpointLifecycle', () => {
             launch: { executable: 'codex', args: [] },
             messaging: { enabled: true },
             recovery: defaultAgentOutputRecoverySettings,
+            usageGuard: defaultAgentUsageGuardSettings('codex'),
         };
 
         await lifecycle.environment(terminal(), 'project-1', settings);

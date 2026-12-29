@@ -2,9 +2,14 @@ import type {
     AgentChatModel,
     AgentChatModelSwitch,
     AgentChatUsageLimit,
+    AgentUsageGuardSettings,
     UsageLimit,
 } from '@caxri/protocol';
-import { AGENT_SESSION_GUARD_PERCENT, isUsageQuotaGroupForModel } from '@caxri/protocol';
+import {
+    defaultAgentUsageGuardSettings,
+    isUsageQuotaGroupForModel,
+    usageGuardThresholdForWindow,
+} from '@caxri/protocol';
 
 import type { AntigravityUsageAnswer } from '../../../agents';
 
@@ -94,6 +99,7 @@ export function antigravityFallbackModel(
     reading: Pick<UsageLimit, 'windows'> | undefined,
     currentModel: string | undefined,
     models: readonly AgentChatModel[] | undefined,
+    thresholds: AgentUsageGuardSettings = defaultAgentUsageGuardSettings('antigravity'),
 ): AgentChatModelSwitch | undefined {
     const windows = (reading?.windows ?? []).filter((window) => window.group !== undefined);
     if (!models || windows.length === 0) return undefined;
@@ -103,12 +109,14 @@ export function antigravityFallbackModel(
     };
     const groups = new Set(windows.map((window) => window.group!));
     const hasRoom = (group: string) =>
-        windows.every(
-            (window) =>
-                window.group !== group ||
-                window.usedPercent <
-                    (window.scope === 'session' ? AGENT_SESSION_GUARD_PERCENT : 100),
-        );
+        windows.every((window) => {
+            if (window.group !== group) return true;
+            const threshold =
+                window.scope === undefined
+                    ? null
+                    : usageGuardThresholdForWindow(thresholds, window.scope);
+            return window.usedPercent < (threshold ?? 100);
+        });
     const candidates = models.filter((model) => {
         const own = [...groups].filter((group) => isGroupFor(group, model));
         return (

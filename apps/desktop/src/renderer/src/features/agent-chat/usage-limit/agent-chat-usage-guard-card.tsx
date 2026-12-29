@@ -6,7 +6,11 @@ import type {
     AgentChatModelSwitchState,
     AgentChatUsageGuard,
 } from '@caxri/protocol';
-import { agentChatUsageGuardOffer, agentProviderCatalog } from '@caxri/protocol';
+import {
+    agentChatUsageGuardOffer,
+    agentProviderCatalog,
+    usageGuardReservePercent,
+} from '@caxri/protocol';
 import { ChevronRight, FileText, Gauge } from 'lucide-react';
 
 import { useClockTick } from '@/hooks/use-clock-tick';
@@ -79,22 +83,43 @@ function HandoffDocument({ document }: { document: AgentChatHandoff }) {
 type Translate = ReturnType<typeof useTranslation>['t'];
 
 /**
- * The headline and "Continue anyway" tooltip, worded for the guarded window: a 5-hour guard names the model group, the
- * weekly guard the provider.
+ * The headline and "Continue all" tooltip, worded for the guarded window and whether it covers one model group.
  */
 function usageGuardCopy(guard: AgentChatUsageGuard, providerName: string, t: Translate) {
     const percent = Math.floor(guard.usedPercent);
-    if (guard.window !== 'session')
+    if (guard.window === 'weekly') {
+        if (guard.group !== undefined)
+            return {
+                headline: t('agentChat.usageGuard.groupWeeklyHeadline', {
+                    group: guard.group,
+                    percent,
+                }),
+                continueAllTooltip: t('agentChat.usageGuard.continueAllGroupWeeklyTooltip', {
+                    group: guard.group,
+                }),
+            };
         return {
             headline: t('agentChat.usageGuard.headline', { provider: providerName, percent }),
-            continueAnywayTooltip: t('agentChat.usageGuard.continueAnywayTooltip', {
+            continueAllTooltip: t('agentChat.usageGuard.continueAllTooltip', {
                 provider: providerName,
             }),
         };
-    const group = guard.group ?? providerName;
+    }
+    if (guard.group !== undefined)
+        return {
+            headline: t('agentChat.usageGuard.sessionHeadline', { group: guard.group, percent }),
+            continueAllTooltip: t('agentChat.usageGuard.continueAllSessionTooltip', {
+                group: guard.group,
+            }),
+        };
     return {
-        headline: t('agentChat.usageGuard.sessionHeadline', { group, percent }),
-        continueAnywayTooltip: t('agentChat.usageGuard.sessionContinueAnywayTooltip', { group }),
+        headline: t('agentChat.usageGuard.providerSessionHeadline', {
+            provider: providerName,
+            percent,
+        }),
+        continueAllTooltip: t('agentChat.usageGuard.continueAllSessionTooltip', {
+            group: providerName,
+        }),
     };
 }
 
@@ -114,17 +139,129 @@ function switchModelVia(
  * The composer's first row while this Chat's provider account is at the weekly usage guard (issue #2580): how much of
  * the week is used and when it resets, why new requests are refused, and the ways forward. "Generate hand-off" spends
  * the kept budget once per account on a document this Chat's own model writes; "Open in another Agent" continues from a
- * package Server Core builds without asking the provider anything; "Continue anyway" lifts the guard for the rest of
- * the window, for a user who knows better (another account signed in, the last percent is enough). The headline folds
- * the explanation and hand-off document away, remembered per Chat like the strip sections, so a long document does not
- * keep the transcript short. The action buttons and the auto-continue line they cancel stay below the fold: while the
- * guard blocks sending they are the only way forward, so folding never hides them. The row replaces the context alerts,
- * whose Compact and new-Chat actions the guard refuses too.
+ * package Server Core builds without asking the provider anything; "Allow this Chat" lets only this Chat spend the
+ * reserved quota while other Chats stay paused; "Continue all" lifts the guard for the rest of the window, for a user
+ * who knows better (another account signed in, the last percent is enough). The headline folds the explanation and
+ * hand-off document away, remembered per Chat like the strip sections, so a long document does not keep the transcript
+ * short. The action buttons and the auto-continue line they cancel stay below the fold: while the guard blocks sending
+ * they are the only way forward, so folding never hides them. The row replaces the context alerts, whose Compact and
+ * new-Chat actions the guard refuses too.
  *
  * A 5-hour guard (`window: 'session'`, issue #4339) covers one model group of the account instead: its reserve is kept
  * for one compaction, so the card offers "Compact and continue with {model}" on another group's model in place of the
  * hand-off.
  */
+function UsageGuardActions({
+    activityKind,
+    continueAllTooltip,
+    guard,
+    modelSwitch,
+    offer,
+    providerName,
+    terminalId,
+}: {
+    activityKind?: AgentChatActivity['kind'];
+    continueAllTooltip: string;
+    guard: AgentChatUsageGuard;
+    modelSwitch?: AgentChatModelSwitchState;
+    offer: ReturnType<typeof agentChatUsageGuardOffer>;
+    providerName: string;
+    terminalId: string;
+}) {
+    const { t } = useTranslation();
+    const [isClaiming, setClaiming] = useState(false);
+    const [isAllowingChat, setAllowingChat] = useState(false);
+    const [isBypassing, setBypassing] = useState(false);
+    const via = switchModelVia(offer);
+    const isModelSwitching = modelSwitch !== undefined;
+    const isBypassDisabled = isAllowingChat || isBypassing || isModelSwitching;
+    const generate = (): void => {
+        if (isClaiming) return;
+        setClaiming(true);
+        void generateAgentChatHandoff(terminalId).finally(() => setClaiming(false));
+    };
+    const allowThisChat = (): void => {
+        if (isBypassDisabled) return;
+        setAllowingChat(true);
+        void bypassAgentChatUsageGuard(terminalId, 'chat').finally(() => setAllowingChat(false));
+    };
+    const continueAll = (): void => {
+        if (isBypassDisabled) return;
+        setBypassing(true);
+        void bypassAgentChatUsageGuard(terminalId, 'all').finally(() => setBypassing(false));
+    };
+    return (
+        <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1.5 pl-5.5">
+            {via && guard.switchModel && (
+                <AgentChatContinueWithModel
+                    hideCompactingLabel={activityKind === 'compacting'}
+                    modelSwitch={modelSwitch}
+                    switchModel={guard.switchModel}
+                    terminalId={terminalId}
+                    via={via}
+                />
+            )}
+            {offer.generate && (
+                <Tooltip
+                    content={t('agentChat.usageGuard.generateTooltip', {
+                        provider: providerName,
+                    })}
+                >
+                    <Button
+                        aria-disabled={isClaiming || undefined}
+                        className="min-h-6 gap-1.5 px-2 text-[12px]"
+                        data-agent-chat-generate-handoff=""
+                        size="sm"
+                        variant="secondary"
+                        onClick={generate}
+                    >
+                        {isClaiming && <Spinner className="size-3.5" role="presentation" />}
+                        {t('agentChat.usageGuard.generate')}
+                    </Button>
+                </Tooltip>
+            )}
+            <AgentChatAutoContinueActions
+                autoContinue={guard.autoContinue}
+                canContinueNow={false}
+                terminalId={terminalId}
+                turnId={guard.autoContinueTurnId ?? ''}
+            />
+            <AgentChatContinueInAgent
+                continuedIn={guard.continuedIn}
+                label="openElsewhere"
+                terminalId={terminalId}
+                turnId={undefined}
+            />
+            <Tooltip content={t('agentChat.usageGuard.allowChatTooltip')}>
+                <Button
+                    aria-disabled={isBypassDisabled || undefined}
+                    className="min-h-6 gap-1.5 px-2 text-[12px]"
+                    data-agent-chat-usage-guard-allow-chat=""
+                    size="sm"
+                    variant="secondary"
+                    onClick={allowThisChat}
+                >
+                    {isAllowingChat && <Spinner className="size-3.5" role="presentation" />}
+                    {t('agentChat.usageGuard.allowChat')}
+                </Button>
+            </Tooltip>
+            <Tooltip content={continueAllTooltip}>
+                <Button
+                    aria-disabled={isBypassDisabled || undefined}
+                    className="min-h-6 gap-1.5 px-2 text-[12px]"
+                    data-agent-chat-usage-guard-bypass=""
+                    size="sm"
+                    variant="ghost"
+                    onClick={continueAll}
+                >
+                    {isBypassing && <Spinner className="size-3.5" role="presentation" />}
+                    {t('agentChat.usageGuard.continueAll')}
+                </Button>
+            </Tooltip>
+        </div>
+    );
+}
+
 export function AgentChatUsageGuardCard({
     activityKind,
     guard,
@@ -138,8 +275,6 @@ export function AgentChatUsageGuardCard({
 }) {
     const { t } = useTranslation();
     const now = useClockTick('minute');
-    const [isClaiming, setClaiming] = useState(false);
-    const [isBypassing, setBypassing] = useState(false);
     const isCollapsed = useIsAgentChatStripSectionCollapsed(terminalId, 'usageGuard');
     const [hasToggled, setToggled] = useState(false);
     const bodyId = useId();
@@ -149,18 +284,7 @@ export function AgentChatUsageGuardCard({
         guard,
         agentProviderCatalog[guard.provider].capabilities.chatSideQuestion,
     );
-    const via = switchModelVia(offer);
-    const generate = (): void => {
-        if (isClaiming) return;
-        setClaiming(true);
-        void generateAgentChatHandoff(terminalId).finally(() => setClaiming(false));
-    };
-    const isModelSwitching = modelSwitch !== undefined;
-    const continueAnyway = (): void => {
-        if (isBypassing || isModelSwitching) return;
-        setBypassing(true);
-        void bypassAgentChatUsageGuard(terminalId).finally(() => setBypassing(false));
-    };
+    const threshold = guard.thresholdPercent ?? 100;
     const toggle = (): void => {
         setToggled(true);
         toggleAgentChatStripFold(terminalId, 'usageGuard');
@@ -204,6 +328,8 @@ export function AgentChatUsageGuardCard({
                     <div className="text-muted">
                         {t(agentChatUsageGuardDetailKey(guard), {
                             reset: localizedLimitReset(guard.resetsAt, now, t),
+                            threshold,
+                            reserve: usageGuardReservePercent(threshold),
                         })}
                         {offer.used && ` ${t('agentChat.usageGuard.used')}`}
                     </div>
@@ -219,61 +345,15 @@ export function AgentChatUsageGuardCard({
                     />
                 </div>
             )}
-            <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1.5 pl-5.5">
-                {via && guard.switchModel && (
-                    <AgentChatContinueWithModel
-                        hideCompactingLabel={activityKind === 'compacting'}
-                        modelSwitch={modelSwitch}
-                        switchModel={guard.switchModel}
-                        terminalId={terminalId}
-                        via={via}
-                    />
-                )}
-                {offer.generate && (
-                    <Tooltip
-                        content={t('agentChat.usageGuard.generateTooltip', {
-                            provider: providerName,
-                        })}
-                    >
-                        <Button
-                            aria-disabled={isClaiming || undefined}
-                            className="min-h-6 gap-1.5 px-2 text-[12px]"
-                            data-agent-chat-generate-handoff=""
-                            size="sm"
-                            variant="secondary"
-                            onClick={generate}
-                        >
-                            {isClaiming && <Spinner className="size-3.5" role="presentation" />}
-                            {t('agentChat.usageGuard.generate')}
-                        </Button>
-                    </Tooltip>
-                )}
-                <AgentChatAutoContinueActions
-                    autoContinue={guard.autoContinue}
-                    canContinueNow={false}
-                    terminalId={terminalId}
-                    turnId={guard.autoContinueTurnId ?? ''}
-                />
-                <AgentChatContinueInAgent
-                    continuedIn={guard.continuedIn}
-                    label="openElsewhere"
-                    terminalId={terminalId}
-                    turnId={undefined}
-                />
-                <Tooltip content={copy.continueAnywayTooltip}>
-                    <Button
-                        aria-disabled={isBypassing || isModelSwitching || undefined}
-                        className="min-h-6 gap-1.5 px-2 text-[12px]"
-                        data-agent-chat-usage-guard-bypass=""
-                        size="sm"
-                        variant="ghost"
-                        onClick={continueAnyway}
-                    >
-                        {isBypassing && <Spinner className="size-3.5" role="presentation" />}
-                        {t('agentChat.usageGuard.continueAnyway')}
-                    </Button>
-                </Tooltip>
-            </div>
+            <UsageGuardActions
+                activityKind={activityKind}
+                continueAllTooltip={copy.continueAllTooltip}
+                guard={guard}
+                modelSwitch={modelSwitch}
+                offer={offer}
+                providerName={providerName}
+                terminalId={terminalId}
+            />
         </div>
     );
 }

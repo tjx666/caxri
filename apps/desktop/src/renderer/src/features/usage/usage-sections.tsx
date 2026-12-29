@@ -1,11 +1,14 @@
-import type { UsageLimit, UsageReport } from '@caxri/protocol';
+import type { AgentUsageGuardSettings, UsageLimit, UsageReport } from '@caxri/protocol';
 import {
+    agentProviderCatalog,
+    defaultAgentUsageGuardSettings,
     formatLineCount,
     formatPercent,
     formatPlanName,
     formatTokens,
     formatUsd,
     remainingLimitPercent,
+    usageGuardThresholdForWindow,
 } from '@caxri/protocol';
 
 import { ReportCard, StatTile } from '../../components/report-card';
@@ -22,10 +25,17 @@ import {
     localizedLimitWindowLabel,
 } from '../../lib/usage-format';
 import { cn } from '../../lib/utilities';
+import { useSettings } from '../../stores/selectors';
 import { ProviderLabel } from './provider-label';
 import { UsageActivityCard } from './usage-activity-card';
 import { UsageCost } from './usage-cost';
 import { UsageDetailCards } from './usage-detail-cards';
+import { UsageGuardQuickControl } from './usage-guard/usage-guard-quick-control';
+import {
+    customWindowThresholdPercent,
+    usageWindowGuardScope,
+    windowCapMarkerPercent,
+} from './usage-guard/usage-guard-values';
 import {
     agentTimeDetail,
     burnRateCaption,
@@ -198,16 +208,26 @@ function BurnCard({ report }: { report: UsageReport }) {
 function LimitWindowRow({
     generatedAt,
     observedAgo,
+    provider,
+    usageGuard,
     window,
 }: {
     generatedAt: number;
     observedAgo: string | undefined;
+    provider: UsageLimit['provider'];
+    usageGuard: AgentUsageGuardSettings;
     window: UsageLimit['windows'][number];
 }) {
     const { t } = useTranslation();
     const name = localizedLimitWindowLabel(window, t);
     const state = limitWindowState(window, generatedAt, t);
     const isReset = state.kind === 'reset';
+    const scope = usageWindowGuardScope(window);
+    const threshold = scope ? usageGuardThresholdForWindow(usageGuard, scope) : null;
+    const customThreshold = scope
+        ? customWindowThresholdPercent(provider, scope, usageGuard)
+        : undefined;
+    const markerPercent = scope ? windowCapMarkerPercent(provider, scope, usageGuard) : undefined;
     return (
         <div className="grid gap-1">
             <div className="flex justify-between gap-2 text-[11px]">
@@ -226,16 +246,27 @@ function LimitWindowRow({
                         {state.resetLabel && (
                             <span className="text-muted"> · {state.resetLabel}</span>
                         )}
+                        {customThreshold !== undefined && (
+                            <span className="text-muted">
+                                {' '}
+                                · {t('usage.limits.max', { percent: customThreshold })}
+                            </span>
+                        )}
                     </span>
                 )}
             </div>
             {/* A reset window's last percentage belongs to the window that ended, so its bar is dimmed, not dropped. */}
             <Progress
-                variant={limitBarTone(window.usedPercent) === 'warning' ? 'meterWarning' : 'meter'}
+                variant={
+                    limitBarTone(window.usedPercent, threshold) === 'warning'
+                        ? 'meterWarning'
+                        : 'meter'
+                }
                 aria-label={t(isReset ? 'usage.limits.resetLabel' : 'usage.limits.leftLabel', {
                     name,
                 })}
                 className={cn(isReset && 'opacity-40')}
+                marker={markerPercent === undefined ? undefined : { percent: markerPercent }}
                 value={remainingLimitPercent(window.usedPercent)}
             />
         </div>
@@ -245,10 +276,15 @@ function LimitWindowRow({
 function ProviderLimits({ generatedAt, limit }: { generatedAt: number; limit: UsageLimit }) {
     const { t } = useTranslation();
     const observedAgo = useRelativeTime(limit.observedAt);
+    const settings = useSettings();
     const plan = formatPlanName(limit.provider, limit.planType, limit.rateLimitTier);
+    const usageGuard =
+        settings?.['agents.providers'][limit.provider].usageGuard ??
+        defaultAgentUsageGuardSettings(limit.provider);
+    const hasPlanLimits = agentProviderCatalog[limit.provider].capabilities.planLimits;
     return (
         <div className="grid gap-2">
-            <div className="flex items-center justify-between gap-2 text-[12px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
                 <ProviderLabel provider={limit.provider} />
                 <span className="text-[11px] text-muted">
                     {plan}
@@ -261,9 +297,14 @@ function ProviderLimits({ generatedAt, limit }: { generatedAt: number; limit: Us
                     key={limitWindowKey(window)}
                     generatedAt={generatedAt}
                     observedAgo={observedAgo}
+                    provider={limit.provider}
+                    usageGuard={usageGuard}
                     window={window}
                 />
             ))}
+            {hasPlanLimits && (
+                <UsageGuardQuickControl provider={limit.provider} value={usageGuard} />
+            )}
         </div>
     );
 }

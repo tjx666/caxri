@@ -190,8 +190,8 @@ test('a Claude Chat at 99% of its weekly usage refuses new messages and writes o
         await fold.click();
         await expect(document).toBeVisible();
 
-        // Continue anyway lifts the guard for the rest of the window, and the fake's next 99.5% reading keeps it lifted.
-        await guard.getByRole('button', { name: 'Continue anyway' }).click();
+        // Continue all lifts the guard for the rest of the window, and the fake's next 99.5% reading keeps it lifted.
+        await guard.getByRole('button', { name: 'Continue all' }).click();
         await expect(guard).toHaveCount(0);
         await message.press('Enter');
         await expect(
