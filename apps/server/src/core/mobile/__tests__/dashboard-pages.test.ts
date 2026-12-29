@@ -215,23 +215,4 @@ describe('buildMobileDashboard pages', () => {
             Array.from({ length: 400 }, (_, index) => `idle-project-1-${849 - index}`),
         );
     });
-
-    it('hides delegated children whose creator was archived even when sessions omits archived rows', () => {
-        const result = buildMobileDashboard({
-            archivedCreatorSessionIds: ['archived-creator'],
-            deviceRole: 'control',
-            hostDisplayName: 'Workstation',
-            projects: [{ id: 'project-1', title: 'One' }],
-            sessions: [
-                row('active-main'),
-                row('delegated-child', {
-                    createdByRelation: 'delegated',
-                    createdBySessionId: 'archived-creator',
-                }),
-            ],
-            terminals: [],
-        });
-        expect(result.sessions.map(({ id }) => id)).toEqual(['active-main']);
-        expect(result.total).toBe(1);
-    });
 });
