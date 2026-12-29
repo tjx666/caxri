@@ -95,6 +95,22 @@ export function localizedLimitReset(at: number, now: number, t: Translate): stri
 }
 
 /**
+ * {@link localizedLimitReset} when the window resets in fewer than 60 rounded minutes (`59m` down to `<1m`), matching
+ * {@link localizedDuration}'s minute rounding so the chip never shows `resets in 1h` and stays synchronized with
+ * `agentUsageClockSignature`. Undefined once an hour or more remains, when already reset, or when `at` is absent.
+ */
+export function localizedImminentLimitReset(
+    at: number | undefined,
+    now: number,
+    t: Translate,
+): string | undefined {
+    if (at === undefined) return undefined;
+    const ms = at - now;
+    if (ms <= 0 || Math.round(ms / 60_000) >= 60) return undefined;
+    return localizedLimitReset(at, now, t);
+}
+
+/**
  * When a banked reset expires, relative to `now` (`expires in 11h 20m`, `expires in 3d 4h`).
  */
 export function localizedResetCreditExpiry(at: number, now: number, t: Translate): string {

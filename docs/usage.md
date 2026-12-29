@@ -167,7 +167,9 @@ tabs show the provider's count and no cost.
 
 ## Plan limits
 
-The status bar lists the live plan windows shortest first, as what is left (`wk 28% left`; Chinese `本周剩余 28%`), and turns
+The status bar lists the live plan windows shortest first, as what is left (`wk 28% left`; Chinese `本周剩余 28%`),
+appends a minute reset countdown in parentheses whenever a displayed window resets in under an hour (`wk 28% left (resets in 10m)`;
+Chinese `本周剩余 28%（10 分钟后重置）`), and turns
 `--warning` once any window it shows has used 90%, hits its configured `usageGuard` threshold, or is ahead of pace.
 Providers with plan limits also show an inline **Max limits** quick editor (`UsageGuardQuickControl`) in the status bar
 hover card, the Usage page, and the single-Session Usage page, synced with **Settings › Agents › `<Provider>`**

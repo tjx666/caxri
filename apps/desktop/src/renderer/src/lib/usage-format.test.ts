@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { translate, useLocaleStore } from '../i18n';
 import {
     localizedDuration,
+    localizedImminentLimitReset,
     localizedLimitReset,
     localizedLimitWindowName,
     localizedShortLimitWindowName,
@@ -51,5 +52,21 @@ describe('localized usage format', () => {
         expect(localizedShortLimitWindowName(300, translate)).toBe('5 小时');
         expect(localizedLimitReset(26 * HOUR, 0, translate)).toBe('1 天 2 小时后重置');
         expect(localizedLimitReset(98 * HOUR, 0, translate)).toBe('4 天 2 小时后重置');
+    });
+
+    it('returns an imminent reset countdown only below 60 rounded minutes', () => {
+        useLocaleStore.setState({ locale: 'en' });
+        expect(localizedImminentLimitReset(undefined, 0, translate)).toBeUndefined();
+        expect(localizedImminentLimitReset(0, 0, translate)).toBeUndefined();
+        expect(localizedImminentLimitReset(20_000, 0, translate)).toBe('resets in <1m');
+        expect(localizedImminentLimitReset(10 * MINUTE, 0, translate)).toBe('resets in 10m');
+        expect(localizedImminentLimitReset(59 * MINUTE + 20_000, 0, translate)).toBe(
+            'resets in 59m',
+        );
+        expect(localizedImminentLimitReset(59 * MINUTE + 40_000, 0, translate)).toBeUndefined();
+        expect(localizedImminentLimitReset(HOUR, 0, translate)).toBeUndefined();
+
+        useLocaleStore.setState({ locale: 'zh-CN' });
+        expect(localizedImminentLimitReset(10 * MINUTE, 0, translate)).toBe('10 分钟后重置');
     });
 });
