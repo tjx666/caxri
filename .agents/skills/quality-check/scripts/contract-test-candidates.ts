@@ -21,6 +21,10 @@ import {
     CI_E2E_LOG_SAFETY_TEST,
     isCiE2ELogSafetyScanPath,
 } from '../../../../scripts/reporters/ci-e2e-log-safety-scope';
+import {
+    isMobileRuntimeBrowserSourcePath,
+    MOBILE_RUNTIME_BROWSER_TEST,
+} from '../../../../scripts/run-ci-unit-tests';
 
 /**
  * Every runtime-scanning contract test that the changed and removed paths could break.
@@ -46,6 +50,7 @@ export function contractTestCandidates(
         ...testPlacementContractTestCandidates(files),
         ...vitestConfigContractTestCandidates(files),
         ...sshHostVocabularyContractTestCandidates(files),
+        ...mobileRuntimeBrowserContractTestCandidates(files),
     ];
 }
 
@@ -427,4 +432,12 @@ function isSshHostVocabularyScanPath(file: string): boolean {
         SSH_HOST_VOCABULARY_EXACT_PATHS.has(file) ||
         SSH_HOST_VOCABULARY_PREFIXES.some((prefix) => file.startsWith(prefix))
     );
+}
+
+/**
+ * `mobile-runtime.browser.test.ts` bundles Mobile `connection`, `read-cache`, and `terminal` hooks from inline string
+ * literals through Vite at runtime, so neither static import discovery nor `vitest related` links it to those sources.
+ */
+function mobileRuntimeBrowserContractTestCandidates(files: readonly string[]): string[] {
+    return files.some(isMobileRuntimeBrowserSourcePath) ? [MOBILE_RUNTIME_BROWSER_TEST] : [];
 }

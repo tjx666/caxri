@@ -125,7 +125,7 @@ describe('mobile runtime browser boundaries', () => {
                         const name = input.pairingLink;
                         const connection = { close: () => globalThis.fixture.closed.push(name),
                             attachTelemetry: () => () => {},
-                            setForeground() {}, onObservation: () => () => {}, onTermination: () => () => {} };
+                            setForeground() {}, onObservation: () => () => {}, onRouteUpgrade: () => () => {}, onTermination: () => () => {} };
                         try {
                             if (name !== 'B') await new Promise(resolve => { globalThis.fixture.delayed[name] = resolve; });
                             const credential = { version: 1, addresses: ['127.0.0.1'], port: 42131,
@@ -439,6 +439,7 @@ describe('mobile runtime browser boundaries', () => {
                         close() {}, setForeground() {}, hasOutstandingMutation: () => false,
                         attachTelemetry: () => () => {},
                         onObservation(listener) { globalThis.fixture.observation = listener; return () => {}; },
+                        onRouteUpgrade: () => () => {},
                         onTermination(listener) { globalThis.fixture.termination = listener; return () => {}; }
                     }
                 });
