@@ -376,4 +376,48 @@ describe('AcpUpdates replay for Grok Build', () => {
         expect(updates.endReplay(false)).toEqual([]);
         expect(onCommands).not.toHaveBeenCalled();
     });
+
+    it('reports live non-empty session_info_update titles and ignores blank or replayed ones', () => {
+        const onSessionInfoTitle = vi.fn();
+        const updates = new AcpUpdates({
+            apply: () => {},
+            activeTurnId: () => {},
+            presentation: grokToolPresentation,
+            displayText: grokDisplayText,
+            onSessionInfoTitle,
+        });
+
+        updates.beginReplay();
+        updates.onSessionUpdate({
+            sessionUpdate: 'session_info_update',
+            title: 'Replayed Title',
+        });
+        updates.endReplay(true, 'completed');
+        expect(onSessionInfoTitle).not.toHaveBeenCalled();
+
+        updates.onSessionUpdate({
+            sessionUpdate: 'session_info_update',
+            title: ' '.repeat(3),
+        });
+        updates.onSessionUpdate({
+            sessionUpdate: 'session_info_update',
+        });
+        expect(onSessionInfoTitle).not.toHaveBeenCalled();
+
+        updates.onSessionUpdate({
+            sessionUpdate: 'session_info_update',
+            title: 'Live Generated Title',
+        });
+        updates.onSessionUpdate({
+            sessionUpdate: 'session_info_update',
+            title: '  Live Generated Title  ',
+        });
+        expect(onSessionInfoTitle).toHaveBeenCalledOnce();
+
+        updates.onSessionUpdate({
+            sessionUpdate: 'session_info_update',
+            title: 'Updated Title',
+        });
+        expect(onSessionInfoTitle).toHaveBeenCalledTimes(2);
+    });
 });

@@ -69,6 +69,11 @@ export interface AgentChatServiceOptions {
      * process changed state.
      */
     onAgentStateChanged?(terminalId: string, state: ProcessState): void;
+    /**
+     * Runs when a live assistant message completes inside a Chat turn (excluding history replays), so automatic naming
+     * can retry mid-turn when the opening request lacked enough subject to name the Session.
+     */
+    onAssistantReply?(terminalId: string): void;
     resolveExecutable?: TerminalManagerOptions['resolveExecutable'];
     coordinator: {
         beginTerminalLaunch(terminalId: string, launchId: string): void;

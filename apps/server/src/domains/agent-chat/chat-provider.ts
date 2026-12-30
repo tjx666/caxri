@@ -234,6 +234,11 @@ export interface AgentChatSessionHost extends ChatTurnHoldHost {
      * started), because binding earlier would leave an identity that can never be resumed.
      */
     onSessionBound(agentSessionId: string): void;
+    /**
+     * The provider reported a live session title update (ACP `session_info_update`), so Server Core can refresh
+     * metadata without waiting for the user to switch Sessions.
+     */
+    onSessionInfoTitle?(): void;
     onTurnFinished(
         status: AgentChatTurn['status'],
         durationMs: number | undefined,

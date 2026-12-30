@@ -136,6 +136,11 @@ export interface AcpUpdatesHost {
      * replay. Discarded if replay fails.
      */
     onCommands?: (commands: readonly AgentChatCommand[]) => void;
+    /**
+     * A live `session_info_update` carried a non-empty title, so the host can refresh provider metadata promptly. A
+     * `session/load` replay reports none.
+     */
+    onSessionInfoTitle?: () => void;
 }
 
 function isTokenCount(value: unknown): value is number {
@@ -164,6 +169,8 @@ export class AcpUpdates {
     private itemCount = 0;
 
     private lastReplayEndedWithCompaction = false;
+
+    private lastSessionInfoTitle: string | undefined;
 
     /**
      * When the frame being handled was originally emitted, from its `_meta.agentTimestampMs`.
@@ -481,8 +488,16 @@ export class AcpUpdates {
                 if (modeId && !this.replay) this.host.onModeChanged?.(modeId);
                 return;
             }
+            case 'session_info_update': {
+                const title = typeof update.title === 'string' ? update.title.trim() : '';
+                if (title && !this.replay && title !== this.lastSessionInfoTitle) {
+                    this.lastSessionInfoTitle = title;
+                    this.host.onSessionInfoTitle?.();
+                }
+                return;
+            }
             default: {
-                // Session info updates are not conversation content.
+                // Other non-content updates are ignored.
             }
         }
     }

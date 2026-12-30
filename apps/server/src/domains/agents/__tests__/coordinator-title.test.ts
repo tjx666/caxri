@@ -2,10 +2,12 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { AgentSnapshot } from '@caxri/protocol';
 import { StructuredLogger } from '@caxri/system';
 import Database from 'better-sqlite3';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createPendingAgentAdapters } from '../../__tests__/create-test-domain-services';
 import { CaxriDatabase } from '../../db/repository';
 import { AgentCoordinator } from '../coordinator';
 import { AgentService, createLocalAgentAdapters } from '../service';
@@ -170,6 +172,109 @@ describe('AgentCoordinator provider title propagation', () => {
             await expect
                 .poll(() => database.getSession(created.session.id)?.title)
                 .toBe('Refine Session Naming');
+        } finally {
+            await coordinator.close();
+            database.close();
+        }
+    });
+
+    it('refreshes metadata on Chat turnFinished and turnFailed without changing PTY turnFinished', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'caxri-chat-metadata-refresh-'));
+        temporaryDirectories.push(directory);
+        const root = join(directory, 'project');
+        await mkdir(root);
+        const database = new CaxriDatabase(join(directory, 'state.db'));
+        const project = database.createProject(root);
+        const { session: chatSession } = database.createSession(project.id, null);
+        const chatTerminal = database.createTerminal(chatSession.id, 'antigravity', root, 'chat');
+        database.rebindAgentSession(chatTerminal.id, 'antigravity', 'chat-agent-1');
+        const { session: ptySession, terminal: ptyTerminal } = database.createSession(
+            project.id,
+            'antigravity',
+        );
+        database.rebindAgentSession(ptyTerminal!.id, 'antigravity', 'pty-agent-1');
+
+        let chatTitle: string | undefined;
+        const snapshot = vi.fn(
+            ({ agentSessionId }: { agentSessionId?: string }): Promise<AgentSnapshot> =>
+                Promise.resolve({
+                    provider: 'antigravity',
+                    available: true,
+                    status: 'unknown',
+                    observedAt: Date.now() + 100,
+                    sessionId: agentSessionId,
+                    title: agentSessionId === 'chat-agent-1' ? chatTitle : 'PTY Native Title',
+                    titleSource: 'automatic',
+                }),
+        );
+        const coordinator = new AgentCoordinator(
+            database,
+            new AgentService(
+                undefined,
+                createPendingAgentAdapters({
+                    antigravity: { provider: 'antigravity', snapshot },
+                }),
+            ),
+            () => {},
+            new StructuredLogger(join(directory, 'logs')),
+            { refreshDelayMs: 5 },
+        );
+
+        try {
+            coordinator.beginTerminalLaunch(chatTerminal.id, 'chat-launch');
+            coordinator.beginTerminalLaunch(ptyTerminal!.id, 'pty-launch');
+
+            coordinator.observeLifecycleSignal({
+                provider: 'antigravity',
+                terminalId: chatTerminal.id,
+                launchId: 'chat-launch',
+                phase: 'turnStarted',
+                agentSessionId: 'chat-agent-1',
+            });
+            chatTitle = 'Chat Turn Completed Title';
+            coordinator.observeLifecycleSignal({
+                provider: 'antigravity',
+                terminalId: chatTerminal.id,
+                launchId: 'chat-launch',
+                phase: 'turnFinished',
+                agentSessionId: 'chat-agent-1',
+            });
+
+            await expect
+                .poll(() => database.getSession(chatSession.id)?.title)
+                .toBe('Chat Turn Completed Title');
+            expect(database.getSession(chatSession.id)?.agentActivityState).toBe('completed');
+
+            const probesAfterFinish = snapshot.mock.calls.length;
+            coordinator.observeLifecycleSignal({
+                provider: 'antigravity',
+                terminalId: chatTerminal.id,
+                launchId: 'chat-launch',
+                phase: 'turnStarted',
+                agentSessionId: 'chat-agent-1',
+            });
+            coordinator.observeLifecycleSignal({
+                provider: 'antigravity',
+                terminalId: chatTerminal.id,
+                launchId: 'chat-launch',
+                phase: 'turnFailed',
+                agentSessionId: 'chat-agent-1',
+            });
+
+            await expect.poll(() => snapshot.mock.calls.length).toBeGreaterThan(probesAfterFinish);
+
+            // PTY Terminals rely on observeOutput rather than scheduling an extra probe on turnFinished.
+            const probesBeforePty = snapshot.mock.calls.length;
+            coordinator.observeLifecycleSignal({
+                provider: 'antigravity',
+                terminalId: ptyTerminal!.id,
+                launchId: 'pty-launch',
+                phase: 'turnFinished',
+                agentSessionId: 'pty-agent-1',
+            });
+            await new Promise((resolve) => setTimeout(resolve, 25));
+            expect(snapshot.mock.calls.length).toBe(probesBeforePty);
+            expect(database.getSession(ptySession.id)?.title).toBe('Untitled');
         } finally {
             await coordinator.close();
             database.close();
