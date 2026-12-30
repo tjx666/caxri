@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -62,6 +63,19 @@ export function openingAntigravityCommands() {
 
 export function shouldReturnEmptyModelsOnce(): boolean {
     if (process.env.FAKE_ANTIGRAVITY_EMPTY_MODELS_ALWAYS === '1') return true;
+    const stateDirectory = process.env.FAKE_ANTIGRAVITY_STATE_DIR;
+    if (stateDirectory && fs.existsSync(path.join(stateDirectory, 'empty-models-always')))
+        return true;
+    const countFile = process.env.FAKE_ANTIGRAVITY_EMPTY_MODELS_COUNT_FILE;
+    const targetCount = Number(process.env.FAKE_ANTIGRAVITY_EMPTY_MODELS_COUNT ?? '0');
+    if (countFile && Number.isSafeInteger(targetCount) && targetCount > 0) {
+        const seen = fs.existsSync(countFile)
+            ? Number(fs.readFileSync(countFile, 'utf8').trim()) || 0
+            : 0;
+        if (seen >= targetCount) return false;
+        fs.writeFileSync(countFile, String(seen + 1));
+        return true;
+    }
     const emptyFlagPath = process.env.FAKE_ANTIGRAVITY_EMPTY_MODELS_ONCE_FILE;
     if (!emptyFlagPath || fs.existsSync(emptyFlagPath)) return false;
     fs.writeFileSync(emptyFlagPath, 'empty-once');

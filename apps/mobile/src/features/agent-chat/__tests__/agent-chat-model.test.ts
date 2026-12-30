@@ -208,6 +208,7 @@ describe('Agent Chat model', () => {
         for (const reason of [
             'spawn_failed',
             'handshake_failed',
+            'models_unavailable',
             'process_exited',
             'resume_failed',
         ] as const)

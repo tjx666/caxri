@@ -87,6 +87,10 @@ export interface AgentChatServiceOptions {
      */
     sessionOpenTimeoutMs?: number;
     /**
+     * Overrides the backoff schedule when a provider opens with an empty model catalog, for tests.
+     */
+    emptyModelsRetryDelaysMs?: readonly number[];
+    /**
      * Overrides how long a request that starts or steers a turn may take, so tests can exercise a late answer.
      */
     turnRequestTimeoutMs?: number;

@@ -134,6 +134,30 @@ describe('agentChatRecoveryNotice', () => {
         });
     });
 
+    it('drops redundant English detail when no models loaded and keeps retry', () => {
+        expect(
+            agentChatRecoveryNotice(
+                {
+                    status: 'failed',
+                    failure: {
+                        reason: 'models_unavailable',
+                        detail: 'Antigravity did not load any models; check your network connection and sign-in status, then retry.',
+                    },
+                },
+                { isLoadError: false, processState: 'failed' },
+                'Antigravity',
+                translate,
+            ),
+        ).toEqual({
+            kind: 'failed',
+            message: agentChatFailureMessage('models_unavailable', {
+                providerName: 'Antigravity',
+                surface: 'desktop',
+            }),
+            recovery: 'restart',
+        });
+    });
+
     it('reloads a projection that could not be read', () => {
         expect(
             agentChatRecoveryNotice(

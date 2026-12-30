@@ -203,6 +203,11 @@ export interface AgentChatSessionHost extends ChatTurnHoldHost {
      */
     sessionOpenTimeoutMs?: number;
     /**
+     * Backoff delays between idle-process recycles when a provider opens with no models. Tests shorten or replace them
+     * to exercise multi-attempt recovery and cancellation without real delays.
+     */
+    emptyModelsRetryDelaysMs?: readonly number[];
+    /**
      * Bound on a request that starts or steers a turn. Tests shorten it to exercise a provider that answers late.
      */
     turnRequestTimeoutMs?: number;
