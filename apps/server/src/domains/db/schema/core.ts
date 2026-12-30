@@ -243,6 +243,12 @@ export const sessions = sqliteTable(
          * ties the two together because that would break the creating Session's deletion.
          */
         createdByRelation: text('created_by_relation'),
+        /**
+         * When the user permanently detached a delegated or consult Session to top-level. One-way: keeps
+         * `createdBySessionId` and `createdByRelation` for history and cost attribution while stopping parent waiting,
+         * hand-back, and sidebar nesting. Null for a Session that was never detached.
+         */
+        detachedAt: integer('detached_at'),
         automaticNaming: text('automatic_naming_json', { mode: 'json' }).$type<{
             agentSessionId: string;
             terminalId: string;

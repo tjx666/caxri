@@ -38,7 +38,7 @@ function isFallbackCandidate(
     context?: FallbackSelectionContext,
 ): boolean {
     if (session.archivedAt !== undefined) return false;
-    if (session.createdBySessionId === undefined) return true;
+    if (session.createdBySessionId === undefined || session.detachedAt !== undefined) return true;
     if (session.createdByRelation === 'consult') return false;
     if (session.createdByRelation !== 'delegated') return true;
     if (isPinnedSession(session) || context?.humanControlledSessionIds?.has(session.id))
@@ -58,6 +58,7 @@ function isFallbackCandidate(
         if (creator.archivedAt !== undefined) return isWaitingOnUser(session);
         const isCreatorNests =
             creator.createdBySessionId !== undefined &&
+            creator.detachedAt === undefined &&
             (creator.createdByRelation === 'consult' ||
                 (creator.createdByRelation === 'delegated' &&
                     !isPinnedSession(creator) &&

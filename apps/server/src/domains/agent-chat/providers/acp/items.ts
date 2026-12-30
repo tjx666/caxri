@@ -295,6 +295,18 @@ function optionKinds(options: unknown): Set<string> {
 }
 
 /**
+ * Plain one-shot decisions the ACP permission options explicitly offer: `accept` requires `allow_once` (never
+ * `allow_always`), and `decline` requires `reject_once` or `reject_always`.
+ */
+export function acpPermissionOffers(options: unknown): { accept: boolean; decline: boolean } {
+    const kinds = optionKinds(options);
+    return {
+        accept: kinds.has('allow_once'),
+        decline: kinds.has('reject_once') || kinds.has('reject_always'),
+    };
+}
+
+/**
  * A `session/request_permission` as an approval card. `call` is the tool call the request gates, already merged with
  * the request's own `toolCall` update; its id keys the request, so a card links to the timeline row it would run.
  */

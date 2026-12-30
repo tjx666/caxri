@@ -99,6 +99,7 @@ export function createTerminalSupervision({
         autoHandBack: (sessionId) => delegationState?.service?.handBacks.autoHandBack(sessionId),
         isEnabled: () => configuration.getSettings().value['agents.delegation'].autoHandBack,
         isHumanControlled: (sessionId) =>
+            database.getSession(sessionId)?.detachedAt === undefined &&
             sessionControls(database, [sessionId]).get(sessionId) === 'human',
         isObservedRemotely: (sessionId) => {
             const terminalId = database.getSession(sessionId)?.primaryAgentTerminalId;

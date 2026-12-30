@@ -103,6 +103,9 @@ describe('settings spec and schema agreement', () => {
             "Changes to another repository belong to a Session in that repository's Project",
         );
         expect(BUILT_IN_AGENT_SESSION_INSTRUCTIONS).toContain(
+            'When another Session contributes to your current task, keep responsibility for following its result, even when you continue other work in parallel.',
+        );
+        expect(BUILT_IN_AGENT_SESSION_INSTRUCTIONS).toContain(
             "never edit another Session's branch, adopt its PRs, or answer or relay its questions",
         );
         expect(BUILT_IN_AGENT_SESSION_INSTRUCTIONS.length).toBeLessThan(

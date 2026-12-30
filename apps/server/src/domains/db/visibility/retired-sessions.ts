@@ -14,6 +14,7 @@ type RetiredSessionCandidate = Pick<SessionRecord, 'archivedAt' | 'id'> &
             | 'agentActivityState'
             | 'createdByRelation'
             | 'createdBySessionId'
+            | 'detachedAt'
             | 'hasPendingAttention'
             | 'lastAttentionKind'
             | 'pinnedAt'
@@ -28,7 +29,7 @@ export function isWaitingOnUser(session: RetiredSessionCandidate): boolean {
 }
 
 function canNestWithoutTakeover(session: RetiredSessionCandidate): boolean {
-    if (session.createdBySessionId === undefined) return false;
+    if (session.createdBySessionId === undefined || session.detachedAt !== undefined) return false;
     if (session.createdByRelation === 'consult') return true;
     return session.createdByRelation === 'delegated' && !isPinnedSession(session);
 }
@@ -107,7 +108,8 @@ export function classifySessionsForBootstrap(
             session.archivedAt !== undefined ||
             archivedSessionIds.has(session.id) ||
             openSessionIds.has(session.id) ||
-            session.createdBySessionId === undefined
+            session.createdBySessionId === undefined ||
+            session.detachedAt !== undefined
         )
             continue;
         const isActive = session.agentActivityState === 'running' || isWaitingOnUser(session);

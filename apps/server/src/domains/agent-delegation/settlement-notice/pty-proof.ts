@@ -11,6 +11,10 @@ interface TerminalProof {
      */
     finished?: { launchId: string; turnId: string };
     /**
+     * The native conversation this launch itself reported through a lifecycle hook.
+     */
+    session?: { launchId: string; agentSessionId: string };
+    /**
      * The input epoch right after the last human input was a submitted line; while it still equals the epoch, the
      * composer holds no draft.
      */
@@ -63,19 +67,21 @@ export class PtyIdleProof {
      */
     observeLifecycle(signal: AgentLifecycleSignal): void {
         if (signal.agentId) return;
+        const proof = this.of(signal.terminalId);
+        if (signal.agentSessionId)
+            proof.session = { launchId: signal.launchId, agentSessionId: signal.agentSessionId };
         if (signal.phase === 'turnStarted') {
-            const proof = this.of(signal.terminalId);
             proof.baseline = {
                 epoch: this.host.inputEpoch?.(signal.terminalId) ?? 0,
                 launchId: signal.launchId,
             };
             proof.finished = undefined;
         } else if (signal.phase === 'turnFinished' && signal.agentTurnId)
-            this.of(signal.terminalId).finished = {
+            proof.finished = {
                 launchId: signal.launchId,
                 turnId: signal.agentTurnId,
             };
-        else if (signal.phase === 'turnFailed') this.of(signal.terminalId).finished = undefined;
+        else if (signal.phase === 'turnFailed') proof.finished = undefined;
     }
 
     /**
@@ -122,6 +128,15 @@ export class PtyIdleProof {
             this.host.isIdle?.(terminalId, launchId, finished.turnId) === true
             ? finished.turnId
             : undefined;
+    }
+
+    /**
+     * The native conversation proven for `launchId` by a lifecycle hook from that launch itself, or `undefined` when
+     * none has arrived for it.
+     */
+    sessionId(terminalId: string, launchId: string): string | undefined {
+        const session = this.terminals.get(terminalId)?.session;
+        return session?.launchId === launchId ? session.agentSessionId : undefined;
     }
 
     /**

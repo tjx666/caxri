@@ -1,2 +1,1 @@
-export { createAgentSessionSendHandler } from './send';
-export { createAgentSessionTranscriptHandler } from './transcript';
+export { createAgentSessionHandlers } from './handlers';

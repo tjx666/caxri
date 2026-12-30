@@ -128,6 +128,7 @@ export const primarySidebar: TranslatedNamespace<typeof source> = {
     'primarySidebar.sessionMenu.openPullRequest': '打开 Pull Request #{{number}}',
     'primarySidebar.sessionMenu.goToCreatingSession': '前往创建它的会话',
     'primarySidebar.sessionMenu.restoreCreatingSession': '恢复并前往创建它的会话',
+    'primarySidebar.sessionMenu.detachFromParent': '独立为顶层会话…',
     'primarySidebar.sessionMenu.copy': '复制',
     'primarySidebar.sessionMenu.copySessionLink': '会话链接',
     'primarySidebar.sessionMenu.copyConversationId': '对话 ID',

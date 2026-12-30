@@ -28,6 +28,12 @@ describe('agent.delegation.statuses', () => {
                 provider: 'claude',
                 status: 'completed',
                 settledAt: expect.any(Number) as number,
+                result: {
+                    summary: 'First finding.',
+                    source: 'authored',
+                    delegationId: first.id,
+                    completedAt: expect.any(Number) as number,
+                },
             },
             {
                 delegationId: secondId,
@@ -38,16 +44,32 @@ describe('agent.delegation.statuses', () => {
         ]);
     });
 
-    it('carries no answer or summary, omits unknown IDs, and claims nothing', async () => {
+    it('attaches the stored summary only to its exact task, never raw answer text, and claims nothing', async () => {
         const f = await delegatedFixture();
-        const task = await f.delegate();
-        await f.finish(task, 'Summary: Secret finding.');
+        const first = await f.delegate();
+        await f.finish(first, 'Detailed raw answer body.\n\nSummary: First finding.');
 
-        const statuses = await f.statuses([task.id, 'unknown-task', task.id]);
+        const [firstRead] = await f.statuses([first.id, 'unknown-task', first.id]);
+        expect(firstRead.result?.summary).toBe('First finding.');
+        expect(JSON.stringify(firstRead)).not.toContain('Detailed raw answer body');
+        expect(f.database.agentDelegations.get(first.id)?.collectedAt).toBeUndefined();
 
-        expect(statuses).toHaveLength(1);
-        expect(JSON.stringify(statuses)).not.toContain('Secret finding');
-        expect(f.database.agentDelegations.get(task.id)?.collectedAt).toBeUndefined();
+        f.state.clock += 1000;
+        const secondId = randomUUID();
+        const second = await f.service.create(secondId, f.authority, {
+            projectId: f.project.id,
+            sessionId: first.receipt.sessionId,
+            provider: 'claude',
+            prompt: 'Synthetic follow-up',
+        });
+        await f.finish(
+            { id: secondId, terminalId: second.terminalId! },
+            'Summary: Second finding.',
+        );
+
+        const statuses = await f.statuses([first.id, secondId]);
+        expect(statuses[0]?.result).toBeUndefined();
+        expect(statuses[1]?.result?.summary).toBe('Second finding.');
     });
 
     it('reports a failure with the time its limit resets', async () => {

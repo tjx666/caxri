@@ -1,6 +1,6 @@
 import type { DelegationResultSource, SessionRelation } from '@caxri/protocol';
 import { delegationResultSourceSchema, sessionRelationSchema } from '@caxri/protocol';
-import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 
 import type { CaxriDrizzleDatabase } from '../connection';
 import { sessionResults, sessions } from '../schema';
@@ -81,6 +81,19 @@ export class CreatedSessionsModel {
                 });
         }
         return results;
+    }
+
+    /**
+     * Marks a Session permanently detached at `now` if not already detached. Returns whether this call recorded the
+     * transition (false when already detached or missing).
+     */
+    detach(sessionId: string, now: number): boolean {
+        const result = this.database
+            .update(sessions)
+            .set({ detachedAt: now })
+            .where(and(eq(sessions.id, sessionId), isNull(sessions.detachedAt)))
+            .run();
+        return result.changes > 0;
     }
 
     /**

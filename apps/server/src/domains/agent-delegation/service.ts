@@ -32,7 +32,8 @@ import { DelegationProgress, delegationSessions } from './feed';
 import { startFreshTask } from './fresh-start';
 import { DelegationHandBacks } from './handback/service';
 import { recordSettlement } from './history';
-import { interruptDelegationTerminal } from './interrupt';
+import type { InterruptHost } from './interrupt';
+import { interruptDelegationSession, interruptDelegationTerminal } from './interrupt';
 import { fenceTerminalLaunch } from './launch-fence';
 import {
     applyDelegationLifecycle,
@@ -90,6 +91,7 @@ export class AgentDelegationService {
     private readonly submissions: DelegationSubmissions;
     private readonly progress?: DelegationProgress;
     private readonly collection: DelegationCollectionHost;
+    private readonly interruptHost: InterruptHost;
     /**
      * Owner-only retries of failed tasks, now and scheduled; handlers call it directly. See {@link DelegationRetries}.
      */
@@ -170,6 +172,13 @@ export class AgentDelegationService {
             save: (record) => this.save(record),
             now: this.now,
             isClosed: () => this.isClosed,
+        };
+        this.interruptHost = {
+            ...host,
+            questions: this.questions,
+            approvals: this.approvals,
+            handBacks: this.handBacks,
+            save: (record) => this.save(record),
         };
         if (options.onProgress)
             this.progress = new DelegationProgress(
@@ -616,20 +625,11 @@ export class AgentDelegationService {
 
     interruptTerminal(terminalId: string, isHumanInput = false, retiredLaunchId?: string): void {
         if (retiredLaunchId) this.notices.retired(terminalId);
-        interruptDelegationTerminal(
-            {
-                options: this.options,
-                questions: this.questions,
-                approvals: this.approvals,
-                handBacks: this.handBacks,
-                now: this.now,
-                activeForTerminal: (id) => this.activeForTerminal(id),
-                save: (record) => this.save(record),
-            },
-            terminalId,
-            isHumanInput,
-            retiredLaunchId,
-        );
+        interruptDelegationTerminal(this.interruptHost, terminalId, isHumanInput, retiredLaunchId);
+    }
+
+    interruptDetachedSession(sessionId: string): void {
+        interruptDelegationSession(this.interruptHost, sessionId);
     }
 
     async result(id: string, authority: DelegationAuthority) {

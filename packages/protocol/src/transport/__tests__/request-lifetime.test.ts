@@ -69,6 +69,8 @@ const shortLivedDurableMethods = new Set<string>([
     'agent.delegation.retry',
     'agent.delegation.cancelScheduledRetry',
     'agent.delegation.handBack',
+    'agent.delegation.steer',
+    'agent.delegation.detach',
     'agent.delegation.ask',
     'agent.delegation.askCancel',
     'agent.delegation.answer',

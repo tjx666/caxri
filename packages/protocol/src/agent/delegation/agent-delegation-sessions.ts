@@ -19,6 +19,9 @@ import {
     agentDelegationQuestionMethods,
     agentDelegationQuestionOwnerMethods,
 } from './agent-delegation-question-contract.js';
+import { agentDelegationControlOwnerMethods } from './request/control-owner.js';
+
+export type { DelegationDetachReply } from './request/control-owner.js';
 import {
     agentDelegationFailureSchema,
     delegationProviderSchema,
@@ -260,8 +263,8 @@ export type AgentDelegationProgress = z.infer<typeof agentDelegationProgressSche
 export const MAX_DELEGATION_STATUS_IDS = 64;
 
 /**
- * One named task's state, with no answer text and no summary. `failureResetsAt` and `provider` let a Client word a
- * limit failure; both are absent when unknown.
+ * One named task's state, with no answer text. `failureResetsAt` and `provider` let a Client word a limit failure;
+ * `result` is present only when the Session's stored result summary was produced by this exact `delegationId`.
  */
 const agentDelegationStatusEntrySchema = z.strictObject({
     delegationId: identifierSchema,
@@ -288,6 +291,11 @@ const agentDelegationStatusEntrySchema = z.strictObject({
     question: delegationQuestionSummarySchema.optional(),
     waitingOn: delegationWaitingOnSchema.optional(),
     approval: delegationApprovalSummarySchema.optional(),
+    /**
+     * The stored result summary of this exact task (`result.delegationId === delegationId`), absent when another task
+     * superseded it or when the task produced no summary.
+     */
+    result: agentDelegationResultSummarySchema.optional(),
 });
 
 export type AgentDelegationStatusEntry = z.infer<typeof agentDelegationStatusEntrySchema>;
@@ -476,6 +484,7 @@ export const agentDelegationSessionsMethods = {
     ...agentDelegationQuestionMethods,
     ...agentDelegationApprovalMethods,
     ...agentDelegationQuestionOwnerMethods,
+    ...agentDelegationControlOwnerMethods,
     /**
      * The Sessions the named Sessions created, each with its newest delegation's state and stored result, for the
      * Delegated Sessions feed. Owner-only: an Agent Endpoint grant carries the same capability but must not read other

@@ -297,6 +297,22 @@ describe('placeDelegatedSessions', () => {
             });
             expect(placement.byId.get('asked')).toEqual({ hostId: 'host', kind: 'hidden' });
         });
+
+        it('promotes a permanently detached delegated or consult Session to a top-level row that hosts children', () => {
+            const placement = place([
+                session('host', 'alpha', { archivedAt: 100 }),
+                createdBy('detached-child', 'beta', 'host', 'delegated', { detachedAt: 200 }),
+                createdBy('detached-consult', 'alpha', 'host', 'consult', { detachedAt: 200 }),
+                createdBy('grandchild', 'alpha', 'detached-child', 'delegated'),
+            ]);
+            expect(placement.byId.get('detached-child')).toEqual({ kind: 'row' });
+            expect(placement.byId.get('detached-consult')).toEqual({ kind: 'row' });
+            expect(placement.byId.get('grandchild')).toEqual({
+                hostId: 'detached-child',
+                kind: 'nested',
+            });
+            expect(placement.retired).toEqual([]);
+        });
     });
 
     describe('pinned Sessions', () => {

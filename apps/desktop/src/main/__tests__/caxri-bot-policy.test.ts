@@ -50,6 +50,8 @@ describe('Caxri Bot Renderer policy', () => {
             'agent.delegation.retry',
             'agent.delegation.cancelScheduledRetry',
             'agent.delegation.handBack',
+            'agent.delegation.steer',
+            'agent.delegation.detach',
             'agent.delegation.questionAnswer',
             'agent.delegation.questionDetail',
             'caxriBot.openFileLink',

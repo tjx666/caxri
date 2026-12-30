@@ -16,7 +16,8 @@ export function besideChatDelegationTerminalId(
     session: SessionRecord | undefined,
     terminals: readonly TerminalRecord[],
 ): string | undefined {
-    if (session?.createdByRelation !== 'consult') return undefined;
+    if (session?.createdByRelation !== 'consult' || session.detachedAt !== undefined)
+        return undefined;
     const terminal = sessionAgentTerminal(session, terminals);
     return terminal && isChatTerminal(terminal) ? terminal.id : undefined;
 }

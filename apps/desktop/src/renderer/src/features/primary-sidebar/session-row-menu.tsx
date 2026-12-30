@@ -23,6 +23,7 @@ import { forkAgentChat } from '../agent-chat/agent-chat-commands';
 import { readAgentChatContinueMenuEntry } from '../agent-chat/usage-limit/agent-chat-continue-menu';
 import { takeBackFromBot } from '../caxri-bot/bot-handover-commands';
 import { openBotHandover } from '../caxri-bot/bot-handover-store';
+import { detachDelegatedSession } from '../delegation/control/delegation-control-commands';
 import { revokePermissionAutoAllow } from '../session/permission-auto-allow-commands';
 import type { SessionForkBlocker } from '../session/session-agent-commands';
 import {
@@ -435,6 +436,18 @@ async function sessionRowMenu({
                     ? restoreAndOpenSession(creator.session.id)
                     : openSession(creator.session.id),
         },
+        detachFromParent: (session.createdByRelation === 'delegated' ||
+            session.createdByRelation === 'consult') &&
+            session.detachedAt === undefined && {
+                label: translate('primarySidebar.sessionMenu.detachFromParent'),
+                onSelect: () => {
+                    const parentTitle =
+                        creator?.kind === 'session' || creator?.kind === 'archived'
+                            ? creator.session.title
+                            : undefined;
+                    void detachDelegatedSession(session.id, parentTitle);
+                },
+            },
         openPullRequest: pullRequest && {
             label: translate('primarySidebar.sessionMenu.openPullRequest', {
                 number: pullRequest.number,

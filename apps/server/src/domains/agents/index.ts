@@ -71,6 +71,11 @@ export {
     unquoteAntigravityTranscriptArgument,
 } from './providers/antigravity/conversation/transcript-wire';
 export {
+    type AntigravityVisibleMessageLimits,
+    type AntigravityVisibleMessages,
+    readAntigravityVisibleMessages,
+} from './providers/antigravity/conversation/visible-messages';
+export {
     type AntigravityConversationCut,
     copyAntigravityConversation,
 } from './providers/antigravity/conversation-copy';

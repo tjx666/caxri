@@ -9,6 +9,7 @@ export type MobileSessionHomeListingFacts = Pick<
     | 'agentActivityState'
     | 'createdByRelation'
     | 'createdBySessionId'
+    | 'detachedAt'
     | 'hasPendingAttention'
     | 'lastAttentionKind'
     | 'pinnedAt'
@@ -39,6 +40,7 @@ export const isSessionListedOnMobileHome = (
     session: MobileSessionHomeListingFacts,
     listedSessionIds: ReadonlySet<string>,
 ): boolean => {
+    if (session.detachedAt !== undefined) return true;
     if (
         session.createdBySessionArchived === true &&
         !isPinnedSession(session) &&

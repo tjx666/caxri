@@ -16,6 +16,7 @@ import {
 import type { AcpToolCall } from '../items';
 import {
     acpCommands,
+    acpPermissionOffers,
     acpPermissionOutcome,
     mapAcpPermission,
     mapAcpToolCall,
@@ -296,6 +297,20 @@ describe('Grok Build permissions', () => {
         expect(acpPermissionOutcome(PERMISSION_OPTIONS, 'cancel')).toEqual({
             outcome: { outcome: 'cancelled' },
         });
+    });
+
+    it('reports one-shot accept and decline offers strictly from ACP option kinds', () => {
+        expect(acpPermissionOffers(PERMISSION_OPTIONS)).toEqual({ accept: true, decline: true });
+        expect(acpPermissionOffers([PERMISSION_OPTIONS[1]])).toEqual({
+            accept: false,
+            decline: false,
+        });
+        expect(
+            acpPermissionOffers([
+                { optionId: 'deny', name: 'Always reject', kind: 'reject_always' },
+            ]),
+        ).toEqual({ accept: false, decline: true });
+        expect(acpPermissionOffers(undefined)).toEqual({ accept: false, decline: false });
     });
 });
 

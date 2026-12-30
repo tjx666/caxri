@@ -27,9 +27,12 @@ import {
     isDelegationCopyClockDependent,
 } from '../../delegation/delegation-copy';
 import { useDelegationStatuses } from '../../delegation/hooks/use-delegation-statuses';
+import { useSessionPullRequest } from '../../primary-sidebar/hooks/use-session-pull-request';
+import { sessionPullRequestPresentation } from '../../primary-sidebar/session-pull-request';
+import { SessionPullRequestIndicator } from '../../primary-sidebar/session-pull-request-indicator';
 import { sessionTitleForDisplay } from '../../session/session-title';
 import { AgentChatDelegationGlyph } from './agent-chat-delegation-glyph';
-import { delegationRecordsOf } from './agent-chat-delegation-records';
+import { delegationRecordsOf, delegationRecordSummary } from './agent-chat-delegation-records';
 import { useCanOpenDelegatedChild } from './hooks/use-can-open-delegated-child';
 import { useIsDelegationLive } from './hooks/use-is-delegation-live';
 import { openDelegatedChild } from './side-view/delegated-child-opener';
@@ -96,7 +99,7 @@ function recordOpenAria(
 }
 
 const ROW_CLASS_NAME =
-    'flex w-full min-w-0 items-center gap-2 rounded px-1 py-0.5 text-[12px] leading-5 text-muted';
+    'flex w-full min-w-0 flex-col gap-0.5 rounded px-1 py-0.5 text-[12px] leading-5 text-muted';
 
 /**
  * One delegation in the timeline: "Delegated to <child title> · <child Project>" (for a typed task, what was asked of
@@ -119,6 +122,7 @@ function DelegationRecordRow({
     const now = useClockTick('minute', isLive && isDelegationCopyClockDependent(copyInput));
     const session = useSessionById(delegation.sessionId);
     const project = useProjectById(session?.projectId);
+    const { pullRequest } = useSessionPullRequest(delegation.sessionId, { isEnabled: isLive });
     const isOpenable = useCanOpenDelegatedChild(delegation.sessionId, status?.status === 'failed');
     const copy = delegationCopy(copyInput, now, t);
     // A task whose state the Server no longer has shows no state rather than the "No task details" headline.
@@ -127,23 +131,48 @@ function DelegationRecordRow({
     const title = session ? sessionTitleForDisplay(session.title, t) : undefined;
     // A pending scheduled retry holds `retriedAs` too, but nothing was retried yet: its clock glyph says so instead.
     const isRetried = status?.retriedAs !== undefined && !isDelegationRetryPending(status);
+    const summary = delegationRecordSummary(status, delegation.delegationId);
+    const prTooltip = pullRequest
+        ? `${sessionPullRequestPresentation(pullRequest, t).ariaLabel} · ${pullRequest.title}`
+        : undefined;
     const Icon = TYPE_ICONS[status?.type ?? 'none'];
     const content = (
         <>
-            <span className="flex h-5 w-4 shrink-0 items-center justify-center">
-                <Icon aria-hidden="true" className="size-3.5" />
+            <span className="flex w-full min-w-0 items-center gap-2">
+                <span className="flex h-5 w-4 shrink-0 items-center justify-center">
+                    <Icon aria-hidden="true" className="size-3.5" />
+                </span>
+                <span className="min-w-0 flex-1 truncate">
+                    {recordDisplayText(status, title, isArchived, project?.title, t)}
+                </span>
+                {pullRequest && (
+                    <Tooltip content={prTooltip}>
+                        <span
+                            className="inline-flex shrink-0 items-center gap-1 text-[11px] tabular-nums opacity-85"
+                            data-delegation-record-pr={pullRequest.number}
+                        >
+                            <SessionPullRequestIndicator pullRequest={pullRequest} />
+                            <span>#{pullRequest.number}</span>
+                        </span>
+                    </Tooltip>
+                )}
+                {isRetried && (
+                    <Tooltip content={t('delegation.retry.retried')}>
+                        <span className="flex shrink-0 items-center">
+                            <RotateCcw aria-hidden="true" className="size-3" />
+                        </span>
+                    </Tooltip>
+                )}
+                <AgentChatDelegationGlyph glyph={glyph} label={copy.headline} />
             </span>
-            <span className="min-w-0 flex-1 truncate">
-                {recordDisplayText(status, title, isArchived, project?.title, t)}
-            </span>
-            {isRetried && (
-                <Tooltip content={t('delegation.retry.retried')}>
-                    <span className="flex shrink-0 items-center">
-                        <RotateCcw aria-hidden="true" className="size-3" />
-                    </span>
-                </Tooltip>
+            {summary && (
+                <span
+                    className="line-clamp-2 pl-6 text-[11px] leading-4 text-muted/85"
+                    data-delegation-record-summary={delegation.delegationId}
+                >
+                    {summary}
+                </span>
             )}
-            <AgentChatDelegationGlyph glyph={glyph} label={copy.headline} />
         </>
     );
     if (!isOpenable || title === undefined)

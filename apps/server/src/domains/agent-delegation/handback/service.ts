@@ -14,7 +14,7 @@ import { isCaxriBotCaller } from '../admission';
 import type { DelegationFollowUpRejection } from '../rejection';
 import { handBackRejection } from '../rejection';
 import type { AgentDelegationServiceOptions } from '../service-options';
-import { noticeCallerOf } from '../settlement-notice/eligibility';
+import { canResumeParentForHandBack, noticeCallerOf } from '../settlement-notice/eligibility';
 import type { SettlementNotices } from '../settlement-notice/service';
 import { handBackAnchor, sessionControls } from './control';
 
@@ -183,8 +183,8 @@ export class DelegationHandBacks {
     }
 
     /**
-     * Checks the Agent that delegated the Session is still the same running launch, and returns what the grant pins of
-     * it, or the refusal.
+     * Checks the Agent that delegated the Session is still the same running launch, or a resumed launch of the same
+     * native conversation, and returns what the grant pins of it, or the refusal.
      */
     private pinsOfParent(anchor: StoredAgentDelegation) {
         const { database } = this.options;
@@ -195,18 +195,36 @@ export class DelegationHandBacks {
             return this.refuse('parent_gone');
         const launchId = this.options.currentLaunchId?.(caller.terminalId);
         if (!launchId) return this.refuse('parent_gone');
-        if (launchId !== caller.launchId) return this.refuse('parent_changed');
         const { principal } = anchor;
-        if (this.options.callerEndpoint && principal.kind === 'agent') {
-            const endpoint = this.options.callerEndpoint(caller.terminalId);
-            if (!endpoint) return this.refuse('parent_gone');
+        const endpoint =
+            principal.kind === 'agent' && this.options.callerEndpoint
+                ? this.options.callerEndpoint(caller.terminalId)
+                : undefined;
+        if (!endpoint && principal.kind === 'agent' && this.options.callerEndpoint)
+            return this.refuse('parent_gone');
+        const isOriginalLaunch =
+            launchId === caller.launchId &&
+            (!endpoint ||
+                (principal.kind === 'agent' &&
+                    endpoint.endpointId === principal.endpointId &&
+                    endpoint.generation === principal.generation));
+        if (!isOriginalLaunch) {
+            const isChat = this.options.isChatTerminal?.(caller.terminalId) ?? false;
+            const ptySessionId = isChat
+                ? undefined
+                : this.host.notices().provenPtySessionId(caller.terminalId, launchId);
             if (
-                endpoint.endpointId !== principal.endpointId ||
-                endpoint.generation !== principal.generation
+                !canResumeParentForHandBack({
+                    anchor,
+                    database,
+                    isChat,
+                    ptySessionId,
+                    terminalId: caller.terminalId,
+                })
             )
                 return this.refuse('parent_changed');
         }
-        return { callerTerminalId: caller.terminalId, callerLaunchId: caller.launchId };
+        return { callerTerminalId: caller.terminalId, callerLaunchId: launchId };
     }
 
     /**
@@ -215,8 +233,12 @@ export class DelegationHandBacks {
      */
     private grant(sessionId: string, trigger: HandBackTrigger): DelegationHandBackReply | Refused {
         const { database } = this.options;
-        const relation = database.getSession(sessionId)?.createdByRelation;
-        if (relation !== 'delegated' && relation !== 'consult')
+        const session = database.getSession(sessionId);
+        const relation = session?.createdByRelation;
+        if (
+            (relation !== 'delegated' && relation !== 'consult') ||
+            session?.detachedAt !== undefined
+        )
             return this.refuse('not_taken_over');
         const control = sessionControls(database, [sessionId]).get(sessionId);
         if (control === 'handback_pending') {
@@ -247,7 +269,7 @@ export class DelegationHandBacks {
             return { grantId: grant.id, delegationId: grant.delegationId, status: 'duplicate' };
         }
         this.log('granted', { trigger });
-        this.host.notices().handedBack(anchor, grant.id);
+        this.host.notices().handedBack(anchor, grant);
         return { grantId: grant.id, delegationId: grant.delegationId, status: 'granted' };
     }
 
@@ -333,6 +355,20 @@ export class DelegationHandBacks {
     }
 
     /**
+     * Drops every pending hand-back grant for `sessionId`, such as when the user permanently detaches the Session.
+     */
+    invalidateSession(sessionId: string): void {
+        const pending = this.store
+            .forSessions([sessionId])
+            .filter((grant) => grant.state === 'pending');
+        if (pending.length > 0)
+            this.invalidate(
+                pending.map((grant) => grant.id),
+                'child_changed',
+            );
+    }
+
+    /**
      * Something happened in the child's Terminal after the hand-back (input, a turn, a launch change): the pins no
      * longer hold.
      */
@@ -358,6 +394,12 @@ export class DelegationHandBacks {
             isCaxriBotCaller(database, authority)
         )
             return;
+        if (database.getSession(sessionId)?.detachedAt !== undefined)
+            throw new CaxriError(
+                'CONFLICT',
+                'This Session was detached to top-level and no longer accepts delegated work',
+                { reason: 'session_taken_over' },
+            );
         // While a grant is pending only the follow-up that uses it may start work; a fresh task would move its pins.
         const control = sessionControls(database, [sessionId]).get(sessionId);
         if (control !== 'human' && control !== 'handback_pending') return;

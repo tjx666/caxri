@@ -30,7 +30,9 @@ export function shouldReportDelegationResult(
     database: Pick<CaxriDatabase, 'getSession'>,
     sessionId: string,
 ): boolean {
-    const relation = database.getSession(sessionId)?.createdByRelation;
+    const session = database.getSession(sessionId);
+    if (session?.detachedAt !== undefined) return false;
+    const relation = session?.createdByRelation;
     return relation === 'delegated' || relation === 'consult';
 }
 

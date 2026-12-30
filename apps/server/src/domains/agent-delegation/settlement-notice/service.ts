@@ -3,16 +3,20 @@ import { isDelegationActive } from '@caxri/protocol';
 import { logEventCatalog } from '@caxri/system';
 
 import type { AgentLifecycleSignal } from '../../agents';
-import type { DelegationNoticeKind, StoredAgentDelegation, StoredDelegationNotice } from '../../db';
+import type {
+    DelegationNoticeKind,
+    StoredAgentDelegation,
+    StoredDelegationHandBack,
+    StoredDelegationNotice,
+} from '../../db';
 import type { AgentDelegationServiceOptions } from '../service-options';
-import { acknowledgeRead } from './acknowledge';
+import { acknowledgeRead, skipStaleTakeoverNotices } from './acknowledge';
 import type { NoticeOutcome, NoticeReason, SettlementNoticeSources } from './contract';
-import { noticeDelivery, noticeTextDigest } from './delivery';
-import { noticeCallerOf } from './eligibility';
+import { buildNoticeItems, noticeBatchSummary, noticeDelivery, noticeTextDigest } from './delivery';
+import { hasActiveHeldTask, migrateLaunchGroupNotices, noticeCallerOf } from './eligibility';
 import type { Drop, Verdict } from './kinds';
 import { NOTICE_KINDS } from './kinds';
 import { PtyIdleProof } from './pty-proof';
-import type { NoticeItem } from './text';
 import { formatSettlementNotice, MAX_NOTICE_ITEMS } from './text';
 import { NoticeWaiters } from './waiters';
 
@@ -126,8 +130,9 @@ export class SettlementNotices {
         id: string,
         kind: DelegationNoticeKind,
         subjectId?: string,
+        targetOverride?: { terminalId: string; launchId: string },
     ): void {
-        const caller = noticeCallerOf(this.options.database, record);
+        const caller = targetOverride ?? noticeCallerOf(this.options.database, record);
         if ('reason' in caller) {
             this.log('skipped', { kind, reason: caller.reason });
             return;
@@ -232,15 +237,13 @@ export class SettlementNotices {
             return;
         }
         const liveLaunchId = this.options.currentLaunchId?.(group.terminalId);
-        const isGone = !this.options.database.getTerminal(group.terminalId);
-        const staleReason: NoticeReason | undefined = isGone
-            ? 'caller_gone'
-            : liveLaunchId !== undefined && liveLaunchId !== group.launchId
-              ? 'launch_changed'
-              : undefined;
-        if (staleReason) {
-            for (const row of rows) this.drop(row, { kind: 'skip', reason: staleReason });
+        if (!this.options.database.getTerminal(group.terminalId)) {
+            for (const row of rows) this.drop(row, { kind: 'skip', reason: 'caller_gone' });
             this.groups.delete(key);
+            return;
+        }
+        if (liveLaunchId !== undefined && liveLaunchId !== group.launchId) {
+            this.migrateChangedLaunch(key, group, rows, liveLaunchId);
             return;
         }
         const ready: StoredDelegationNotice[] = [];
@@ -285,30 +288,8 @@ export class SettlementNotices {
         );
         const rows = batch.filter((notice) => claimed.has(notice.id));
         if (rows.length === 0) return true;
-        const items = rows.map((notice): NoticeItem => {
-            const record = this.options.database.agentDelegations.get(notice.delegationId)!;
-            const grant =
-                notice.kind === 'handback' && notice.subjectId
-                    ? this.options.database.agentDelegations.handBacks.get(notice.subjectId)
-                    : undefined;
-            return {
-                delegationId: notice.delegationId,
-                kind: notice.kind,
-                ...(NOTICE_KINDS[notice.kind].carriesStatus && { status: record.receipt.status }),
-                sessionId: record.receipt.sessionId,
-                ...(grant && { handBackTrigger: grant.trigger }),
-            };
-        });
-        const kinds = new Set(rows.map((notice) => notice.kind));
-        const summary = {
-            kind: kinds.size === 1 ? rows[0].kind : ('mixed' as const),
-            batchSize: rows.length,
-            waitMs: Math.max(...rows.map((notice) => now - notice.createdAt)),
-            deferrals: rows.reduce(
-                (sum, notice) => sum + (this.deferrals.get(notice.id)?.count ?? 0),
-                0,
-            ),
-        };
+        const items = buildNoticeItems(this.options.database, rows);
+        const summary = noticeBatchSummary(rows, this.deferrals, now);
         const settle = (to: 'delivered' | 'pending') => {
             for (const notice of rows) {
                 this.deferrals.delete(notice.id);
@@ -356,6 +337,41 @@ export class SettlementNotices {
     }
 
     /**
+     * Moves pending `settled` notices when the caller resumed the same native conversation under a new launch, waits
+     * when a restarted PTY has not yet proven its conversation, and skips everything else as `launch_changed`.
+     */
+    private migrateChangedLaunch(
+        key: string,
+        group: Group,
+        rows: readonly StoredDelegationNotice[],
+        liveLaunchId: string,
+    ): void {
+        const isChat = this.options.isChatTerminal?.(group.terminalId) ?? false;
+        const { heldBack, retargeted } = migrateLaunchGroupNotices({
+            database: this.options.database,
+            defer: (row, reason) => this.defer(row, reason),
+            drop: (row, reason) => this.drop(row, { kind: 'skip', reason }),
+            fromLaunchId: group.launchId,
+            isChat,
+            liveLaunchId,
+            maxAbsentMs: NOTICE_MAX_ABSENT_MS,
+            now: this.now(),
+            ptySessionId: isChat ? undefined : this.proof.sessionId(group.terminalId, liveLaunchId),
+            rows,
+            terminalId: group.terminalId,
+        });
+        if (retargeted) {
+            const next = { terminalId: group.terminalId, launchId: liveLaunchId };
+            const nextKey = SettlementNotices.key(next);
+            this.groups.set(nextKey, next);
+            this.schedule(nextKey, 0, false);
+        }
+        if (heldBack) this.schedule(key, this.timing.recheckMs, false);
+        else if (this.store.pendingFor(group.terminalId, group.launchId).length === 0)
+            this.groups.delete(key);
+    }
+
+    /**
      * Called after every task save. A task that became settled owes its caller a notice, unless a retry of it is
      * planned or running (its successor reports instead); an active task is remembered for the suspension hold.
      */
@@ -390,23 +406,23 @@ export class SettlementNotices {
      * The user handed a taken-over Session back: the delegating Agent is told once, and any settlement notice of the
      * Session's taken-over tasks that is still waiting is dropped, since "the user took over" is no longer the news.
      */
-    handedBack(anchor: StoredAgentDelegation, grantId: string): void {
+    handedBack(
+        anchor: StoredAgentDelegation,
+        grant: Pick<StoredDelegationHandBack, 'id' | 'callerTerminalId' | 'callerLaunchId'>,
+    ): void {
         if (!this.isEnabled) return;
-        const now = this.now();
-        for (const task of this.options.database.agentDelegations.forSession(
-            anchor.receipt.sessionId,
-        ))
-            if (task.receipt.status === 'human_intervened') {
-                const stale = this.store
-                    .forDelegation(task.receipt.delegationId, 'settled')
-                    .filter((notice) => notice.state === 'pending');
-                this.store.claim(
-                    stale.map((notice) => notice.id),
-                    'skipped',
-                    now,
-                );
-            }
-        this.register(anchor, `handback:${grantId}`, 'handback', grantId);
+        skipStaleTakeoverNotices(this.options.database, anchor.receipt.sessionId, this.now());
+        this.register(anchor, `handback:${grant.id}`, 'handback', grant.id, {
+            terminalId: grant.callerTerminalId,
+            launchId: grant.callerLaunchId,
+        });
+    }
+
+    /**
+     * The native conversation proven for a live PTY launch by its own lifecycle hook, if any.
+     */
+    provenPtySessionId(terminalId: string, launchId: string): string | undefined {
+        return this.proof.sessionId(terminalId, launchId);
     }
 
     /**
@@ -492,6 +508,8 @@ export class SettlementNotices {
         this.proof.observeLifecycle(signal);
         if (signal.phase === 'turnFinished' && !signal.agentId)
             this.kick(signal.terminalId, PTY_IDLE_RECHECK_MS);
+        else if (signal.agentSessionId && !signal.agentId && this.hasGroup(signal.terminalId))
+            this.kick(signal.terminalId);
     }
 
     observeInput(terminalId: string, data: string): void {
@@ -528,11 +546,17 @@ export class SettlementNotices {
         if (!launchId) return false;
         const mine = this.active.get(terminalId);
         if (mine) {
-            // A deleted Session takes its tasks with it by cascade, without a save that would end the hold.
-            for (const id of mine.keys())
-                if (!this.options.database.agentDelegations.get(id)) mine.delete(id);
+            if (
+                hasActiveHeldTask({
+                    active: mine,
+                    database: this.options.database,
+                    isChat: this.options.isChatTerminal?.(terminalId) ?? false,
+                    liveLaunchId: launchId,
+                    terminalId,
+                })
+            )
+                return true;
             if (mine.size === 0) this.active.delete(terminalId);
-            if (mine.values().toArray().includes(launchId)) return true;
         }
         return this.store.hasPendingFor(terminalId, launchId);
     }

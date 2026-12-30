@@ -34,12 +34,13 @@ export interface DelegationOrigin {
  * (the creator fields are dropped) or sits in a hidden Project is not in `parent`.
  */
 export function delegationOrigin(
-    session: Pick<SessionRecord, 'createdByRelation'>,
+    session: Pick<SessionRecord, 'createdByRelation' | 'detachedAt'>,
     parent: Pick<SessionRecord, 'archivedAt' | 'id' | 'title'> | undefined,
     takenOverAt: number | undefined,
     waitingOn?: DelegationWaitingOn,
     feedControl?: DelegationControl,
 ): DelegationOrigin | undefined {
+    if (session.detachedAt !== undefined) return undefined;
     if (session.createdByRelation !== 'delegated' && session.createdByRelation !== 'consult')
         return undefined;
     if (!parent) return undefined;
@@ -107,6 +108,33 @@ export function handBackView(
     if (composer.isBusy) return { kind: 'available', block: 'busy' };
     if (composer.hasDraft) return { kind: 'available', block: 'draft' };
     return { kind: 'available' };
+}
+
+/**
+ * Whether the origin row may offer a lightweight non-takeover steer action: the Session is still delegated (not taken
+ * over, parent not archived), its Chat is actively running a delegated task, and nothing is waiting on a question or
+ * permission request.
+ */
+export function canSteerDelegatedChild(input: {
+    isBusy: boolean;
+    origin: Pick<DelegationOrigin, 'isParentArchived' | 'isTakenOver'>;
+    task:
+        | {
+              delegationId?: string;
+              status?: string;
+              waitingOn?: DelegationWaitingOn;
+          }
+        | undefined;
+}): boolean {
+    const { isBusy, origin, task } = input;
+    return (
+        !origin.isTakenOver &&
+        !origin.isParentArchived &&
+        isBusy &&
+        task?.delegationId !== undefined &&
+        task.status === 'running' &&
+        task.waitingOn === undefined
+    );
 }
 
 /**
