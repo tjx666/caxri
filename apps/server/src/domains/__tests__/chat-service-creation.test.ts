@@ -49,9 +49,11 @@ async function compose() {
     const chatInput = vi.fn<BotTerminalHooks['chatInput']>();
     const interruptTerminal = vi.fn<AgentDelegationService['interruptTerminal']>();
     const observeChatProgress = vi.fn<AgentDelegationService['observeChatProgress']>();
+    const observeMidTurnReply = vi.fn<(terminalId: string) => void>();
     const send = vi.fn<ChatServiceInput['send']>();
     const { agentChat: service } = createAgentChatService({
         agentRuntime: {
+            automaticNaming: { observeMidTurnReply },
             dispatchState: { observe: vi.fn() },
             usageGuards: { subscribe: vi.fn() },
         } as never,
@@ -75,9 +77,11 @@ async function compose() {
     });
     return {
         chatInput,
+        chatOptions: () => captured.options as ChatServiceOptions,
         chatSend: (event: ServerEvent) => (captured.options as ChatServiceOptions).send(event),
         interruptTerminal,
         observeChatProgress,
+        observeMidTurnReply,
         send,
         service,
     };
@@ -128,5 +132,13 @@ describe('createAgentChatService', () => {
 
         expect(send).toHaveBeenCalledExactlyOnceWith(event);
         expect(observeChatProgress).not.toHaveBeenCalled();
+    });
+
+    it('forwards completed assistant replies to automatic Session naming', async () => {
+        const { chatOptions, observeMidTurnReply } = await compose();
+
+        chatOptions().onAssistantReply?.('chat-terminal');
+
+        expect(observeMidTurnReply).toHaveBeenCalledExactlyOnceWith('chat-terminal');
     });
 });

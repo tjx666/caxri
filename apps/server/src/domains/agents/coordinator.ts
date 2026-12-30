@@ -22,7 +22,7 @@ import { AgentLifecycleProjection } from './lifecycle-projection';
 import { AgentLifecycleWatchdogs, isStandaloneEscape } from './lifecycle-watchdogs';
 import { AgentMaintenanceTurns } from './maintenance-turns';
 import type { MetadataActivityBaseline } from './metadata-activity-baseline';
-import { probeActivity } from './metadata-activity-baseline';
+import { probeActivity, shouldRefreshLifecycleMetadata } from './metadata-activity-baseline';
 import { ProbeQueue } from './probe-queue';
 import { detectForegroundAgentProvider } from './process-detection';
 import { ProcessIdentityProbe } from './process-identity-probe';
@@ -614,8 +614,7 @@ export class AgentCoordinator {
             // No default
         }
         // Provider-specific identity authority fences in-terminal switches from inherited child hooks.
-        let shouldRefreshMetadata =
-            signal.phase === 'sessionIdentified' && Boolean(signal.agentSessionId);
+        let shouldRefreshMetadata = shouldRefreshLifecycleMetadata(signal, terminal);
         if (
             !this.hookSessionRebinds.defer(signal, terminal) &&
             signal.agentSessionId &&

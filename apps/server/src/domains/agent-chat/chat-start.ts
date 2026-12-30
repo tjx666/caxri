@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
-import { agentSessionInstructions, CaxriError } from '@caxri/protocol';
+import type { AgentChatPatchOperation } from '@caxri/protocol';
+import { agentSessionInstructions, CaxriError, DEFAULT_SESSION_TITLE } from '@caxri/protocol';
 import type { ObservationContext, SingleFlight } from '@caxri/system';
 import { logEventCatalog, runWithObservationContext } from '@caxri/system';
 
@@ -36,6 +37,23 @@ export interface ChatStartHost extends ChatExitHost {
     agentRunAutonomy: AgentRunAutonomy;
     delegation: ChatDelegationLinks;
     isShuttingDown: () => boolean;
+}
+
+/**
+ * Minimum spacing between metadata probes triggered by mid-turn assistant replies while a Chat Session still carries
+ * the default placeholder title (`Untitled`). Once titled, no probe runs.
+ */
+const UNNAMED_CHAT_PROBE_INTERVAL_MS = 15_000;
+
+function hasLiveCompletedAssistantReply(operations: readonly AgentChatPatchOperation[]): boolean {
+    if (operations.some((operation) => operation.op === 'reset')) return false;
+    return operations.some(
+        (operation) =>
+            operation.op === 'upsertItem' &&
+            operation.item.type === 'agentMessage' &&
+            !operation.item.streaming &&
+            operation.item.text.trim().length > 0,
+    );
 }
 
 /**
@@ -161,6 +179,22 @@ async function startChat(
                 : undefined;
         const logCallbacks = chatSessionLogCallbacks(options, terminalId, state);
         const runContext = agentRunContext(terminal, launchId);
+        let lastUnnamedProbeAt = 0;
+        const maybeProbeUnnamedSession = (): void => {
+            const currentTerminal = database.getTerminal(terminalId);
+            if (!currentTerminal?.agentSessionId) return;
+            const currentSession = database.getSession(currentTerminal.sessionId);
+            if (
+                currentSession?.titleMode !== 'automatic' ||
+                currentSession.title !== DEFAULT_SESSION_TITLE ||
+                currentSession.primaryAgentTerminalId !== terminalId
+            )
+                return;
+            const now = Date.now();
+            if (now - lastUnnamedProbeAt < UNNAMED_CHAT_PROBE_INTERVAL_MS) return;
+            lastUnnamedProbeAt = now;
+            options.coordinator.probeTerminal(terminalId);
+        };
         const created = runWithObservationContext(runContext, () =>
             driver.create({
                 terminalId,
@@ -190,6 +224,14 @@ async function startChat(
                     if (!isCurrent()) return;
                     states.apply(terminalId, operations);
                     mcpServers.observe(operations);
+                    if (hasLiveCompletedAssistantReply(operations)) {
+                        options.onAssistantReply?.(terminalId);
+                        maybeProbeUnnamedSession();
+                    }
+                },
+                onSessionInfoTitle: () => {
+                    if (isCurrent() && database.getTerminal(terminalId)?.agentSessionId)
+                        options.coordinator.probeTerminal(terminalId);
                 },
                 applyTask: (taskId, operations) => {
                     if (isCurrent()) state.projection.applyTask(taskId, operations);

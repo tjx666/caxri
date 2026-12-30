@@ -52,6 +52,7 @@ export function createAgentChatService({
         | 'agentEnvironment'
         | 'agentLaunchSettings'
         | 'agentThroughput'
+        | 'automaticNaming'
         | 'coordinator'
         | 'dispatchState'
         | 'observeChatLifecycleSignal'
@@ -186,6 +187,8 @@ export function createAgentChatService({
             },
         },
         onAgentStateChanged: agentRuntime.dispatchState.observe,
+        onAssistantReply: (terminalId) =>
+            agentRuntime.automaticNaming.observeMidTurnReply(terminalId),
         readThroughput: (terminalId) => agentRuntime.agentThroughput.read(terminalId),
         resolveExecutable: dependencies.terminal?.resolveExecutable,
         coordinator,

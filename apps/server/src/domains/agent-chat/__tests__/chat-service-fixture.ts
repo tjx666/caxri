@@ -70,6 +70,7 @@ export async function fixture(
          */
         displayLocale?: AgentChatServiceOptions['displayLocale'];
         onAgentStateChanged?: AgentChatServiceOptions['onAgentStateChanged'];
+        onAssistantReply?: AgentChatServiceOptions['onAssistantReply'];
         delegation?: AgentChatServiceOptions['delegation'];
         isStartFenced?: AgentChatServiceOptions['isStartFenced'];
         /**
@@ -194,6 +195,7 @@ export async function fixture(
                 })),
             displayLocale: options.displayLocale,
             onAgentStateChanged: options.onAgentStateChanged,
+            onAssistantReply: options.onAssistantReply,
             delegation: options.delegation,
             isStartFenced: options.isStartFenced,
             usage,

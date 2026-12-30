@@ -1,6 +1,8 @@
-import type { AgentActivityState, SessionAttentionKind } from '@caxri/protocol';
+import type { AgentActivityState, SessionAttentionKind, TerminalRecord } from '@caxri/protocol';
+import { isChatTerminal } from '@caxri/protocol';
 
 import type { AgentProbeSnapshot } from './contract';
+import type { AgentLifecycleSignal } from './hooks/contract';
 
 export interface MetadataActivityBaseline {
     activityTurnId?: string;
@@ -83,4 +85,22 @@ export function probeActivity(
           ? reconcileMetadataActivityBaseline(snapshot, activityState)
           : snapshot;
     return { isRecordActivity: !isBaselineReconciliation && !isHookOwned, metadataSnapshot };
+}
+
+/**
+ * Decides whether a lifecycle signal should schedule a coalesced metadata probe. Every surface refreshes when its
+ * provider session is first identified; Agent Chat also refreshes when a turn ends because Chat receives structured
+ * protocol updates instead of raw PTY output (`observeOutput`), so provider-generated titles written during a turn
+ * would otherwise wait until the user switched Sessions.
+ */
+export function shouldRefreshLifecycleMetadata(
+    signal: Pick<AgentLifecycleSignal, 'agentSessionId' | 'phase'>,
+    terminal: Pick<TerminalRecord, 'agentSessionId' | 'surface'>,
+): boolean {
+    if (signal.phase === 'sessionIdentified' && Boolean(signal.agentSessionId)) return true;
+    return (
+        isChatTerminal(terminal) &&
+        Boolean(terminal.agentSessionId) &&
+        (signal.phase === 'turnFinished' || signal.phase === 'turnFailed')
+    );
 }

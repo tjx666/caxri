@@ -131,6 +131,7 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
             onContextUsage: (used, size) => this.onContextUsage?.(used, size),
             onModeChanged: (modeId) => this.onModeChanged?.(modeId),
             onCommands: (commands) => this.onCommands?.(commands),
+            onSessionInfoTitle: () => this.options.onSessionInfoTitle?.(),
         });
         this.requests = new AcpRequestBroker({
             host: options,

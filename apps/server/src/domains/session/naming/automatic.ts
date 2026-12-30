@@ -1,5 +1,5 @@
 import type { AutomaticNamingNotice } from '@caxri/protocol';
-import { agentProviderCatalog, CaxriError, isCaxriError } from '@caxri/protocol';
+import { agentProviderCatalog } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 import { AsyncSemaphore, logEventCatalog } from '@caxri/system';
 
@@ -15,7 +15,14 @@ import {
 } from '../../agents';
 import type { CaxriDatabase } from '../../db';
 import { caxriBotIdentity } from '../../db';
+import type { AutomaticNamingTrigger } from './mid-turn';
+import { MidTurnNamingTracker } from './mid-turn';
 import type { SessionRenameService } from './rename';
+import {
+    automaticNamingFailure,
+    suggestSessionTitle,
+    TURN_FINISHED_SKIP_RETRIES,
+} from './suggest-title';
 
 /**
  * Entries kept per Session-keyed bookkeeping map. A workbench holds far fewer live Sessions than this, so the bound
@@ -29,12 +36,6 @@ const SESSION_RECORD_CAPACITY = 128;
  * without these short re-reads a one-turn Session kept its placeholder name until another turn finished.
  */
 const TRANSCRIPT_SETTLE_DELAYS_MS = [500, 2_000, 8_000] as const;
-
-/**
- * Extra samples after a `SKIP` once the reply is available. Two keep a conversation that draws `SKIP` one time in five
- * from staying `Untitled` in all but about one Session in a hundred; see `sampleAgentTitle`.
- */
-const TURN_FINISHED_SKIP_RETRIES = 2;
 
 /**
  * One suppressed naming attempt. The Terminal is stored beside the launch because a record is only in force while the
@@ -66,6 +67,7 @@ export class SessionAutoNamingService {
      * Transcript re-reads already spent on the current completed turn; see {@link TRANSCRIPT_SETTLE_DELAYS_MS}.
      */
     private readonly transcriptSettleAttempts = new Map<string, number>();
+    private readonly midTurn = new MidTurnNamingTracker(SESSION_RECORD_CAPACITY);
     private closed = false;
 
     constructor(
@@ -117,11 +119,16 @@ export class SessionAutoNamingService {
     /**
      * Starts or schedules one naming attempt. A completed turn names the Session from the request and its reply. A
      * started turn names it from the request alone, so a long first turn does not leave the Session as `Untitled` for
-     * minutes; an opening request with no subject of its own yields `SKIP` and leaves naming to the completed turn.
-     * Internal replays (settle re-reads, cooldown timers, deferred events) enter here so they do not repeat the reset
-     * {@link observe} applies when the signal first arrives.
+     * minutes; if the opening request lacks a standalone subject, visible assistant replies retry mid-turn before
+     * falling back to the completed turn. Internal replays (settle re-reads, cooldown timers, deferred events) enter
+     * here so they do not repeat the reset {@link observe} applies when the signal first arrives.
      */
-    private attempt(event: AgentLifecycleSignal): void {
+    private attempt(
+        event: AgentLifecycleSignal,
+        trigger: AutomaticNamingTrigger = event.phase === 'turnStarted'
+            ? 'turnStarted'
+            : 'turnFinished',
+    ): void {
         if (this.closed) return;
         const terminal = this.database.getTerminal(event.terminalId);
         const session = terminal && this.database.getSession(terminal.sessionId);
@@ -155,14 +162,22 @@ export class SessionAutoNamingService {
             this.deferred.set(session.id, event);
             return;
         }
-        if (state?.status === 'complete' || state?.status === 'stopped') return;
+        if (state?.status === 'complete' || state?.status === 'stopped') {
+            this.midTurn.delete(session.id);
+            return;
+        }
         const delay = (this.retryAfter.get(session.id) ?? 0) - Date.now();
         /**
          * The cooldown follows a completed attempt that had the reply too; a request-only retry cannot do better, so
-         * only the completed turn waits it out.
+         * only the completed turn waits it out. Mid-turn replies may still retry once that cooldown expires.
          */
-        const isOpening = event.phase === 'turnStarted';
-        if (isOpening && delay > 0) return;
+        const isOpening = trigger === 'turnStarted';
+        const isMidTurn = trigger === 'midTurnReply';
+        if ((isOpening || isMidTurn) && delay > 0) {
+            if (isOpening)
+                this.midTurn.onTurnStarted(session.id, event, this.retryAfter.get(session.id));
+            return;
+        }
         if (delay > 0) {
             this.retryDeferredCounts.set(
                 session.id,
@@ -173,12 +188,13 @@ export class SessionAutoNamingService {
             clearTimeout(this.retryTimers.get(session.id));
             const timer = setTimeout(() => {
                 this.retryTimers.delete(session.id);
-                this.attempt(event);
+                this.attempt(event, trigger);
             }, delay);
             timer.unref();
             this.retryTimers.set(session.id, timer);
             return;
         }
+        if (isOpening) this.midTurn.onTurnStarted(session.id, event);
         const controller = new AbortController();
         const revision = this.renames.revision(session.id);
         const target = {
@@ -272,10 +288,11 @@ export class SessionAutoNamingService {
                                     signal: controller.signal,
                                 }),
                             /**
-                             * The opening request alone may have no subject, so its `SKIP` is final; the completed turn
-                             * has the reply and re-samples one.
+                             * In-flight attempts (`turnStarted` and `midTurnReply`) treat `SKIP` as final for that
+                             * attempt; only the completed turn re-samples after `SKIP`.
                              */
-                            skipRetries: isOpening ? 0 : TURN_FINISHED_SKIP_RETRIES,
+                            skipRetries:
+                                trigger === 'turnFinished' ? TURN_FINISHED_SKIP_RETRIES : 0,
                             shouldContinue: isEligible,
                         });
                         if (!('title' in sampled)) {
@@ -319,11 +336,12 @@ export class SessionAutoNamingService {
                 this.retryDeferredCounts.delete(session.id);
                 const settleAttempt = this.transcriptSettleAttempts.get(session.id) ?? 0;
                 /**
-                 * A turn that finished while this opening attempt ran replays below with its own settle budget, so the
-                 * request-only attempt does not re-read again.
+                 * A turn that finished while an in-flight attempt ran replays below with its own settle budget, so the
+                 * earlier attempt does not re-read again.
                  */
                 const isHandedOver =
-                    isOpening && this.deferred.get(session.id)?.phase === 'turnFinished';
+                    trigger !== 'turnFinished' &&
+                    this.deferred.get(session.id)?.phase === 'turnFinished';
                 const settleDelay =
                     !isHandedOver && reason === 'transcriptPending' && !controller.signal.aborted
                         ? TRANSCRIPT_SETTLE_DELAYS_MS[settleAttempt]
@@ -338,7 +356,7 @@ export class SessionAutoNamingService {
                         fields: {
                             provider: target.provider,
                             reason,
-                            trigger: event.phase,
+                            trigger,
                             ...(failure && { failure }),
                             sessionId: session.id,
                             ...(retryDeferredCount > 0 && { retryDeferredCount }),
@@ -346,18 +364,29 @@ export class SessionAutoNamingService {
                         },
                     },
                 );
+                let chainedMidTurn: AgentLifecycleSignal | undefined;
                 if (settleDelay === undefined) {
                     this.transcriptSettleAttempts.delete(session.id);
                     /**
-                     * A request-only attempt that found no subject must not hold back the completed turn, which names
-                     * the Session from the reply as well.
+                     * In-flight attempts (`turnStarted`, `midTurnReply`) must not hold back the completed turn, which
+                     * names the Session from the full reply with `TURN_FINISHED_SKIP_RETRIES`.
                      */
                     if (
-                        !isOpening &&
+                        trigger === 'turnFinished' &&
                         !controller.signal.aborted &&
                         !this.blockedLaunches.has(session.id)
                     )
                         this.retryAfter.set(session.id, Date.now() + 60_000);
+                    if (!controller.signal.aborted) {
+                        if (isOpening)
+                            chainedMidTurn = this.midTurn.onOpeningFinished(
+                                session.id,
+                                event,
+                                reason,
+                            );
+                        else if (isMidTurn)
+                            this.midTurn.onMidTurnFinished(session.id, event, reason);
+                    }
                 } else {
                     this.transcriptSettleAttempts.set(session.id, settleAttempt + 1);
                     if (this.transcriptSettleAttempts.size > SESSION_RECORD_CAPACITY)
@@ -367,7 +396,7 @@ export class SessionAutoNamingService {
                     clearTimeout(this.retryTimers.get(session.id));
                     const timer = setTimeout(() => {
                         this.retryTimers.delete(session.id);
-                        this.attempt(event);
+                        this.attempt(event, trigger);
                     }, settleDelay);
                     timer.unref();
                     this.retryTimers.set(session.id, timer);
@@ -378,6 +407,7 @@ export class SessionAutoNamingService {
                 const deferred = this.deferred.get(session.id);
                 this.deferred.delete(session.id);
                 if (deferred) this.attempt(deferred);
+                else if (chainedMidTurn) this.attempt(chainedMidTurn, 'midTurnReply');
             }
         };
         this.running.set(session.id, { controller, promise: execute() });
@@ -411,10 +441,11 @@ export class SessionAutoNamingService {
          * A fresh signal supersedes any pending re-read or cooldown replay, including an opening attempt still waiting
          * for its request when the turn finishes; a cooldown is rescheduled by `attempt` from `retryAfter`.
          */
-        if (isTurnBoundary || event.phase === 'turnFinished') {
+        if (isTurnBoundary || event.phase === 'turnFinished' || event.phase === 'turnFailed') {
             this.transcriptSettleAttempts.delete(session.id);
             clearTimeout(this.retryTimers.get(session.id));
             this.retryTimers.delete(session.id);
+            this.midTurn.delete(session.id);
         }
         if (isTurnBoundary) {
             this.deferred.delete(session.id);
@@ -424,105 +455,38 @@ export class SessionAutoNamingService {
     }
 
     /**
-     * Generates a title on the user's request from the primary Agent's conversation, regardless of `titleMode` or the
-     * automatic naming state, and returns it without applying it. The caller commits it through `session.rename`, which
-     * claims manual ownership so automatic naming never replaces a name the user asked for.
+     * Retries automatic naming when a visible assistant reply completes mid-turn on a running turn whose opening
+     * request could not name the Session.
      */
-    async suggestTitle(sessionId: string, signal?: AbortSignal): Promise<{ title: string }> {
-        const startedAt = performance.now();
-        let provider: string | undefined;
-        let reason:
-            | 'completed'
-            | 'noAgent'
-            | 'unsupported'
-            | 'insufficientContext'
-            | 'rejected'
-            | 'skipped'
-            | 'cancelled'
-            | 'failed'
-            | NonNullable<ReturnType<typeof lowCostSandboxFailureReason>> = 'failed';
-        let failure: string | undefined;
-        try {
-            const session = this.database.getSession(sessionId);
-            if (!session) throw new CaxriError('NOT_FOUND', 'Session not found');
-            const terminal =
-                session.primaryAgentTerminalId &&
-                this.database.getTerminal(session.primaryAgentTerminalId);
-            if (!terminal || !terminal.provider) {
-                reason = 'noAgent';
-                throw new CaxriError(
-                    'UNAVAILABLE',
-                    'This Session has no Agent conversation to name',
-                );
-            }
-            provider = terminal.provider;
-            /**
-             * Grok Build names its own conversations and keeps no transcript this service can read, so a request for it
-             * could only fail later as `insufficientContext` (issue #4221).
-             */
-            if (!agentProviderCatalog[terminal.provider].capabilities.titleSuggestion) {
-                reason = 'unsupported';
-                throw new CaxriError(
-                    'UNAVAILABLE',
-                    `${agentProviderCatalog[terminal.provider].displayName} names its own conversations`,
-                );
-            }
-            const terminalProvider = terminal.provider;
-            const sampled = await this.executions.run(async () => {
-                signal?.throwIfAborted();
-                const context = await readAgentTitleContext(
-                    this.database,
-                    terminal.id,
-                    this.environment,
-                    signal,
-                );
-                if (!hasTitleNamingMaterial(context)) return;
-                return sampleAgentTitle({
-                    context,
-                    generate: (prompt) =>
-                        this.agents.generateTitle(terminalProvider, {
-                            cwd: terminal.cwd,
-                            prompt,
-                            signal,
-                        }),
-                    skipRetries: TURN_FINISHED_SKIP_RETRIES,
-                });
-            });
-            if (!sampled || !('title' in sampled)) {
-                reason =
-                    sampled && sampled.reason !== 'abandoned'
-                        ? sampled.reason
-                        : 'insufficientContext';
-                throw new CaxriError(
-                    'UNAVAILABLE',
-                    'Not enough conversation to name this Session yet',
-                );
-            }
-            reason = 'completed';
-            return { title: sampled.title };
-        } catch (error) {
-            if (signal?.aborted) reason = 'cancelled';
-            else if (reason === 'failed') {
-                const sandboxReason = lowCostSandboxFailureReason(error);
-                if (sandboxReason) reason = sandboxReason;
-                else failure = automaticNamingFailure(error);
-            }
-            throw error;
-        } finally {
-            this.logger.write(
-                reason === 'failed' ? 'warn' : 'info',
-                logEventCatalog.agent.titleSuggestionFinished,
-                {
-                    durationMs: performance.now() - startedAt,
-                    fields: {
-                        provider: provider ?? null,
-                        reason,
-                        ...(failure && { failure }),
-                        sessionId,
-                    },
-                },
-            );
-        }
+    observeMidTurnReply(terminalId: string): void {
+        if (this.closed) return;
+        const terminal = this.database.getTerminal(terminalId);
+        const session = terminal && this.database.getSession(terminal.sessionId);
+        if (!terminal || !session || session.primaryAgentTerminalId !== terminal.id) return;
+        const signal = this.midTurn.onReply(
+            session.id,
+            terminal.id,
+            this.running.has(session.id) || this.retryTimers.has(session.id),
+        );
+        if (signal) this.attempt(signal, 'midTurnReply');
+    }
+
+    /**
+     * Generates a title on the user's request from the primary Agent's conversation, regardless of `titleMode` or the
+     * automatic naming state, and returns it without applying it.
+     */
+    suggestTitle(sessionId: string, signal?: AbortSignal): Promise<{ title: string }> {
+        return suggestSessionTitle(
+            {
+                agents: this.agents,
+                database: this.database,
+                environment: this.environment,
+                executions: this.executions,
+                logger: this.logger,
+            },
+            sessionId,
+            signal,
+        );
     }
 
     /**
@@ -542,6 +506,7 @@ export class SessionAutoNamingService {
         this.blockedLaunches.delete(sessionId);
         this.retryDeferredCounts.delete(sessionId);
         this.transcriptSettleAttempts.delete(sessionId);
+        this.midTurn.delete(sessionId);
     }
 
     async close(): Promise<void> {
@@ -555,17 +520,6 @@ export class SessionAutoNamingService {
         this.transcriptSettleAttempts.clear();
         this.deferred.clear();
         this.blockedLaunches.clear();
+        this.midTurn.clear();
     }
-}
-
-/**
- * Closed cause of a `failed` naming attempt. Provider stderr stays out of diagnostics, but "failed" alone cannot tell a
- * missing CLI from a timeout or a signed-out account whose CLI exited non-zero.
- */
-function automaticNamingFailure(error: unknown): string {
-    if (isCaxriError(error)) return error.code.toLowerCase();
-    const failure = error as { code?: unknown; exitCode?: unknown };
-    if (failure.code === 'ENOENT' || failure.code === 'EACCES') return 'spawn';
-    if (typeof failure.exitCode === 'number') return 'exit';
-    return 'unknown';
 }
