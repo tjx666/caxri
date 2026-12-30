@@ -1,6 +1,6 @@
 {
     "name": "@caxri/mobile",
-    "version": "0.0.229",
+    "version": "0.0.230",
     "private": true,
     "description": "Caxri mobile companion for paired Agent Sessions.",
     "main": "expo-router/entry",

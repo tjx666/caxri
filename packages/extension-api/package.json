@@ -1,6 +1,6 @@
 {
     "name": "caxri",
-    "version": "0.0.229",
+    "version": "0.0.230",
     "description": "Public ESM API for Caxri extensions.",
     "license": "SEE LICENSE IN LICENSE",
     "repository": {
