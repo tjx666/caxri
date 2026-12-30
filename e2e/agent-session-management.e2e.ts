@@ -18,8 +18,8 @@ import { chooseContextMenuItem } from './support/native-context-menu.ts';
  */
 test('an Agent manages the Session it created, and the Workbench opens the creator', async () => {
     /**
-     * The Agent's attempts to archive its own Session (`VALIDATION`) and to read it as a creator (`NOT_FOUND`) are
-     * refused on purpose.
+     * The Agent's attempts to archive its own Session (`VALIDATION`) and to read a nonexistent Session (`NOT_FOUND`)
+     * are refused on purpose.
      */
     allowE2EErrors([
         { source: 'server-core', event: 'ipc.request_failed', code: 'VALIDATION', count: 1 },
@@ -59,16 +59,19 @@ process.stdin.on('data', chunk => {
   const waited = cli(['agent','delegate','wait',receipt.delegationId,'--timeout','20000']);
   const renamed = cli(['agent','session','rename',receipt.sessionId,'--title','Reviewed README']);
   const own = cli(['agent','session','archive',context.endpoint.sessionId]);
-  const read = cli(['agent','session','transcript',context.endpoint.sessionId]);
+  const missingRead = cli(['agent','session','transcript','missing-session']);
   const archived = cli(['agent','session','archive',receipt.sessionId]);
   const unarchived = cli(['agent','session','unarchive',receipt.sessionId]);
   const list = cli(['session','list']);
   const listed = list.status === 0 ? JSON.parse(list.stdout).sessions : [];
   const peer = listed.find(item => item.title === 'User peer');
+  const peerRead = peer ? cli(['agent','session','transcript',peer.id]) : null;
+  const search = cli(['session','search','User','peer']);
+  const searchEntries = search.status === 0 ? JSON.parse(search.stdout).entries : [];
   const peerArchived = peer ? cli(['agent','session','archive',peer.id]).status : -1;
   const peerUnarchived = peer ? cli(['agent','session','unarchive',peer.id]).status : -1;
   const peerReArchived = peer ? cli(['agent','session','archive',peer.id]).status : -1;
-  fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify({created:0,sessionId:receipt.sessionId,peerSessionId:peer?.id,waited:waited.status,renamed:renamed.status,ownRefused:own.status!==0&&(own.stdout+own.stderr).includes('VALIDATION'),transcriptRefused:read.status!==0&&(read.stdout+read.stderr).includes('NOT_FOUND'),delegationId:receipt.delegationId,archived:archived.status,unarchived:unarchived.status,peerArchived,peerUnarchived,peerReArchived}));
+  fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify({created:0,sessionId:receipt.sessionId,peerSessionId:peer?.id,waited:waited.status,renamed:renamed.status,ownRefused:own.status!==0&&(own.stdout+own.stderr).includes('VALIDATION'),missingTranscriptRefused:missingRead.status!==0&&(missingRead.stdout+missingRead.stderr).includes('NOT_FOUND'),peerTranscriptStatus:peerRead&&peerRead.status===0?JSON.parse(peerRead.stdout).status:null,searchFoundPeer:search.status===0&&searchEntries.some(entry=>entry.sessionId===peer?.id),delegationId:receipt.delegationId,archived:archived.status,unarchived:unarchived.status,peerArchived,peerUnarchived,peerReArchived}));
 });
 process.stdin.resume();
 process.stdout.write('Synthetic caller ready\r\n');
@@ -123,7 +126,9 @@ process.stdout.write('Synthetic caller ready\r\n');
                 waited: 0,
                 renamed: 0,
                 ownRefused: true,
-                transcriptRefused: true,
+                missingTranscriptRefused: true,
+                peerTranscriptStatus: 'unavailable',
+                searchFoundPeer: true,
                 archived: 0,
                 unarchived: 0,
                 peerArchived: 0,

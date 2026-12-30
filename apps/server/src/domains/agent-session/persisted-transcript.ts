@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 
 import type { AgentSessionTranscriptRow } from '@caxri/protocol';
-import { isChatTerminal, MAX_DELEGATION_TRANSCRIPT_ROW_TEXT } from '@caxri/protocol';
+import { MAX_DELEGATION_TRANSCRIPT_ROW_TEXT } from '@caxri/protocol';
 import { AsyncSemaphore } from '@caxri/system';
 
 import type {
@@ -47,7 +47,7 @@ interface CachedSnapshot extends PersistedCreatorSnapshot {
 
 export type PersistedCreatorDatabase = Pick<
     CaxriDatabase,
-    'getSession' | 'getTerminal' | 'getProject'
+    'getSession' | 'getTerminal' | 'getProject' | 'listVisibleProjects'
 > & {
     agentDelegations?: {
         noticeDeliveries: Pick<CaxriDatabase['agentDelegations']['noticeDeliveries'], 'delivered'>;
@@ -134,7 +134,7 @@ async function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal | unde
 }
 
 /**
- * Reads and briefly caches bounded visible-message snapshots of an unloaded creator Chat's persisted native
+ * Reads and briefly caches bounded visible-message snapshots of an unloaded Chat or Terminal Agent's persisted native
  * conversation, without starting the Agent or writing temporary files.
  *
  * - First-page reads reuse a non-expired cached snapshot or perform one bounded scan under a small concurrency limit.
@@ -166,10 +166,9 @@ export class PersistedCreatorTranscriptReader {
         terminalId: string,
         identity: AgentTranscriptIdentity,
     ): boolean {
-        const creator = this.options.database.getSession(sessionId);
+        const session = this.options.database.getSession(sessionId);
         const terminal = this.options.database.getTerminal(terminalId);
-        if (!creator || !terminal || creator.primaryAgentTerminalId !== terminalId) return false;
-        if (!isChatTerminal(terminal)) return false;
+        if (!session || !terminal || session.primaryAgentTerminalId !== terminalId) return false;
         return isSameIdentity(
             boundAgentIdentity(this.options.database as CaxriDatabase, terminalId),
             identity,

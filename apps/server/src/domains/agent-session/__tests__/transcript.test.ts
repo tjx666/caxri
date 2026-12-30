@@ -84,8 +84,10 @@ function setup({
     const sessions: Record<string, object> = {
         child: {
             id: 'child',
+            projectId: 'project-1',
             createdBySessionId: callerSessionCreator,
             createdByRelation: callerRelation,
+            primaryAgentTerminalId: 'caller',
         },
         creator: {
             id: 'creator',
@@ -93,12 +95,61 @@ function setup({
             title: 'Login page',
             primaryAgentTerminalId: 'creator-chat',
         },
-        other: { id: 'other', primaryAgentTerminalId: 'other-chat' },
+        other: {
+            id: 'other',
+            projectId: 'project-2',
+            title: 'Billing sync',
+            primaryAgentTerminalId: 'other-chat',
+        },
+        archived: {
+            id: 'archived',
+            projectId: 'project-2',
+            title: 'Old migration',
+            archivedAt: 500,
+            primaryAgentTerminalId: 'archived-chat',
+        },
+        hidden: {
+            id: 'hidden',
+            projectId: 'hidden-project',
+            title: 'Caxri Bot',
+            primaryAgentTerminalId: 'hidden-chat',
+        },
+        nested: {
+            id: 'nested',
+            projectId: 'worktree-project',
+            title: 'Worktree session',
+            primaryAgentTerminalId: 'nested-chat',
+        },
     };
     const terminals: Record<string, object> = {
-        'caller': { id: 'caller', sessionId: 'child' },
+        'caller': { id: 'caller', sessionId: 'child', surface: 'chat', provider: 'codex' },
         'creator-chat': creatorTerminal,
+        'other-chat': { id: 'other-chat', sessionId: 'other', surface: 'chat', provider: 'claude' },
+        'archived-chat': {
+            id: 'archived-chat',
+            sessionId: 'archived',
+            surface: 'chat',
+            provider: 'claude',
+            agentSessionId: 'conv-archived',
+        },
+        'hidden-chat': {
+            id: 'hidden-chat',
+            sessionId: 'hidden',
+            surface: 'chat',
+            provider: 'claude',
+        },
+        'nested-chat': {
+            id: 'nested-chat',
+            sessionId: 'nested',
+            surface: 'chat',
+            provider: 'claude',
+        },
     };
+    const visibleProjects = [
+        { id: 'project-1', path: '/workspace/demo' },
+        { id: 'project-2', path: '/workspace/other' },
+        { id: 'worktree-project', path: '/workspace/demo-wt', ownerProjectId: 'project-1' },
+    ];
     const noticeDigests = new Set(deliveredNotices.map(digest));
     const logger = { write: vi.fn() };
     const defaultLoadPersisted = vi.fn(() =>
@@ -112,7 +163,8 @@ function setup({
         database: {
             getSession: (id: string) => sessions[id],
             getTerminal: (id: string) => terminals[id],
-            getProject: () => ({ id: 'project-1', path: '/workspace/demo' }),
+            getProject: (id: string) => visibleProjects.find((project) => project.id === id),
+            listVisibleProjects: () => visibleProjects,
             agentDelegations: {
                 noticeDeliveries: {
                     delivered: (terminalId: string, textDigest: string) =>
@@ -122,8 +174,16 @@ function setup({
                 },
             },
         } as never,
-        snapshot: (terminalId) =>
-            terminalId === 'creator-chat' && loaded ? { items, historyId: 'h1' } : undefined,
+        snapshot: (terminalId) => {
+            if (!loaded) return;
+            if (terminalId === 'creator-chat') return { items, historyId: 'h1' };
+            if (terminalId === 'other-chat')
+                return {
+                    items: [user('ou1', 'Other session question'), reply('oa1', 'Other answer')],
+                    historyId: 'h-other',
+                };
+            return;
+        },
         persisted: {
             now: () => currentTime,
             ttlMs,
@@ -179,25 +239,55 @@ describe('agent.session.transcriptInternal', () => {
         expect(next).toMatch(/^1\.1\./u);
     });
 
-    it('refuses every Session except a non-consult creator', async () => {
-        await expect(setup().read('other')).rejects.toMatchObject({ code: 'NOT_FOUND' });
-        await expect(setup().read('child')).rejects.toMatchObject({ code: 'NOT_FOUND' });
-        await expect(
-            setup({ callerSessionCreator: 'other' }).read('creator'),
-        ).rejects.toMatchObject({ code: 'NOT_FOUND' });
-        await expect(setup({ callerRelation: 'consult' }).read('creator')).rejects.toMatchObject({
-            code: 'NOT_FOUND',
+    it('reads any visible top-level Session (cross-Project, archived, consult) and refuses hidden or missing ones', async () => {
+        await expect(setup().read('other')).resolves.toMatchObject({
+            status: 'available',
+            sessionId: 'other',
+            title: 'Billing sync',
+            rows: [
+                { id: 'ou1', role: 'user', text: 'Other session question' },
+                { id: 'oa1', role: 'agent', text: 'Other answer' },
+            ],
         });
+        await expect(
+            setup({
+                isLoaded: false,
+                persistedMessages: [{ role: 'user', text: 'Archived note' }],
+            }).read('archived'),
+        ).resolves.toMatchObject({
+            status: 'available',
+            sessionId: 'archived',
+            title: 'Old migration',
+            rows: [{ id: 'p-0', role: 'user', text: 'Archived note' }],
+        });
+        await expect(
+            setup({
+                callerRelation: 'consult',
+                items: [user('u1', 'Consult can read when requested')],
+            }).read('creator'),
+        ).resolves.toMatchObject({
+            status: 'available',
+            sessionId: 'creator',
+            rows: [{ id: 'u1', role: 'user', text: 'Consult can read when requested' }],
+        });
+        await expect(setup().read('hidden')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        await expect(setup().read('nested')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        await expect(setup().read('missing')).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
 
-    it('reports a Terminal creator and an unloaded Chat with no persisted history using closed reasons', async () => {
+    it('reads bound Terminal Agents from persisted history and reports unbound Terminals or unloaded Chats', async () => {
         await expect(
             setup({
                 surface: 'terminal',
                 creatorAgentSessionId: 'conv-1',
-                persistedMessages: [{ role: 'user', text: 'hello' }],
+                persistedMessages: [{ role: 'user', text: 'hello from terminal' }],
             }).read('creator'),
-        ).resolves.toEqual({
+        ).resolves.toMatchObject({
+            status: 'available',
+            sessionId: 'creator',
+            rows: [{ id: 'p-0', role: 'user', text: 'hello from terminal' }],
+        });
+        await expect(setup({ surface: 'terminal' }).read('creator')).resolves.toEqual({
             status: 'unavailable',
             reason: 'not_chat',
         });

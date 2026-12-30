@@ -516,22 +516,23 @@ answer carries a closed `reason`:
 
 A task Caxri already pruned reads as `NOT_FOUND`, like `result`.
 
-### Reading the creating Session
+### Reading other Sessions
 
-The reverse read: an Agent whose Session another Session started can read the discussion that led
-to its task, so a brief that leaves something out ("follow the mobile app") is checked against
-what the user and the creating Agent actually said instead of guessed at.
+An Agent can read the discussion of any visible Session in a top-level Project (its creating
+Session, a peer Session in the same or another Project, or an archived Session), so a brief that
+leaves something out ("follow the mobile app") or a user request to inspect another Session can be
+checked directly without asking the user to paste context.
 
 - **Task file.** When the target Session's `createdByRelation` is `delegated`, `handoff`, or
   `independent`, the task file body (`delegationTaskBody`) opens with a fixed line naming the
   creator's title and ID and the command below. A `consult` Session gets none, so a second opinion
-  or review judges the evidence it was handed rather than the creator's reasoning; Caxri Bot's
-  Sessions, which record no relation, get none either. The line is in the task file only: the task
-  bubble the user sees shows the prompt as before.
+  or review judges the evidence it was handed rather than being anchored to the creator's reasoning;
+  Caxri Bot's Sessions, which record no relation, get none either. The line is in the task file
+  only: the task bubble the user sees shows the prompt as before.
 - **Command.** `agent session transcript <session-id> [--after <cursor>]`
-  (`agent.session.transcript`, `agents.delegate`) reads that Session's primary Agent Chat. Only the
-  caller Session's `createdBySessionId` is readable; `consult` Sessions and every other Session, the
-  caller's own included, are refused on the Server as `NOT_FOUND`
+  (`agent.session.transcript`, `agents.delegate`) reads any visible Session in a top-level Project,
+  open or archived. Hidden Projects (such as Caxri Bot's system Session), non-top-level Projects,
+  and missing IDs are refused on the Server as `NOT_FOUND`
   (`apps/server/src/domains/agent-session/transcript.ts`).
 - **Rows.** User messages (`role: user`) and Agent messages (`role: agent`), oldest first from the
   earliest item the Chat or bounded persisted snapshot holds. Commands, reasoning, file changes,
@@ -540,8 +541,9 @@ what the user and the creating Agent actually said instead of guessed at.
   the Agent has not taken in yet is skipped until it settles in place. Paging, the 100-row and
   64K-character caps, 8K head clipping with `truncated`, and the `streaming` re-read rule match
   [Reading a delegated Chat](#reading-a-delegated-chat).
-- **Offline fallback and cursors.** When the creator's primary Agent Chat is not loaded in Server
-  Core (closed or after a restart), the read falls back to a bounded visible-message snapshot of its
+- **Offline fallback and cursors.** When a Session's primary Agent Chat is not loaded in Server
+  Core (closed, archived, or after a restart), or when the primary Agent runs in a Terminal with a
+  bound native conversation, the read falls back to a bounded visible-message snapshot of its
   bound native conversation without starting the Agent or writing temporary files, cached briefly in
   memory under a concurrency limit (`apps/server/src/domains/agent-session/persisted-transcript.ts`).
   After the async read, the Server re-verifies the Terminal's `boundAgentIdentity` so a concurrent
@@ -549,10 +551,10 @@ what the user and the creating Agent actually said instead of guessed at.
   budget, the page returns `historyTruncated: true`. Cursors bind the Session, source (`live` vs
   `persisted`), conversation/snapshot identity, and row index; switching sources, changing bindings,
   or resuming after the cached snapshot expires fails closed with `cursor_invalid`.
-- **Unavailable.** The read never starts the creator's Agent: `not_chat` when the creator's Agent
-  runs in a Terminal, `projection_lost` when its Chat is unloaded and no bound persisted
-  conversation can be read, `cursor_invalid` for a cursor from another Session, source, or expired
-  snapshot.
+- **Unavailable.** The read never starts the target Session's Agent: `not_chat` when the Session
+  has no primary Agent Terminal or its Terminal Agent has no readable bound conversation,
+  `projection_lost` when its Chat is unloaded and no bound persisted conversation can be read,
+  `cursor_invalid` for a cursor from another Session, source, or expired snapshot.
 - **Log.** `agent_delegation.creator_transcript_read` records the outcome, closed reason, `source`
   (`live`, `persisted`, or `null`), row count, text length, clipping, `isHistoryTruncated`,
   `hasMore`, and duration; never text, IDs, or the cursor.

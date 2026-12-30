@@ -170,21 +170,22 @@ export const sessionMethods = {
     },
     /**
      * Finds Agent conversations across every provider's history on this machine, open, archived, or never in Caxri, by
-     * title, conversation or Session ID, folder, and user or Agent message text. Owner-only: the results quote
-     * conversation content.
+     * title, conversation or Session ID, folder, and user or Agent message text. Available to the owner and to Agents
+     * holding `sessions.read`; paired devices remain gated to `mobile.session.search` by the mobile gateway role
+     * allowlist.
      */
     'session.search': {
-        ...ownerOnlyCommandPolicy('server', 'read', ['sessions.read']),
+        ...commandPolicy('server', 'read', ['sessions.read']),
         params: sessionSearchParametersSchema,
         result: sessionSearchResultSchema,
     },
     /**
      * Reads a bounded window of one conversation's indexed messages around a `session.search` match, for the search
-     * dialog's preview. Read-only: it never creates a Session or touches the database, and it answers from the index
-     * without re-reading the transcript. Owner-only: the result quotes conversation content.
+     * dialog's preview and Agent lookup. Read-only: it never creates a Session or touches the database, and it answers
+     * from the index without re-reading the transcript. Available to the owner and to Agents holding `sessions.read`.
      */
     'session.searchPreview': {
-        ...ownerOnlyCommandPolicy('server', 'read', ['sessions.read']),
+        ...commandPolicy('server', 'read', ['sessions.read']),
         params: sessionSearchPreviewParametersSchema,
         result: sessionSearchPreviewResultSchema,
     },
@@ -201,10 +202,10 @@ export const sessionMethods = {
     },
     /**
      * Every Agent conversation the Session's Terminals have been bound to, from the usage ledger, so the Session hover
-     * card can bring back one whose Terminal was closed or reused. Owner-only: titles quote conversation content.
+     * card or an Agent can inspect conversations a Session has held.
      */
     'session.agentHistory': {
-        ...commandPolicy('server', 'read'),
+        ...commandPolicy('server', 'read', ['sessions.read']),
         params: z.object({ sessionId: identifierSchema }),
         result: sessionAgentHistoryResultSchema,
     },

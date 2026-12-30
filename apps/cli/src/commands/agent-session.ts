@@ -39,7 +39,7 @@ function renameParameters(tokens: readonly string[]) {
 }
 
 /**
- * Reads `<session-id> [--after <cursor>]` for a page of the creating Session's discussion.
+ * Reads `<session-id> [--after <cursor>]` for a page of a visible Session's discussion.
  */
 function transcriptParameters(tokens: readonly string[]) {
     const [sessionId, ...rest] = tokens;
@@ -93,7 +93,7 @@ async function sendParameters(tokens: readonly string[]) {
  * Session actions for a managed Agent: `rename` tidies up Sessions the caller's own Session created with `agent
  * delegate create --new-session`; `archive` and `unarchive` reach any other visible Session in a top-level Project
  * (never the caller's own); `send` relays a message the user asked for into any other visible Session; and `transcript`
- * reads the creating Session's discussion.
+ * reads any visible Session's discussion.
  */
 export const AGENT_SESSION_COMMANDS: RemoteCommandDefinition[] = [
     {
@@ -143,7 +143,7 @@ export const AGENT_SESSION_COMMANDS: RemoteCommandDefinition[] = [
         path: ['agent', 'session', 'transcript'],
         method: 'agent.session.transcript',
         summary:
-            'Read the discussion of the Session that created yours, a page at a time, when your task brief leaves something unclear.',
+            'Read the discussion of any visible Session, a page at a time (open or archived, Chat or bound Terminal Agent).',
         usage: '<session-id> [--after <cursor>]',
         parseParams: transcriptParameters,
         requiresAgentEndpoint: true,
