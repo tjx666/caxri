@@ -114,6 +114,20 @@ describe('agent chat labels in Simplified Chinese', () => {
                 zh,
             ),
         ).toBe('Codex 意外停止。需要回复权限才能重试。');
+        expect(
+            agentChatFailureMessage(
+                'models_unavailable',
+                { providerName: 'Antigravity', surface: 'desktop' },
+                zh,
+            ),
+        ).toBe('Antigravity 未能加载模型列表。请检查网络连接和登录状态后重试。');
+        expect(
+            agentChatFailureMessage(
+                'models_unavailable',
+                { providerName: 'Antigravity', surface: 'mobile' },
+                zh,
+            ),
+        ).toBe('Antigravity 未能加载模型列表。请检查电脑上的网络连接和登录状态。');
     });
 
     it('translates file changes, permission levels, and Bot Inbox labels', () => {

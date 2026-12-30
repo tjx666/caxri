@@ -181,6 +181,9 @@ async function startChat(
                 ...(options.sessionOpenTimeoutMs !== undefined && {
                     sessionOpenTimeoutMs: options.sessionOpenTimeoutMs,
                 }),
+                ...(options.emptyModelsRetryDelaysMs !== undefined && {
+                    emptyModelsRetryDelaysMs: options.emptyModelsRetryDelaysMs,
+                }),
                 turnRequestTimeoutMs: options.turnRequestTimeoutMs,
                 read: () => state.projection.snapshot,
                 apply: (operations) => {
@@ -234,8 +237,15 @@ async function startChat(
         state.session = created;
         const driverStartStartedAt = performance.now();
         const mode = await runWithObservationContext(runContext, () => created.start());
-        if (!isCurrent()) {
+        if (!isCurrent() || !states.isAdmitted(terminalId, state)) {
             await session.close();
+            if (isCurrent())
+                abandonChatStart(host, host.isShuttingDown(), {
+                    terminalId,
+                    state,
+                    launchId,
+                    startedAt,
+                });
             return;
         }
         const driverStartMs = Math.round(performance.now() - driverStartStartedAt);
@@ -284,6 +294,15 @@ async function startChat(
     } catch (error) {
         if (state.session === session) state.session = undefined;
         await session?.close();
+        if (isCurrent() && !states.isAdmitted(terminalId, state)) {
+            abandonChatStart(host, host.isShuttingDown(), {
+                terminalId,
+                state,
+                launchId,
+                startedAt,
+            });
+            return;
+        }
         if (isCurrent()) endpoint.retire(terminalId);
         const failure = chatStartFailure(
             options,

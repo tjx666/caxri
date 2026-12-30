@@ -5,6 +5,7 @@ import type { AgentChatSessionHost } from '../../chat-provider';
 import type { JsonRpcConnection } from '../../json-rpc-connection';
 import { JsonRpcRequestError } from '../../json-rpc-connection';
 import type { AcpActiveTurn, AcpDialect } from './dialect';
+import type { AcpRequestBroker } from './requests';
 import type { AcpRunningTools } from './running-tools';
 import type { AcpPromptBlock, AcpTurnDetails } from './turn-operations';
 import { stopReasonStatus } from './updates';
@@ -112,4 +113,36 @@ export async function sendAcpPrompt(input: {
     input.runningTools.endTurn(status, (stopped) => {
         if (sent.isCurrent()) input.finishTurn(input.turnId, stopped ?? status, { result });
     });
+}
+
+/**
+ * `session/cancel` is a notification; the running prompt answers `cancelled` once the turn stops. A provider that never
+ * does is stopped instead so the Chat cannot stay stuck in a running turn.
+ */
+const INTERRUPT_TIMEOUT_MS = 10_000;
+
+/**
+ * Cancels the active ACP turn, declining its pending permission requests and releasing held tools, then closes the
+ * session if the provider does not settle within {@link INTERRUPT_TIMEOUT_MS}.
+ */
+export async function interruptAcpTurn(input: {
+    connection: JsonRpcConnection;
+    sessionId: string | undefined;
+    turn: AcpActiveTurn;
+    activeTurn: () => AcpActiveTurn | undefined;
+    requests: Pick<AcpRequestBroker, 'cancelTurn'>;
+    runningTools: Pick<AcpRunningTools, 'release'>;
+    close: () => Promise<void>;
+}): Promise<void> {
+    const finished = new Promise<boolean>((resolve) => {
+        input.turn.onFinished.push(() => resolve(true));
+        setTimeout(() => resolve(false), INTERRUPT_TIMEOUT_MS).unref();
+    });
+    // ACP requires the client to answer the turn's pending permission requests `cancelled` once it cancels.
+    input.requests.cancelTurn(input.connection, input.turn.id);
+    input.connection.notify('session/cancel', { sessionId: input.sessionId });
+    // A turn held for its running commands has no prompt left to answer the cancel; it ends here.
+    input.runningTools.release('interrupted');
+    // Only a turn that is still running is stuck; a later Stop or the turn ending on its own settles this one.
+    if (!(await finished) && input.activeTurn() === input.turn) await input.close();
 }

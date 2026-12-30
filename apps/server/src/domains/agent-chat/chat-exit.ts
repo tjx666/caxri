@@ -1,4 +1,5 @@
 import type { AgentProvider } from '@caxri/protocol';
+import type { SingleFlight } from '@caxri/system';
 import { logEventCatalog } from '@caxri/system';
 
 import type { ChatDelegationLinks } from './chat-delegation';
@@ -129,6 +130,26 @@ export interface ChatCloseHost {
  * `app_state` so the next startup can still resume them).
  */
 export type ChatCloseSessionReason = 'closed' | 'detached' | 'serverStop';
+
+/**
+ * Stops one Chat's provider process. When a start is in flight, closes its current session first so teardown wakes any
+ * subprocess open or retry backoff instead of blocking until it times out.
+ */
+export async function stopChatTerminal(
+    states: ChatStates,
+    starts: SingleFlight<string, void>,
+    terminalId: string,
+): Promise<void> {
+    const state = states.get(terminalId);
+    if (!state) return;
+    const start = starts.get(terminalId);
+    if (start) {
+        if (state.retiring !== undefined) await state.session?.close();
+        await Promise.allSettled([start]);
+    }
+    await state.session?.close();
+    state.session = undefined;
+}
 
 /**
  * Stops a Chat whose Terminal is being closed, deleted, archived, detached, or switched to a PTY, and forgets its

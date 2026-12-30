@@ -58,6 +58,13 @@ import { readAntigravityStandingPlanLimits } from './standing-plan-limits';
 import { AntigravityTasks, resolveAntigravityBrainDirectory } from './tasks';
 
 /**
+ * Backoff delays before recycling an idle `agy acp` process that opened with no models. Two bounded retries (~3.5 s of
+ * backoff) ride out brief network or proxy switches without leaving a genuinely offline or signed-out session stuck on
+ * startup.
+ */
+const DEFAULT_EMPTY_MODELS_RETRY_DELAYS_MS: readonly number[] = [1_000, 2_500];
+
+/**
  * One live `agy acp` process: standard ACP with the model and its thinking level as config options, and session modes
  * for the permission level and plan mode, switched in place. Full access is the `--dangerously-skip-permissions` launch
  * flag, so a switch into or out of it restarts the process. A message sent mid-turn is a new `session/prompt`, which
@@ -89,9 +96,9 @@ class AntigravityChatSession extends AcpChatSession {
     private hasRecycledForStaleModel = false;
 
     /**
-     * Bounds automatic retry when `agy acp` opens with an empty model catalog to one idle recycle per session.
+     * Counts automatic backoff retries when `agy acp` opens with an empty model catalog so recovery stays bounded.
      */
-    private hasRetriedEmptyModels = false;
+    private emptyModelsRetryCount = 0;
 
     /**
      * Bounds automatic recovery when opening commands omit `/compact` (degraded startup after a transient model fetch
@@ -278,20 +285,23 @@ class AntigravityChatSession extends AcpChatSession {
      */
     protected async onOpened(outcome: 'resumed' | 'started'): Promise<void> {
         // When `agy acp` fails to fetch its model catalog during `session/new` or `session/load` (for example during
-        // a brief network outage), it still answers with empty `configOptions`, leaving the session unable to run any
-        // prompt (`plan model not specified`). Recycle the idle process once before failing startup.
+        // a brief network or proxy switch), it still answers with empty `configOptions`, leaving the session unable to
+        // run any prompt (`plan model not specified`). Recycle the idle process with bounded backoff before failing.
         if (!this.openedHasModels) {
-            if (!this.hasRetriedEmptyModels && !this.activeTurn) {
-                this.hasRetriedEmptyModels = true;
+            const retryDelays =
+                this.options.emptyModelsRetryDelaysMs ?? DEFAULT_EMPTY_MODELS_RETRY_DELAYS_MS;
+            const delayMs = retryDelays.at(this.emptyModelsRetryCount);
+            if (delayMs !== undefined && !this.activeTurn) {
+                this.emptyModelsRetryCount += 1;
                 this.options.onProcessRecycled?.({
                     provider: 'antigravity',
                     reason: 'empty_models',
                 });
-                await this.recycleIdleProcess();
+                await this.recycleIdleProcess(delayMs);
                 return;
             }
             throw new AgentChatStartError(
-                'handshake_failed',
+                'models_unavailable',
                 'Antigravity did not load any models; check your network connection and sign-in status, then retry.',
                 { phase: 'opening', cause: 'empty_models' },
             );

@@ -162,6 +162,20 @@ export function agentChatRecoveryNotice(
             recovery,
             canOpenSettings: true,
         };
+    /**
+     * The provider's own detail when no models loaded only restates the localized heading in English, so it is dropped;
+     * the heading already tells the user to check network and sign-in status.
+     */
+    if (reason === 'models_unavailable')
+        return {
+            kind: 'failed',
+            message: agentChatFailureMessage(
+                'models_unavailable',
+                { providerName, surface: 'desktop' },
+                t,
+            ),
+            recovery,
+        };
     return {
         kind: 'failed',
         message: agentChatFailureMessage(reason, { providerName, surface: 'desktop' }, t),

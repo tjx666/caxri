@@ -7,6 +7,11 @@ const agentChatFailureReasonSchema = z.enum([
     'executable_not_found',
     'spawn_failed',
     'handshake_failed',
+    /**
+     * The provider started and answered its handshake, but loaded no models (typically a transient network or sign-in
+     * failure). Retrying once connectivity or sign-in recovers opens the Chat normally.
+     */
+    'models_unavailable',
     'process_exited',
     'resume_failed',
     'resume_timed_out',

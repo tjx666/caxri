@@ -420,6 +420,8 @@ export const agentChatLabelsZhCN: TranslatedNamespace<typeof agentChatLabelsEn> 
         '无法启动 {{provider}}。请重试，或检查 {{provider}} CLI 能否在终端中运行。',
     'agentChat.failure.handshakeFailed':
         '{{provider}} 已启动但没有响应。请重试，或更新 {{provider}} CLI。',
+    'agentChat.failure.modelsUnavailable':
+        '{{provider}} 未能加载模型列表。请检查网络连接和登录状态后重试。',
     'agentChat.failure.processExited': '{{provider}} 意外停止。重试即可恢复对话。',
     'agentChat.failure.resumeFailed': '无法恢复之前的对话。',
     'agentChat.failure.resumeTimedOut': '恢复此对话超时。请重试，或改为以 Terminal 打开。',
@@ -432,6 +434,8 @@ export const agentChatLabelsZhCN: TranslatedNamespace<typeof agentChatLabelsEn> 
         '{{provider}} 未安装或不在电脑的 PATH 中。请在电脑上安装。',
     'agentChat.failure.mobile.spawnFailed': '无法在电脑上启动 {{provider}}。',
     'agentChat.failure.mobile.handshakeFailed': '{{provider}} 已启动但没有响应。',
+    'agentChat.failure.mobile.modelsUnavailable':
+        '{{provider}} 未能加载模型列表。请检查电脑上的网络连接和登录状态。',
     'agentChat.failure.mobile.resumeTimedOut': '恢复此对话超时。',
     'agentChat.failure.mobile.processExitedNoRetry':
         '{{provider}} 意外停止。需要回复权限才能重试。',

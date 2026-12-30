@@ -36,6 +36,9 @@ describe('agentChatFailureMessage', () => {
         expect(desktop('handshake_failed')).toBe(
             'Codex started but did not respond. Retry, or update the Codex CLI.',
         );
+        expect(desktop('models_unavailable')).toBe(
+            'Codex did not load any models. Check your network connection and sign-in status, then retry.',
+        );
         expect(desktop('process_exited')).toBe(
             'Codex stopped unexpectedly. Retry to resume the conversation.',
         );
@@ -59,6 +62,9 @@ describe('agentChatFailureMessage', () => {
         );
         expect(mobile('spawn_failed')).toBe('Codex could not be started on your computer.');
         expect(mobile('handshake_failed')).toBe('Codex started but did not respond.');
+        expect(mobile('models_unavailable')).toBe(
+            'Codex did not load any models. Check the network connection and sign-in status on your computer.',
+        );
         expect(mobile('process_exited')).toBe(
             'Codex stopped unexpectedly. Retry to resume the conversation.',
         );

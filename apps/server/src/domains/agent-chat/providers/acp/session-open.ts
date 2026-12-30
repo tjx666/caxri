@@ -1,3 +1,5 @@
+import { setTimeout as delay } from 'node:timers/promises';
+
 import type { AgentChatPatchOperation } from '@caxri/protocol';
 import { isCaxriError } from '@caxri/protocol';
 import { coerce, lt } from 'semver';
@@ -441,4 +443,23 @@ export async function connectAndOpenAcpSession(options: {
         timings: options.timings,
         updates: options.updates,
     });
+}
+
+/**
+ * Waits `delayMs` before recycling an idle ACP process, aborting immediately when `signal` fires so closing the session
+ * during backoff never leaks a timer or spawns a replacement process.
+ */
+export async function waitBeforeAcpRecycle(delayMs: number, signal: AbortSignal): Promise<void> {
+    if (!signal.aborted && delayMs > 0) {
+        try {
+            await delay(delayMs, undefined, { ref: false, signal });
+        } catch {
+            // AbortError is checked immediately below.
+        }
+    }
+    if (signal.aborted)
+        throw new AgentChatStartError('process_exited', undefined, {
+            phase: 'opening',
+            cause: 'process_exited',
+        });
 }

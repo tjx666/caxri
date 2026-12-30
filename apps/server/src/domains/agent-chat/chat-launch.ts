@@ -40,6 +40,7 @@ const TERMINAL_FAILURE_REASONS: Record<AgentChatFailureReason, TerminalFailureRe
     executable_not_found: 'executable_not_found',
     spawn_failed: 'spawn_failed',
     handshake_failed: 'spawn_failed',
+    models_unavailable: 'spawn_failed',
     process_exited: 'spawn_failed',
     resume_failed: 'agent_session_unavailable',
     resume_timed_out: 'agent_session_unavailable',

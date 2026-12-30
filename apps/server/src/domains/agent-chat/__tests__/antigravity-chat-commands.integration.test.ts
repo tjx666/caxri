@@ -187,23 +187,34 @@ describe('Antigravity ACP commands, in-band errors, and stale model recovery', (
         expect(restarted.model).toBe('gemini-fake-pro');
     });
 
-    it('retries once when agy acp returns no models on initial open', async () => {
+    it('recovers after two consecutive empty-model opens with backoff', async () => {
         const flagDirectory = mkdtempSync(join(tmpdir(), 'caxri-agy-empty-models-'));
         try {
             vi.stubEnv(
-                'FAKE_ANTIGRAVITY_EMPTY_MODELS_ONCE_FILE',
-                join(flagDirectory, 'empty-models-once'),
+                'FAKE_ANTIGRAVITY_EMPTY_MODELS_COUNT_FILE',
+                join(flagDirectory, 'empty-models-count'),
             );
-            const { service, terminal, until, sessionOpens } = await fixture({
+            vi.stubEnv('FAKE_ANTIGRAVITY_EMPTY_MODELS_COUNT', '2');
+            const startedAt = Date.now();
+            const { service, terminal, until, sessionOpens, logWrite } = await fixture({
                 provider: 'antigravity',
+                emptyModelsRetryDelaysMs: [40, 80],
             });
             const recovered = await until((snapshot) => snapshot.status === 'ready');
+            expect(Date.now() - startedAt).toBeGreaterThanOrEqual(100);
             expect(recovered.model).toBe('gemini-fake-flash');
             expect(recovered.models?.length).toBeGreaterThan(0);
             expect((await sessionOpens()).map((open) => open.method)).toEqual([
                 'session/new',
                 'session/new',
+                'session/new',
             ]);
+            const recycles = logWrite.mock.calls.filter(
+                ([, event, entry]) =>
+                    event === 'agent_chat.process_recycled' &&
+                    entry?.fields?.reason === 'empty_models',
+            );
+            expect(recycles).toHaveLength(2);
 
             await service.send(terminal.id, { text: 'hello after recovery' });
             const done = await until(
@@ -216,18 +227,47 @@ describe('Antigravity ACP commands, in-band errors, and stale model recovery', (
         }
     });
 
-    it('fails startup when agy acp returns no models twice in a row', async () => {
+    it('fails startup as models_unavailable after exhausting backoff retries', async () => {
         vi.stubEnv('FAKE_ANTIGRAVITY_EMPTY_MODELS_ALWAYS', '1');
-        const { until, sessionOpens } = await fixture({
+        const { until, sessionOpens, logWrite } = await fixture({
             provider: 'antigravity',
+            emptyModelsRetryDelaysMs: [20, 40],
         });
         const failed = await until((snapshot) => snapshot.status === 'failed');
-        expect(failed.failure).toMatchObject({ reason: 'handshake_failed' });
+        expect(failed.failure).toMatchObject({ reason: 'models_unavailable' });
         expect(failed.models).toEqual([]);
         expect((await sessionOpens()).map((open) => open.method)).toEqual([
             'session/new',
             'session/new',
+            'session/new',
         ]);
+        const recycles = logWrite.mock.calls.filter(
+            ([, event, entry]) =>
+                event === 'agent_chat.process_recycled' && entry?.fields?.reason === 'empty_models',
+        );
+        expect(recycles).toHaveLength(2);
+    });
+
+    it('cancels empty-model backoff immediately when closed without spawning another process', async () => {
+        vi.stubEnv('FAKE_ANTIGRAVITY_EMPTY_MODELS_ALWAYS', '1');
+        const { service, terminal, sessionOpens, logWrite } = await fixture({
+            provider: 'antigravity',
+            emptyModelsRetryDelaysMs: [5_000],
+        });
+        service.read(terminal.id);
+        await vi.waitFor(() => {
+            expect(
+                logWrite.mock.calls.some(
+                    ([, event, entry]) =>
+                        event === 'agent_chat.process_recycled' &&
+                        entry?.fields?.reason === 'empty_models',
+                ),
+            ).toBe(true);
+        });
+        const closeStartedAt = Date.now();
+        await service.close(terminal.id);
+        expect(Date.now() - closeStartedAt).toBeLessThan(1_000);
+        expect((await sessionOpens()).map((open) => open.method)).toEqual(['session/new']);
     });
 
     it('holds idle compaction when only the Chat model quota group is exhausted', async () => {

@@ -209,7 +209,8 @@ names an older release, which has no ACP server to answer it.
   rejects a model switch on an idle process with `Unknown model ID` (excluding internal
   `MODEL_PLACEHOLDER_*` enums), Caxri recycles the idle `agy acp` process once and retries the
   switch. If `session/new` or `session/load` opens with no models at all, Caxri recycles the idle
-  process once before failing startup as `handshake_failed`. If the opening
+  process up to twice with brief backoff (1 s, then 2.5 s; canceled immediately if the Chat closes)
+  before failing startup as `models_unavailable`. If the opening
   `available_commands_update` arrives without `/compact` (which happens when `FetchAvailableModels`
   hits a transient `EOF` during startup and recovers on retry, leaving the process command registry
   degraded), Caxri waits up to 1 s for opening commands and recycles the idle process at most once;

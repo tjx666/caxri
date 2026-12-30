@@ -421,6 +421,8 @@ export const agentChatLabelsEn = {
         '{{provider}} could not be started. Retry, or check that the {{provider}} CLI runs in a terminal.',
     'agentChat.failure.handshakeFailed':
         '{{provider}} started but did not respond. Retry, or update the {{provider}} CLI.',
+    'agentChat.failure.modelsUnavailable':
+        '{{provider}} did not load any models. Check your network connection and sign-in status, then retry.',
     'agentChat.failure.processExited':
         '{{provider}} stopped unexpectedly. Retry to resume the conversation.',
     'agentChat.failure.resumeFailed': 'The previous conversation could not be resumed.',
@@ -436,6 +438,8 @@ export const agentChatLabelsEn = {
         "{{provider}} is not installed or is not on your computer's PATH. Install it on your computer.",
     'agentChat.failure.mobile.spawnFailed': '{{provider}} could not be started on your computer.',
     'agentChat.failure.mobile.handshakeFailed': '{{provider}} started but did not respond.',
+    'agentChat.failure.mobile.modelsUnavailable':
+        '{{provider}} did not load any models. Check the network connection and sign-in status on your computer.',
     'agentChat.failure.mobile.resumeTimedOut': 'Resuming this conversation timed out.',
     'agentChat.failure.mobile.processExitedNoRetry':
         '{{provider}} stopped unexpectedly. Reply access is required to retry.',

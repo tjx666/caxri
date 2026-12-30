@@ -28,10 +28,14 @@ import { queuedPromptUuid } from '../../queued-prompt-uuid';
 import { StartTimings } from '../start-timings';
 import type { AcpActiveTurn, AcpDialect } from './dialect';
 import type { AcpToolCall } from './items';
-import { sendAcpPrompt } from './prompt-answers';
+import { interruptAcpTurn, sendAcpPrompt } from './prompt-answers';
 import { AcpRequestBroker } from './requests';
 import { AcpRunningTools } from './running-tools';
-import { connectAndOpenAcpSession, readAcpNotification } from './session-open';
+import {
+    connectAndOpenAcpSession,
+    readAcpNotification,
+    waitBeforeAcpRecycle,
+} from './session-open';
 import { routeAcpMessage } from './steer';
 import type { AcpPromptBlock, AcpTurnDetails } from './turn-operations';
 import {
@@ -51,11 +55,6 @@ import {
 import { acpDialectUpdates, AcpUpdates } from './updates';
 
 export const TURN_REQUEST_TIMEOUT_MS = 30_000;
-/**
- * `session/cancel` is a notification; the running prompt answers `cancelled` once the turn stops. A provider that never
- * does is stopped instead so the Chat cannot stay stuck in a running turn.
- */
-const INTERRUPT_TIMEOUT_MS = 10_000;
 
 type Json = Record<string, unknown>;
 
@@ -69,7 +68,7 @@ type Json = Record<string, unknown>;
 export abstract class AcpChatSession implements AgentChatProviderSession {
     private isSessionBound: boolean;
 
-    private requested = false;
+    private readonly closeController = new AbortController();
 
     private turnCount = 0;
 
@@ -260,7 +259,7 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         this.options.onExit(
             acpSessionExitReport({
                 end,
-                requested: this.requested,
+                requested: this.closeController.signal.aborted,
                 activeTurnId: snapshot.activeTurnId,
                 turns: this.turnCount,
                 rejectedRequests: this.rejectedRequests,
@@ -303,14 +302,16 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
 
     /**
      * Replaces an idle ACP child process without tearing down the Chat state, for recovering a freshly started process
-     * that received a partial model catalog (`Unknown model ID`).
+     * that received an empty or partial model catalog. When `delayMs` is given, the degraded process closes before the
+     * backoff wait so a close cancels immediately without spawning a replacement.
      */
-    protected async recycleIdleProcess(): Promise<void> {
+    protected async recycleIdleProcess(delayMs = 0): Promise<void> {
         if (this.activeTurn) return;
         const previous = this.connection;
         this.connection = undefined;
         this.onSessionEnded?.();
         await previous?.close();
+        await waitBeforeAcpRecycle(delayMs, this.closeController.signal);
         if (!this.isSessionBound) this.sessionId = undefined;
         await this.open();
     }
@@ -570,17 +571,15 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
         const connection = this.requireConnection();
         const turn = this.activeTurn;
         if (!turn) return;
-        const finished = new Promise<boolean>((resolve) => {
-            turn.onFinished.push(() => resolve(true));
-            setTimeout(() => resolve(false), INTERRUPT_TIMEOUT_MS).unref();
+        await interruptAcpTurn({
+            connection,
+            sessionId: this.sessionId,
+            turn,
+            activeTurn: () => this.activeTurn,
+            requests: this.requests,
+            runningTools: this.runningTools,
+            close: () => this.close(),
         });
-        // ACP requires the client to answer the turn's pending permission requests `cancelled` once it cancels.
-        this.requests.cancelTurn(connection, turn.id);
-        connection.notify('session/cancel', { sessionId: this.sessionId });
-        // A turn held for its running commands has no prompt left to answer the cancel; it ends here.
-        this.runningTools.release('interrupted');
-        // Only a turn that is still running is stuck; a later Stop or the turn ending on its own settles this one.
-        if (!(await finished) && this.activeTurn === turn) await this.close();
     }
 
     abstract configure(change: AgentChatModelChange): Promise<void>;
@@ -590,7 +589,7 @@ export abstract class AcpChatSession implements AgentChatProviderSession {
     }
 
     async close(): Promise<void> {
-        this.requested = true;
+        this.closeController.abort();
         await this.connection?.close();
     }
 }

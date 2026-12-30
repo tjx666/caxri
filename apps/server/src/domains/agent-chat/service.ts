@@ -14,7 +14,12 @@ import { AgentRunAutonomy } from '../agents';
 import { readChatContext } from './chat-context';
 import { ChatDelegationLinks } from './chat-delegation';
 import type { ChatCloseHost, ChatCloseSessionReason, ChatExitHost } from './chat-exit';
-import { closeChatSession, closeChatTerminal, forgetChatSession } from './chat-exit';
+import {
+    closeChatSession,
+    closeChatTerminal,
+    forgetChatSession,
+    stopChatTerminal,
+} from './chat-exit';
 import type { CreateForkSession } from './chat-fork';
 import { forkChat } from './chat-fork';
 import { readStandingChatPlanLimits, requireChatTerminal } from './chat-launch';
@@ -119,12 +124,8 @@ export class AgentChatService {
         });
     }
 
-    private async stop(terminalId: string): Promise<void> {
-        const state = this.states.get(terminalId);
-        if (!state) return;
-        await Promise.allSettled([this.starts.get(terminalId)]);
-        await state.session?.close();
-        state.session = undefined;
+    private stop(terminalId: string): Promise<void> {
+        return stopChatTerminal(this.states, this.starts, terminalId);
     }
 
     private ensureStarted(
