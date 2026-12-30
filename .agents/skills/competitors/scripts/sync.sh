@@ -28,6 +28,7 @@ REPOS=(
     Emanuele-web04/synara
     coollabsio/jean
     omnara-ai/omnara
+    leepokai/Codync:codync
     anthropics/claude-code
     openai/codex
     xai-org/grok-build
