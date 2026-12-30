@@ -42,6 +42,7 @@ export const sessionSelection = {
     titleMode: sessions.titleMode,
     createdBySessionId: sessions.createdBySessionId,
     createdByRelation: sessions.createdByRelation,
+    detachedAt: sessions.detachedAt,
 };
 
 interface SessionJoinRow {
@@ -70,6 +71,7 @@ interface SessionJoinRow {
     titleMode: string;
     createdBySessionId: string | null;
     createdByRelation: string | null;
+    detachedAt: number | null;
 }
 
 export function mapSession(row: SessionJoinRow): SessionRecord {
@@ -106,6 +108,7 @@ export function mapSession(row: SessionJoinRow): SessionRecord {
             row.createdByRelation && {
                 createdByRelation: row.createdByRelation as SessionRelation,
             }),
+        ...(row.detachedAt !== null && { detachedAt: row.detachedAt }),
     };
 }
 

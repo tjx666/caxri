@@ -58,3 +58,26 @@ export function acknowledgeRead(
     else if (read.outcome === 'approval')
         acknowledge(database, now, delegationId, 'approval', callerTerminalId);
 }
+
+/**
+ * Skips pending takeover settlement notices for `sessionId` once the user hands the Session back, since "the user took
+ * over" is no longer the news.
+ */
+export function skipStaleTakeoverNotices(
+    database: Pick<CaxriDatabase, 'agentDelegations'>,
+    sessionId: string,
+    now: number,
+): void {
+    const store = database.agentDelegations.notices;
+    for (const task of database.agentDelegations.forSession(sessionId)) {
+        if (task.receipt.status !== 'human_intervened') continue;
+        const stale = store
+            .forDelegation(task.receipt.delegationId, 'settled')
+            .filter((notice) => notice.state === 'pending');
+        store.claim(
+            stale.map((notice) => notice.id),
+            'skipped',
+            now,
+        );
+    }
+}

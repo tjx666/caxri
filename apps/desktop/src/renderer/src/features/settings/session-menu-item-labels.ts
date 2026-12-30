@@ -22,6 +22,7 @@ export const sessionMenuItemLabels: Record<SessionMenuItemId, TranslationKey> = 
     openInNewWindow: 'primarySidebar.sessionMenu.openInNewWindow',
     openProjectInEditor: 'primarySidebar.sessionMenu.openProjectInEditor',
     goToCreatingSession: 'primarySidebar.sessionMenu.goToCreatingSession',
+    detachFromParent: 'primarySidebar.sessionMenu.detachFromParent',
     openPullRequest: 'settings.sessionMenuForm.item.openPullRequest',
     copy: 'primarySidebar.sessionMenu.copy',
     rename: 'common.rename',

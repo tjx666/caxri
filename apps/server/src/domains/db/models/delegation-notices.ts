@@ -201,6 +201,26 @@ export class DelegationNoticesModel {
     }
 
     /**
+     * Moves a pending notice to a new launch of the same caller Terminal, preserving its ID and acknowledgement state
+     * so an event can be delivered after the caller resumed the same conversation without ever being sent twice.
+     */
+    retarget(id: string, fromLaunchId: string, toLaunchId: string, now: number): boolean {
+        return (
+            this.database
+                .update(delegationNotices)
+                .set({ callerLaunchId: toLaunchId, updatedAt: now })
+                .where(
+                    and(
+                        eq(delegationNotices.id, id),
+                        eq(delegationNotices.state, 'pending'),
+                        eq(delegationNotices.callerLaunchId, fromLaunchId),
+                    ),
+                )
+                .run().changes === 1
+        );
+    }
+
+    /**
      * Removes a pending notice so its event can be registered again. A failed task whose retry plan was cancelled owes
      * a notice again, and the key of the first one would otherwise block it.
      */

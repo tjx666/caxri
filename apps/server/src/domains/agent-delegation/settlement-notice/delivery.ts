@@ -2,8 +2,54 @@ import { createHash } from 'node:crypto';
 
 import type { AgentChatDelegationNotice, DelegationNoticeEvent } from '@caxri/protocol';
 
+import type { CaxriDatabase, DelegationNoticeKind, StoredDelegationNotice } from '../../db';
 import { NOTICE_KINDS } from './kinds';
 import type { NoticeItem } from './text';
+
+/**
+ * Turns claimed pending rows into formatted notice items by joining each task's receipt and optional hand-back grant.
+ */
+export function buildNoticeItems(
+    database: Pick<CaxriDatabase, 'agentDelegations'>,
+    rows: readonly StoredDelegationNotice[],
+): NoticeItem[] {
+    return rows.map((notice): NoticeItem => {
+        const record = database.agentDelegations.get(notice.delegationId)!;
+        const grant =
+            notice.kind === 'handback' && notice.subjectId
+                ? database.agentDelegations.handBacks.get(notice.subjectId)
+                : undefined;
+        return {
+            delegationId: notice.delegationId,
+            kind: notice.kind,
+            ...(NOTICE_KINDS[notice.kind].carriesStatus && { status: record.receipt.status }),
+            sessionId: record.receipt.sessionId,
+            ...(grant && { handBackTrigger: grant.trigger }),
+        };
+    });
+}
+
+/**
+ * Structured telemetry fields for one delivered or failed notice batch.
+ */
+export function noticeBatchSummary(
+    rows: readonly StoredDelegationNotice[],
+    deferrals: ReadonlyMap<string, { count: number }>,
+    now: number,
+): {
+    kind: DelegationNoticeKind | 'mixed';
+    batchSize: number;
+    waitMs: number;
+    deferrals: number;
+} {
+    const kinds = new Set(rows.map((notice) => notice.kind));
+    return {
+        kind: kinds.size === 1 ? rows[0].kind : 'mixed',
+        batchSize: rows.length,
+        waitMs: Math.max(...rows.map((notice) => now - notice.createdAt)),
+        deferrals: rows.reduce((sum, notice) => sum + (deferrals.get(notice.id)?.count ?? 0), 0),
+    };
+}
 
 /**
  * The closed event a Client turns into a status word for one item of a notice.

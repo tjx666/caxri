@@ -7,6 +7,7 @@ import type { DomainHandlers } from '../domain-services';
 import type { ApprovalMethod } from './approvals/handlers';
 import { createApprovalHandlers } from './approvals/handlers';
 import { delegationAttention, delegationStatuses } from './feed';
+import { detachDelegationSession } from './handback/detach';
 import { readHistory } from './history';
 import type { QuestionMethod } from './questions/handlers';
 import { createQuestionHandlers } from './questions/handlers';
@@ -25,6 +26,8 @@ type DelegationMethod =
     | 'agent.delegation.retry'
     | 'agent.delegation.cancelScheduledRetry'
     | 'agent.delegation.handBack'
+    | 'agent.delegation.steer'
+    | 'agent.delegation.detach'
     | 'agent.delegation.listInternal'
     | 'agent.delegation.waitInternal'
     | 'agent.delegation.createInternal'
@@ -96,9 +99,10 @@ export function createDelegationHandlers(
         pullRequests?: DelegationPullRequestSource;
         transcripts?: DelegationTranscriptSource;
         logger?: StructuredLogger;
+        onSessionDetached?: (sessionId: string) => void;
     } = {},
 ): Pick<DomainHandlers, DelegationMethod> {
-    const { pullRequests, transcripts = NO_TRANSCRIPTS, logger } = sources;
+    const { pullRequests, transcripts = NO_TRANSCRIPTS, logger, onSessionDetached } = sources;
     return {
         ...createQuestionHandlers(service.questions),
         ...createApprovalHandlers(service.approvals),
@@ -132,6 +136,10 @@ export function createDelegationHandlers(
         'agent.delegation.cancelScheduledRetry': ({ delegationId }) =>
             service.retries.cancelScheduled(delegationId),
         'agent.delegation.handBack': ({ delegationId }) => service.handBacks.handBack(delegationId),
+        'agent.delegation.steer': ({ delegationId, text }) =>
+            service.redirects.steerByUser(delegationId, text),
+        'agent.delegation.detach': ({ sessionId }) =>
+            detachDelegationSession({ database, service, onSessionDetached }, sessionId),
         'agent.delegation.presetsInternal': ({
             projectId,
             sessionId,

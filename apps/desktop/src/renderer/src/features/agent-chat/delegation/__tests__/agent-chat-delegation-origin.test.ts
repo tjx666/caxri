@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    canSteerDelegatedChild,
     delegationOrigin,
     handBackView,
     originReturnNoteKey,
@@ -35,6 +36,13 @@ describe('delegationOrigin', () => {
         expect(delegationOrigin({}, parent, undefined)).toBeUndefined();
         expect(
             delegationOrigin({ createdByRelation: 'delegated' }, undefined, undefined),
+        ).toBeUndefined();
+        expect(
+            delegationOrigin(
+                { createdByRelation: 'delegated', detachedAt: 2_000 },
+                parent,
+                undefined,
+            ),
         ).toBeUndefined();
     });
 
@@ -118,5 +126,47 @@ describe('hand-back control', () => {
         expect(
             handBackView({ ...origin, isParentArchived: true }, { hasDraft: true, isBusy: true }),
         ).toEqual({ kind: 'available', block: 'parent_archived' });
+    });
+});
+
+describe('canSteerDelegatedChild', () => {
+    const delegated = { isParentArchived: false, isTakenOver: false };
+
+    it('enables non-takeover steer only for a running delegated turn with no pending question or approval', () => {
+        expect(
+            canSteerDelegatedChild({
+                isBusy: true,
+                origin: delegated,
+                task: { delegationId: 'd1', status: 'running' },
+            }),
+        ).toBe(true);
+        expect(
+            canSteerDelegatedChild({
+                isBusy: false,
+                origin: delegated,
+                task: { delegationId: 'd1', status: 'running' },
+            }),
+        ).toBe(false);
+        expect(
+            canSteerDelegatedChild({
+                isBusy: true,
+                origin: { ...delegated, isTakenOver: true },
+                task: { delegationId: 'd1', status: 'running' },
+            }),
+        ).toBe(false);
+        expect(
+            canSteerDelegatedChild({
+                isBusy: true,
+                origin: delegated,
+                task: { delegationId: 'd1', status: 'running', waitingOn: 'user' },
+            }),
+        ).toBe(false);
+        expect(
+            canSteerDelegatedChild({
+                isBusy: true,
+                origin: delegated,
+                task: { delegationId: 'd1', status: 'completed' },
+            }),
+        ).toBe(false);
     });
 });

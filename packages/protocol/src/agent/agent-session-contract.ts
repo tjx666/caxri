@@ -65,9 +65,10 @@ export function parseRelayedSessionMessage(
  * Why the creating Session's discussion cannot be read, as a closed set the reader acts on:
  *
  * - `not_chat`: the creating Session's Agent runs in a Terminal, whose output is not a typed conversation.
- * - `projection_lost`: its Chat is not loaded in this Server Core (closed, or Server Core restarted). The read never
- *   starts that Agent to rebuild it.
- * - `cursor_invalid`: `after` came from another Session or an earlier version of the conversation; read again without it.
+ * - `projection_lost`: its Chat is not loaded in this Server Core and no readable persisted conversation is bound to it
+ *   (or its binding changed mid-read). The read never starts that Agent to rebuild it.
+ * - `cursor_invalid`: `after` came from another Session, another read source (live vs persisted), an expired persisted
+ *   snapshot, or an earlier version of the conversation; read again without it.
  */
 const agentSessionTranscriptUnavailableSchema = z.enum([
     'not_chat',
@@ -94,11 +95,14 @@ const agentSessionTranscriptRowSchema = z.strictObject({
 export type AgentSessionTranscriptRow = z.infer<typeof agentSessionTranscriptRowSchema>;
 
 /**
- * A page of the creating Session's discussion, oldest first, from the earliest message its Chat still holds.
+ * A page of the creating Session's discussion, oldest first, from the earliest message its Chat or bounded persisted
+ * snapshot holds.
  *
  * - `next` resumes after this page's rows; pass it as `after` to read only newer rows. A message still being written and
  *   every row after it are returned again by the next read.
  * - `hasMore` is true when rows beyond this page already exist; read on with `next` now.
+ * - `historyTruncated` is true when the read fell back to a bounded persisted snapshot whose earliest messages were
+ *   omitted to stay within the read budget.
  */
 export type AgentSessionTranscript =
     | {
@@ -107,6 +111,7 @@ export type AgentSessionTranscript =
           title?: string;
           rows: AgentSessionTranscriptRow[];
           hasMore: boolean;
+          historyTruncated?: true;
           next?: string;
       }
     | { status: 'unavailable'; reason: AgentSessionTranscriptUnavailable };
@@ -124,6 +129,7 @@ const agentSessionTranscriptSchema: z.ZodType<AgentSessionTranscript> = z.discri
             title: z.string().max(1_000).optional(),
             rows: z.array(agentSessionTranscriptRowSchema).max(MAX_DELEGATION_TRANSCRIPT_ROWS),
             hasMore: z.boolean(),
+            historyTruncated: z.literal(true).optional(),
             next: z.string().min(1).max(512).optional(),
         }),
         z.strictObject({

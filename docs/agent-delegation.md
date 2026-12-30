@@ -179,9 +179,9 @@ caxri agent delegate create --project <project-id> --new-session --title "Fix lo
 
 ### Independent Sessions
 
-When the user asks an Agent to "open another Session for X", the new Session is a sibling, not a
-child the Agent waits on. `agent delegate create --new-session --independent` runs the task from the
-prompt file and returns a receipt like any other task, but the creator is out of the loop:
+When an Agent starts a completely unrelated task that its current work does not depend on and will
+not follow, `agent delegate create --new-session --independent` runs the task from the prompt file
+and returns a receipt like any other task, while keeping the creator out of the loop:
 
 ```json
 { "createdBySessionId": "<creator>", "createdByRelation": "independent" }
@@ -203,9 +203,10 @@ prompt file and returns a receipt like any other task, but the creator is out of
   creator, and says nothing about results or takeover. The composer strip carries no origin row:
   the origin never changes and needs nothing from the user, so it scrolls away with the first
   message instead of holding space above the input.
-- **Choosing the flag.** The `caxri-cli` skill tells Agents to use `--independent` when the user
-  asks for a separate, parallel, or sibling Session that the creator will not wait on, and the
-  default only when the creator waits on and reads the result.
+- **Choosing the flag.** The `caxri-cli` skill chooses by result dependency rather than casual
+  wording: any Session that contributes to the current task or may need follow-up (including cross-repo
+  fixes started while working in parallel) uses the default `delegated` relation; `--independent` is
+  reserved for tasks clearly unrelated to the current Session's work.
 
 ### Hand off with /new-session
 
@@ -340,8 +341,14 @@ longer available` and does not open); it cascades with the Terminal and keeps th
   replays as a plain message. Desktop and the phone draw the same rows with the same terms.
 - **Who is notified.** Only the managed Agent launch that delegated the task (a Chat or a PTY, with a
   known Terminal and launch). Not an external delegation client, the owner's CLI, Desktop, Caxri
-  Bot (which keeps its own notifier), or the creator of a `handoff` Session. A notice is pinned to
-  the launch that delegated: if the caller restarted, the notice is skipped, never moved.
+  Bot (which keeps its own notifier), or the creator of a `handoff` Session. A pending `settled`
+  notice survives a caller restart when the caller resumes the same native conversation
+  (`callerConversationId`) in that Terminal: a Chat retargets immediately to the new launch, while
+  a PTY waits until the new launch proves the same `agentSessionId` via its own lifecycle hook
+  (dropping after 24 hours without proof). Starting a different conversation skips the notice as
+  `launch_changed`. Pending `question` and `approval` notices never migrate across launches (their
+  live-launch authority already escalates to the user), and `handback` notices stay pinned to their
+  grant's target launch. A notice already in `unknown`, `delivered`, or `skipped` is never resent.
 - **Re-read at send time.** A notice is dropped when the caller already read the outcome through
   `wait` or `result` (`acknowledgedAt`), when the question was answered or shown to the user, when
   the request was decided or shown to the user, or when a retry of the failed task is planned or
@@ -404,7 +411,10 @@ user left it alone ...; the user did not hand it back.` instead, so the Agent ne
   follow-up would otherwise submit with it); `child_changed` (the Terminal, launch, native
   conversation, or input epoch is gone or moved);
   `parent_gone` (the delegating Agent's Terminal or launch is gone, or its Session is archived);
-  `parent_changed` (it is another launch or Endpoint generation than the one that delegated). The
+  `parent_changed` (it is a different conversation, an unproven restarted PTY, or another Endpoint
+  generation than the one that delegated; a resumed launch on the same native conversation is
+  accepted and the fresh grant and its `handback` notice pin to that current launch, while older
+  grants stay invalidated). The
   Desktop button also stays disabled while the composer holds an unsent draft: the Server never sees
   the composer, so that reason exists only in the Renderer.
 - **Single use.** `create --follow-up` on a taken-over task needs a pending grant. It is measured
@@ -446,6 +456,28 @@ user left it alone ...; the user did not hand it back.` instead, so the Agent ne
   `parent_changed`, `restart`), a `count`, and `trigger` (`user` or `auto`) on a request's outcome.
   An automatic attempt logs only its final outcome, not each `child_busy` or `draft_active` retry.
   IDs and enums only.
+
+### Steer without taking over, and permanent detach
+
+Two owner-only controls (`agent.delegation.steer` and `agent.delegation.detach`) separate quick
+course-correction from taking ownership or breaking the parent link:
+
+- **Owner steer (`agent.delegation.steer`).** Sends a short course-correction into the currently
+  running delegated Chat turn without marking `human_intervened`, so the parent Agent keeps task
+  ownership and still receives the settled result. Reuses the same running-turn redirect mechanics
+  and refusal reasons as `agent.delegation.redirect` (`not_running`, `waiting`, `not_chat`,
+  `not_steerable`, `human_intervened`, and so on); typing directly in the child composer remains a
+  normal user takeover. Exposed in the child Chat's origin bar (`Steer`) while a steerable Chat task
+  is running.
+- **Permanent one-way detach (`agent.delegation.detach`).** Sets `sessions.detached_at` on a
+  delegated child Session, cutting active parent ownership for good while preserving historical
+  lineage (`createdBySessionId`, `createdByRelation`, delegation history, and cost). Detach marks
+  any active delegation in that Session `human_intervened`, cancels pending parent-routed questions
+  and approvals (`taken_over`), drops pending hand-back grants, skips pending `handback` notices,
+  and cancels automatic hand-back. Subsequent follow-ups, redirects, steers, hand-backs, and fresh
+  delegated creates into that Session are refused, and the Session renders as an ordinary top-level
+  Session in the sidebar without the child origin bar. Exposed in the child Chat's origin bar and
+  the sidebar Session menu ("Make Independent Session…").
 
 ### Reading a delegated Chat
 
@@ -498,21 +530,32 @@ what the user and the creating Agent actually said instead of guessed at.
   bubble the user sees shows the prompt as before.
 - **Command.** `agent session transcript <session-id> [--after <cursor>]`
   (`agent.session.transcript`, `agents.delegate`) reads that Session's primary Agent Chat. Only the
-  caller Session's `createdBySessionId` is readable; every other Session, the caller's own
-  included, is `NOT_FOUND`
+  caller Session's `createdBySessionId` is readable; `consult` Sessions and every other Session, the
+  caller's own included, are refused on the Server as `NOT_FOUND`
   (`apps/server/src/domains/agent-session/transcript.ts`).
 - **Rows.** User messages (`role: user`) and Agent messages (`role: agent`), oldest first from the
-  earliest item the Chat still holds. Commands, reasoning, file changes, and tool calls are left
-  out: the reader wants the discussion, and the Agent's messages report what those steps found. A
-  steered message the Agent has not taken in yet is skipped until it settles in place. Paging, the
-  100-row and 64K-character caps, 8K head clipping with `truncated`, and the `streaming` re-read
-  rule match [Reading a delegated Chat](#reading-a-delegated-chat); the cursor is bound to the
-  Session and its Chat history.
-- **Unavailable.** The read uses the Chat already loaded in Server Core and never starts its Agent:
-  `not_chat` when the creator's Agent runs in a Terminal, `projection_lost` when its Chat is not
-  loaded, `cursor_invalid` for a cursor from another Session or history.
-- **Log.** `agent_delegation.creator_transcript_read` records the outcome, closed reason, row
-  count, text length, clipping, `hasMore`, and duration; never text, IDs, or the cursor.
+  earliest item the Chat or bounded persisted snapshot holds. Commands, reasoning, file changes,
+  tool calls, injected instruction envelopes, and Caxri settlement notices are left out: the reader
+  wants the discussion, and the Agent's messages report what those steps found. A steered message
+  the Agent has not taken in yet is skipped until it settles in place. Paging, the 100-row and
+  64K-character caps, 8K head clipping with `truncated`, and the `streaming` re-read rule match
+  [Reading a delegated Chat](#reading-a-delegated-chat).
+- **Offline fallback and cursors.** When the creator's primary Agent Chat is not loaded in Server
+  Core (closed or after a restart), the read falls back to a bounded visible-message snapshot of its
+  bound native conversation without starting the Agent or writing temporary files, cached briefly in
+  memory under a concurrency limit (`apps/server/src/domains/agent-session/persisted-transcript.ts`).
+  After the async read, the Server re-verifies the Terminal's `boundAgentIdentity` so a concurrent
+  conversation switch never leaks messages. When older messages were omitted to stay within the read
+  budget, the page returns `historyTruncated: true`. Cursors bind the Session, source (`live` vs
+  `persisted`), conversation/snapshot identity, and row index; switching sources, changing bindings,
+  or resuming after the cached snapshot expires fails closed with `cursor_invalid`.
+- **Unavailable.** The read never starts the creator's Agent: `not_chat` when the creator's Agent
+  runs in a Terminal, `projection_lost` when its Chat is unloaded and no bound persisted
+  conversation can be read, `cursor_invalid` for a cursor from another Session, source, or expired
+  snapshot.
+- **Log.** `agent_delegation.creator_transcript_read` records the outcome, closed reason, `source`
+  (`live`, `persisted`, or `null`), row count, text length, clipping, `isHistoryTruncated`,
+  `hasMore`, and duration; never text, IDs, or the cursor.
 
 ### Questions from a delegated task
 
@@ -630,9 +673,10 @@ the approval whether or not it is covered, so the parent learns the reason inste
 For a chain of delegations the request must be covered by every Agent in the chain, and the first
 Agent that is not makes the reason `ancestor_not_covering`.
 
-- **Never covered.** A Terminal parent, a parent that is not Claude Code or Codex, an unresolved
-  permission level, plan mode, a requested level that has not taken effect yet (Codex), a
-  permission switch or plan exit that is not yet confirmed (Claude Code), a delegating Agent whose
+- **Never covered.** A Terminal parent, a parent that is not Claude Code, Codex, or Antigravity,
+  an unresolved permission level, plan mode, a requested level that has not taken effect yet
+  (Codex), a permission switch or plan exit that is not yet confirmed (Claude Code, Antigravity),
+  a delegating Agent whose
   own task the user took over, any hop whose launch could not be proven, network access, any tool
   request or plan approval, a command at the 4096 character cap, a file change with no paths, more
   than 20 paths, a relative path, a path that does not exist, a path outside the Session's Project
@@ -1506,11 +1550,12 @@ in the sidebar; [Sidebar rows](#sidebar-rows) says what it shows
   `wait` covers only the caller's own tasks.
 - **`agent.delegation.statuses`.** An owner-only, non-claiming read like the feed:
   `{ delegationIds }` (1 to 64 IDs) returns `{ statuses }`, one `{ delegationId, sessionId,
-provider, status, failure?, failureResetsAt?, retryOf?, retriedAs?, retryScheduledFor?, retryScheduleOutcome?, settledAt? }` per task the Server still has. It
-  names the exact task rather than a Session's newest, carries no summary, step, or answer text,
-  and omits a pruned or unknown ID. Caxri Bot and Benchmark windows deny it, an Agent Endpoint
-  principal is refused, and mobile role methods do not list it. The same invalidation as the
-  feed refreshes it.
+provider, status, failure?, failureResetsAt?, retryOf?, retriedAs?, retryScheduledFor?, retryScheduleOutcome?, settledAt?, result? }` per task the Server still has. It
+  names the exact task rather than a Session's newest, carries no step or answer text, attaches the
+  stored one-line `result` only when `result.delegationId === delegationId` (never another task's
+  summary), and omits a pruned or unknown ID. Caxri Bot and Benchmark windows deny it, an Agent
+  Endpoint principal is refused, and mobile role methods do not list it. The same invalidation as
+  the feed refreshes it.
 - **`callerTurnId`.** When `agent.delegation.create` runs from a caller Terminal that is an Agent
   Chat, the record stores that Chat's current turn ID (an optional field of the JSON record, so no
   SQL migration), taken through the service option `callerTurnId`. The Chat projection uses it to
@@ -1647,7 +1692,11 @@ child title>` part. The list's polite live region counts them in its needs-input
   for a turn but named by no command output onto that turn's last command, so a created delegation
   is never lost. A later wait or result command that names an already recorded ID is not a second
   record, and a history restore stamps again. The statuses read carries `provider` and
-  `failureResetsAt` so the record words a limit failure like the strip row.
+  `failureResetsAt` so the record words a limit failure like the strip row, plus `result` when its
+  `delegationId` matches the record's own task so the timeline row shows the stored one-line
+  summary directly under the title without touching the transcript. When the child Session has an
+  associated pull request in the shared `session.pullRequests` cache, the row also renders its
+  compact PR indicator and number inline.
 - **Approval wording.** A row that waits on a permission request reads
   `Waiting for the Agent that delegated it to approve` (muted asking glyph) while the delegating Agent holds it, and `Waiting for your approval` (amber) once it is the user's, with one fixed sentence for the closed
   `coverageReason`. The live region counts escalated approvals as `<n> waiting for your approval` when

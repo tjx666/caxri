@@ -142,7 +142,8 @@ function collectDelegatedAncestors(
         if (
             !creator ||
             creator.archivedAt !== undefined ||
-            creator.createdBySessionId === undefined
+            creator.createdBySessionId === undefined ||
+            creator.detachedAt !== undefined
         )
             return;
         if (creator.createdByRelation === 'delegated' && !isPinnedSession(creator))
@@ -165,6 +166,7 @@ export function buildFallbackSelectionContext(
     const delegatedCandidates = candidateSessions.filter(
         (session) =>
             session.archivedAt === undefined &&
+            session.detachedAt === undefined &&
             session.createdByRelation === 'delegated' &&
             session.createdBySessionId !== undefined &&
             !isPinnedSession(session),

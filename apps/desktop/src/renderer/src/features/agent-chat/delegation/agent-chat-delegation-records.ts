@@ -1,4 +1,9 @@
-import type { AgentChatCommandDelegation, AgentChatItem, AgentChatWorkItem } from '@caxri/protocol';
+import type {
+    AgentChatCommandDelegation,
+    AgentChatItem,
+    AgentChatWorkItem,
+    AgentDelegationStatusEntry,
+} from '@caxri/protocol';
 
 const NO_DELEGATIONS: readonly AgentChatCommandDelegation[] = [];
 
@@ -18,4 +23,18 @@ export function delegationRecordsOf(
  */
 export function isDelegationRecordItem(item: AgentChatItem | AgentChatWorkItem): boolean {
     return delegationRecordsOf(item).length > 0;
+}
+
+/**
+ * The stored result summary to display under a timeline delegation row, strictly matched by `delegationId` so a row
+ * never shows the summary of a different task that later ran in the same Session.
+ */
+export function delegationRecordSummary(
+    status: AgentDelegationStatusEntry | undefined,
+    delegationId: string,
+): string | undefined {
+    const result = status?.result;
+    if (!result || result.delegationId !== delegationId) return undefined;
+    const trimmed = result.summary.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
 }

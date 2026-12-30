@@ -200,6 +200,12 @@ export const sessionRecordSchema = z.object({
      */
     createdByRelation: sessionRelationSchema.optional(),
     /**
+     * When the user permanently detached a delegated or consult Session to top-level. One-way: keeps
+     * `createdBySessionId` and `createdByRelation` for history and cost attribution while stopping parent waiting,
+     * hand-back, and sidebar nesting. Absent unless detached.
+     */
+    detachedAt: z.number().int().nonnegative().optional(),
+    /**
      * The first Agent CLI Terminal owns the Session title; Shell-only Sessions leave this empty.
      */
     primaryAgentTerminalId: identifierSchema.optional(),

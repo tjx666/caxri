@@ -38,7 +38,6 @@ import {
     antigravityConfigState,
     antigravityMode,
     antigravityModels,
-    antigravityPermission,
     antigravitySystemPromptMeta,
     extractAntigravityModelEfforts,
     isAntigravityUnknownModelIdError,
@@ -48,6 +47,7 @@ import {
     AntigravityOpeningCommands,
     hasCompactCommand,
 } from './opening-commands';
+import { AntigravityPermissionState } from './permissions';
 import {
     antigravityFallbackModel,
     AntigravityPlanLimits,
@@ -76,12 +76,7 @@ class AntigravityChatSession extends AcpChatSession {
 
     private readonly tasks: AntigravityTasks;
 
-    /**
-     * The permission level the process launched with; only crossing full access needs a restart.
-     */
-    private launchedPermission: AgentChatPermissionMode | undefined;
-
-    private launchedPlanMode = false;
+    private readonly permissions = new AntigravityPermissionState();
 
     private readonly contextUsage: AntigravityContextUsage;
 
@@ -266,8 +261,7 @@ class AntigravityChatSession extends AcpChatSession {
         // Before session modes, a Chat without a chosen level edited without asking; it keeps doing so.
         const permissionMode =
             chosen.permissionMode ?? (isAutonomous ? 'fullAccess' : 'acceptEdits');
-        this.launchedPermission = permissionMode;
-        this.launchedPlanMode = chosen.planMode;
+        this.permissions.prepareLaunch(permissionMode, chosen.planMode);
         return {
             args: [
                 'acp',
@@ -306,13 +300,10 @@ class AntigravityChatSession extends AcpChatSession {
                 { phase: 'opening', cause: 'empty_models' },
             );
         }
-        const targetPermission: AgentChatPermission = {
-            ...(this.launchedPermission && { permissionMode: this.launchedPermission }),
-            planMode: this.launchedPlanMode,
-        };
+        const targetPermission = this.permissions.launchTarget;
         const setModeStartedAt = performance.now();
-        if (this.openedModeId !== antigravityMode(targetPermission))
-            await this.setMode(targetPermission);
+        if (!this.permissions.confirmOpened(this.openedModeId))
+            await this.permissions.switchMode(targetPermission, (target) => this.setMode(target));
         this.recordStartTiming('setModeMs', performance.now() - setModeStartedAt);
         const commandsStartedAt = performance.now();
         const commands = await this.openingCommands.wait(ANTIGRAVITY_OPENING_COMMANDS_WAIT_MS);
@@ -356,6 +347,7 @@ class AntigravityChatSession extends AcpChatSession {
 
     protected override onOpening(): void {
         this.openedModeId = undefined;
+        this.permissions.markOpening();
         this.openingCommands.reset();
         this.contextUsage.reset();
     }
@@ -434,16 +426,8 @@ class AntigravityChatSession extends AcpChatSession {
             ...(snapshot.permissionMode && { permissionMode: snapshot.permissionMode }),
             planMode: snapshot.planMode ?? false,
         };
-        const next = antigravityPermission(
-            modeId,
-            current,
-            this.launchedPermission === 'fullAccess',
-        );
-        if (
-            !next ||
-            (next.permissionMode === current.permissionMode && next.planMode === current.planMode)
-        )
-            return;
+        const next = this.permissions.observeMode(modeId, current);
+        if (!next) return;
         this.options.apply([
             {
                 op: 'state',
@@ -502,13 +486,21 @@ class AntigravityChatSession extends AcpChatSession {
         return Promise.resolve(this.supersedePrompt(connection, turn, message));
     }
 
+    appliedPermission() {
+        return this.permissions.appliedPermission();
+    }
+
+    requestOffers(requestId: string) {
+        return this.requests.offers(requestId);
+    }
+
     /**
      * Switches the session mode in place; crossing full access, a launch flag, needs a restart instead.
      */
     async setPermission(permission: AgentChatPermission): Promise<void | 'restartRequired'> {
         const isFullAccess = permission.permissionMode === 'fullAccess';
-        if (isFullAccess !== (this.launchedPermission === 'fullAccess')) return 'restartRequired';
-        await this.setMode(permission);
+        if (isFullAccess !== this.permissions.isLaunchedFullAccess) return 'restartRequired';
+        await this.permissions.switchMode(permission, (target) => this.setMode(target));
         this.options.apply([
             {
                 op: 'state',

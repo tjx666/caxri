@@ -1,3 +1,5 @@
+import { isDelegationActive } from '@caxri/protocol';
+
 import type { StoredAgentDelegation } from '../db';
 import type { DelegationApprovals } from './approvals/service';
 import type { DelegationHandBacks } from './handback/service';
@@ -17,6 +19,27 @@ export interface InterruptHost {
     now(): number;
     activeForTerminal(terminalId: string): StoredAgentDelegation | undefined;
     save(record: StoredAgentDelegation): StoredAgentDelegation;
+}
+
+/**
+ * Marks and settles any tasks belonging to a detached Session that were not already settled by a Terminal interrupt
+ * (for example, tasks still launching without a Terminal or awaiting startup). Routes every update through `host.save`
+ * so receipt observers, questions, approvals, history, and settlement notices all stay consistent.
+ */
+export function interruptDelegationSession(
+    host: Pick<InterruptHost, 'options' | 'now' | 'save'>,
+    sessionId: string,
+): void {
+    const now = host.now();
+    for (const task of host.options.database.agentDelegations.forSession(sessionId)) {
+        let updated = task;
+        if (!updated.hasHumanIntervention) updated = withHumanIntervention(updated, now);
+        if (isDelegationActive(updated.receipt)) {
+            const settled = interruptedDelegation(updated, true);
+            if (settled) updated = settled;
+        }
+        if (updated !== task) host.save(updated);
+    }
 }
 
 /**

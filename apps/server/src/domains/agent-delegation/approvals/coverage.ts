@@ -68,7 +68,7 @@ const PERMITTED: Partial<Record<AgentChatPermissionMode, ReadonlySet<Capability>
     acceptEdits: new Set<Capability>(['insideFileChange']),
 };
 
-const COVERING_PROVIDERS = new Set(['claude', 'codex']);
+const COVERING_PROVIDERS = new Set(['claude', 'codex', 'antigravity']);
 
 /**
  * Whether the delegating Agents' own permission covers a delegated Chat's request. Pure, with no I/O. The first match

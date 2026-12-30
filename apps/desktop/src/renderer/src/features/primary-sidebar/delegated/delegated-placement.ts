@@ -90,7 +90,7 @@ const MAX_CREATOR_WALK = 16;
  * a Session with no creator is an ordinary row.
  */
 function shouldNest(session: SessionRecord, humanControlled: ReadonlySet<string>): boolean {
-    if (session.createdBySessionId === undefined) return false;
+    if (session.createdBySessionId === undefined || session.detachedAt !== undefined) return false;
     if (session.createdByRelation === 'consult') return true;
     return (
         session.createdByRelation === 'delegated' &&

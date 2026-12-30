@@ -28,6 +28,8 @@ describe('Benchmark window policy', () => {
             'agent.delegation.retry',
             'agent.delegation.cancelScheduledRetry',
             'agent.delegation.handBack',
+            'agent.delegation.steer',
+            'agent.delegation.detach',
             'agent.delegation.questionAnswer',
             'agent.delegation.questionDetail',
         ])
@@ -46,6 +48,8 @@ describe('Benchmark window policy', () => {
             ['agent.delegation.retry'],
             ['agent.delegation.cancelScheduledRetry'],
             ['agent.delegation.handBack'],
+            ['agent.delegation.steer'],
+            ['agent.delegation.detach'],
             ['agent.delegation.questionAnswer'],
             ['agent.delegation.questionDetail'],
         ]);

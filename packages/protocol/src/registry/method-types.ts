@@ -107,6 +107,8 @@ export const effectfulCommandRecovery = {
     'agent.delegation.retry': 'durable',
     'agent.delegation.cancelScheduledRetry': 'durable',
     'agent.delegation.handBack': 'durable',
+    'agent.delegation.steer': 'durable',
+    'agent.delegation.detach': 'durable',
     'agent.delegation.ask': 'durable',
     'agent.delegation.askCancel': 'durable',
     'agent.delegation.answer': 'durable',

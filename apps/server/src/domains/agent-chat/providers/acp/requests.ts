@@ -5,7 +5,7 @@ import { questionAnswers } from '../../chat-items';
 import type { AgentChatSessionHost } from '../../chat-provider';
 import type { JsonRpcConnection, JsonRpcServerRequest } from '../../json-rpc-connection';
 import type { AcpToolCall, AcpToolPresentation } from './items';
-import { acpPermissionOutcome, mapAcpPermission } from './items';
+import { acpPermissionOffers, acpPermissionOutcome, mapAcpPermission } from './items';
 
 type Json = Record<string, unknown>;
 
@@ -221,6 +221,15 @@ export class AcpRequestBroker {
         if (response.decision === 'decline' || response.decision === 'cancel')
             this.owner.onDeclined(requestId);
         this.settle(requestId);
+    }
+
+    /**
+     * Plain decisions (`accept` / `decline`) offered for a pending permission request, or `undefined` when absent or
+     * not a permission request.
+     */
+    offers(requestId: string): { accept: boolean; decline: boolean } | undefined {
+        const pending = this.pending.get(requestId);
+        return pending?.kind === 'permission' ? acpPermissionOffers(pending.options) : undefined;
     }
 
     /**

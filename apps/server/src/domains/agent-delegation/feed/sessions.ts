@@ -167,7 +167,8 @@ export function delegationEntries(
 
 /**
  * `agent.delegation.statuses`: the state of each named task, by task ID, in the order named. A pruned or unknown ID is
- * left out. It reads receipts only, so it carries no answer and claims nothing.
+ * left out. It never carries raw answer text and claims nothing; it attaches the stored one-line `result` only when
+ * `result.delegationId === delegationId` so an earlier or superseded task never displays another task's summary.
  */
 export function delegationStatuses(
     source: Pick<DelegationSessionsSource, 'database' | 'approvals'>,
@@ -178,11 +179,16 @@ export function delegationStatuses(
             .receiptsByIds(delegationIds)
             .map((receipt) => [receipt.delegationId, receipt]),
     );
-    const questions = questionSummaries(source.database, byId.keys().toArray());
-    const approvals = source.approvals?.feed(byId.keys().toArray());
+    const matchedIds = byId.keys().toArray();
+    const sessionIds = [...new Set(byId.values().map((receipt) => receipt.sessionId))];
+    const questions = questionSummaries(source.database, matchedIds);
+    const approvals = source.approvals?.feed(matchedIds);
+    const results = source.database.createdSessions.results(sessionIds);
     return [...new Set(delegationIds)].flatMap((delegationId) => {
         const receipt = byId.get(delegationId);
         if (!receipt) return [];
+        const storedResult = results.get(receipt.sessionId);
+        const result = storedResult?.delegationId === delegationId ? storedResult : undefined;
         return [
             {
                 ...(approvals?.has(delegationId) && {
@@ -207,6 +213,14 @@ export function delegationStatuses(
                 }),
                 ...(receipt.retryScheduleOutcome && {
                     retryScheduleOutcome: receipt.retryScheduleOutcome,
+                }),
+                ...(result && {
+                    result: {
+                        summary: result.summary,
+                        source: result.source,
+                        delegationId: result.delegationId,
+                        completedAt: result.completedAt,
+                    },
                 }),
             },
         ];

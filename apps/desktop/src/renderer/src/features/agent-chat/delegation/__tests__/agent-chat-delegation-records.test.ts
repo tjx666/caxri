@@ -1,8 +1,12 @@
-import type { AgentChatItem } from '@caxri/protocol';
+import type { AgentChatItem, AgentDelegationStatusEntry } from '@caxri/protocol';
 import { foldAgentChatTurn } from '@caxri/protocol';
 import { describe, expect, it } from 'vitest';
 
-import { delegationRecordsOf, isDelegationRecordItem } from '../agent-chat-delegation-records';
+import {
+    delegationRecordsOf,
+    delegationRecordSummary,
+    isDelegationRecordItem,
+} from '../agent-chat-delegation-records';
 
 const command: AgentChatItem = {
     command: 'caxri agent delegate create',
@@ -38,5 +42,29 @@ describe('delegation records', () => {
             part.kind === 'kept' ? part.item.id : 'fold',
         );
         expect(ids).toEqual(['u', 'fold', 'c2', 'a']);
+    });
+
+    it('returns the stored summary only when its delegationId matches the record', () => {
+        const base: AgentDelegationStatusEntry = {
+            delegationId: 'dispatch-1',
+            provider: 'claude',
+            result: {
+                completedAt: 1000,
+                delegationId: 'dispatch-1',
+                source: 'authored',
+                summary: 'Added retry coverage.',
+            },
+            sessionId: 's1',
+            status: 'completed',
+        };
+        expect(delegationRecordSummary(base, 'dispatch-1')).toBe('Added retry coverage.');
+        expect(delegationRecordSummary(base, 'dispatch-2')).toBeUndefined();
+        expect(
+            delegationRecordSummary(
+                { ...base, result: { ...base.result!, summary: ' '.repeat(3) } },
+                'dispatch-1',
+            ),
+        ).toBeUndefined();
+        expect(delegationRecordSummary(undefined, 'dispatch-1')).toBeUndefined();
     });
 });

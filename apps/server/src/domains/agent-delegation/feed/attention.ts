@@ -96,7 +96,9 @@ function isLiveSession(
     entry: Pick<AgentDelegationSession, 'sessionId'>,
 ): boolean {
     const record = database.getSession(entry.sessionId);
-    return record !== undefined && record.archivedAt === undefined;
+    return (
+        record !== undefined && record.archivedAt === undefined && record.detachedAt === undefined
+    );
 }
 
 function compareIds(left: string, right: string): number {

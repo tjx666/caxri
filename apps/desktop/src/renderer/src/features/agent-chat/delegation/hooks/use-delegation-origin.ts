@@ -86,6 +86,7 @@ export function useSessionDelegationOrigin(sessionId: string | undefined): Deleg
     const isDelegatedChild =
         canShow &&
         parent !== undefined &&
+        session?.detachedAt === undefined &&
         (session?.createdByRelation === 'delegated' || session?.createdByRelation === 'consult');
     const { data: task } = useCaxriQuery(
         'agent.delegation.sessions',

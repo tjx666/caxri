@@ -114,6 +114,32 @@ export const delegation = {
         'The Agent that delegated this Session is no longer running',
     'delegation.origin.handBackReason.parent_changed':
         'The Agent that delegated this Session has been restarted',
+    'delegation.origin.steer': 'Steer',
+    'delegation.origin.steerTooltip':
+        'Send a brief instruction into the running turn without taking over this Session',
+    'delegation.origin.steerPlaceholder': 'Add an instruction without taking over…',
+    'delegation.origin.steerSend': 'Send',
+    'delegation.origin.steerFailed': 'Could not steer this turn',
+    'delegation.origin.steerReason.not_running': 'This task is no longer running',
+    'delegation.origin.steerReason.waiting': 'Answer the open question or permission request first',
+    'delegation.origin.steerReason.not_chat': 'Only a Chat turn can be steered',
+    'delegation.origin.steerReason.human_intervened': 'You already took over this Session',
+    'delegation.origin.steerReason.launch_replaced': 'The Agent restarted; send a normal message',
+    'delegation.origin.steerReason.turn_changed': 'This turn already ended; your text was kept',
+    'delegation.origin.steerReason.not_steerable':
+        'This turn cannot accept steered input right now',
+    'delegation.origin.steerReason.delivery_unknown':
+        'Delivery could not be confirmed; check the transcript before sending again',
+    'delegation.origin.detach': 'Detach',
+    'delegation.origin.detachTooltip':
+        'Permanently promote this Session to top-level and stop reporting back',
+    'delegation.detach.confirmTitle': 'Make this an independent Session?',
+    'delegation.detach.confirmMessage':
+        'Promotes this Session to a top-level Session permanently. Its results will no longer return to the creating Session, and it cannot be handed back.',
+    'delegation.detach.confirmMessageWithParent':
+        'Promotes this Session to a top-level Session permanently. Its results will no longer return to {{title}}, and it cannot be handed back.',
+    'delegation.detach.confirmAction': 'Make Independent',
+    'delegation.detach.failed': 'Could not detach this Session',
     'delegation.divider.takenOver': 'You took over',
     'delegation.divider.handedBack': 'Handed back to {{title}}',
     'delegation.divider.handedBackAuto': 'Automatically handed back to {{title}} after you left',

@@ -258,20 +258,24 @@ PRs. When another Session's records are pasted into your context, report only th
 current task, without forwarding or answering that Session's questions. A read-only reviewer does
 not run another Session's finish-work steps just because its PR merged.
 
+- **Default (no relation flag -> Delegated Session)**: use this whenever the new Session
+  contributes to your current task, your follow-up depends on its outcome, or you are unsure, even
+  when you continue other work in parallel or the user casually says "open a Session to fix X".
+  Caxri nests it under your Session, wakes you when it settles or needs input, and rolls up its
+  summary. You do not have to block in `wait` to use the default.
 - Add `--handoff` when the user is done with your Session and the new one carries its work on (the
   Chat composer's `/new-session` asks for exactly this): the new Session's first message then reads
   as continued from yours. Write the brief so it stands alone, report the new Session, and stop
   instead of following the task.
 - Add `--consult` (only with `--new-session`, never with `--handoff`) for a question or review that
   changes no files, whose answer you read back. Caxri records that Session as a consult of yours
-  rather than as delegated work, and its Session takes no sidebar row while yours is listed. A task
-  that is none of these, such as one that changes files and that you wait on, takes no flag.
-- Add `--independent` (only with `--new-session`, never with `--handoff` or `--consult`) when the user
-  asks for a separate, parallel, or sibling Session for its own task that you will not wait on, for
-  example "open another Session to write the release notes". It gets its own top-level sidebar row,
-  and its first message says "Started by" your Session. Caxri sends you no update when it settles
-  and asks you none of its questions; they go to the user. Report the new Session and move on. `wait` and `result` still work
-  if you call them. Use the default only when you wait on the task and read its result.
+  rather than as delegated work, and its Session takes no sidebar row while yours is listed.
+- Add `--independent` (only with `--new-session`, never with `--handoff` or `--consult`) only when
+  you are certain the task is completely unrelated to your current work and you will not depend on
+  or follow its result. It gets its own top-level sidebar row, its first message says "Started by"
+  your Session, and it opts out of automatic completion notices, question routing, and result
+  roll-up; questions and approvals go straight to the user. Report the new Session and move on
+  (`wait` and `result` still work if you call them explicitly).
 - Add `--worktree <new-branch>` (only with `--new-session`) to work on the same repository in
   parallel: Caxri creates a Git worktree on that new branch beside the Project folder
   (`<project>.worktrees/<branch>`) and runs the Session there, listed under the original Project.

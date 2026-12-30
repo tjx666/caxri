@@ -25,6 +25,7 @@ import delegationHistoryCapacityExhaustedMigrationSql from './0019_delegation_hi
 import htmlRendersMigrationSql from './0020_html_renders.sql?raw';
 import agentChatSnapshotsMigrationSql from './0021_agent_chat_snapshots.sql?raw';
 import agentSessionUsageAgentSessionMigrationSql from './0022_agent_session_usage_agent_session.sql?raw';
+import sessionDetachedAtMigrationSql from './0023_session_detached_at.sql?raw';
 import migrationJournal from './meta/_journal.json';
 
 interface MigrationJournal {
@@ -98,6 +99,10 @@ export const migrationManifest = [
     {
         tag: '0022_agent_session_usage_agent_session',
         sql: agentSessionUsageAgentSessionMigrationSql,
+    },
+    {
+        tag: '0023_session_detached_at',
+        sql: sessionDetachedAtMigrationSql,
     },
 ] as const;
 

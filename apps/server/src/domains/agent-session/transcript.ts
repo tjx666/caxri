@@ -10,57 +10,66 @@ import {
     isChatTerminal,
     logEventCatalog,
     MAX_DELEGATION_TRANSCRIPT_PAGE_TEXT,
-    MAX_DELEGATION_TRANSCRIPT_ROW_TEXT,
     MAX_DELEGATION_TRANSCRIPT_ROWS,
 } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 
-import type { CaxriDatabase } from '../db';
+import type { AgentEnvironment } from '../agents';
 import type { DomainHandlers } from '../domain-services';
+import type {
+    PersistedCreatorDatabase,
+    PersistedCreatorReaderOptions,
+} from './persisted-transcript';
+import {
+    clipCreatorTranscriptText,
+    PersistedCreatorTranscriptReader,
+} from './persisted-transcript';
+
+type TranscriptSource = 'live' | 'persisted';
 
 interface AgentSessionTranscriptOptions {
-    database: Pick<CaxriDatabase, 'getSession' | 'getTerminal'>;
+    database: PersistedCreatorDatabase;
     /**
      * The Chat's in-memory projection, or `undefined` when this Server Core holds none. Never starts the Agent.
      */
-    snapshot: (terminalId: string) => Pick<AgentChatSnapshot, 'items' | 'historyId'> | undefined;
+    snapshot?: (terminalId: string) => Pick<AgentChatSnapshot, 'items' | 'historyId'> | undefined;
+    agentChat?: {
+        delegation: {
+            snapshot: (
+                terminalId: string,
+            ) => Pick<AgentChatSnapshot, 'items' | 'historyId'> | undefined;
+        };
+    };
+    environment?: AgentEnvironment;
+    persisted?: Pick<
+        PersistedCreatorReaderOptions,
+        'now' | 'ttlMs' | 'maxRows' | 'maxRetainedChars' | 'loadPersisted'
+    >;
     logger?: StructuredLogger;
 }
 
 interface Slice {
+    source: TranscriptSource;
+    scopeId: string;
     rows: AgentSessionTranscriptRow[];
-    historyId: string;
+    historyTruncated?: true;
 }
 
 /**
- * Keeps the head of a message up to `MAX_DELEGATION_TRANSCRIPT_ROW_TEXT` code points, so a surrogate pair is never
- * split.
- */
-function clip(text: string): { text: string; truncated?: true } {
-    if (text.length <= MAX_DELEGATION_TRANSCRIPT_ROW_TEXT) return { text };
-    const characters = Array.from(text);
-    if (characters.length <= MAX_DELEGATION_TRANSCRIPT_ROW_TEXT) return { text };
-    return {
-        text: characters.slice(0, MAX_DELEGATION_TRANSCRIPT_ROW_TEXT).join(''),
-        truncated: true,
-    };
-}
-
-/**
- * The discussion rows of a Chat: user messages and Agent messages, oldest first. A steered message the Agent has not
- * taken in yet (`isAwaitingAgent`) is left out, because Claude Code moves it to its real place only at the next model
- * request, and a row built from it now would shift under a cursor already issued past it.
+ * The discussion rows of a live Chat: user messages and Agent messages, oldest first. A steered message the Agent has
+ * not taken in yet (`isAwaitingAgent`) is left out because Claude Code moves it only at the next model request; Caxri
+ * settlement notices (`delegationNotice`) are harness wakes rather than user discussion and are left out too.
  */
 function discussionRows(items: AgentChatSnapshot['items']): AgentSessionTranscriptRow[] {
     const rows: AgentSessionTranscriptRow[] = [];
     for (const item of items) {
-        if (item.type === 'userMessage' && !item.isAwaitingAgent)
-            rows.push({ id: item.id, role: 'user', ...clip(item.text) });
+        if (item.type === 'userMessage' && !item.isAwaitingAgent && !item.delegationNotice)
+            rows.push({ id: item.id, role: 'user', ...clipCreatorTranscriptText(item.text) });
         else if (item.type === 'agentMessage')
             rows.push({
                 id: item.id,
                 role: 'agent',
-                ...clip(item.text),
+                ...clipCreatorTranscriptText(item.text),
                 ...(item.streaming && { streaming: true as const }),
             });
     }
@@ -68,30 +77,37 @@ function discussionRows(items: AgentChatSnapshot['items']): AgentSessionTranscri
 }
 
 /**
- * Binds a cursor to the Session, the Chat history it was read from (a reset conversation starts a new one), and the row
- * it points at, in a fixed length whatever those IDs hold.
+ * Binds a cursor to the Session, the read source (`live` vs `persisted`), the conversation/snapshot scope it was read
+ * from, and the row it points at, in a fixed length whatever those IDs hold.
  */
-function cursorDigest(sessionId: string, historyId: string, rowId: string): string {
+function cursorDigest(
+    sessionId: string,
+    source: TranscriptSource,
+    scopeId: string,
+    rowId: string,
+): string {
     return createHash('sha256')
-        .update(`${sessionId}\0${historyId}\0${rowId}`)
+        .update(`${sessionId}\0${source}\0${scopeId}\0${rowId}`)
         .digest('base64url')
         .slice(0, 22);
 }
 
 function encodeCursor(slice: Slice, sessionId: string, index: number): string {
-    return `1.${index}.${cursorDigest(sessionId, slice.historyId, slice.rows[index].id)}`;
+    return `1.${index}.${cursorDigest(sessionId, slice.source, slice.scopeId, slice.rows[index].id)}`;
 }
 
 /**
- * The index a cursor points at, or `undefined` when it belongs to another Session, an earlier history, or a row no
- * longer at that position (the Chat dropped older items from its kept window).
+ * The index a cursor points at, or `undefined` when it belongs to another Session, another source, an earlier history
+ * or snapshot, or a row no longer at that position.
  */
 function cursorIndex(slice: Slice, sessionId: string, value: string): number | undefined {
     const match = /^1\.(\d{1,6})\.([\w-]{22})$/u.exec(value);
     if (!match) return undefined;
     const index = Number(match[1]);
     const row = slice.rows.at(index);
-    return row && cursorDigest(sessionId, slice.historyId, row.id) === match[2] ? index : undefined;
+    return row && cursorDigest(sessionId, slice.source, slice.scopeId, row.id) === match[2]
+        ? index
+        : undefined;
 }
 
 function rowLength(row: AgentSessionTranscriptRow): number {
@@ -132,30 +148,47 @@ function page(
         ...(session.title && { title: session.title }),
         rows,
         hasMore: !isHolding && hasRest,
+        ...(slice.historyTruncated && { historyTruncated: true as const }),
         ...(resumeAt >= 0 && { next: encodeCursor(slice, session.id, resumeAt) }),
     };
 }
 
 /**
  * Lets an Agent read the discussion of the Session that created its own Session (`createdBySessionId`), so a task brief
- * that leaves something out can be checked against what the user and the creating Agent actually said. The creator's
- * primary Agent Chat is read from the projection already in memory; nothing here opens the Chat or starts its Agent.
- * Any other Session, the caller's own included, is `NOT_FOUND`: this is a read of the one conversation that led to the
- * caller's task, not a general way to read the user's Sessions.
+ * that leaves something out can be checked against what the user and the creating Agent actually said. Reads the
+ * creator's primary Agent Chat from memory when loaded, or falls back to a bounded persisted-history snapshot of its
+ * bound native conversation when offline; nothing here opens the Chat or starts its Agent. `consult` Sessions and any
+ * other Session, the caller's own included, are refused as `NOT_FOUND`.
  */
 export function createAgentSessionTranscriptHandler({
     database,
     snapshot,
+    agentChat,
+    environment,
+    persisted,
     logger,
 }: AgentSessionTranscriptOptions): Pick<DomainHandlers, 'agent.session.transcriptInternal'> {
+    const readProjection = snapshot ?? ((id: string) => agentChat?.delegation.snapshot(id));
+    const persistedReader = new PersistedCreatorTranscriptReader({
+        database,
+        environment,
+        ...persisted,
+    });
     return {
-        'agent.session.transcriptInternal': ({ callerTerminalId, principal, sessionId, after }) => {
+        'agent.session.transcriptInternal': async (
+            { callerTerminalId, principal, sessionId, after },
+            signal,
+        ) => {
             const caller = database.getTerminal(callerTerminalId);
             if (!caller || principal.kind !== 'agent')
                 throw new CaxriError('FORBIDDEN', 'Reading a Session requires an authorized Agent');
             const own = database.getSession(caller.sessionId);
             const creator = database.getSession(sessionId);
-            if (!creator || own?.createdBySessionId !== sessionId)
+            if (
+                !creator ||
+                own?.createdBySessionId !== sessionId ||
+                own.createdByRelation === 'consult'
+            )
                 throw new CaxriError(
                     'NOT_FOUND',
                     'Session not found; only the Session that created yours can be read',
@@ -163,32 +196,63 @@ export function createAgentSessionTranscriptHandler({
             const startedAt = performance.now();
             const terminalId = creator.primaryAgentTerminalId;
             const terminal = terminalId ? database.getTerminal(terminalId) : undefined;
-            const projection =
-                terminalId && terminal && isChatTerminal(terminal)
-                    ? snapshot(terminalId)
-                    : undefined;
-            const result: AgentSessionTranscript =
-                !terminal || !isChatTerminal(terminal)
-                    ? { status: 'unavailable', reason: 'not_chat' }
-                    : !projection
-                      ? { status: 'unavailable', reason: 'projection_lost' }
-                      : page(
+            let source: TranscriptSource | null = null;
+            let result: AgentSessionTranscript;
+            if (!terminalId || !terminal || !isChatTerminal(terminal)) {
+                result = { status: 'unavailable', reason: 'not_chat' };
+            } else {
+                const projection = readProjection(terminalId);
+                if (projection) {
+                    source = 'live';
+                    result = page(
+                        {
+                            source: 'live',
+                            scopeId: projection.historyId ?? '',
+                            rows: discussionRows(projection.items),
+                        },
+                        creator,
+                        after,
+                    );
+                } else {
+                    const offline = await persistedReader.read(
+                        sessionId,
+                        terminalId,
+                        after !== undefined,
+                        signal,
+                    );
+                    if (offline.status === 'cursor_miss') {
+                        result = { status: 'unavailable', reason: 'cursor_invalid' };
+                    } else if (offline.status === 'unavailable') {
+                        result = { status: 'unavailable', reason: 'projection_lost' };
+                    } else {
+                        source = 'persisted';
+                        result = page(
                             {
-                                rows: discussionRows(projection.items),
-                                historyId: projection.historyId ?? '',
+                                source: 'persisted',
+                                scopeId: `${offline.snapshot.conversationId}\0${offline.snapshot.snapshotId}`,
+                                rows: offline.snapshot.rows,
+                                ...(offline.snapshot.historyTruncated && {
+                                    historyTruncated: true as const,
+                                }),
                             },
                             creator,
                             after,
                         );
+                    }
+                }
+            }
             const rows = result.status === 'available' ? result.rows : [];
             logger?.write('info', logEventCatalog.agentDelegation.creatorTranscriptRead, {
                 fields: {
                     outcome: result.status,
                     reason: result.status === 'unavailable' ? result.reason : null,
+                    source: result.status === 'available' ? source : null,
                     isResumed: after !== undefined,
                     rowCount: rows.length,
                     textLength: rows.reduce((total, row) => total + rowLength(row), 0),
                     isTruncated: rows.some((row) => row.truncated),
+                    isHistoryTruncated:
+                        result.status === 'available' && Boolean(result.historyTruncated),
                     hasMore: result.status === 'available' && result.hasMore,
                     durationMs: Math.round(performance.now() - startedAt),
                 },

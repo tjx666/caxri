@@ -332,6 +332,12 @@ export function createAgentCommandRuntime(
             ...createDelegationHandlers(delegationService, options.database, {
                 pullRequests: options.pullRequests,
                 logger: options.logger,
+                onSessionDetached: (sessionId) => {
+                    options.emit({
+                        event: 'state.changed',
+                        payload: { kind: 'records', sessionIds: [sessionId], terminalIds: [] },
+                    });
+                },
                 transcripts: {
                     readChildChat: () => options.settings()['agents.delegation'].readChildChat,
                     isChatTerminal: (terminalId) => chatOf(terminalId) !== undefined,

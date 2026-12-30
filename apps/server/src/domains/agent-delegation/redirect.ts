@@ -139,6 +139,8 @@ export class DelegationRedirects {
         if (!terminalId || !options.isChatTerminal?.(terminalId) || !options.steer)
             throw refusal('not_chat');
         if (record.hasHumanIntervention) throw refusal('human_intervened');
+        if (options.database.getSession(receipt.sessionId)?.detachedAt !== undefined)
+            throw refusal('human_intervened');
         if (questions.openId(receipt.delegationId) || approvals.viewFor(receipt.delegationId))
             throw refusal('waiting');
         if (!record.launchId || options.currentLaunchId?.(terminalId) !== record.launchId)
@@ -235,6 +237,53 @@ export class DelegationRedirects {
                     this.host.options.database.agentDelegations.get(input.delegationId)?.receipt
                         .redirectCount ??
                     0,
+                durationMs: Math.round(performance.now() - startedAt),
+            });
+        }
+    }
+
+    /**
+     * Owner-initiated strict turn steer (`agent.delegation.steer`): delivers the user's plain instruction into a
+     * running delegated Chat turn without recording human intervention (`human_intervened`) or impersonating the
+     * delegating Agent. Refused (never queued) when the turn is not active, waiting on a question/approval, already
+     * taken over, detached, or not steerable.
+     */
+    async steerByUser(delegationId: string, text: string): Promise<{ status: 'steered' }> {
+        const startedAt = performance.now();
+        let outcome: 'delivered' | 'refused' | 'unknown' = 'refused';
+        let reason = null as DelegationRedirectRefusal | null;
+        try {
+            const record = this.host.options.database.agentDelegations.get(delegationId);
+            if (!record) throw new CaxriError('NOT_FOUND', 'Delegation is unavailable');
+            const target = this.admit(record);
+            try {
+                await this.host.options.steer!(target.terminalId, target.launchId, {
+                    turnId: target.turnId,
+                    inputEpoch: record.inputEpoch,
+                    text,
+                });
+            } catch (error) {
+                throw refusal(steerRefusalReason(error) ?? 'delivery_unknown');
+            }
+            outcome = 'delivered';
+            return { status: 'steered' };
+        } catch (error) {
+            reason =
+                error instanceof CaxriError
+                    ? ((error.details?.reason as DelegationRedirectRefusal | undefined) ?? null)
+                    : null;
+            if (reason === 'delivery_unknown') outcome = 'unknown';
+            throw error;
+        } finally {
+            logDelegationRedirect(this.host.options.logger, {
+                delegationId,
+                outcome,
+                reason,
+                principalKind: 'owner',
+                textLength: text.length,
+                redirectCount:
+                    this.host.options.database.agentDelegations.get(delegationId)?.receipt
+                        .redirectCount ?? 0,
                 durationMs: Math.round(performance.now() - startedAt),
             });
         }

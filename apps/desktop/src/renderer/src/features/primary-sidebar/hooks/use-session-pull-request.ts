@@ -34,9 +34,13 @@ export function useSessionPullRequestPoll(): void {
  * pull that sweep forward off the poll's own tick. The cadence is {@link useSessionPullRequestPoll}'s alone; a row only
  * ever reads what that poll last put in the cache. This matches the palette's read of the same key.
  */
-export function useSessionPullRequest(sessionId: string): SessionPullRequestSlice {
+export function useSessionPullRequest(
+    sessionId: string,
+    { isEnabled = true }: { isEnabled?: boolean } = {},
+): SessionPullRequestSlice {
     return (
         useCaxriQuery('session.pullRequests', undefined, {
+            enabled: isEnabled,
             refetchOnMount: false,
             select: (snapshot) => selectSessionPullRequest(snapshot, sessionId),
             staleTime: SESSION_PULL_REQUESTS_REFETCH_INTERVAL_MS,

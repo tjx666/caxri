@@ -132,6 +132,41 @@ describe('hand-back grant', () => {
         expect(refusalOf(() => f.service.handBacks.handBack(f.id))).toBe('parent_changed');
     });
 
+    it('grants a fresh hand-back and delivers its notice to a restarted Chat parent on the same conversation', async () => {
+        const f = await takenOverSession();
+        // Record the parent's bound conversation on the delegated task and on the Terminal.
+        const before = f.stored(f.id);
+        f.database.rebindAgentSession(f.callerTerminalId, 'claude', 'conv-parent-resumed');
+        f.database.agentDelegations.save({
+            ...before,
+            callerConversationId: 'conv-parent-resumed',
+        });
+        f.state.callerLaunch = 'caller-launch-resumed';
+        f.state.generation = 2;
+
+        const { grantId } = f.service.handBacks.handBack(f.id);
+        await vi.waitFor(() => expect(f.deliveries).toHaveLength(1));
+        expect(f.grants()[0].callerLaunchId).toBe('caller-launch-resumed');
+        expect(f.noticeFor(grantId)?.callerLaunchId).toBe('caller-launch-resumed');
+        expect(f.noticeFor(grantId)?.state).toBe('delivered');
+
+        // The resumed parent can consume the fresh grant on its new generation.
+        const resumedAuthority = {
+            ...f.authority,
+            principal: { ...f.authority.principal, generation: 2 },
+        };
+        const followUpId = 'follow-up-after-resume';
+        await expect(
+            f.service.create(followUpId, resumedAuthority, {
+                projectId: f.project.id,
+                sessionId: f.sessionId,
+                provider: 'claude',
+                prompt: 'Continue after resume',
+                followUpOf: f.id,
+            }),
+        ).resolves.toMatchObject({ delegationId: followUpId, followUpOf: f.id });
+    });
+
     it('wakes the delegating Agent once with the hand-back line and nothing about the Session content', async () => {
         const f = await takenOverSession();
         const { grantId } = f.service.handBacks.handBack(f.id);

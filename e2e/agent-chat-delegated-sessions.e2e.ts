@@ -500,3 +500,59 @@ test('a delegated row states the estimated cost of its Chat and notes while it r
         await chat.cleanup();
     }
 });
+
+// eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured fixture argument.
+test('steers a running delegated Chat without taking over, then detaches it to top-level', async ({}, testInfo) => {
+    const chat = await launchDelegatingChat('caxri-delegated-steer-detach-');
+    try {
+        const { page } = chat.running;
+        const { projectId } = await createParentSession(chat);
+        await chat.writeScript(projectId);
+        await writeFile(join(chat.controlDirectory, HOLD_CHILD_FILE), '');
+        await openAgentChat(page, 'Codex Chat');
+        const session = page.locator(VISIBLE_SESSION);
+        const message = session.getByRole('textbox', { name: 'Message' });
+        await message.fill(DELEGATE_PROMPT);
+        await message.press('Enter');
+
+        const strip = session.getByRole('region', { name: 'Background work' });
+        const row = strip.locator('[data-agent-chat-delegated-session]');
+        await expect(row).toHaveCount(1);
+        const childId = (await row.getAttribute('data-agent-chat-delegated-session'))!;
+        await row.click();
+        await expect.poll(() => selectedSessionId(page)).toBe(childId);
+
+        const origin = session.locator('[data-agent-chat-delegation-origin="delegated"]');
+        await expect(origin).toBeVisible();
+        await origin.getByRole('button', { name: 'Steer' }).click();
+
+        const steerForm = origin.locator('[data-agent-chat-delegation-steer-form]');
+        await expect(steerForm).toBeVisible();
+        await steerForm.getByRole('textbox').fill('Keep the existing error codes');
+        await page.screenshot({ path: testInfo.outputPath('delegated-steer-open.png') });
+        await steerForm.getByRole('button', { name: 'Send' }).click();
+        await expect(steerForm).toHaveCount(0);
+
+        // Steering did not take over the delegated Session.
+        await expect(origin).toBeVisible();
+        await expect(
+            session.locator('[data-agent-chat-delegation-origin="taken-over"]'),
+        ).toHaveCount(0);
+        await expect(
+            session
+                .getByRole('log', { name: 'Conversation' })
+                .getByText('Keep the existing error codes'),
+        ).toBeVisible();
+
+        // Confirming Detach permanently promotes the Session to top-level and removes the origin strip.
+        await origin.getByRole('button', { name: 'Detach' }).click();
+        await page.getByRole('button', { name: 'Make Independent' }).click();
+        await expect(session.locator('[data-agent-chat-delegation-origin]')).toHaveCount(0);
+        await page.screenshot({ path: testInfo.outputPath('delegated-detached.png') });
+
+        // Clean up the hold file so the fake child process exits cleanly on teardown.
+        await rm(join(chat.controlDirectory, HOLD_CHILD_FILE));
+    } finally {
+        await chat.cleanup();
+    }
+});

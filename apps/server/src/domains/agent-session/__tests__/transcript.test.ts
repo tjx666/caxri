@@ -1,7 +1,13 @@
+import { createHash } from 'node:crypto';
+
 import type { AgentChatSnapshot } from '@caxri/protocol';
-import { MAX_DELEGATION_TRANSCRIPT_ROW_TEXT } from '@caxri/protocol';
+import {
+    MAX_DELEGATION_TRANSCRIPT_ROW_TEXT,
+    MAX_DELEGATION_TRANSCRIPT_ROWS,
+} from '@caxri/protocol';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { AgentTranscriptIdentity, TranscriptConversationMessage } from '../../agents';
 import { createAgentSessionTranscriptHandler } from '../transcript';
 
 type Items = AgentChatSnapshot['items'];
@@ -9,6 +15,7 @@ type Items = AgentChatSnapshot['items'];
 interface MessageFlags {
     streaming?: true;
     isAwaitingAgent?: true;
+    delegationNotice?: { items: Array<{ delegationId: string; sessionId: string; event: string }> };
 }
 
 const agent = { kind: 'agent' } as never;
@@ -26,11 +33,29 @@ const command = (id: string) =>
         status: 'completed',
     }) as unknown as Items[number];
 
+function digest(text: string): string {
+    return createHash('sha256').update(text.trim()).digest('hex');
+}
+
 interface Fixture {
     items?: Items;
     surface?: 'chat' | 'terminal';
     isLoaded?: boolean;
     callerSessionCreator?: string;
+    callerRelation?: 'delegated' | 'consult' | 'handoff' | 'independent';
+    creatorAgentSessionId?: string;
+    persistedMessages?: readonly TranscriptConversationMessage[];
+    persistedTruncated?: boolean;
+    deliveredNotices?: readonly string[];
+    loadPersisted?: (
+        terminalId: string,
+        identity: AgentTranscriptIdentity,
+        signal: AbortSignal | undefined,
+    ) => Promise<
+        { messages: readonly TranscriptConversationMessage[]; isTruncated: boolean } | undefined
+    >;
+    ttlMs?: number;
+    maxRows?: number;
 }
 
 function setup({
@@ -38,29 +63,91 @@ function setup({
     surface = 'chat',
     isLoaded = true,
     callerSessionCreator = 'creator',
+    callerRelation = 'delegated',
+    creatorAgentSessionId,
+    persistedMessages,
+    persistedTruncated = false,
+    deliveredNotices = [],
+    loadPersisted,
+    ttlMs = 60_000,
+    maxRows,
 }: Fixture = {}) {
+    let loaded = isLoaded;
+    let currentTime = 1_000;
+    const creatorTerminal: Record<string, unknown> = {
+        id: 'creator-chat',
+        sessionId: 'creator',
+        surface,
+        provider: 'codex',
+        ...(creatorAgentSessionId && { agentSessionId: creatorAgentSessionId }),
+    };
     const sessions: Record<string, object> = {
-        child: { id: 'child', createdBySessionId: callerSessionCreator },
-        creator: { id: 'creator', title: 'Login page', primaryAgentTerminalId: 'creator-chat' },
+        child: {
+            id: 'child',
+            createdBySessionId: callerSessionCreator,
+            createdByRelation: callerRelation,
+        },
+        creator: {
+            id: 'creator',
+            projectId: 'project-1',
+            title: 'Login page',
+            primaryAgentTerminalId: 'creator-chat',
+        },
         other: { id: 'other', primaryAgentTerminalId: 'other-chat' },
     };
     const terminals: Record<string, object> = {
         'caller': { id: 'caller', sessionId: 'child' },
-        'creator-chat': { id: 'creator-chat', sessionId: 'creator', surface, provider: 'codex' },
+        'creator-chat': creatorTerminal,
     };
+    const noticeDigests = new Set(deliveredNotices.map(digest));
     const logger = { write: vi.fn() };
+    const defaultLoadPersisted = vi.fn(() =>
+        Promise.resolve(
+            persistedMessages
+                ? { messages: persistedMessages, isTruncated: persistedTruncated }
+                : undefined,
+        ),
+    );
     const handler = createAgentSessionTranscriptHandler({
         database: {
             getSession: (id: string) => sessions[id],
             getTerminal: (id: string) => terminals[id],
+            getProject: () => ({ id: 'project-1', path: '/workspace/demo' }),
+            agentDelegations: {
+                noticeDeliveries: {
+                    delivered: (terminalId: string, textDigest: string) =>
+                        terminalId === 'creator-chat' && noticeDigests.has(textDigest)
+                            ? { items: [] }
+                            : undefined,
+                },
+            },
         } as never,
         snapshot: (terminalId) =>
-            terminalId === 'creator-chat' && isLoaded ? { items, historyId: 'h1' } : undefined,
+            terminalId === 'creator-chat' && loaded ? { items, historyId: 'h1' } : undefined,
+        persisted: {
+            now: () => currentTime,
+            ttlMs,
+            maxRows,
+            loadPersisted: loadPersisted ?? defaultLoadPersisted,
+        },
         logger: logger as never,
     })['agent.session.transcriptInternal'];
-    const read = async (sessionId: string, after?: string) =>
-        handler({ principal: agent, callerTerminalId: 'caller', sessionId, after }, {} as never);
-    return { read, logger };
+    const read = async (sessionId: string, after?: string, signal?: AbortSignal) =>
+        handler({ principal: agent, callerTerminalId: 'caller', sessionId, after }, signal);
+    return {
+        read,
+        logger,
+        loadPersisted: defaultLoadPersisted,
+        setLoaded: (isNextLoaded: boolean) => {
+            loaded = isNextLoaded;
+        },
+        setCreatorAgentSessionId: (id: string | undefined) => {
+            creatorTerminal.agentSessionId = id;
+        },
+        advanceTime: (ms: number) => {
+            currentTime += ms;
+        },
+    };
 }
 
 describe('agent.session.transcriptInternal', () => {
@@ -68,6 +155,11 @@ describe('agent.session.transcriptInternal', () => {
         const { read } = setup({
             items: [
                 user('u1', 'Build it like mobile'),
+                user('n1', '[Caxri] Delegated task update:', {
+                    delegationNotice: {
+                        items: [{ delegationId: 'd1', sessionId: 's1', event: 'completed' }],
+                    },
+                }),
                 command('c1'),
                 reply('a1', 'Which mobile?'),
             ],
@@ -87,16 +179,25 @@ describe('agent.session.transcriptInternal', () => {
         expect(next).toMatch(/^1\.1\./u);
     });
 
-    it('refuses every Session but the one that created the caller', async () => {
+    it('refuses every Session except a non-consult creator', async () => {
         await expect(setup().read('other')).rejects.toMatchObject({ code: 'NOT_FOUND' });
         await expect(setup().read('child')).rejects.toMatchObject({ code: 'NOT_FOUND' });
         await expect(
             setup({ callerSessionCreator: 'other' }).read('creator'),
         ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        await expect(setup({ callerRelation: 'consult' }).read('creator')).rejects.toMatchObject({
+            code: 'NOT_FOUND',
+        });
     });
 
-    it('reports a Terminal creator and an unloaded Chat with a closed reason', async () => {
-        await expect(setup({ surface: 'terminal' }).read('creator')).resolves.toEqual({
+    it('reports a Terminal creator and an unloaded Chat with no persisted history using closed reasons', async () => {
+        await expect(
+            setup({
+                surface: 'terminal',
+                creatorAgentSessionId: 'conv-1',
+                persistedMessages: [{ role: 'user', text: 'hello' }],
+            }).read('creator'),
+        ).resolves.toEqual({
             status: 'unavailable',
             reason: 'not_chat',
         });
@@ -155,9 +256,161 @@ describe('agent.session.transcriptInternal', () => {
         expect([level, event]).toEqual(['info', 'agent_delegation.creator_transcript_read']);
         expect(payload.fields).toMatchObject({
             outcome: 'available',
+            source: 'live',
             rowCount: 1,
             isTruncated: true,
+            isHistoryTruncated: false,
         });
         expect(JSON.stringify(payload)).not.toContain('xxx');
+    });
+
+    it('falls back to a cached persisted snapshot when the parent Chat is unloaded and paginates without rescanning', async () => {
+        const noticeText = '[Caxri] Delegated task update:\n- d1 completed';
+        const messages: TranscriptConversationMessage[] = [
+            { role: 'user', text: noticeText },
+            ...Array.from(
+                { length: MAX_DELEGATION_TRANSCRIPT_ROWS + 2 },
+                (_, index): TranscriptConversationMessage => ({
+                    role: index % 2 === 0 ? 'user' : 'assistant',
+                    text: `turn-${index}`,
+                }),
+            ),
+        ];
+        const { read, loadPersisted, logger } = setup({
+            isLoaded: false,
+            creatorAgentSessionId: 'conv-offline-1',
+            persistedMessages: messages,
+            persistedTruncated: true,
+            deliveredNotices: [noticeText],
+        });
+
+        const first = await read('creator');
+        expect(first.status).toBe('available');
+        if (first.status !== 'available') return;
+        expect(first.rows).toHaveLength(MAX_DELEGATION_TRANSCRIPT_ROWS);
+        expect(first.rows[0]).toEqual({ id: 'p-0', role: 'user', text: 'turn-0' });
+        expect(first.hasMore).toBe(true);
+        expect(first.historyTruncated).toBe(true);
+        expect(loadPersisted).toHaveBeenCalledTimes(1);
+
+        const second = await read('creator', first.next);
+        expect(second.status).toBe('available');
+        if (second.status !== 'available') return;
+        expect(second.rows).toEqual([
+            { id: `p-${MAX_DELEGATION_TRANSCRIPT_ROWS}`, role: 'user', text: 'turn-100' },
+            { id: `p-${MAX_DELEGATION_TRANSCRIPT_ROWS + 1}`, role: 'agent', text: 'turn-101' },
+        ]);
+        expect(second.hasMore).toBe(false);
+        expect(second.historyTruncated).toBe(true);
+        expect(loadPersisted).toHaveBeenCalledTimes(1);
+
+        const payload = (
+            logger.write.mock.calls[0] as [string, string, { fields: Record<string, unknown> }]
+        )[2];
+        expect(payload.fields).toMatchObject({
+            outcome: 'available',
+            source: 'persisted',
+            isHistoryTruncated: true,
+        });
+        expect(JSON.stringify(payload)).not.toContain('turn-0');
+    });
+
+    it('invalidates persisted cursors on cache expiry, source switches, and binding changes', async () => {
+        const { read, setLoaded, setCreatorAgentSessionId, advanceTime } = setup({
+            isLoaded: false,
+            creatorAgentSessionId: 'conv-1',
+            persistedMessages: [
+                { role: 'user', text: 'alpha' },
+                { role: 'assistant', text: 'beta' },
+            ],
+            items: [user('u1', 'alpha'), reply('a1', 'beta')],
+            ttlMs: 1_000,
+        });
+
+        const persistedPage = await read('creator');
+        if (persistedPage.status !== 'available') throw new Error('expected persisted page');
+
+        // Switching to live projection invalidates persisted cursors.
+        setLoaded(true);
+        await expect(read('creator', persistedPage.next)).resolves.toEqual({
+            status: 'unavailable',
+            reason: 'cursor_invalid',
+        });
+
+        // Switching back to persisted invalidates live cursors.
+        const livePage = await read('creator');
+        if (livePage.status !== 'available') throw new Error('expected live page');
+        setLoaded(false);
+        await expect(read('creator', livePage.next)).resolves.toEqual({
+            status: 'unavailable',
+            reason: 'cursor_invalid',
+        });
+
+        // Changing bound conversation invalidates persisted cursor.
+        setCreatorAgentSessionId('conv-2');
+        await expect(read('creator', persistedPage.next)).resolves.toEqual({
+            status: 'unavailable',
+            reason: 'cursor_invalid',
+        });
+
+        // Restoring binding and expiring TTL fails closed without re-scanning.
+        setCreatorAgentSessionId('conv-1');
+        advanceTime(2_000);
+        await expect(read('creator', persistedPage.next)).resolves.toEqual({
+            status: 'unavailable',
+            reason: 'cursor_invalid',
+        });
+    });
+
+    it('fails closed when the creator conversation binding changes mid-read', async () => {
+        const trigger = { mutate: () => {} };
+        const { read, setCreatorAgentSessionId } = setup({
+            isLoaded: false,
+            creatorAgentSessionId: 'conv-before',
+            loadPersisted: () => {
+                trigger.mutate();
+                return Promise.resolve({
+                    messages: [{ role: 'user', text: 'should never leak' }],
+                    isTruncated: false,
+                });
+            },
+        });
+        trigger.mutate = () => setCreatorAgentSessionId('conv-after');
+
+        await expect(read('creator')).resolves.toEqual({
+            status: 'unavailable',
+            reason: 'projection_lost',
+        });
+    });
+
+    it('isolates caller aborts when coalescing concurrent persisted scans', async () => {
+        const gate = Promise.withResolvers<{
+            messages: readonly TranscriptConversationMessage[];
+            isTruncated: boolean;
+        }>();
+        const loadPersisted = vi.fn(() => gate.promise);
+        const { read } = setup({
+            isLoaded: false,
+            creatorAgentSessionId: 'conv-shared',
+            loadPersisted,
+        });
+
+        const controllerA = new AbortController();
+        const controllerB = new AbortController();
+        const first = read('creator', undefined, controllerA.signal);
+        const second = read('creator', undefined, controllerB.signal);
+
+        controllerA.abort(new Error('caller A cancelled'));
+        await expect(first).rejects.toThrow('caller A cancelled');
+
+        gate.resolve({
+            messages: [{ role: 'user', text: 'shared persisted row' }],
+            isTruncated: false,
+        });
+        await expect(second).resolves.toMatchObject({
+            status: 'available',
+            rows: [{ id: 'p-0', role: 'user', text: 'shared persisted row' }],
+        });
+        expect(loadPersisted).toHaveBeenCalledTimes(1);
     });
 });

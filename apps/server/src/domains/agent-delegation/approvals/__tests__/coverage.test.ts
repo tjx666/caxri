@@ -48,6 +48,21 @@ describe('approvalCoverage', () => {
                 request: { kind: 'fileChange', pathVerdict: 'inside' },
             }),
         ).toEqual({ covered: true });
+        expect(judge({ chain: [hop({ provider: 'antigravity', mode: 'fullAccess' })] })).toEqual({
+            covered: true,
+        });
+        expect(
+            judge({
+                chain: [hop({ provider: 'antigravity', mode: 'acceptEdits' })],
+                request: { kind: 'fileChange', pathVerdict: 'inside' },
+            }),
+        ).toEqual({ covered: true });
+        expect(
+            judge({
+                chain: [hop({ provider: 'antigravity', mode: 'auto' })],
+                request: { kind: 'fileChange', pathVerdict: 'inside' },
+            }),
+        ).toEqual({ covered: false, reason: 'parent_mode_insufficient' });
     });
 
     it('provisionally covers a file change whose path check is still pending', () => {

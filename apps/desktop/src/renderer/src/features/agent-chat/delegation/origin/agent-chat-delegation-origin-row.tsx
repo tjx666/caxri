@@ -1,16 +1,23 @@
+import { useState } from 'react';
+
 import { Forward } from 'lucide-react';
+
+import { Button } from '@/components/ui/button';
+import { Tooltip } from '@/components/ui/tooltip';
 
 import { useTranslation } from '../../../../i18n';
 import { useProjectById, useSessionById, useTerminal } from '../../../../stores/selectors';
+import { detachDelegatedSession } from '../../../delegation/control/delegation-control-commands';
 import { DelegationPresetChip } from '../../../delegation/delegation-preset-chip';
 import { DelegationQuestionCard } from '../../../delegation/delegation-question-card';
 import { DelegationRetryControls } from '../../../delegation/delegation-retry-controls';
 import { sessionTitleForDisplay } from '../../../session/session-title';
 import type { DelegationOrigin } from '../agent-chat-delegation-origin';
-import { originReturnNoteKey } from '../agent-chat-delegation-origin';
+import { canSteerDelegatedChild, originReturnNoteKey } from '../agent-chat-delegation-origin';
 import { AgentChatHandBackButton } from '../hand-back/agent-chat-hand-back-button';
 import { AgentChatTakenOverDetail as TakenOverDetail } from '../hand-back/agent-chat-taken-over-detail';
 import { useDelegationOrigin } from '../hooks/use-delegation-origin';
+import { AgentChatDelegationSteerRow } from './agent-chat-delegation-steer-row';
 import { AgentChatOriginParentLink } from './agent-chat-origin-parent-link';
 
 /**
@@ -76,6 +83,77 @@ function DelegatedSummary({
     );
 }
 
+function OriginActions({
+    canSteer,
+    delegationId,
+    isBusy,
+    isSteerOpen,
+    onToggleSteer,
+    origin,
+    sessionId,
+    terminalId,
+    title,
+}: {
+    canSteer: boolean;
+    delegationId: string | undefined;
+    isBusy: boolean;
+    isSteerOpen: boolean;
+    onToggleSteer: () => void;
+    origin: DelegationOrigin;
+    sessionId: string | undefined;
+    terminalId: string;
+    title: string;
+}) {
+    const { t } = useTranslation();
+    const [isDetaching, setIsDetaching] = useState(false);
+    const handleDetach = () => {
+        if (!sessionId || isDetaching) return;
+        setIsDetaching(true);
+        void detachDelegatedSession(sessionId, title).finally(() => setIsDetaching(false));
+    };
+    return (
+        <>
+            {canSteer && (
+                <Tooltip content={t('delegation.origin.steerTooltip')}>
+                    <Button
+                        aria-expanded={isSteerOpen}
+                        className="flex-none"
+                        data-agent-chat-delegation-steer-button=""
+                        size="sm"
+                        variant="secondary"
+                        onClick={onToggleSteer}
+                    >
+                        {t('delegation.origin.steer')}
+                    </Button>
+                </Tooltip>
+            )}
+            {origin.isTakenOver && (
+                <AgentChatHandBackButton
+                    delegationId={delegationId}
+                    isBusy={isBusy}
+                    origin={origin}
+                    terminalId={terminalId}
+                    title={title}
+                />
+            )}
+            {sessionId && (
+                <Tooltip content={t('delegation.origin.detachTooltip')}>
+                    <Button
+                        aria-disabled={isDetaching}
+                        className="flex-none"
+                        data-agent-chat-delegation-detach-button=""
+                        size="sm"
+                        variant="ghost"
+                        onClick={handleDetach}
+                    >
+                        {t('delegation.origin.detach')}
+                    </Button>
+                </Tooltip>
+            )}
+        </>
+    );
+}
+
 /**
  * The first row of the composer strip in a Chat another Session delegated its work to: who delegated, that the result
  * goes back on its own. The parent's name, said once, is the way back to that Session. Until the user takes the Session
@@ -97,6 +175,7 @@ export function AgentChatDelegationOriginRow({
     terminalId: string;
 }) {
     const { t } = useTranslation();
+    const [isSteering, setIsSteering] = useState(false);
     const { origin, task } = useDelegationOrigin(terminalId);
     const sessionId = useTerminal(terminalId)?.sessionId;
     const session = useSessionById(sessionId);
@@ -104,6 +183,8 @@ export function AgentChatDelegationOriginRow({
     if (!origin) return null;
     const title = sessionTitleForDisplay(origin.parent.title, t);
     const isEscalated = !origin.isTakenOver && task?.waitingOn === 'user';
+    const canSteer = canSteerDelegatedChild({ isBusy, origin, task });
+    const isSteerOpen = isSteering && canSteer && task?.delegationId !== undefined;
     return (
         <div
             className="flex min-w-0 flex-col gap-0.5 border-0 border-b border-solid border-border px-3 py-1.5 text-xs leading-5 text-muted"
@@ -124,25 +205,35 @@ export function AgentChatDelegationOriginRow({
                         />
                     </span>
                 ) : (
-                    <DelegatedSummary
-                        isEscalated={isEscalated}
-                        origin={origin}
-                        task={task}
-                        title={title}
-                    />
+                    <span className="min-w-0 flex-1">
+                        <DelegatedSummary
+                            isEscalated={isEscalated}
+                            origin={origin}
+                            task={task}
+                            title={title}
+                        />
+                    </span>
                 )}
-                {origin.isTakenOver && (
-                    <AgentChatHandBackButton
-                        delegationId={task?.delegationId}
-                        isBusy={isBusy}
-                        origin={origin}
-                        terminalId={terminalId}
-                        title={title}
-                    />
-                )}
+                <OriginActions
+                    canSteer={canSteer}
+                    delegationId={task?.delegationId}
+                    isBusy={isBusy}
+                    isSteerOpen={isSteerOpen}
+                    origin={origin}
+                    sessionId={sessionId}
+                    terminalId={terminalId}
+                    title={title}
+                    onToggleSteer={() => setIsSteering((open) => !open)}
+                />
             </span>
             {!origin.isTakenOver && !origin.isParentArchived && (
                 <span className="min-w-0 pl-5">{t('delegation.origin.hint')}</span>
+            )}
+            {isSteerOpen && (
+                <AgentChatDelegationSteerRow
+                    delegationId={task.delegationId!}
+                    onClose={() => setIsSteering(false)}
+                />
             )}
             {task && <DelegationQuestionCard className="pl-5" entry={task} parentTitle={title} />}
             {task && (

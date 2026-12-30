@@ -358,12 +358,108 @@ describe('SettlementNotices: review gaps', () => {
         const id = await t.create();
         t.settle(id, 'human_intervened');
 
-        t.notices.handedBack(t.stored(id), 'grant-1');
+        t.notices.handedBack(t.stored(id), {
+            id: 'grant-1',
+            callerTerminalId: t.callerTerminalId,
+            callerLaunchId: 'caller-launch',
+        });
         await vi.advanceTimersByTimeAsync(QUIET_MS);
 
         expect(t.deliveries).toHaveLength(1);
         expect(t.deliveries[0].text).toContain('handed Session');
         expect(t.deliveries[0].text).not.toContain('taken over');
         expect(t.stateOf(`settled:${id}`)).toBe('skipped');
+    });
+
+    it('retargets a pending settled notice when a Chat caller resumes the same conversation under a new launch', async () => {
+        const t = await setup();
+        t.database.rebindAgentSession(t.callerTerminalId, 'claude', 'conv-parent-1');
+        const id = await t.create();
+        t.state.chat = 'busy';
+        t.settle(id);
+        await vi.advanceTimersByTimeAsync(QUIET_MS);
+        expect(t.deliveries).toHaveLength(0);
+
+        t.state.launch = 'caller-launch-2';
+        t.state.chat = 'idle';
+        t.notices.chatChanged(t.callerTerminalId);
+        await vi.advanceTimersByTimeAsync(RECHECK_MS);
+
+        expect(t.deliveries).toHaveLength(1);
+        expect(t.deliveries[0].text).toContain(id);
+        expect(t.deliverNotice).toHaveBeenCalledWith(
+            t.callerTerminalId,
+            'caller-launch-2',
+            expect.any(String),
+            expect.any(Function),
+        );
+        t.deliveries[0].done(true);
+        expect(t.stateOf(`settled:${id}`)).toBe('delivered');
+    });
+
+    it('skips notices when a restarted Chat caller started a different conversation, and never retargets questions', async () => {
+        const t = await setup();
+        t.database.rebindAgentSession(t.callerTerminalId, 'claude', 'conv-parent-1');
+        const id = await t.create();
+        t.state.isQuestionOpen = true;
+        t.notices.questionChanged({
+            delegationId: id,
+            questionId: 'q-1',
+            sessionId: t.stored(id).receipt.sessionId,
+            state: 'open',
+            escalated: false,
+        });
+        t.state.chat = 'busy';
+        t.settle(id);
+        await vi.advanceTimersByTimeAsync(QUIET_MS);
+
+        // Same conversation still skips open question notices on launch change.
+        t.state.launch = 'caller-launch-2';
+        t.notices.chatChanged(t.callerTerminalId);
+        await vi.advanceTimersByTimeAsync(QUIET_MS);
+        expect(t.stateOf('question:q-1')).toBe('skipped');
+
+        // A second task settled after switching to a different conversation is also skipped.
+        const id2 = await t.create('Second child');
+        t.database.rebindAgentSession(t.callerTerminalId, 'claude', 'conv-parent-2');
+        t.settle(id2);
+        await vi.advanceTimersByTimeAsync(QUIET_MS);
+        expect(t.stateOf(`settled:${id2}`)).toBe('skipped');
+    });
+
+    it('holds a PTY settled notice until the restarted launch proves the same conversation via hook', async () => {
+        const t = await setup({ isChat: false });
+        t.database.rebindAgentSession(t.callerTerminalId, 'claude', 'conv-pty-1');
+        const id = await t.create();
+        t.state.launch = 'caller-launch-2';
+        t.settle(id);
+        await vi.advanceTimersByTimeAsync(QUIET_MS);
+
+        // Without hook proof from caller-launch-2, the notice stays pending and does not write.
+        expect(t.deliveries).toHaveLength(0);
+        expect(t.stateOf(`settled:${id}`)).toBe('pending');
+
+        t.notices.observe({
+            terminalId: t.callerTerminalId,
+            launchId: 'caller-launch-2',
+            phase: 'turnStarted',
+            agentSessionId: 'conv-pty-1',
+        } as never);
+        t.notices.observe({
+            terminalId: t.callerTerminalId,
+            launchId: 'caller-launch-2',
+            phase: 'turnFinished',
+            agentTurnId: 'turn-2',
+            agentSessionId: 'conv-pty-1',
+        } as never);
+        await vi.advanceTimersByTimeAsync(RECHECK_MS);
+
+        expect(t.deliveries).toHaveLength(1);
+        expect(t.deliverNotice).toHaveBeenCalledWith(
+            t.callerTerminalId,
+            'caller-launch-2',
+            expect.any(String),
+            expect.any(Function),
+        );
     });
 });
