@@ -42,6 +42,10 @@ describe('mobile role capabilities', () => {
                 'agent.delegation.questionDetail',
                 'agent.delegation.history',
                 'usage.delegationSummary',
+                // Direct search/history methods are open to Agents; phones stay on project-scoped mobile.* methods.
+                'session.search',
+                'session.searchPreview',
+                'session.agentHistory',
             ] as const)
                 expect(isMobileGatewayMethodAllowedForRole(role, method)).toBe(false);
     });

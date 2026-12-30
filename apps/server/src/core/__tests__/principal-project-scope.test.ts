@@ -37,6 +37,12 @@ describe('assertOwnerOnlyMethod', () => {
         expect(() =>
             assertOwnerOnlyMethod(contextFor('human-cli'), 'bot.conversations'),
         ).not.toThrow();
-        expect(() => assertOwnerOnlyMethod(contextFor('agent'), 'agent.list')).not.toThrow();
+        for (const method of [
+            'agent.list',
+            'session.search',
+            'session.searchPreview',
+            'session.agentHistory',
+        ])
+            expect(() => assertOwnerOnlyMethod(contextFor('agent'), method)).not.toThrow();
     });
 });

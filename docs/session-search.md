@@ -167,8 +167,9 @@ Status comes from Caxri, not the index: a conversation held by a visible Session
 Session never appears; everything else is external. Before adding an external conversation the
 Server rereads its transcript, so a stale index row never decides the folder or title.
 
-The preview is the owner-only read `session.searchPreview`, answered by the same Worker from the
-indexed messages by position, never by re-parsing the transcript.
+The preview is `session.searchPreview` (available to the owner and to Agents holding
+`sessions.read`), answered by the same Worker from the indexed messages by position, never by
+re-parsing the transcript.
 
 Diagnostic logs record only counts, durations, and closed reasons (`session_search.*` events):
 never a query, title, path, or message text. Each index pass counts the transcripts it stored as not

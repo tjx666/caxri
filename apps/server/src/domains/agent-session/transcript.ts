@@ -8,6 +8,7 @@ import type {
 import {
     CaxriError,
     isChatTerminal,
+    isTopLevelProject,
     logEventCatalog,
     MAX_DELEGATION_TRANSCRIPT_PAGE_TEXT,
     MAX_DELEGATION_TRANSCRIPT_ROWS,
@@ -154,11 +155,11 @@ function page(
 }
 
 /**
- * Lets an Agent read the discussion of the Session that created its own Session (`createdBySessionId`), so a task brief
- * that leaves something out can be checked against what the user and the creating Agent actually said. Reads the
- * creator's primary Agent Chat from memory when loaded, or falls back to a bounded persisted-history snapshot of its
- * bound native conversation when offline; nothing here opens the Chat or starts its Agent. `consult` Sessions and any
- * other Session, the caller's own included, are refused as `NOT_FOUND`.
+ * Lets an Agent read the discussion of any visible Session in a top-level Project (open or archived), so it can check
+ * its creating Session or any other Session without asking the user to paste context. Reads a loaded Chat from memory,
+ * or falls back to a bounded persisted-history snapshot of the Session's bound native conversation (for unloaded or
+ * archived Chats and for Terminal Agents alike); nothing here opens a Chat or starts its Agent. Hidden, non-top-level,
+ * and missing Sessions are refused as `NOT_FOUND`.
  */
 export function createAgentSessionTranscriptHandler({
     database,
@@ -182,26 +183,25 @@ export function createAgentSessionTranscriptHandler({
             const caller = database.getTerminal(callerTerminalId);
             if (!caller || principal.kind !== 'agent')
                 throw new CaxriError('FORBIDDEN', 'Reading a Session requires an authorized Agent');
-            const own = database.getSession(caller.sessionId);
-            const creator = database.getSession(sessionId);
-            if (
-                !creator ||
-                own?.createdBySessionId !== sessionId ||
-                own.createdByRelation === 'consult'
-            )
-                throw new CaxriError(
-                    'NOT_FOUND',
-                    'Session not found; only the Session that created yours can be read',
-                );
+            const session = database.getSession(sessionId);
+            const project =
+                session &&
+                database
+                    .listVisibleProjects()
+                    .find((candidate) => candidate.id === session.projectId);
+            if (!session || !project || !isTopLevelProject(project))
+                throw new CaxriError('NOT_FOUND', 'Session not found');
             const startedAt = performance.now();
-            const terminalId = creator.primaryAgentTerminalId;
+            const terminalId = session.primaryAgentTerminalId;
             const terminal = terminalId ? database.getTerminal(terminalId) : undefined;
             let source: TranscriptSource | null = null;
             let result: AgentSessionTranscript;
-            if (!terminalId || !terminal || !isChatTerminal(terminal)) {
+            if (!terminalId || !terminal) {
                 result = { status: 'unavailable', reason: 'not_chat' };
             } else {
-                const projection = readProjection(terminalId);
+                const projection = isChatTerminal(terminal)
+                    ? readProjection(terminalId)
+                    : undefined;
                 if (projection) {
                     source = 'live';
                     result = page(
@@ -210,7 +210,7 @@ export function createAgentSessionTranscriptHandler({
                             scopeId: projection.historyId ?? '',
                             rows: discussionRows(projection.items),
                         },
-                        creator,
+                        session,
                         after,
                     );
                 } else {
@@ -223,7 +223,10 @@ export function createAgentSessionTranscriptHandler({
                     if (offline.status === 'cursor_miss') {
                         result = { status: 'unavailable', reason: 'cursor_invalid' };
                     } else if (offline.status === 'unavailable') {
-                        result = { status: 'unavailable', reason: 'projection_lost' };
+                        result = {
+                            status: 'unavailable',
+                            reason: isChatTerminal(terminal) ? 'projection_lost' : 'not_chat',
+                        };
                     } else {
                         source = 'persisted';
                         result = page(
@@ -235,7 +238,7 @@ export function createAgentSessionTranscriptHandler({
                                     historyTruncated: true as const,
                                 }),
                             },
-                            creator,
+                            session,
                             after,
                         );
                     }

@@ -191,9 +191,9 @@ export const agentSessionMethods = {
         result: agentSessionSendResultSchema,
     },
     /**
-     * Reads the discussion of the Session that created the caller's Session, a page at a time, so an Agent whose task
-     * brief is unclear can check what the user and the creating Agent said instead of guessing. Only that one Session
-     * is readable; every other Session, including the caller's own, is `NOT_FOUND`. See `AgentSessionTranscript`.
+     * Reads the discussion of any visible Session in a top-level Project (open or archived, live Chat or persisted
+     * native conversation), a page at a time, so an Agent can inspect context from its creator or any other Session.
+     * Hidden, nested, or missing Sessions return `NOT_FOUND`. See `AgentSessionTranscript`.
      */
     'agent.session.transcript': {
         ...commandPolicy('server', 'read', ['agents.delegate']),
