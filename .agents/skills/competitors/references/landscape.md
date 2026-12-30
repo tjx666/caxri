@@ -32,6 +32,7 @@ commit time. Per-product research notes live beside this file as `<product>.md`.
 | Synara      | <https://github.com/Emanuele-web04/synara> | MIT; Electron + Effect-TS multi-provider command center; worktree-isolated parallel agents, MCP both ways                       |
 | Jean        | <https://github.com/coollabsio/jean>       | Apache-2.0; Tauri v2 + React opinionated agent workbench by the Coolify team; worktrees, GitHub/Linear integrations             |
 | Omnara      | <https://github.com/omnara-ai/omnara>      | YC S25 remote-control layer (mobile/voice/push) for Claude Code/Codex; Apache-2.0 repo archived 2026-02, v2 backend closed      |
+| Codync      | <https://github.com/leepokai/Codync>       | Apache-2.0; Rust host + SwiftUI/Kotlin/Electron/TUI clients; 40+ ACP agents as bots, group fan-out, PQ E2EE relay, sealed push  |
 | Trevize     | closed source                              | Cloud-hosted multiplayer agent workspaces with per-session preview envs and DB branching; no local client                       |
 
 ## Agent CLIs Caxri hosts
