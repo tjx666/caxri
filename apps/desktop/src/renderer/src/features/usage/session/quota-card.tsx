@@ -8,8 +8,7 @@ import {
     formatWeeklyLimitPercent,
     isResetCreditRedeemable,
     isWeeklyLimitWindow,
-    remainingLimitPercent,
-    usageGuardThresholdForWindow,
+    orderLimitWindowsForDisplay,
     weeklyLimitDailyTargetPercent,
 } from '@caxri/protocol';
 
@@ -18,11 +17,11 @@ import { Progress } from '../../../components/ui/progress';
 import { useRelativeTime } from '../../../hooks/use-relative-time';
 import { useTranslation } from '../../../i18n';
 import { formatCount } from '../../../lib/locale-format';
-import { limitWindowKey, localizedLimitWindowLabel } from '../../../lib/usage-format';
+import { limitWindowKey } from '../../../lib/usage-format';
 import { cn } from '../../../lib/utilities';
 import { useSessionAgentTerminalId, useSettings } from '../../../stores/selectors';
+import { agentUsageResetCreditsValue } from '../../status-bar/agent-usage/limit-display';
 import {
-    agentUsageResetCreditsValue,
     dailyWeeklyLimitSeries,
     formatWeeklyTodayPercent,
 } from '../../status-bar/agent-usage-label';
@@ -30,13 +29,7 @@ import { StatusBars } from '../../status-bar/status-bars';
 import { ProviderLabel } from '../provider-label';
 import { ResetCreditAction } from '../reset-credit/reset-credit-action';
 import { UsageGuardQuickControl } from '../usage-guard/usage-guard-quick-control';
-import {
-    customWindowThresholdPercent,
-    usageWindowGuardScope,
-    windowCapMarkerPercent,
-} from '../usage-guard/usage-guard-values';
-import { limitWindowState } from '../usage-metrics';
-import { limitBarTone } from '../usage-presentation';
+import { describeLimitWindowDisplay } from '../usage-presentation';
 
 const DAY_BAR_WIDTH = 10;
 
@@ -58,17 +51,8 @@ function QuotaWindowRow({
     window: UsageLimit['windows'][number];
 }) {
     const { t } = useTranslation();
-    const name = localizedLimitWindowLabel(window, t);
-    const state = limitWindowState(window, generatedAt, t);
-    const isReset = state.kind === 'reset';
-    const remaining = remainingLimitPercent(window.usedPercent);
-    const showWeeklyChart = !isReset && isWeeklyLimitWindow(window);
-    const scope = usageWindowGuardScope(window);
-    const threshold = scope ? usageGuardThresholdForWindow(usageGuard, scope) : null;
-    const customThreshold = scope
-        ? customWindowThresholdPercent(provider, scope, usageGuard)
-        : undefined;
-    const markerPercent = scope ? windowCapMarkerPercent(provider, scope, usageGuard) : undefined;
+    const display = describeLimitWindowDisplay({ generatedAt, provider, t, usageGuard, window });
+    const showWeeklyChart = !display.isReset && isWeeklyLimitWindow(window);
 
     let weeklyChart = null;
     if (showWeeklyChart) {
@@ -133,8 +117,8 @@ function QuotaWindowRow({
     return (
         <div className="grid gap-1">
             <div className="flex flex-wrap justify-between gap-2 text-[11px]">
-                <span className="text-muted">{name}</span>
-                {isReset ? (
+                <span className="text-muted">{display.name}</span>
+                {display.isReset ? (
                     <span className="text-muted">
                         {observedAgo
                             ? t('usage.limits.resetSince', { time: observedAgo })
@@ -142,32 +126,35 @@ function QuotaWindowRow({
                     </span>
                 ) : (
                     <span className="tabular-nums">
-                        {t('usage.limits.left', { percent: remaining })}
-                        {state.resetLabel && (
-                            <span className="text-muted"> · {state.resetLabel}</span>
+                        {t('usage.limits.left', { percent: display.remaining })}
+                        {display.resetLabel && (
+                            <span className="text-muted"> · {display.resetLabel}</span>
                         )}
-                        {customThreshold !== undefined && (
+                        {display.customThreshold !== undefined && (
                             <span className="text-muted">
                                 {' '}
-                                · {t('usage.limits.max', { percent: customThreshold })}
+                                · {t('usage.limits.max', { percent: display.customThreshold })}
                             </span>
                         )}
                     </span>
                 )}
             </div>
             <Progress
-                variant={
-                    limitBarTone(window.usedPercent, threshold) === 'warning'
-                        ? 'meterWarning'
-                        : 'meter'
-                }
-                aria-label={t(isReset ? 'usage.limits.resetLabel' : 'usage.limits.leftLabel', {
-                    name,
-                })}
-                className={cn(isReset && 'opacity-40')}
-                marker={markerPercent === undefined ? undefined : { percent: markerPercent }}
-                value={remaining}
+                aria-label={t(
+                    display.isReset ? 'usage.limits.resetLabel' : 'usage.limits.leftLabel',
+                    { name: display.name },
+                )}
+                className={cn(display.isReset && 'opacity-40')}
+                marker={display.marker}
+                pace={display.evenPace}
+                value={display.remaining}
+                variant={display.barVariant}
             />
+            {display.paceSummary && (
+                <p className="m-0 text-[11px] text-warning tabular-nums" data-usage-pace-summary="">
+                    {display.paceSummary}
+                </p>
+            )}
             {weeklyChart}
         </div>
     );
@@ -259,7 +246,7 @@ function ProviderQuotaBlock({
                 </span>
             </div>
             <div className="grid gap-2.5">
-                {limit.windows.map((window) => (
+                {orderLimitWindowsForDisplay(limit.windows).map((window) => (
                     <QuotaWindowRow
                         key={limitWindowKey(window)}
                         generatedAt={generatedAt}

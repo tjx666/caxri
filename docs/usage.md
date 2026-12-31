@@ -219,21 +219,31 @@ shows the conversation's tokens and estimated cost from it too (see [Mobile Conv
 
 **Weekly daily-allowance chart.** When the active conversation's provider has a live weekly limit window (matched by
 model quota group for providers like Antigravity), the status bar hover card replaces the 7-day USD spend bars with each
-local day's consumed percentage of that weekly limit and draws a dashed horizontal line at the window's even daily share
-(`100 / (windowMinutes / 1440)`, so `1/7 ≈ 14.3%` for a 7-day week). Today's bar shifts to `--warning` once it exceeds
-that daily average. Server Core persists observed weekly deltas in `app_state` (`weeklyLimitHistory`, retained for 14
-days across restarts) and splits cross-day spans by hourly `costUsd` when fully priced, then `tokens` (covering unpriced
-models), and finally uniformly. Providers without a live weekly limit keep the existing 7-day estimated USD spend bars.
+local day's consumed percentage of that weekly limit and draws a dashed horizontal line at the window's even daily
+target (`100 / (windowMinutes / 1440)`, so `1/7 ≈ 14.3%` for a 7-day week; captioned as `target` / `日均目标`). Today's
+bar shifts to `--warning` once it exceeds that daily target. Server Core persists observed weekly deltas in `app_state`
+(`weeklyLimitHistory`, retained for 14 days across restarts) and splits cross-day spans by hourly `costUsd` when fully
+priced, then `tokens` (covering unpriced models), and finally uniformly. Providers without a live weekly limit keep the
+existing 7-day estimated USD spend bars.
 
-**Pace reminder.** When a multi-day window (the weekly limit) has less left than an even pace would leave, both
-composers show a warning row above the input: `Weekly limit on track to run out: 40% left, resets in 4d 2h`. An even pace
-leaves `remaining time / window length` of the limit, so 5 of 7 days to go should leave about 71%. The row appears
-only when what is left is at least `LIMIT_PACE_MARGIN_PERCENT` (5) points below that, so one long task early in the
-week does not trigger it. Hiding it lasts for the rest of the local
-day on every Client and across restarts: the Server keeps when each provider's reminder was dismissed (`app_state`
-`planPaceDismissals`, written by `usage.dismissNotice` with `notice: 'planPace'` or the phone's `mobile.agentChat.dismissUsageNotice`) and
-returns it as `UsageLimit.paceDismissedAt`, and each device hides the reminder while that time falls on its own local
-day (`isPlanPaceDismissed`). Dismissing on Desktop hides the phone's reminder within one read, and the reverse. It also
+**Grouped quota pools & model-picker badges.** When a provider reports independent model quota groups (such as
+Antigravity's `Gemini` and `Claude & GPT`), the status bar hover card and Usage pages cluster windows by model group
+with the weekly window ahead of the 5-hour window (`orderLimitWindowsForDisplay`), and the Chat model picker
+(`groupModelsByQuota`) groups models by their quota pool with each pool's remaining weekly share beside its header so
+switching decisions happen in place.
+
+**Pace reminder & even-pace meters.** Every active multi-day limit progress bar on the status bar hover card, Usage
+page, and single-Session Usage page draws a vertical even-pace marker at `windowEvenPacePercent` (`remaining time /
+window length`) and shades any shortfall between remaining quota and that marker with diagonal `--warning` stripes.
+When a multi-day window is projected to exhaust before reset (`limitPaceShortfall` and `windowPaceShortfall`, after the
+first tenth of the window has elapsed), the composer strip, status bar hover card warning callout, and Usage page rows
+show how many percentage points ahead of pace it is, when it is projected to run out (including a local clock time once
+exhaustion is under 24 hours away), and how much earlier than reset that lands (`localizedPaceSummary`). Hiding the
+composer strip lasts for the rest of the local day on every Client and across restarts: the Server keeps when each
+provider's reminder was dismissed (`app_state` `planPaceDismissals`, written by `usage.dismissNotice` with
+`notice: 'planPace'` or the phone's `mobile.agentChat.dismissUsageNotice`) and returns it as
+`UsageLimit.paceDismissedAt`, and each device hides the reminder while that time falls on its own local day
+(`isPlanPaceDismissed`). Dismissing on Desktop hides the phone's reminder within one read, and the reverse. It also
 drops the status bar chip's pace warning for that day; a window at `LIMIT_WARNING_PERCENT` (90%) used still turns the
 chip `--warning`. The rule is `limitPaceShortfall` in `packages/protocol/src/domain/usage-format.ts`, shared by
 Desktop and the phone.
@@ -247,9 +257,9 @@ The pipeline is split so a per-conversation readout like the one above can reuse
 - `summarizeUsage` and `pricedUsageBuckets` (`apps/server/src/domains/usage/summary.ts`) total and price one aggregate,
   optionally from a start time.
 - `formatUsd`, `formatTokens`, `formatPercent`, and the limit-window helpers (`currentLimitWindows`,
-  `remainingLimitPercent`, `limitPaceShortfall`) in `packages/protocol/src/domain/usage-format.ts` keep every
-  surface rendering the same number the same way; Desktop localizes durations and limit windows in
-  `apps/desktop/src/renderer/src/lib/usage-format.ts`.
+  `remainingLimitPercent`, `windowEvenPacePercent`, `windowPaceShortfall`, `limitPaceShortfall`) in
+  `packages/protocol/src/domain/usage-format.ts` keep every surface rendering the same number the same way; Desktop
+  localizes durations, limit windows, and pace forecasts in `apps/desktop/src/renderer/src/lib/usage-format.ts`.
 
 ## Privacy
 

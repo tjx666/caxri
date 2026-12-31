@@ -12,7 +12,11 @@ import { usePolledQuery } from '@/hooks/use-polled-query';
 import { Button } from '../../../components/ui/button';
 import { Tooltip } from '../../../components/ui/tooltip';
 import { useTranslation } from '../../../i18n';
-import { localizedLimitReset, localizedLimitWindowLabel } from '../../../lib/usage-format';
+import {
+    localizedLimitReset,
+    localizedLimitWindowLabel,
+    localizedPaceSummary,
+} from '../../../lib/usage-format';
 import { dismissUsageNotice } from '../../usage/usage-notice-client';
 
 /**
@@ -66,18 +70,18 @@ export function AgentChatPlanPaceAlert({
             <TrendingUp aria-hidden className="size-3.5 shrink-0" />
             <Tooltip
                 content={t('agentChat.planPace.detail', {
-                    window: windowName,
                     even: evenPacePercent,
+                    percent: remainingLimitPercent(window.usedPercent),
+                    reset: localizedLimitReset(window.resetsAt, now, t),
                 })}
             >
                 <span
-                    className="truncate rounded-md focus-visible:outline focus-visible:outline-accent"
+                    className="truncate rounded-md tabular-nums focus-visible:outline focus-visible:outline-accent"
                     tabIndex={0}
                 >
                     {t('agentChat.planPace.text', {
+                        summary: localizedPaceSummary(shortfall, t),
                         window: windowName,
-                        percent: remainingLimitPercent(window.usedPercent),
-                        reset: localizedLimitReset(window.resetsAt, now, t),
                     })}
                 </span>
             </Tooltip>

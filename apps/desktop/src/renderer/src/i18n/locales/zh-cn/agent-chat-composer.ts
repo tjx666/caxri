@@ -215,6 +215,10 @@ export const agentChatComposer: TranslatedNamespace<typeof source> = {
     'agentChat.model.ultracodeOffFailed': '无法关闭 Ultracode',
     'agentChat.model.fastOnFailed': '无法开启 Fast 模式',
     'agentChat.model.fastOffFailed': '无法关闭 Fast 模式',
+    'agentChat.model.quotaLeft': '{{window}}剩 {{percent}}%',
+    'agentChat.model.quotaTooltip': '{{window}}限额：剩余 {{percent}}% · {{reset}}',
+    'agentChat.model.quotaTooltipNoReset': '{{window}}限额：剩余 {{percent}}%',
+    'agentChat.model.otherModels': '其他',
 
     'agentChat.permission.permissions': '权限',
     'agentChat.permission.triggerLabel': '权限：{{label}}',

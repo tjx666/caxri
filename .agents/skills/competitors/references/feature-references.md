@@ -461,6 +461,7 @@ Seeded on 2026-10-13 from an evidence sweep of docs, code comments, and commit h
 ## Antigravity Desktop (closed product reference)
 
 - **Wide Chat transcript tables**: Markdown tables in Chat replies break out symmetrically past the centered prose column into the viewport's side gutters up to the edge clearance before scrolling sideways. Evidence: `apps/desktop/src/renderer/src/components/markdown/table-block.tsx`; `apps/desktop/src/renderer/src/styles/styles.css`; `DESIGN.md`.
+- **Model-group quota clustering and in-picker pool balances**: Clustering multi-pool rate-limit windows by model group with Weekly ahead of 5-hour and surfacing each pool's remaining quota right inside the Chat model selector (ideas only, adapted to inline group headers rather than a nested hover submenu). Evidence: `apps/desktop/src/renderer/src/features/status-bar/agent-usage-label.ts`; `apps/desktop/src/renderer/src/features/agent-chat/model/agent-chat-model-selection.ts`; `docs/usage.md`.
 
 ## Codync (Apache-2.0)
 

@@ -13,9 +13,12 @@ import {
     isResetCreditRedeemable,
     limitPaceShortfall,
     localDateWeekday,
+    orderLimitWindowsForDisplay,
     remainingLimitPercent,
     shiftLocalDate,
     tokenCountParts,
+    windowEvenPacePercent,
+    windowPaceShortfall,
 } from '../usage-format.js';
 
 describe('formatPlanName', () => {
@@ -100,6 +103,23 @@ describe('rate-limit windows', () => {
         expect(remainingLimitPercent(61.6)).toBe(38);
         expect(remainingLimitPercent(104)).toBe(0);
     });
+
+    it('clusters grouped windows by model group with longer windows first and leaves ungrouped windows untouched', () => {
+        const grouped = [
+            { group: 'Gemini', windowMinutes: 300 },
+            { group: 'Claude & GPT', windowMinutes: 300 },
+            { group: 'Gemini', windowMinutes: 10_080 },
+            { group: 'Claude & GPT', windowMinutes: 10_080 },
+        ];
+        expect(
+            orderLimitWindowsForDisplay(grouped).map(
+                (window) => `${window.group}:${window.windowMinutes}`,
+            ),
+        ).toEqual(['Gemini:10080', 'Gemini:300', 'Claude & GPT:10080', 'Claude & GPT:300']);
+
+        const ungrouped = [{ windowMinutes: 300 }, { windowMinutes: 10_080 }];
+        expect(orderLimitWindowsForDisplay(ungrouped)).toEqual(ungrouped);
+    });
 });
 
 describe('limitPaceShortfall', () => {
@@ -115,11 +135,54 @@ describe('limitPaceShortfall', () => {
     });
 
     it('reports a weekly window whose pace so far would run it out before it resets', () => {
-        // 60% used in 2 of 7 days projects 210%, so the week runs out.
+        // 60% used in 2 of 7 days projects 210%: 31pp ahead of even pace, runs out in 1d 8h (3d 16h early).
+        const expectedTimeToExhaustMs = Math.round((40 / 60) * 2 * DAY);
         expect(limitPaceShortfall(weekly(60, 5), NOW)).toEqual({
             window: { windowMinutes: 10_080, usedPercent: 60, resetsAt: NOW + 5 * DAY },
             evenPacePercent: 71,
+            aheadPercent: 31,
+            timeToExhaustMs: expectedTimeToExhaustMs,
+            exhaustsAt: NOW + expectedTimeToExhaustMs,
+            earlyByMs: 5 * DAY - expectedTimeToExhaustMs,
         });
+    });
+
+    it('computes imminent exhaustion and zero remaining time when already spent', () => {
+        const hour = 3_600_000;
+        // 98% used with 45h (1d 21h) left of 168h -> ~73% elapsed, ~25pp ahead, runs out in ~2h 31m (~1d 18h early).
+        const imminent = windowPaceShortfall(
+            { windowMinutes: 10_080, usedPercent: 98, resetsAt: NOW + 45 * hour },
+            NOW,
+        );
+        expect(imminent?.evenPacePercent).toBe(27);
+        expect(imminent?.aheadPercent).toBe(25);
+        expect(imminent?.timeToExhaustMs).toBe(Math.round((2 / 98) * 123 * hour));
+        expect(imminent?.earlyByMs).toBe(45 * hour - (imminent?.timeToExhaustMs ?? 0));
+
+        // 100% used with 2 days left -> already exhausted (`timeToExhaustMs === 0`).
+        const spent = windowPaceShortfall(
+            { windowMinutes: 10_080, usedPercent: 100, resetsAt: NOW + 2 * DAY },
+            NOW,
+        );
+        expect(spent?.timeToExhaustMs).toBe(0);
+        expect(spent?.exhaustsAt).toBe(NOW);
+        expect(spent?.earlyByMs).toBe(2 * DAY);
+    });
+
+    it('computes even-pace remaining percent for active multi-day windows regardless of pace', () => {
+        expect(windowEvenPacePercent({ windowMinutes: 10_080, resetsAt: NOW + 5 * DAY }, NOW)).toBe(
+            71,
+        );
+        expect(
+            windowEvenPacePercent({ windowMinutes: 10_080, resetsAt: NOW + 6.5 * DAY }, NOW),
+        ).toBe(93);
+        expect(windowEvenPacePercent({ windowMinutes: 300, resetsAt: NOW + 3_600_000 }, NOW)).toBe(
+            undefined,
+        );
+        expect(windowEvenPacePercent({ windowMinutes: 10_080, resetsAt: NOW }, NOW)).toBe(
+            undefined,
+        );
+        expect(windowEvenPacePercent({ windowMinutes: 10_080 }, NOW)).toBe(undefined);
     });
 
     it('stays quiet on first-workday bursts, on course, for short windows, and without a reset time', () => {

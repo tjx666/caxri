@@ -1,12 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import type { AgentChatModel, UsageLimit } from '@caxri/protocol';
+import { afterEach, describe, expect, it } from 'vitest';
 
-import { translate } from '../../../i18n';
+import { translate, useLocaleStore } from '../../../i18n';
 import {
     agentChatConfigureFailureMessage,
     agentChatEffortStop,
     agentChatMenuModel,
     agentChatModelTriggerText,
     agentChatPickerOpeningView,
+    groupModelsByQuota,
     isAgentChatFastOffered,
 } from './agent-chat-model-selection';
 
@@ -119,5 +121,82 @@ describe('the effort panel', () => {
         expect(agentChatEffortStop(deep, 'ultra')).toBe(1);
         expect(agentChatEffortStop(deep, undefined)).toBe(1);
         expect(agentChatEffortStop({ ...deep, defaultEffort: undefined }, 'ultra')).toBe(0);
+    });
+});
+
+describe('groupModelsByQuota', () => {
+    const NOW = Date.parse('2026-10-19T12:00:00.000Z');
+    const HOUR = 3_600_000;
+    const groupedModels: AgentChatModel[] = [
+        { id: 'gemini-4-neon', displayName: 'Gemini Neon', efforts: ['medium', 'high'] },
+        { id: 'gemini-4-carbon', displayName: 'Gemini Carbon', efforts: ['medium'] },
+        { id: 'claude-opus-5-5', displayName: 'Claude Opus 5.5', efforts: ['medium', 'high'] },
+        { id: 'custom-local', displayName: 'Custom Local', efforts: [] },
+    ];
+    const antigravityLimit: UsageLimit = {
+        provider: 'antigravity',
+        observedAt: NOW,
+        windows: [
+            {
+                group: 'Gemini',
+                windowMinutes: 300,
+                usedPercent: 0,
+                resetsAt: NOW + 5 * HOUR,
+            },
+            {
+                group: 'Gemini',
+                windowMinutes: 10_080,
+                usedPercent: 42,
+                resetsAt: NOW + 117 * HOUR,
+            },
+            {
+                group: 'Claude & GPT',
+                windowMinutes: 10_080,
+                usedPercent: 4,
+                resetsAt: NOW + 113 * HOUR,
+            },
+        ],
+    };
+
+    afterEach(() => useLocaleStore.setState({ locale: 'en' }));
+
+    it('groups models by quota pool with weekly remaining badges and pace warning state', () => {
+        const sections = groupModelsByQuota(groupedModels, antigravityLimit, NOW, translate);
+        expect(sections.map((section) => section.groupLabel)).toEqual([
+            'Gemini',
+            'Claude & GPT',
+            'Other',
+        ]);
+        expect(sections[0]?.models.map((model) => model.id)).toEqual([
+            'gemini-4-neon',
+            'gemini-4-carbon',
+        ]);
+        expect(sections[0]?.quota).toMatchObject({
+            group: 'Gemini',
+            label: 'wk 58% left',
+            isWarning: true,
+        });
+        expect(sections[0]?.quota?.tooltip).toContain('12pp ahead of pace');
+        expect(sections[1]?.models.map((model) => model.id)).toEqual(['claude-opus-5-5']);
+        expect(sections[1]?.quota).toMatchObject({
+            group: 'Claude & GPT',
+            label: 'wk 96% left',
+            isWarning: false,
+        });
+        expect(sections[2]?.models.map((model) => model.id)).toEqual(['custom-local']);
+        expect(sections[2]?.quota).toBeUndefined();
+    });
+
+    it('keeps a flat section for ungrouped providers or missing limits', () => {
+        const ungroupedLimit: UsageLimit = {
+            provider: 'claude',
+            observedAt: NOW,
+            windows: [{ windowMinutes: 10_080, usedPercent: 50, resetsAt: NOW + 48 * HOUR }],
+        };
+        const sections = groupModelsByQuota(groupedModels, ungroupedLimit, NOW, translate);
+        expect(sections).toEqual([{ key: 'all', models: groupedModels }]);
+        expect(groupModelsByQuota(groupedModels, undefined, NOW, translate)).toEqual([
+            { key: 'all', models: groupedModels },
+        ]);
     });
 });

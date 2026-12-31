@@ -5,6 +5,7 @@ import {
     currentResetCredits,
     defaultAgentUsageGuardSettings,
     defaultAppSettings,
+    formatPlanName,
     formatTokens,
     isPlanPaceDismissed,
     isResetCreditRedeemable,
@@ -14,7 +15,9 @@ import { ChartColumn } from 'lucide-react';
 import { usePolledQuery } from '@/hooks/use-polled-query';
 import { useRelativeTime } from '@/hooks/use-relative-time';
 
+import type { StructuredTooltipNote } from '../../components/structured-tooltip';
 import { StructuredTooltip } from '../../components/structured-tooltip';
+import { Progress } from '../../components/ui/progress';
 import type { Translate } from '../../i18n';
 import { useTranslation } from '../../i18n';
 import { cn } from '../../lib/utilities';
@@ -24,13 +27,17 @@ import { useUsageFilterStore } from '../usage/usage-filter-store';
 import { UsageGuardQuickControl } from '../usage/usage-guard/usage-guard-quick-control';
 import { openUsagePageForTerminal } from '../usage/usage-page-request';
 import { AgentDailyCostBars } from './agent-daily-cost-bars';
+import type { AgentUsageLimitDisplayRow } from './agent-usage/limit-display';
+import {
+    agentUsageLimitDisplayRows,
+    agentUsageResetCreditsNote,
+    agentUsageResetCreditsValue,
+} from './agent-usage/limit-display';
 import {
     activeWeeklyLimitWindow,
     agentUsageLabel,
-    agentUsageLimitRows,
     agentUsageLimitTone,
     agentUsagePaceNote,
-    agentUsageResetCreditsNote,
     agentUsageWarningReason,
     dailyWeeklyLimitRowLabel,
 } from './agent-usage-label';
@@ -56,6 +63,31 @@ function describeTokens(tokens: AgentUsageReadout['tokens'], t: Translate): stri
         total: formatTokens(tokens.total),
         parts: parts.join(t('statusBar.usage.listSeparator')),
     });
+}
+
+function LimitDisplayRowValue({ row }: { row: AgentUsageLimitDisplayRow }) {
+    return (
+        <span className="flex min-w-0 flex-col gap-1">
+            {row.windows.map((window) => (
+                <span key={window.key} className="flex min-w-0 flex-col gap-0.5">
+                    <span className="flex flex-wrap items-baseline gap-x-1.5">
+                        {row.isGrouped && <span className="text-muted">{window.windowName}</span>}
+                        <span>{window.value}</span>
+                    </span>
+                    {window.evenPacePercent !== undefined && (
+                        <Progress
+                            aria-hidden
+                            className="my-0.5"
+                            pace={{ evenPercent: window.evenPacePercent }}
+                            size="compact"
+                            value={window.remainingPercent}
+                            variant={window.isWarning ? 'meterWarning' : 'meter'}
+                        />
+                    )}
+                </span>
+            ))}
+        </span>
+    );
 }
 
 function buildAgentUsageRows({
@@ -85,31 +117,10 @@ function buildAgentUsageRows({
     usageScope: ReturnType<typeof useUsageFilterStore.getState>['scope'];
     weeklyWindow: ReturnType<typeof activeWeeklyLimitWindow>;
 }) {
-    const resetCreditsLabel = t('statusBar.usage.resetCredits');
-    const usageRows = agentUsageLimitRows(
-        readout.limit,
-        now,
-        limitObservedAgo,
-        t,
-        providerUsageGuard,
-    ).map((row) =>
-        spendableCredits && row.label === resetCreditsLabel
-            ? {
-                  ...row,
-                  value: (
-                      <>
-                          {row.value}
-                          <ResetCreditAction
-                              credits={spendableCredits}
-                              disabledReason={t('statusBar.usage.useResetCreditBlockedNote')}
-                              isEnabled={isResetCreditUsable}
-                              terminalId={terminalId}
-                          />
-                      </>
-                  ),
-              }
-            : row,
-    );
+    const limit = readout.limit;
+    const plan = limit && formatPlanName(limit.provider, limit.planType, limit.rateLimitTier);
+    const limitDisplayRows = agentUsageLimitDisplayRows(limit, now, t, providerUsageGuard);
+    const resetCreditsValue = agentUsageResetCreditsValue(limit, now, t);
     return [
         { label: t('statusBar.usage.tokens'), value: describeTokens(readout.tokens, t) },
         {
@@ -139,7 +150,34 @@ function buildAgentUsageRows({
             value: readout.models.join(', '),
             isCode: true,
         },
-        ...usageRows,
+        ...(plan ? [{ label: t('statusBar.usage.plan'), value: plan }] : []),
+        ...limitDisplayRows.map((row) => ({
+            label: row.label,
+            value: <LimitDisplayRowValue row={row} />,
+        })),
+        ...(resetCreditsValue
+            ? [
+                  {
+                      label: t('statusBar.usage.resetCredits'),
+                      value: spendableCredits ? (
+                          <>
+                              {resetCreditsValue}
+                              <ResetCreditAction
+                                  credits={spendableCredits}
+                                  disabledReason={t('statusBar.usage.useResetCreditBlockedNote')}
+                                  isEnabled={isResetCreditUsable}
+                                  terminalId={terminalId}
+                              />
+                          </>
+                      ) : (
+                          resetCreditsValue
+                      ),
+                  },
+              ]
+            : []),
+        ...(limitObservedAgo && limitDisplayRows.length > 0
+            ? [{ label: t('statusBar.usage.limitsAsOf'), value: limitObservedAgo }]
+            : []),
         ...(hasPlanLimits
             ? [
                   {
@@ -217,12 +255,12 @@ export function AgentUsageStatus({ terminalId }: { terminalId: string }) {
         usageScope,
         weeklyWindow,
     });
-    const notes = [
+    const notes: StructuredTooltipNote[] = [
         ...(resetCreditsNote ? [resetCreditsNote] : []),
         ...(spendableCredits && !isResetCreditUsable
             ? [t('statusBar.usage.useResetCreditBlockedNote')]
             : []),
-        ...(paceNote ? [paceNote] : []),
+        ...(paceNote ? [{ text: paceNote, tone: 'warning' as const }] : []),
     ];
     return (
         <StatusItem

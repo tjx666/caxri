@@ -158,8 +158,8 @@ export const agentChatContext: TranslatedNamespace<typeof source> = {
     'agentChat.contextCategory.cachedInput': '缓存输入',
     'agentChat.contextCategory.newInput': '新输入',
     'agentChat.contextCategory.output': '输出',
-    'agentChat.planPace.text': '{{window}}限额照此速度会提前用完：剩余 {{percent}}%，{{reset}}',
+    'agentChat.planPace.text': '{{window}}限额：{{summary}}',
     'agentChat.planPace.detail':
-        '按目前对{{window}}周期的使用速度，额度会在重置前用完（均匀使用的话此时应还剩约 {{even}}%）。注意控制用量。',
+        '当前剩余 {{percent}}%（{{reset}}），按匀速使用此时应还剩约 {{even}}%。注意控制用量。',
     'agentChat.planPace.dismiss': '今天不再提示',
 };

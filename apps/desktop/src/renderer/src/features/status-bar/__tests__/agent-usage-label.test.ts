@@ -3,13 +3,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { translate, useLocaleStore } from '../../../i18n';
 import {
-    agentUsageClockSignature,
-    agentUsageLabel,
-    agentUsageLimitRows,
-    agentUsageLimitTone,
-    agentUsagePaceNote,
     agentUsageResetCreditsNote,
     agentUsageResetCreditsValue,
+} from '../agent-usage/limit-display';
+import {
+    agentUsageClockSignature,
+    agentUsageLabel,
+    agentUsageLimitTone,
+    agentUsagePaceNote,
     agentUsageWarningReason,
     dailyCostSeries,
     mostConstrainedWindows,
@@ -59,47 +60,6 @@ describe('windowsForModels', () => {
     it('keeps every window when no group names a model', () => {
         expect(windowsForModels(windows, [])).toEqual(windows);
         expect(windowsForModels(windows, ['unknown-model'])).toEqual(windows);
-    });
-});
-
-describe('agent usage hover card limit rows', () => {
-    it('names the plan before each live window and the reading age', () => {
-        const limit: UsageLimit = {
-            provider: 'claude',
-            observedAt: NOW,
-            planType: 'max',
-            rateLimitTier: 'default_claude_max_20x',
-            windows: [{ windowMinutes: 10_080, usedPercent: 99, resetsAt: NOW + 3_600_000 }],
-        };
-        expect(agentUsageLimitRows(limit, NOW, '11 seconds ago', translate)).toEqual([
-            { label: 'Plan', value: 'Claude Max 20x' },
-            { label: 'Weekly limit', value: '1% left · resets in 1h' },
-            { label: 'Limits as of', value: '11 seconds ago' },
-        ]);
-    });
-
-    it('is empty without a reading', () => {
-        expect(agentUsageLimitRows(undefined, NOW, undefined, translate)).toEqual([]);
-    });
-
-    it('appends the active custom threshold suffix only when it diverges from defaults', () => {
-        const limit: UsageLimit = {
-            provider: 'claude',
-            observedAt: NOW,
-            windows: [
-                { windowMinutes: 300, usedPercent: 40, resetsAt: NOW + 3_600_000 },
-                { windowMinutes: 10_080, usedPercent: 50, resetsAt: NOW + 86_400_000 },
-            ],
-        };
-        expect(
-            agentUsageLimitRows(limit, NOW, undefined, translate, {
-                fiveHourMaxPercent: 80,
-                weeklyMaxPercent: 99,
-            }),
-        ).toEqual([
-            { label: '5-hour limit', value: '60% left · resets in 1h · max 80%' },
-            { label: 'Weekly limit', value: '50% left · resets in 1d 0h' },
-        ]);
     });
 });
 
@@ -343,10 +303,10 @@ describe('agent usage limit tone', () => {
         );
     });
 
-    it('explains a pace warning in plain words and stays silent otherwise', () => {
+    it('explains a pace warning with quantified shortfall and stays silent otherwise', () => {
         const DAY = 86_400_000;
         expect(agentUsagePaceNote(withWindows(10, 30, NOW + 6 * DAY), NOW, translate)).toBe(
-            'Weekly limit runs out before it resets at this rate.',
+            'Weekly limit: 16pp ahead of pace · runs out in ~2d 8h, 3d 16h before reset.',
         );
         expect(
             agentUsagePaceNote(withWindows(10, 10, NOW + 6 * DAY), NOW, translate),

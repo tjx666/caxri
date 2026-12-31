@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { translate, useLocaleStore } from '../i18n';
+import { formatTime } from './locale-format';
 import {
     localizedDuration,
     localizedImminentLimitReset,
     localizedLimitReset,
     localizedLimitWindowName,
+    localizedPaceForecast,
+    localizedPaceSpan,
+    localizedPaceSummary,
     localizedShortLimitWindowName,
 } from './usage-format';
 
@@ -68,5 +72,65 @@ describe('localized usage format', () => {
 
         useLocaleStore.setState({ locale: 'zh-CN' });
         expect(localizedImminentLimitReset(10 * MINUTE, 0, translate)).toBe('10 分钟后重置');
+    });
+
+    it('formats pace spans and quantified exhaustion forecasts in English and Simplified Chinese', () => {
+        const NOW = Date.parse('2026-10-19T12:00:00.000Z');
+        const DAY = 24 * HOUR;
+
+        useLocaleStore.setState({ locale: 'en' });
+        expect(localizedPaceSpan(45 * MINUTE, translate)).toBe('45m');
+        expect(localizedPaceSpan(2 * DAY, translate)).toBe('2d');
+        expect(localizedPaceSpan(2 * DAY + 22 * HOUR, translate)).toBe('2d 22h');
+
+        const multiDayShortfall = {
+            window: { windowMinutes: 10_080, usedPercent: 42, resetsAt: NOW + 117 * HOUR },
+            evenPacePercent: 70,
+            aheadPercent: 12,
+            timeToExhaustMs: 70 * HOUR,
+            exhaustsAt: NOW + 70 * HOUR,
+            earlyByMs: 47 * HOUR,
+        };
+        expect(localizedPaceSummary(multiDayShortfall, translate)).toBe(
+            '12pp ahead of pace · runs out in ~2d 22h, 1d 23h before reset',
+        );
+
+        const imminentShortfall = {
+            window: { windowMinutes: 10_080, usedPercent: 98, resetsAt: NOW + 45 * HOUR },
+            evenPacePercent: 27,
+            aheadPercent: 25,
+            timeToExhaustMs: 2 * HOUR + 30 * MINUTE,
+            exhaustsAt: NOW + 2 * HOUR + 30 * MINUTE,
+            earlyByMs: 42 * HOUR + 30 * MINUTE,
+        };
+        const expectedEnTime = formatTime(imminentShortfall.exhaustsAt, {}, 'en');
+        expect(localizedPaceSummary(imminentShortfall, translate)).toBe(
+            `25pp ahead of pace · runs out in ~2h 30m (${expectedEnTime}), 1d 19h before reset`,
+        );
+
+        const spentShortfall = {
+            ...imminentShortfall,
+            timeToExhaustMs: 0,
+            exhaustsAt: NOW,
+            earlyByMs: 2 * DAY,
+        };
+        expect(localizedPaceForecast(spentShortfall, translate)).toBe(
+            'already spent, 2d before reset',
+        );
+        expect(localizedPaceSummary({ ...multiDayShortfall, aheadPercent: 0 }, translate)).toBe(
+            'runs out in ~2d 22h, 1d 23h before reset',
+        );
+
+        useLocaleStore.setState({ locale: 'zh-CN' });
+        expect(localizedPaceSummary(multiDayShortfall, translate)).toBe(
+            '比匀速快 12 个百分点 · 预计约 2 天 22 小时后用完，比重置早 1 天 23 小时',
+        );
+        const expectedZhTime = formatTime(imminentShortfall.exhaustsAt, {}, 'zh-CN');
+        expect(localizedPaceSummary(imminentShortfall, translate)).toBe(
+            `比匀速快 25 个百分点 · 预计约 2 小时 30 分钟后用完（${expectedZhTime}），比重置早 1 天 19 小时`,
+        );
+        expect(localizedPaceForecast(spentShortfall, translate)).toBe(
+            '已提前用完，距重置还有 2 天',
+        );
     });
 });
