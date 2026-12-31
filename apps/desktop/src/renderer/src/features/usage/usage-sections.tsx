@@ -7,8 +7,7 @@ import {
     formatPlanName,
     formatTokens,
     formatUsd,
-    remainingLimitPercent,
-    usageGuardThresholdForWindow,
+    orderLimitWindowsForDisplay,
 } from '@caxri/protocol';
 
 import { ReportCard, StatTile } from '../../components/report-card';
@@ -19,11 +18,7 @@ import { useRelativeTime } from '../../hooks/use-relative-time';
 import { useTranslation } from '../../i18n';
 import { CHART_CURSOR_CLASS } from '../../lib/chart-cursor';
 import { formatCount } from '../../lib/locale-format';
-import {
-    limitWindowKey,
-    localizedDuration,
-    localizedLimitWindowLabel,
-} from '../../lib/usage-format';
+import { limitWindowKey, localizedDuration } from '../../lib/usage-format';
 import { cn } from '../../lib/utilities';
 import { useSettings } from '../../stores/selectors';
 import { ProviderLabel } from './provider-label';
@@ -31,11 +26,6 @@ import { UsageActivityCard } from './usage-activity-card';
 import { UsageCost } from './usage-cost';
 import { UsageDetailCards } from './usage-detail-cards';
 import { UsageGuardQuickControl } from './usage-guard/usage-guard-quick-control';
-import {
-    customWindowThresholdPercent,
-    usageWindowGuardScope,
-    windowCapMarkerPercent,
-} from './usage-guard/usage-guard-values';
 import {
     agentTimeDetail,
     burnRateCaption,
@@ -46,7 +36,6 @@ import {
     formatMetric,
     hasUnpricedProviderModel,
     isUsageUnpriced,
-    limitWindowState,
     peakHour,
     usageCostDisplay,
     usageHourTooltip,
@@ -54,7 +43,7 @@ import {
 } from './usage-metrics';
 import { buildUsageInsights, usageCoverageNotes } from './usage-notes';
 import {
-    limitBarTone,
+    describeLimitWindowDisplay,
     pullRequestTileDetail,
     usageShare,
     usageShareBasis,
@@ -219,20 +208,12 @@ function LimitWindowRow({
     window: UsageLimit['windows'][number];
 }) {
     const { t } = useTranslation();
-    const name = localizedLimitWindowLabel(window, t);
-    const state = limitWindowState(window, generatedAt, t);
-    const isReset = state.kind === 'reset';
-    const scope = usageWindowGuardScope(window);
-    const threshold = scope ? usageGuardThresholdForWindow(usageGuard, scope) : null;
-    const customThreshold = scope
-        ? customWindowThresholdPercent(provider, scope, usageGuard)
-        : undefined;
-    const markerPercent = scope ? windowCapMarkerPercent(provider, scope, usageGuard) : undefined;
+    const display = describeLimitWindowDisplay({ generatedAt, provider, t, usageGuard, window });
     return (
         <div className="grid gap-1">
             <div className="flex justify-between gap-2 text-[11px]">
-                <span className="text-muted">{name}</span>
-                {isReset ? (
+                <span className="text-muted">{display.name}</span>
+                {display.isReset ? (
                     <span className="text-muted">
                         {observedAgo
                             ? t('usage.limits.resetSince', { time: observedAgo })
@@ -240,16 +221,14 @@ function LimitWindowRow({
                     </span>
                 ) : (
                     <span className="tabular-nums">
-                        {t('usage.limits.left', {
-                            percent: remainingLimitPercent(window.usedPercent),
-                        })}
-                        {state.resetLabel && (
-                            <span className="text-muted"> · {state.resetLabel}</span>
+                        {t('usage.limits.left', { percent: display.remaining })}
+                        {display.resetLabel && (
+                            <span className="text-muted"> · {display.resetLabel}</span>
                         )}
-                        {customThreshold !== undefined && (
+                        {display.customThreshold !== undefined && (
                             <span className="text-muted">
                                 {' '}
-                                · {t('usage.limits.max', { percent: customThreshold })}
+                                · {t('usage.limits.max', { percent: display.customThreshold })}
                             </span>
                         )}
                     </span>
@@ -257,18 +236,21 @@ function LimitWindowRow({
             </div>
             {/* A reset window's last percentage belongs to the window that ended, so its bar is dimmed, not dropped. */}
             <Progress
-                variant={
-                    limitBarTone(window.usedPercent, threshold) === 'warning'
-                        ? 'meterWarning'
-                        : 'meter'
-                }
-                aria-label={t(isReset ? 'usage.limits.resetLabel' : 'usage.limits.leftLabel', {
-                    name,
-                })}
-                className={cn(isReset && 'opacity-40')}
-                marker={markerPercent === undefined ? undefined : { percent: markerPercent }}
-                value={remainingLimitPercent(window.usedPercent)}
+                aria-label={t(
+                    display.isReset ? 'usage.limits.resetLabel' : 'usage.limits.leftLabel',
+                    { name: display.name },
+                )}
+                className={cn(display.isReset && 'opacity-40')}
+                marker={display.marker}
+                pace={display.evenPace}
+                value={display.remaining}
+                variant={display.barVariant}
             />
+            {display.paceSummary && (
+                <p className="m-0 text-[11px] text-warning tabular-nums" data-usage-pace-summary="">
+                    {display.paceSummary}
+                </p>
+            )}
         </div>
     );
 }
@@ -292,7 +274,7 @@ function ProviderLimits({ generatedAt, limit }: { generatedAt: number; limit: Us
                     {observedAgo && t('usage.limits.asOf', { time: observedAgo })}
                 </span>
             </div>
-            {limit.windows.map((window) => (
+            {orderLimitWindowsForDisplay(limit.windows).map((window) => (
                 <LimitWindowRow
                     key={limitWindowKey(window)}
                     generatedAt={generatedAt}

@@ -131,6 +131,36 @@ export function currentLimitWindows(
 }
 
 /**
+ * Orders rate-limit windows for multi-row displays (hover card, Usage pages): when a provider splits quota into model
+ * groups (such as Antigravity's `Gemini` and `Claude & GPT`), windows stay clustered by group in first-seen group order
+ * with longer windows first (Weekly above 5-hour) so each pool reads as one block. Ungrouped providers keep their input
+ * order.
+ */
+export function orderLimitWindowsForDisplay<
+    T extends Pick<UsageLimitWindow, 'group' | 'windowMinutes'>,
+>(windows: readonly T[]): T[] {
+    if (windows.every((window) => !window.group)) return [...windows];
+    const groups: Array<{ items: T[] }> = [];
+    const byGroup = new Map<string | undefined, T[]>();
+    for (const window of windows) {
+        let bucket = byGroup.get(window.group);
+        if (!bucket) {
+            bucket = [];
+            byGroup.set(window.group, bucket);
+            groups.push({ items: bucket });
+        }
+        bucket.push(window);
+    }
+    const ordered: T[] = [];
+    for (const { items } of groups) {
+        // Hermes on Android lacks ES2023 `toSorted`, so sort a fresh copy in place.
+        // eslint-disable-next-line unicorn/no-array-sort -- Sorts the per-group bucket allocated above.
+        ordered.push(...items.sort((a, b) => b.windowMinutes - a.windowMinutes));
+    }
+    return ordered;
+}
+
+/**
  * Share of a rate-limit window still available, whole percent. Every surface states what is left rather than what is
  * used, the way the Agent CLIs' own `/status` reads, since what is left is the figure a user plans the next turn by.
  */
@@ -146,35 +176,109 @@ export function remainingLimitPercent(usedPercent: number): number {
 const LIMIT_PACE_MIN_ELAPSED = 0.1;
 
 /**
- * A multi-day plan window (Claude Code's and Codex's weekly limit) that, at the rate it has been used so far, reaches
- * 100% before it resets: `usedPercent / elapsedFraction > 100`. A window with 60% used and 5 of 7 days left has spent
- * 60% in 2 days and projects 210%, so it runs out; one with 14% used after 12 hours is merely in a busy first stretch.
- * Windows are ignored until {@link LIMIT_PACE_MIN_ELAPSED} of them has elapsed. `evenPacePercent` is the share an even
- * pace would still have left now. Shorter windows reset within the working day and never need pacing. Reports the
- * window projected to overshoot most, or `undefined` while every window is on course or no window states its reset
- * time.
+ * Projection for a multi-day rate-limit window whose average consumption rate so far would exhaust it before reset.
+ */
+export interface LimitPaceShortfall {
+    window: UsageLimitWindow & { resetsAt: number };
+    /**
+     * Share of the window (whole percent) an even pace would still have left at `now`.
+     */
+    evenPacePercent: number;
+    /**
+     * Whole percentage points spent ahead of an even pace (`usedPercent - elapsed * 100`).
+     */
+    aheadPercent: number;
+    /**
+     * Projected milliseconds from `now` until the window hits 100% at its average burn rate so far; `0` when already
+     * exhausted.
+     */
+    timeToExhaustMs: number;
+    /**
+     * Projected Unix timestamp (ms) when the window runs out at its average burn rate so far.
+     */
+    exhaustsAt: number;
+    /**
+     * Milliseconds before `window.resetsAt` that the window is projected to run out.
+     */
+    earlyByMs: number;
+}
+
+/**
+ * Share (whole percent, 0..100) an even pace would still have left at `now` for an active multi-day window, or
+ * `undefined` for shorter windows (such as 5-hour), windows without a reset timestamp, or windows that already reset.
+ * Used to position the even-pace marker on remaining-percent progress bars even while the window is on or behind pace.
+ */
+export function windowEvenPacePercent(
+    window: Pick<UsageLimitWindow, 'resetsAt' | 'windowMinutes'>,
+    now: number,
+): number | undefined {
+    if (window.windowMinutes < 1_440 || window.resetsAt === undefined || window.resetsAt <= now)
+        return undefined;
+    const remainingTime = Math.min(
+        1,
+        Math.max(0, (window.resetsAt - now) / (window.windowMinutes * 60_000)),
+    );
+    return Math.round(remainingTime * 100);
+}
+
+/**
+ * Pace projection for a single multi-day window (`windowMinutes >= 1_440`), or `undefined` when it has not passed
+ * {@link LIMIT_PACE_MIN_ELAPSED}, lacks a future `resetsAt`, or is on course to last until reset.
+ */
+export function windowPaceShortfall(
+    window: UsageLimitWindow,
+    now: number,
+): LimitPaceShortfall | undefined {
+    if (window.windowMinutes < 1_440 || window.resetsAt === undefined || window.resetsAt <= now)
+        return undefined;
+    const windowMs = window.windowMinutes * 60_000;
+    const remainingMs = Math.min(windowMs, Math.max(0, window.resetsAt - now));
+    const remainingTime = remainingMs / windowMs;
+    const elapsed = 1 - remainingTime;
+    if (elapsed < LIMIT_PACE_MIN_ELAPSED) return undefined;
+    const projectedPercent = window.usedPercent / elapsed;
+    if (projectedPercent <= 100) return undefined;
+    const elapsedMs = windowMs - remainingMs;
+    const remainingPercent = Math.max(0, 100 - window.usedPercent);
+    const timeToExhaustMs =
+        remainingPercent <= 0
+            ? 0
+            : Math.max(0, Math.round((remainingPercent / window.usedPercent) * elapsedMs));
+    const exhaustsAt = now + timeToExhaustMs;
+    const earlyByMs = Math.max(0, window.resetsAt - exhaustsAt);
+    return {
+        window: { ...window, resetsAt: window.resetsAt },
+        evenPacePercent: Math.round(remainingTime * 100),
+        aheadPercent: Math.max(0, Math.round(window.usedPercent - elapsed * 100)),
+        timeToExhaustMs,
+        exhaustsAt,
+        earlyByMs,
+    };
+}
+
+/**
+ * A multi-day plan window (Claude Code's, Codex's, and Antigravity's weekly limits) that, at the rate it has been used
+ * so far, reaches 100% before it resets: `usedPercent / elapsedFraction > 100`. A window with 60% used and 5 of 7 days
+ * left has spent 60% in 2 days and projects 210%, so it runs out; one with 14% used after 12 hours is merely in a busy
+ * first stretch. Windows are ignored until {@link LIMIT_PACE_MIN_ELAPSED} of them has elapsed. Shorter windows reset
+ * within the working day and never need pacing. Reports the window projected to overshoot most, or `undefined` while
+ * every window is on course or no window states its reset time.
  */
 export function limitPaceShortfall(
     limit: UsageLimit | null | undefined,
     now: number,
-): { window: UsageLimitWindow & { resetsAt: number }; evenPacePercent: number } | undefined {
-    let worst: ReturnType<typeof limitPaceShortfall>;
+): LimitPaceShortfall | undefined {
+    let worst: LimitPaceShortfall | undefined;
     let worstProjection = 100;
     for (const window of currentLimitWindows(limit, now)) {
-        if (window.windowMinutes < 1_440 || window.resetsAt === undefined) continue;
-        const remainingTime = Math.min(
-            1,
-            Math.max(0, (window.resetsAt - now) / (window.windowMinutes * 60_000)),
-        );
-        const elapsed = 1 - remainingTime;
-        if (elapsed < LIMIT_PACE_MIN_ELAPSED) continue;
+        const shortfall = windowPaceShortfall(window, now);
+        if (!shortfall) continue;
+        const windowMs = window.windowMinutes * 60_000;
+        const elapsed = 1 - Math.min(1, Math.max(0, (shortfall.window.resetsAt - now) / windowMs));
         const projectedPercent = window.usedPercent / elapsed;
         if (projectedPercent <= worstProjection) continue;
         worstProjection = projectedPercent;
-        worst = {
-            window: { ...window, resetsAt: window.resetsAt },
-            evenPacePercent: Math.round(remainingTime * 100),
-        };
+        worst = shortfall;
     }
     return worst;
 }

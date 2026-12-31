@@ -11,8 +11,6 @@ import type {
 import {
     agentUsageCostLabel,
     currentLimitWindows,
-    currentResetCredits,
-    formatPlanName,
     formatTokens,
     formatWeeklyLimitPercent,
     isResetCreditExpiringSoon,
@@ -25,19 +23,19 @@ import {
 } from '@caxri/protocol';
 
 import type { Translate, TranslationKey } from '../../i18n';
-import { formatCount } from '../../lib/locale-format';
 import {
     limitWindowKey,
     localizedImminentLimitReset,
     localizedLimitReset,
     localizedLimitWindowLabel,
-    localizedResetCreditExpiry,
+    localizedPaceSummary,
     localizedShortLimitWindowLabel,
 } from '../../lib/usage-format';
 import {
     customWindowThresholdPercent,
     usageWindowGuardScope,
 } from '../usage/usage-guard/usage-guard-values';
+import { agentUsageResetCreditsValue } from './agent-usage/limit-display';
 
 /**
  * The 5-hour plan window, which the chip shows for plans it constrains (see {@link isFiveHourBoundPlan}).
@@ -332,8 +330,8 @@ export function agentUsageWarningReason(
 
 /**
  * The tooltip sentence that says why the chip warns when the cause is pace rather than a nearly spent window, e.g.
- * `Weekly limit runs out before it resets at this rate.`. The window's row above it already shows what is left and when
- * it resets, so the note names only the projection. Undefined while every window is on pace.
+ * `Weekly limit: 12pp ahead of pace · runs out in ~2d 22h, 1d 23h before reset.`. Undefined while every window is on
+ * pace.
  */
 export function agentUsagePaceNote(
     readout: AgentUsageReadout,
@@ -343,84 +341,8 @@ export function agentUsagePaceNote(
     const shortfall = limitPaceShortfall(readout.limit, now);
     if (!shortfall) return undefined;
     return t('statusBar.usage.paceNote', {
+        summary: localizedPaceSummary(shortfall, t),
         window: localizedLimitWindowLabel(shortfall.window, t),
-    });
-}
-
-/**
- * The hover card's banked-reset row value, e.g. `2 · next expires in 3d 4h`; the count alone when no expiry is known.
- * Undefined while the account holds none.
- */
-export function agentUsageResetCreditsValue(
-    limit: UsageLimit | undefined,
-    now: number,
-    t: Translate,
-): string | undefined {
-    const credits = currentResetCredits(limit, now);
-    if (!credits) return undefined;
-    const count = formatCount(credits.availableCount, t.locale);
-    if (credits.nextExpiresAt === undefined) return count;
-    return t('statusBar.usage.resetCreditsValue', {
-        count,
-        expiry: localizedResetCreditExpiry(credits.nextExpiresAt, now, t),
-    });
-}
-
-/**
- * The hover card's account rows, which follow the conversation's own rows: the subscription plan, each live limit
- * window with its reset, banked resets, and how old the reading is. Rows without a value are left out.
- */
-export function agentUsageLimitRows(
-    limit: UsageLimit | undefined,
-    now: number,
-    observedAgo: string | undefined,
-    t: Translate,
-    usageGuard?: AgentUsageGuardSettings,
-): Array<{ label: string; value: string }> {
-    const rows: Array<{ label: string; value: string }> = [];
-    const plan = limit && formatPlanName(limit.provider, limit.planType, limit.rateLimitTier);
-    if (plan) rows.push({ label: t('statusBar.usage.plan'), value: plan });
-    const windows = currentLimitWindows(limit, now);
-    for (const window of windows) {
-        const left = t('statusBar.usage.limitLeft', {
-            percent: remainingLimitPercent(window.usedPercent),
-        });
-        const scope = usageWindowGuardScope(window);
-        const customThreshold =
-            limit && scope && usageGuard
-                ? customWindowThresholdPercent(limit.provider, scope, usageGuard)
-                : undefined;
-        const parts = [left];
-        if (window.resetsAt !== undefined) parts.push(localizedLimitReset(window.resetsAt, now, t));
-        if (customThreshold !== undefined)
-            parts.push(t('statusBar.usage.limitMax', { percent: customThreshold }));
-        rows.push({
-            label: t('statusBar.usage.limit', {
-                window: localizedLimitWindowLabel(window, t),
-            }),
-            value: parts.join(' · '),
-        });
-    }
-    const resetCredits = agentUsageResetCreditsValue(limit, now, t);
-    if (resetCredits) rows.push({ label: t('statusBar.usage.resetCredits'), value: resetCredits });
-    if (observedAgo && windows.length > 0)
-        rows.push({ label: t('statusBar.usage.limitsAsOf'), value: observedAgo });
-    return rows;
-}
-
-/**
- * The tooltip sentence that says why the chip warns when a banked reset is about to expire. Undefined otherwise.
- */
-export function agentUsageResetCreditsNote(
-    limit: UsageLimit | undefined,
-    now: number,
-    t: Translate,
-): string | undefined {
-    const credits = currentResetCredits(limit, now);
-    if (credits?.nextExpiresAt === undefined || !isResetCreditExpiringSoon(limit, now))
-        return undefined;
-    return t('statusBar.usage.resetCreditsExpiringNote', {
-        expiry: localizedResetCreditExpiry(credits.nextExpiresAt, now, t),
     });
 }
 

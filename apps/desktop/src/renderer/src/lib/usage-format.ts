@@ -1,7 +1,7 @@
-import type { UsageLimit } from '@caxri/protocol';
+import type { LimitPaceShortfall, UsageLimit } from '@caxri/protocol';
 
 import type { Translate } from '../i18n';
-import { formatCount } from './locale-format';
+import { formatCount, formatTime } from './locale-format';
 
 /**
  * Worded usage formatters (durations, rate-limit window names, reset times) whose unit words follow the interface
@@ -123,4 +123,50 @@ export function localizedResetCreditExpiry(at: number, now: number, t: Translate
             hours: hours % 24,
         });
     return t('core.usageFormat.expiresIn', { duration: localizedDuration(ms, t) });
+}
+
+const DAY_MS = 24 * 3_600_000;
+
+/**
+ * A multi-day or sub-day span for pace projections (`2d 22h`, `2d`, `2h 30m`, `45m`). Rounds to whole hours once it
+ * reaches a day so multi-day projections never imply minute precision.
+ */
+export function localizedPaceSpan(ms: number, t: Translate): string {
+    if (ms < DAY_MS) return localizedDuration(ms, t);
+    const totalHours = Math.round(ms / 3_600_000);
+    const days = Math.floor(totalHours / 24);
+    const hours = totalHours % 24;
+    if (hours === 0) return t('core.usageFormat.days', { days });
+    return t('core.usageFormat.daysHours', { days, hours });
+}
+
+/**
+ * Quantified exhaustion forecast for a pace shortfall (`runs out in ~2h 30m (3:27 AM), 1d 18h before reset`; `runs out
+ * in ~2d 22h, 1d 23h before reset`). Includes the projected clock time only when exhaustion is under 24 hours away,
+ * because multi-day linear projections are too coarse for an exact clock time.
+ */
+export function localizedPaceForecast(shortfall: LimitPaceShortfall, t: Translate): string {
+    const early = localizedPaceSpan(shortfall.earlyByMs, t);
+    if (shortfall.timeToExhaustMs <= 0) return t('core.usageFormat.paceAlreadySpent', { early });
+    const duration = localizedPaceSpan(shortfall.timeToExhaustMs, t);
+    if (shortfall.timeToExhaustMs < DAY_MS) {
+        return t('core.usageFormat.paceRunsOutInAt', {
+            duration,
+            time: formatTime(shortfall.exhaustsAt, {}, t.locale),
+            early,
+        });
+    }
+    return t('core.usageFormat.paceRunsOutIn', { duration, early });
+}
+
+/**
+ * Full pace shortfall summary pairing how many percentage points ahead of an even pace the window is with its projected
+ * exhaustion time (`12pp ahead of pace · runs out in ~2d 22h, 1d 23h before reset`). Drops the ahead clause when
+ * rounding yields 0pp so the message never reads `0pp ahead`.
+ */
+export function localizedPaceSummary(shortfall: LimitPaceShortfall, t: Translate): string {
+    const forecast = localizedPaceForecast(shortfall, t);
+    if (shortfall.aheadPercent < 1) return forecast;
+    const ahead = t('core.usageFormat.paceAhead', { ahead: shortfall.aheadPercent });
+    return t('core.usageFormat.paceSummary', { ahead, forecast });
 }

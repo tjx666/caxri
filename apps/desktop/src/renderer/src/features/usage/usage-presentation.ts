@@ -1,15 +1,34 @@
 import type {
+    AgentUsageGuardSettings,
     UsageCacheTtl,
+    UsageLimit,
     UsageModelUnitPrice,
     UsageReport,
     UsageSessionRow,
 } from '@caxri/protocol';
-import { formatPercent, LIMIT_WARNING_PERCENT } from '@caxri/protocol';
+import {
+    formatPercent,
+    LIMIT_WARNING_PERCENT,
+    remainingLimitPercent,
+    usageGuardThresholdForWindow,
+    windowEvenPacePercent,
+    windowPaceShortfall,
+} from '@caxri/protocol';
 
 import type { Translate } from '../../i18n';
 import { formatCount } from '../../lib/locale-format';
-import { localizedDuration } from '../../lib/usage-format';
+import {
+    localizedDuration,
+    localizedLimitWindowLabel,
+    localizedPaceSummary,
+} from '../../lib/usage-format';
 import { sessionTitleForDisplay } from '../session/session-title';
+import {
+    customWindowThresholdPercent,
+    usageWindowGuardScope,
+    windowCapMarkerPercent,
+} from './usage-guard/usage-guard-values';
+import { limitWindowState } from './usage-metrics';
 
 /**
  * Presentation rules shared by the Usage page's cards: bar tones and bases, tile detail facts, and the text twins of
@@ -27,6 +46,58 @@ export function limitBarTone(
     if (usedPercent >= LIMIT_WARNING_PERCENT) return 'warning';
     if (thresholdPercent != null && usedPercent >= thresholdPercent) return 'warning';
     return 'chart';
+}
+
+/**
+ * Presentation fields shared by the Usage page and single-Session Usage quota rows: label, remaining percentage,
+ * reset/cap captions, optional guard marker, optional even-pace marker, and optional ahead-of-pace summary.
+ */
+export function describeLimitWindowDisplay({
+    generatedAt,
+    provider,
+    t,
+    usageGuard,
+    window,
+}: {
+    generatedAt: number;
+    provider: UsageLimit['provider'];
+    t: Translate;
+    usageGuard: AgentUsageGuardSettings;
+    window: UsageLimit['windows'][number];
+}): {
+    barVariant: 'meter' | 'meterWarning';
+    customThreshold: number | undefined;
+    evenPace: { evenPercent: number } | undefined;
+    isReset: boolean;
+    marker: { percent: number } | undefined;
+    name: string;
+    paceSummary: string | undefined;
+    remaining: number;
+    resetLabel: string | undefined;
+} {
+    const name = localizedLimitWindowLabel(window, t);
+    const state = limitWindowState(window, generatedAt, t);
+    const isReset = state.kind === 'reset';
+    const scope = usageWindowGuardScope(window);
+    const threshold = scope ? usageGuardThresholdForWindow(usageGuard, scope) : null;
+    const customThreshold = scope
+        ? customWindowThresholdPercent(provider, scope, usageGuard)
+        : undefined;
+    const markerPercent = scope ? windowCapMarkerPercent(provider, scope, usageGuard) : undefined;
+    const evenPacePercent = isReset ? undefined : windowEvenPacePercent(window, generatedAt);
+    const shortfall = isReset ? undefined : windowPaceShortfall(window, generatedAt);
+    return {
+        barVariant:
+            limitBarTone(window.usedPercent, threshold) === 'warning' ? 'meterWarning' : 'meter',
+        customThreshold,
+        evenPace: evenPacePercent === undefined ? undefined : { evenPercent: evenPacePercent },
+        isReset,
+        marker: markerPercent === undefined ? undefined : { percent: markerPercent },
+        name,
+        paceSummary: shortfall ? localizedPaceSummary(shortfall, t) : undefined,
+        remaining: remainingLimitPercent(window.usedPercent),
+        resetLabel: state.kind === 'reset' ? undefined : state.resetLabel,
+    };
 }
 
 /**

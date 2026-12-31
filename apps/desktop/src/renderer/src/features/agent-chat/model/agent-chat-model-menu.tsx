@@ -176,6 +176,7 @@ export function AgentChatModelMenu({
                     <AgentChatModelList
                         currentId={current?.id}
                         models={models}
+                        terminalId={terminalId}
                         onBack={
                             agentChatPickerOpeningView(
                                 current,

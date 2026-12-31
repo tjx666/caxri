@@ -27,6 +27,12 @@ interface StructuredTooltipLink {
 }
 
 /**
+ * A supporting note inside {@link StructuredTooltip}. Plain strings stay muted; `{ tone: 'warning' }` promotes an
+ * actionable pace or expiry alert into a subtle warning callout.
+ */
+export type StructuredTooltipNote = string | { text: string; tone?: 'muted' | 'warning' };
+
+/**
  * The structured body of a multi-fact hover tooltip. Kept as data so each caller's wording stays unit-testable in its
  * own label module while this component alone decides the hierarchy.
  */
@@ -43,9 +49,9 @@ export interface StructuredTooltipData {
      */
     details?: readonly string[];
     /**
-     * Muted prose: consequences, provenance, and other context that qualifies the title.
+     * Supporting prose: muted context or a warning callout that explains why the host chip warns.
      */
-    notes?: readonly string[];
+    notes?: readonly StructuredTooltipNote[];
     /**
      * A muted `label: a, b` line naming sibling subjects the trigger could not show. Its linked items are only
      * reachable when the host renders this inside a hover card rather than the non-interactive Tooltip, which closes as
@@ -97,11 +103,25 @@ export function StructuredTooltip({
                     {detail}
                 </span>
             ))}
-            {notes?.map((note) => (
-                <span key={note} className="text-[11px] leading-[1.45] text-muted">
-                    {note}
-                </span>
-            ))}
+            {notes?.map((note) => {
+                const entry = typeof note === 'string' ? { text: note, tone: 'muted' } : note;
+                if (entry.tone === 'warning') {
+                    return (
+                        <span
+                            key={entry.text}
+                            className="mt-0.5 rounded-sm border border-warning/25 bg-warning/10 px-2 py-1 text-[11px] leading-[1.45] text-warning tabular-nums"
+                            data-tooltip-warning-note=""
+                        >
+                            {entry.text}
+                        </span>
+                    );
+                }
+                return (
+                    <span key={entry.text} className="text-[11px] leading-[1.45] text-muted">
+                        {entry.text}
+                    </span>
+                );
+            })}
             {links && links.items.length > 0 && (
                 <span className="text-[11px] leading-[1.45] text-muted">
                     {links.label}:{' '}

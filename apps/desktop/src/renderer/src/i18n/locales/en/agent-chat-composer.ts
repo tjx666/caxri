@@ -228,6 +228,10 @@ export const agentChatComposer = {
     'agentChat.model.ultracodeOffFailed': 'Unable to turn off Ultracode',
     'agentChat.model.fastOnFailed': 'Unable to turn on Fast mode',
     'agentChat.model.fastOffFailed': 'Unable to turn off Fast mode',
+    'agentChat.model.quotaLeft': '{{window}} {{percent}}% left',
+    'agentChat.model.quotaTooltip': '{{window}} limit: {{percent}}% left · {{reset}}',
+    'agentChat.model.quotaTooltipNoReset': '{{window}} limit: {{percent}}% left',
+    'agentChat.model.otherModels': 'Other',
 
     'agentChat.permission.permissions': 'Permissions',
     'agentChat.permission.triggerLabel': 'Permissions: {{label}}',
