@@ -19,6 +19,7 @@ import {
     readLatestGenerationUsage,
     readStepTime,
 } from './conversation/generations';
+import { antigravityUserInputText } from './conversation/user-input';
 import type { AntigravityStoreReadSite } from './diagnostics/store-read-failures';
 import { clearStoreReadFailure, reportStoreReadFailure } from './diagnostics/store-read-failures';
 import { antigravityConversationPath, antigravityStateDirectory } from './paths';
@@ -54,8 +55,6 @@ const MAX_STEPS = 50_000;
 const CONVERSATION_FILE_PATTERN = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}\.db$/iu;
 
 const Step = { userInput: 19, plannerResponse: 20 } as const;
-const UserInput = { query: 1, items: 3 } as const;
-const TextOrScopeItem = { text: 1 } as const;
 const PlannerResponse = { response: 1, modifiedResponse: 8 } as const;
 
 interface AntigravityMessage {
@@ -236,16 +235,6 @@ function blob(value: unknown): Uint8Array | undefined {
     return value instanceof Uint8Array ? value : undefined;
 }
 
-function userText(input: readonly WireField[]): string {
-    const query = wireString(input, UserInput.query);
-    if (query.trim()) return query;
-    return input
-        .filter((field) => field.number === UserInput.items && field.bytes)
-        .map((field) => wireString(decodeWireFields(field.bytes), TextOrScopeItem.text))
-        .filter(Boolean)
-        .join('\n');
-}
-
 function plannerText(response: readonly WireField[]): string {
     const modified = wireString(response, PlannerResponse.modifiedResponse);
     return modified.trim() ? modified : wireString(response, PlannerResponse.response);
@@ -259,7 +248,7 @@ function readSource(database: Database.Database): number | undefined {
 
 function userStepText(payload: Uint8Array): string {
     const input = wireMessage(decodeWireFields(payload), Step.userInput);
-    return input ? userText(input) : '';
+    return input ? antigravityUserInputText(input) : '';
 }
 
 /**

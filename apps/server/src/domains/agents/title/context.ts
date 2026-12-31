@@ -5,7 +5,11 @@ import { StringDecoder } from 'node:string_decoder';
 import { compactInlineMediaPayloads } from '../inline-media';
 import type { AgentTranscriptLocation } from '../transcript-security';
 import { openSafeAgentTranscript } from '../transcript-security';
-import { extractVisibleTranscriptMessage } from '../visible-transcript-message';
+import {
+    extractVisibleTranscriptMessage,
+    isCompactCommand,
+    isHiddenContinuePrompt,
+} from '../visible-transcript-message';
 
 export interface TitleMessage {
     role: 'assistant' | 'user';
@@ -139,22 +143,27 @@ function imageOnlyRequest(record: unknown): ScannedTitleMessage | undefined {
     return { isChunk: false, role: 'user', text: '<image>' };
 }
 
+function isHiddenTitleUserMessage(role: TitleMessage['role'], text: string): boolean {
+    return role === 'user' && (isHiddenContinuePrompt(text) || isCompactCommand(text));
+}
+
 export function extractAgentTitleMessage(record: unknown): ScannedTitleMessage | undefined {
     const commandInvocation = claudePromptCommandInvocation(record);
-    if (commandInvocation)
+    if (commandInvocation) {
+        if (isCompactCommand(commandInvocation)) return;
         return {
             isChunk: false,
             role: 'user',
             text: [...commandInvocation].slice(0, TITLE_MESSAGE_CHARS).join(''),
         };
+    }
     const message = extractVisibleTranscriptMessage(record) ?? imageOnlyRequest(record);
-    return (
-        message && {
-            isChunk: message.isChunk,
-            role: message.role,
-            text: [...message.text].slice(0, TITLE_MESSAGE_CHARS).join(''),
-        }
-    );
+    if (!message || isHiddenTitleUserMessage(message.role, message.text)) return;
+    return {
+        isChunk: message.isChunk,
+        role: message.role,
+        text: [...message.text].slice(0, TITLE_MESSAGE_CHARS).join(''),
+    };
 }
 
 /**
@@ -298,7 +307,10 @@ export function agentTitleContextFromMessages(
     messages: readonly TitleMessage[],
 ): AgentTitleContext {
     const collector = createTitleContextCollector();
-    for (const message of messages) if (message.text.trim()) collector.add(message, true);
+    for (const message of messages) {
+        if (message.text.trim() && !isHiddenTitleUserMessage(message.role, message.text))
+            collector.add(message, true);
+    }
     return collector.result();
 }
 

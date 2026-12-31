@@ -5,6 +5,51 @@ export interface VisibleTranscriptMessage {
 }
 
 /**
+ * What a Chat sends on its own once a used-up plan limit resets (issue #2220), instead of repeating the user's last
+ * message. Providers that take a prompt to continue (Claude Code, Antigravity) send this text hidden from the timeline,
+ * live and on a history replay, so the turn reads as the Agent continuing rather than the user asking.
+ */
+export const USAGE_LIMIT_CONTINUE_PROMPT =
+    'Your usage limit has reset. Pick up where you left off and continue the work, without repeating steps that are already done.';
+
+/**
+ * What a Chat sends on its own after a transient network error interrupts a turn, instead of repeating the user's last
+ * message. Providers that take a prompt to continue (Claude Code, Antigravity, Grok Build) send this text hidden from
+ * the timeline, live and on a history replay, so the turn reads as the Agent continuing rather than the user asking.
+ */
+export const NETWORK_ERROR_CONTINUE_PROMPT =
+    'The previous turn was interrupted by a temporary network error. Pick up where you left off and continue the work, without repeating steps that are already done.';
+
+/**
+ * What a Chat sends on its own after switching to another model because the previous model's quota ran out or reached
+ * its 5-hour guard (issue #4339), hidden from the timeline like the other continuation prompts.
+ */
+export const MODEL_SWITCH_CONTINUE_PROMPT =
+    "The previous model's usage limit ran out, so this conversation now continues on another model. Pick up where you left off and continue the work, without repeating steps that are already done.";
+
+/**
+ * Whether `text` is one of Caxri's own hidden automatic-continuation prompts, so history replay and automatic Session
+ * naming never mistake it for a user request.
+ */
+export function isHiddenContinuePrompt(text: string): boolean {
+    const trimmed = text.trim();
+    return [
+        USAGE_LIMIT_CONTINUE_PROMPT,
+        NETWORK_ERROR_CONTINUE_PROMPT,
+        MODEL_SWITCH_CONTINUE_PROMPT,
+    ].includes(trimmed);
+}
+
+/**
+ * Whether a prompt runs `/compact`. Every Chat provider renders compaction through its live `compacting` operation and
+ * settled `compacted` notice rather than as a user message bubble, and automatic Session naming excludes it as a
+ * maintenance command.
+ */
+export function isCompactCommand(text: string): boolean {
+    return /^\/compact(?:\s|$)/u.test(text.trim());
+}
+
+/**
  * Markers that open an injected instruction envelope rather than something the user or the Agent wrote. Claude Code
  * records a background task completion as a `user` record opening with `<task-notification>`; it is the harness
  * reporting, not a request, so it must never become a Session's naming subject or a search snippet. Timeline projection

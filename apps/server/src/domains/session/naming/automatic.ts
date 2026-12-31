@@ -1,4 +1,4 @@
-import type { AutomaticNamingNotice } from '@caxri/protocol';
+import type { AppLocale, AutomaticNamingNotice } from '@caxri/protocol';
 import { agentProviderCatalog } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 import { AsyncSemaphore, logEventCatalog } from '@caxri/system';
@@ -12,6 +12,7 @@ import {
     lowCostSandboxFailureReason,
     readAgentTitleContext,
     sampleAgentTitle,
+    shouldDeferOpeningNamingForLanguage,
 } from '../../agents';
 import type { CaxriDatabase } from '../../db';
 import { caxriBotIdentity } from '../../db';
@@ -78,6 +79,7 @@ export class SessionAutoNamingService {
         private readonly isCurrentLaunch: (terminalId: string, launchId: string) => boolean,
         private readonly logger: StructuredLogger,
         private readonly onSandboxUnavailable?: (notice: AutomaticNamingNotice) => void,
+        private readonly displayLocale?: () => AppLocale,
     ) {}
 
     /**
@@ -277,6 +279,13 @@ export class SessionAutoNamingService {
                             )
                         ) {
                             reason = 'transcriptPending';
+                            return;
+                        }
+                        if (
+                            isOpening &&
+                            shouldDeferOpeningNamingForLanguage(context, this.displayLocale?.())
+                        ) {
+                            reason = 'skipped';
                             return;
                         }
                         const sampled = await sampleAgentTitle({
