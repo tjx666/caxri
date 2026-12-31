@@ -234,6 +234,7 @@ export function useAgentChatSubmit({
                         replaces: edit.itemId,
                     },
                 );
+                retainAgentChatSentImageOriginals(message.images ?? []);
                 setDraft((current) => (current === sent ? edit.previousDraft : current));
                 clearSent(sentAttachments);
                 onCleared();

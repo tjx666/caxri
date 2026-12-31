@@ -31,9 +31,12 @@ type AgentChatComposerSnapshot = Pick<
     | 'idleCompactionHold'
     | 'model'
     | 'models'
+    | 'operation'
     | 'permissionMode'
     | 'plan'
     | 'planMode'
+    | 'queue'
+    | 'queueLength'
     | 'queuePauseReason'
     | 'tasks'
     | 'turns'
@@ -51,6 +54,10 @@ export interface AgentChatComposerView {
     activeTurnId: string | undefined;
     activity: AgentChatActivity | undefined;
     commands: AgentChatSnapshot['commands'] | undefined;
+    /**
+     * Whether a message sent to the timeline has not settled into the projection yet.
+     */
+    hasPendingTimelineMessage: boolean;
     isBusy: boolean;
     isQueuePaused: boolean;
     /**
@@ -81,12 +88,16 @@ export function selectAgentChatComposerView(
         t: Translate;
     },
 ): AgentChatComposerView {
-    // Settling is only worked out when a message waits in the queue, which is the exception.
-    const pendingQueue = context.pendingMessages.some((message) => message.placement === 'queue')
-        ? unsettledAgentChatPendingMessages(context.pendingMessages, snapshot).filter(
-              (message) => message.placement === 'queue',
-          )
+    const unsettledPending =
+        context.pendingMessages.length > 0
+            ? unsettledAgentChatPendingMessages(context.pendingMessages, snapshot)
+            : NO_PENDING;
+    const pendingQueue = unsettledPending.some((message) => message.placement === 'queue')
+        ? unsettledPending.filter((message) => message.placement === 'queue')
         : NO_PENDING;
+    const hasPendingTimelineMessage = unsettledPending.some(
+        (message) => message.placement === 'timeline',
+    );
     return {
         activeTurnId: snapshot?.activeTurnId,
         activity: agentChatActivity(
@@ -96,6 +107,7 @@ export function selectAgentChatComposerView(
             context.t,
         ),
         commands: snapshot?.commands,
+        hasPendingTimelineMessage,
         isBusy: isAgentChatBusy(snapshot),
         isQueuePaused: snapshot?.queuePaused ?? false,
         pendingQueue,
@@ -113,9 +125,12 @@ export function selectAgentChatComposerView(
             items: snapshot.items.filter((item) => item.type === 'userMessage'),
             model: snapshot.model,
             models: snapshot.models,
+            operation: snapshot.operation,
             permissionMode: snapshot.permissionMode,
             plan: snapshot.plan,
             planMode: snapshot.planMode,
+            queue: snapshot.queue,
+            queueLength: snapshot.queueLength,
             queuePauseReason: snapshot.queuePauseReason,
             tasks: snapshot.tasks,
             turns: snapshot.turns,

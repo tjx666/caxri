@@ -1,4 +1,5 @@
 import type {
+    AgentChatImageInput,
     AgentChatPatch,
     AgentChatSnapshot,
     AgentChatTaskPatch,
@@ -13,13 +14,20 @@ import {
     applyAgentChatPatch,
     applyAgentChatTaskPatch,
     createRevisionConvergence,
+    isAgentChatImagePending,
     listPanes,
 } from '@caxri/protocol';
 import type { QueryClient } from '@tanstack/react-query';
 
+import { bulkReadQueue } from '../../lib/bulk-read/bulk-read-queue';
 import { caxri } from '../../lib/caxri';
 import { caxriQueryKey, isQueryMethod, queryClient } from '../../queries/client';
 import { subscribeAgentChatCacheRetention } from './agent-chat-cache-retention';
+import { agentChatImageThumbnail } from './attachments/agent-chat-images';
+import {
+    agentChatSentImageOriginalInput,
+    retainAgentChatSentImageOriginals,
+} from './attachments/agent-chat-sent-image-originals';
 import { subscribeAgentChatHistoryRetention } from './transcript/agent-chat-history-client';
 import {
     invalidateAgentChatWaiting,
@@ -46,6 +54,39 @@ export async function readAgentChatSnapshot(terminalId: string): Promise<AgentCh
  */
 export function cachedAgentChatSnapshot(terminalId: string): AgentChatSnapshot | undefined {
     return queryClient.getQueryData<AgentChatSnapshot>(agentChatQueryKey(terminalId));
+}
+
+/**
+ * Recovers the full `AgentChatImageInput` for every image of a sent user message so "Edit from here" can put them back
+ * into the composer without dropping any. Uses the window's own sent-original cache when retained; otherwise reads
+ * missing images from the provider's record (`agentChat.readImage`) and builds thumbnails where absent. Resolves to
+ * `undefined` when any image is missing, still pending on disk, or unreadable.
+ */
+export async function readAgentChatMessageImages(
+    terminalId: string,
+    itemId: string,
+    images: ReadonlyArray<{ thumbnail?: string }>,
+): Promise<AgentChatImageInput[] | undefined> {
+    try {
+        const resolved = await Promise.all(
+            images.map(async ({ thumbnail }, index): Promise<AgentChatImageInput | undefined> => {
+                const cached = agentChatSentImageOriginalInput(thumbnail);
+                if (cached) return cached;
+                const fetched = await bulkReadQueue.run(() =>
+                    caxri.request('agentChat.readImage', { terminalId, itemId, index }),
+                );
+                if (!fetched || isAgentChatImagePending(fetched)) return undefined;
+                const preview = thumbnail ?? (await agentChatImageThumbnail(fetched));
+                return { ...fetched, thumbnail: preview };
+            }),
+        );
+        if (resolved.some((image) => image === undefined)) return undefined;
+        const restored = resolved as AgentChatImageInput[];
+        retainAgentChatSentImageOriginals(restored);
+        return restored;
+    } catch {
+        return undefined;
+    }
 }
 
 interface SessionChatPrefetchState {

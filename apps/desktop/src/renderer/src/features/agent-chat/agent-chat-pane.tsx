@@ -388,12 +388,14 @@ function AgentChatPaneContent({
                     commands={composerView.commands}
                     dropHandlersReference={composerDrop}
                     edit={{
+                        canRewind: capabilities.chatRewind,
                         handleReference: composerEdit,
                         filesUnsupportedReason: capabilities.chatRewindFiles
                             ? undefined
                             : t('agentChat.pane.filesUnsupported', { provider: providerName }),
                         onEditingChange: setEditingId,
                     }}
+                    hasPendingTimelineMessage={composerView.hasPendingTimelineMessage}
                     inputReference={inputReference}
                     isBusy={composerView.isBusy}
                     isQueuePaused={composerView.isQueuePaused}

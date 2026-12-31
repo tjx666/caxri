@@ -461,3 +461,7 @@ Seeded on 2026-10-13 from an evidence sweep of docs, code comments, and commit h
 ## Antigravity Desktop (closed product reference)
 
 - **Wide Chat transcript tables**: Markdown tables in Chat replies break out symmetrically past the centered prose column into the viewport's side gutters up to the edge clearance before scrolling sideways. Evidence: `apps/desktop/src/renderer/src/components/markdown/table-block.tsx`; `apps/desktop/src/renderer/src/styles/styles.css`; `DESIGN.md`.
+
+## Codync (Apache-2.0)
+
+- **Up-after-Stop edit recall**: Pressing ArrowUp in an empty composer right after manually stopping the latest turn enters "Edit from here" for that turn's message (restoring text, cited cards, and images) instead of opening prompt history, falling back to prompt history once cancelled with Escape. Evidence: `apps/desktop/src/renderer/src/features/agent-chat/composer/agent-chat-edit.ts`; `docs/agent-chat.md`.

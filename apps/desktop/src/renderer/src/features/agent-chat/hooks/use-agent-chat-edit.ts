@@ -56,7 +56,10 @@ export function useAgentChatEdit(): AgentChatEditActions | undefined {
  */
 export function useAgentChatEditActions(
     terminalId: string,
-    snapshot: Pick<AgentChatSnapshot, 'activeTurnId' | 'items' | 'turns'> | undefined,
+    snapshot:
+        | (Pick<AgentChatSnapshot, 'activeTurnId' | 'items' | 'turns'> &
+              Partial<Pick<AgentChatSnapshot, 'operation'>>)
+        | undefined,
     {
         canFork,
         providerName,
@@ -66,16 +69,21 @@ export function useAgentChatEditActions(
         providerName: string;
         capabilities: Pick<
             AgentProviderCatalogEntry['capabilities'],
-            'chatRewind' | 'chatRewindFiles'
+            'chatImages' | 'chatRewind' | 'chatRewindFiles'
         >;
     },
 ) {
-    const { chatRewind: supportsRewind, chatRewindFiles: supportsRewindFiles } = capabilities;
+    const {
+        chatImages: supportsImages,
+        chatRewind: supportsRewind,
+        chatRewindFiles: supportsRewindFiles,
+    } = capabilities;
     const composerEdit = useRef<AgentChatComposerEditHandle | null>(null);
     const [editingId, setEditingId] = useState(() => readAgentChatEdit(terminalId)?.itemId);
     const availability = useMemo(
-        () => (snapshot ? serializeAgentChatEditAvailability(snapshot) : undefined),
-        [snapshot],
+        () =>
+            snapshot ? serializeAgentChatEditAvailability(snapshot, { supportsImages }) : undefined,
+        [snapshot, supportsImages],
     );
     const table = useMemo(
         () =>

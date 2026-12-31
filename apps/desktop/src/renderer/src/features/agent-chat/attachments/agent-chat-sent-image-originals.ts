@@ -41,6 +41,36 @@ export function agentChatSentImageOriginal(thumbnail: string | undefined): strin
 }
 
 /**
+ * The full image input this window sent behind `thumbnail` (media type, base64 data, and thumbnail), or `undefined`
+ * once it was dropped or when the image came from history. Used by "Edit from here" to bring a freshly sent message's
+ * images straight back into the composer without a Server Core round trip.
+ */
+export function agentChatSentImageOriginalInput(
+    thumbnail: string | undefined,
+): AgentChatImageInput | undefined {
+    if (thumbnail === undefined) return undefined;
+    const original = originals.get(thumbnail);
+    return original && { ...original, thumbnail };
+}
+
+/**
+ * Returns every image of a sent message straight from this window's sent-original cache when all of them are still
+ * retained, or `undefined` when any image must be read back from Server Core instead.
+ */
+export function cachedAgentChatMessageImages(
+    images: ReadonlyArray<{ thumbnail?: string }> | undefined,
+): AgentChatImageInput[] | undefined {
+    if (!images || images.length === 0) return [];
+    const resolved: AgentChatImageInput[] = [];
+    for (const { thumbnail } of images) {
+        const input = agentChatSentImageOriginalInput(thumbnail);
+        if (!input) return undefined;
+        resolved.push(input);
+    }
+    return resolved;
+}
+
+/**
  * Whether this window still holds the original sent behind `thumbnail`, without building its data URL.
  */
 export function hasAgentChatSentImageOriginal(thumbnail: string | undefined): boolean {

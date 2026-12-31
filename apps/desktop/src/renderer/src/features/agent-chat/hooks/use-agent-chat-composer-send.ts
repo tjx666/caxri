@@ -87,7 +87,7 @@ export function useAgentChatComposerSend({
     hasQueue: boolean;
     images: Pick<
         ReturnType<typeof useAgentChatAttachments>,
-        'addCards' | 'attachments' | 'clearSent' | 'removeCards' | 'restoreUnsent'
+        'attachments' | 'clearSent' | 'replaceAll' | 'restoreUnsent'
     >;
     /**
      * Whether picked images are still being read or a long paste saved (`useAgentChatComposerInput`), which holds Send.

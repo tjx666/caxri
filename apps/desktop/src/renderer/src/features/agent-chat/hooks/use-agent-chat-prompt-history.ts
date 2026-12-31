@@ -28,6 +28,7 @@ export function useAgentChatPromptHistory({
     inputReference,
     isEditing,
     items,
+    onArrowUpEmpty,
     setDraft,
 }: {
     draft: string;
@@ -42,6 +43,11 @@ export function useAgentChatPromptHistory({
      */
     isEditing: boolean;
     items: readonly AgentChatItem[] | undefined;
+    /**
+     * Runs before opening prompt history on a bare ArrowUp in an empty input (for Up-after-Stop edit recall). Returns
+     * `true` when it claimed the key.
+     */
+    onArrowUpEmpty?: (isRepeat: boolean) => boolean;
     setDraft: (update: (current: string) => string) => void;
 }) {
     const listId = useId();
@@ -82,6 +88,10 @@ export function useAgentChatPromptHistory({
                 draft,
             );
             if (!opens) return false;
+            if (onArrowUpEmpty?.(event.repeat)) {
+                event.preventDefault();
+                return true;
+            }
             const entries = agentChatPromptHistory(items);
             if (entries.length === 0) return false;
             event.preventDefault();

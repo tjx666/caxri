@@ -187,6 +187,7 @@ export const agentChatComposer = {
 
     'agentChat.edit.imagesUnsupported':
         'Messages with images cannot be edited. Fork from here to start over from this point.',
+    'agentChat.edit.imagesRestoreFailed': "Couldn't load this message's images to edit",
     'agentChat.edit.stopToEdit': 'Stop the running turn to edit from here',
     'agentChat.edit.cannotEdit': 'This message cannot be edited',
     'agentChat.edit.stopToFork': 'Stop the running turn to fork from here',
