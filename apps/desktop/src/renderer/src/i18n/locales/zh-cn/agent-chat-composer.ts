@@ -176,6 +176,7 @@ export const agentChatComposer: TranslatedNamespace<typeof source> = {
 
     'agentChat.edit.imagesUnsupported':
         '无法编辑包含图片的消息。可以从此处分叉，从这一点重新开始。',
+    'agentChat.edit.imagesRestoreFailed': '无法加载这条消息的图片以进行编辑',
     'agentChat.edit.stopToEdit': '请先停止当前这一轮，再从这里编辑',
     'agentChat.edit.cannotEdit': '无法编辑这条消息',
     'agentChat.edit.stopToFork': '请先停止当前这一轮，再从这里分叉',

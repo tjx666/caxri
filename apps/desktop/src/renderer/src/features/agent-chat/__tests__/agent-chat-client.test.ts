@@ -15,7 +15,12 @@ import {
     createAgentChatPatchCache,
     createAgentChatTaskPatchCache,
     prefetchSessionAgentChats,
+    readAgentChatMessageImages,
 } from '../agent-chat-client';
+import {
+    clearAgentChatSentImageOriginals,
+    retainAgentChatSentImageOriginals,
+} from '../attachments/agent-chat-sent-image-originals';
 
 const queryKey = caxriQueryKey('agentChat.read', { terminalId: 'chat' });
 
@@ -330,5 +335,77 @@ describe('prefetchSessionAgentChats', () => {
             caxriQueryKey('agentChat.read', { terminalId: 'chat-a' }),
             caxriQueryKey('agentChat.read', { terminalId: 'chat-b' }),
         ]);
+    });
+});
+
+describe('readAgentChatMessageImages', () => {
+    afterEach(() => {
+        clearAgentChatSentImageOriginals();
+        vi.restoreAllMocks();
+    });
+
+    it('returns cached sent originals without calling agentChat.readImage', async () => {
+        const request = vi.spyOn(caxri, 'request');
+        const original = {
+            mediaType: 'image/png' as const,
+            data: 'cached-data',
+            thumbnail: 'data:image/webp;base64,cached-thumb',
+        };
+        retainAgentChatSentImageOriginals([original]);
+
+        const restored = await readAgentChatMessageImages('chat-1', 'u1', [
+            { thumbnail: original.thumbnail },
+        ]);
+
+        expect(restored).toEqual([original]);
+        expect(request).not.toHaveBeenCalled();
+    });
+
+    it('falls back to agentChat.readImage and retains the restored originals', async () => {
+        const request = vi.spyOn(caxri, 'request').mockResolvedValue({
+            mediaType: 'image/jpeg',
+            data: 'disk-data',
+        });
+        const thumbnail = 'data:image/webp;base64,disk-thumb';
+
+        const first = await readAgentChatMessageImages('chat-1', 'u1', [{ thumbnail }]);
+        expect(first).toEqual([{ mediaType: 'image/jpeg', data: 'disk-data', thumbnail }]);
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(request).toHaveBeenCalledWith('agentChat.readImage', {
+            terminalId: 'chat-1',
+            itemId: 'u1',
+            index: 0,
+        });
+
+        const second = await readAgentChatMessageImages('chat-1', 'u1', [{ thumbnail }]);
+        expect(second).toEqual(first);
+        expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns undefined when any image is pending, missing, or unreadable', async () => {
+        vi.spyOn(caxri, 'request')
+            .mockResolvedValueOnce({ mediaType: 'image/png', data: 'ok' })
+            .mockResolvedValueOnce({ pending: true });
+
+        expect(
+            await readAgentChatMessageImages('chat-1', 'u1', [
+                { thumbnail: 'data:image/webp;base64,a' },
+                { thumbnail: 'data:image/webp;base64,b' },
+            ]),
+        ).toBeUndefined();
+
+        vi.spyOn(caxri, 'request').mockResolvedValueOnce(null);
+        expect(
+            await readAgentChatMessageImages('chat-1', 'u1', [
+                { thumbnail: 'data:image/webp;base64,c' },
+            ]),
+        ).toBeUndefined();
+
+        vi.spyOn(caxri, 'request').mockRejectedValueOnce(new Error('disk error'));
+        expect(
+            await readAgentChatMessageImages('chat-1', 'u1', [
+                { thumbnail: 'data:image/webp;base64,d' },
+            ]),
+        ).toBeUndefined();
     });
 });

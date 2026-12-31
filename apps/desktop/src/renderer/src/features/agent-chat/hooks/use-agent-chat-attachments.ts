@@ -185,11 +185,18 @@ export function useAgentChatAttachments(terminalId: string) {
         await awaitThenCleanup(addWhenSettled(), () => setReadingCount((count) => count - 1));
     };
     /**
-     * Removes the cards `ids` names, such as the ones an "Edit from here" brought back when the edit is cancelled.
+     * Replaces every attachment as one step (used by "Edit from here" to swap in an earlier message's files, skills,
+     * and images, and to restore previous attachments on Cancel), adjusting the image reservation by the delta so any
+     * images still being read stay reserved.
      */
-    const removeCards = (ids: readonly string[]): void => {
-        const removed = new Set(ids);
-        update((current) => current.filter((attachment) => !removed.has(attachment.id)));
+    const replaceAll = (next: readonly AgentChatAttachment[]): void => {
+        const previous = reservationOf(readAgentChatAttachments(terminalId));
+        const updated = reservationOf(next);
+        reserved.current = {
+            count: Math.max(0, reserved.current.count - previous.count + updated.count),
+            bytes: Math.max(0, reserved.current.bytes - previous.bytes + updated.bytes),
+        };
+        update(() => [...next]);
     };
     const release = (released: readonly AgentChatAttachment[]): void => {
         const freed = reservationOf(released);
@@ -250,7 +257,7 @@ export function useAgentChatAttachments(terminalId: string) {
             addCards([{ id: crypto.randomUUID(), skill: name }]);
         },
         remove,
-        removeCards,
+        replaceAll,
         clearSent,
         reattach,
         restoreUnsent,

@@ -129,4 +129,34 @@ describe('Agent Chat composer snapshot selection', () => {
     it('says loading before the first snapshot', () => {
         expect(selectAgentChatComposerView(undefined, context).sendBlock).toBe('loading');
     });
+
+    it('keeps compaction operation, queue length, and unsettled timeline sends for Up-after-Stop checks', () => {
+        const view = selectAgentChatComposerView(
+            {
+                ...snapshot([prompt], 1),
+                activeTurnId: undefined,
+                operation: 'compacting',
+                queue: [{ id: 'q1', text: 'queued' }],
+                queueLength: 2,
+            },
+            {
+                ...context,
+                pendingMessages: [
+                    {
+                        id: 'p1',
+                        text: 'fresh prompt',
+                        images: [],
+                        placement: 'timeline',
+                        knownIds: new Set(['u1']),
+                    },
+                ],
+            },
+        );
+        expect(view.hasPendingTimelineMessage).toBe(true);
+        expect(view.snapshot).toMatchObject({
+            operation: 'compacting',
+            queue: [{ id: 'q1', text: 'queued' }],
+            queueLength: 2,
+        });
+    });
 });

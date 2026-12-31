@@ -1,7 +1,12 @@
-import type { AgentChatSnapshot } from '@caxri/protocol';
-import { agentChatRewindableMessageIds, agentChatRewindTarget } from '@caxri/protocol';
+import type { AgentChatImageInput, AgentChatSnapshot } from '@caxri/protocol';
+import {
+    agentChatImageTokenRanges,
+    agentChatRewindableMessageIds,
+    agentChatRewindTarget,
+} from '@caxri/protocol';
 
 import type { Translate, TranslationKey } from '../../../i18n';
+import type { AgentChatImageAttachment } from '../composer-input/agent-chat-drafts';
 import { agentChatComposerState } from '../composer-input/device-state/agent-chat-composer-state';
 
 /**
@@ -45,7 +50,8 @@ export function writeAgentChatEdit(terminalId: string, edit: AgentChatEdit | und
     agentChatComposerState.saveEdit(terminalId, edit);
 }
 
-type EditSnapshot = Pick<AgentChatSnapshot, 'activeTurnId' | 'items' | 'turns'>;
+type EditSnapshot = Pick<AgentChatSnapshot, 'activeTurnId' | 'items' | 'turns'> &
+    Partial<Pick<AgentChatSnapshot, 'operation'>>;
 
 /**
  * Whether a message's "Edit from here" action is enabled, and the reason shown on it when it is not. The reason is a
@@ -55,16 +61,85 @@ type EditSnapshot = Pick<AgentChatSnapshot, 'activeTurnId' | 'items' | 'turns'>;
 export function agentChatEditAvailability(
     snapshot: EditSnapshot,
     itemId: string,
+    { supportsImages = true }: { supportsImages?: boolean } = {},
 ): { canEdit: true } | { canEdit: false; reason: TranslationKey } {
     const item = snapshot.items.find((candidate) => candidate.id === itemId);
-    // Images stay on Server Core and never come back to the composer, as with an edited queued message.
-    if (item?.type === 'userMessage' && (item.images?.length ?? 0) > 0)
+    // Providers without image input cannot resend a message's images; providers with `chatImages` restore them into the
+    // composer when editing.
+    if (!supportsImages && item?.type === 'userMessage' && (item.images?.length ?? 0) > 0)
         return { canEdit: false, reason: 'agentChat.edit.imagesUnsupported' };
     const result = agentChatRewindTarget(snapshot, itemId);
     if ('target' in result) return { canEdit: true };
     if (result.refusal === 'turnRunning')
         return { canEdit: false, reason: 'agentChat.edit.stopToEdit' };
     return { canEdit: false, reason: 'agentChat.edit.cannotEdit' };
+}
+
+/**
+ * Builds composer image attachments for an earlier message brought back by "Edit from here". A sent message renumbered
+ * its `[Image #N]` placeholders `1..k` in image order (`agentChatTextWithSentImageNumbers`), so each image whose
+ * placeholder appears in `text` binds back to that token; an image sent without a placeholder stays untokened so
+ * editing the text never detaches it.
+ */
+export function agentChatRestoredImageAttachments(
+    images: readonly AgentChatImageInput[],
+    text: string,
+): AgentChatImageAttachment[] {
+    const presentTokens = new Set(agentChatImageTokenRanges(text).map(({ number }) => number));
+    return images.map((image, index) => {
+        const token = index + 1;
+        return {
+            id: crypto.randomUUID(),
+            image,
+            ...(presentTokens.has(token) && { token }),
+        };
+    });
+}
+
+type StoppedTurnEditSnapshot = EditSnapshot &
+    Partial<Pick<AgentChatSnapshot, 'queue' | 'queueLength'>>;
+
+export interface AgentChatStoppedTurnEditTarget {
+    itemId: string;
+    text: string;
+    turnId: string;
+}
+
+/**
+ * The user message ArrowUp in an empty composer enters "Edit from here" for right after the user manually stopped the
+ * latest turn (Up-after-Stop, following Codync's `docs/features/rewind.md`). Returns `undefined` so ArrowUp falls back
+ * to prompt history when the provider cannot rewind, a turn or compaction runs, queued messages wait, the latest turn
+ * was not manually stopped by the user, the user already cancelled an edit of that stopped turn, a newer user message
+ * followed it, or the message cannot be edited.
+ */
+export function agentChatStoppedTurnEditTarget(
+    snapshot: StoppedTurnEditSnapshot | undefined,
+    options: {
+        canRewind: boolean;
+        dismissedTurnId?: string;
+        hasPendingQueue?: boolean;
+        supportsImages?: boolean;
+    },
+): AgentChatStoppedTurnEditTarget | undefined {
+    if (!snapshot || !options.canRewind) return undefined;
+    if (snapshot.activeTurnId !== undefined || snapshot.operation === 'compacting')
+        return undefined;
+    if ((snapshot.queueLength ?? snapshot.queue?.length ?? 0) > 0 || options.hasPendingQueue)
+        return undefined;
+    const lastTurn = snapshot.turns.at(-1);
+    if (lastTurn?.status !== 'interrupted' || lastTurn.stoppedBy !== 'user') return undefined;
+    if (options.dismissedTurnId === lastTurn.id) return undefined;
+    const latestUserMessage = snapshot.items.findLast((item) => item.type === 'userMessage');
+    if (!latestUserMessage || latestUserMessage.turnId !== lastTurn.id) return undefined;
+    const availability = agentChatEditAvailability(snapshot, latestUserMessage.id, {
+        supportsImages: options.supportsImages,
+    });
+    if (!availability.canEdit) return undefined;
+    return {
+        itemId: latestUserMessage.id,
+        text: latestUserMessage.text,
+        turnId: lastTurn.id,
+    };
 }
 
 /**
@@ -157,11 +232,12 @@ export type AgentChatEditAvailabilityTable = ReadonlyMap<string, AgentChatEditAv
  * ({@link parseAgentChatEditAvailability}) stays referentially stable, which keeps the user messages from re-rendering.
  */
 export function serializeAgentChatEditAvailability(
-    snapshot: Pick<AgentChatSnapshot, 'activeTurnId' | 'items' | 'turns'>,
+    snapshot: EditSnapshot,
+    options?: { supportsImages?: boolean },
 ): string {
     const rows: Array<[string, AgentChatEditAvailabilityRow]> = [];
     for (const itemId of agentChatRewindableMessageIds(snapshot)) {
-        const edit = agentChatEditAvailability(snapshot, itemId);
+        const edit = agentChatEditAvailability(snapshot, itemId, options);
         const fork = agentChatForkAvailability(snapshot, itemId);
         const restore = agentChatRestoreAvailability(snapshot, itemId);
         rows.push([

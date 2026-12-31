@@ -1,12 +1,7 @@
 import type { RefObject } from 'react';
 import { useState } from 'react';
 
-import type {
-    AgentChatActivity,
-    AgentChatCommand,
-    AgentChatQueuedMessage,
-    AgentChatSnapshot,
-} from '@caxri/protocol';
+import type { AgentChatActivity, AgentChatCommand, AgentChatQueuedMessage } from '@caxri/protocol';
 import { CAXRI_SKILL_NAME } from '@caxri/protocol';
 
 import { useTranslation } from '../../../i18n';
@@ -17,6 +12,7 @@ import { useAgentChatAppCommands } from '../app-commands/use-agent-chat-app-comm
 import { AgentChatAttachmentList } from '../attachments/agent-chat-attachment-list';
 import { isAgentChatSkillAttachment } from '../composer-input/agent-chat-drafts';
 import { AgentChatSuggestionMenu } from '../composer-input/agent-chat-suggestion-menu';
+import type { AgentChatComposerView } from '../composer-snapshot/agent-chat-composer-snapshot';
 import { useAgentChatAttachments } from '../hooks/use-agent-chat-attachments';
 import { useAgentChatCommandMenu } from '../hooks/use-agent-chat-command-menu';
 import { useAgentChatComposerCommand } from '../hooks/use-agent-chat-composer-command';
@@ -76,6 +72,7 @@ interface AgentChatComposerProperties {
      */
     dropHandlersReference: RefObject<AgentChatDropHandlers | null>;
     edit: AgentChatComposerEditOptions;
+    hasPendingTimelineMessage?: boolean;
     inputReference: RefObject<AgentChatComposerInput | null>;
     /**
      * Whether a message sent now waits in the queue (`isAgentChatBusy`).
@@ -115,26 +112,7 @@ interface AgentChatComposerProperties {
     /**
      * The permission, model, effort, and context usage the action row shows, and the sent prompts ArrowUp recalls.
      */
-    snapshot:
-        | Pick<
-              AgentChatSnapshot,
-              | 'activeTurnId'
-              | 'effort'
-              | 'goal'
-              | 'goalUsage'
-              | 'items'
-              | 'model'
-              | 'models'
-              | 'permissionMode'
-              | 'plan'
-              | 'planMode'
-              | 'queuePauseReason'
-              | 'tasks'
-              | 'turns'
-              | 'usage'
-              | 'usageGuard'
-          >
-        | undefined;
+    snapshot: AgentChatComposerView['snapshot'];
     /**
      * Whether the provider's Chat accepts image input (`capabilities.chatImages`).
      */
@@ -220,6 +198,7 @@ export function AgentChatComposer(properties: AgentChatComposerProperties) {
         commands,
         dropHandlersReference,
         edit: editOptions,
+        hasPendingTimelineMessage = false,
         inputReference,
         isBusy,
         isQueuePaused,
@@ -320,6 +299,7 @@ export function AgentChatComposer(properties: AgentChatComposerProperties) {
             options: editOptions,
             providerName,
             snapshot,
+            supportsImages,
         },
         focusInput,
         hasQueue: (queue?.length ?? 0) + pendingQueue.length > 0,
@@ -343,6 +323,13 @@ export function AgentChatComposer(properties: AgentChatComposerProperties) {
         inputReference,
         isEditing: send.edit.isEditing,
         items: snapshot?.items,
+        onArrowUpEmpty: (isRepeat) =>
+            send.edit.didStartStoppedTurnEdit({
+                hasPendingQueue:
+                    pendingQueue.length > 0 || hasPendingTimelineMessage || send.isSending,
+                isGoalMode: send.goalMode.isOn,
+                isRepeat,
+            }),
         setDraft,
     });
     const nextQueuedId = agentChatNextQueuedId(
