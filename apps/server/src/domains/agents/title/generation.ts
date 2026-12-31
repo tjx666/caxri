@@ -1,4 +1,11 @@
-import { CaxriError, DEFAULT_SESSION_TITLE, sessionRenameTitleSchema } from '@caxri/protocol';
+import type { AppLocale } from '@caxri/protocol';
+import {
+    agentChatTextWithSessionMentions,
+    CaxriError,
+    DEFAULT_SESSION_TITLE,
+    parseAgentChatPathReferences,
+    sessionRenameTitleSchema,
+} from '@caxri/protocol';
 
 import type { AgentTitleContext, TitleMessage } from './context';
 
@@ -42,9 +49,35 @@ export function isBareIssueReferenceTitle(title: string): boolean {
     return BARE_ISSUE_REFERENCE.test(title.trim());
 }
 
-function messageLanguage(text: string): 'Chinese' | 'Japanese' | 'Korean' | 'Latin' | undefined {
-    const prose = text
+type TitleLanguage = 'Chinese' | 'Japanese' | 'Korean' | 'Latin';
+
+const LEADING_COMMAND_OR_SKILL = /^\s*(?:\/[\w:.-]+|\$[A-Za-z][\w:.-]*)(?=\s|$)/u;
+const EMAIL_ADDRESS = /\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b/gu;
+const FILE_PATH =
+    /(?<=^|\s)(?:'(?:@|~)?\/[^'\n]*'|"(?:@|~)?\/[^"\n]*"|(?:@|~)?\/[^\s'"`]+)(?=$|\s)/gu;
+
+function unwrapUserMessageText(text: string): string {
+    return agentChatTextWithSessionMentions(parseAgentChatPathReferences(text).text);
+}
+
+const CJK_TITLE_LANGUAGES: ReadonlySet<TitleLanguage> = new Set(['Chinese', 'Japanese', 'Korean']);
+
+function isCjkLanguage(
+    language: TitleLanguage | undefined,
+): language is 'Chinese' | 'Japanese' | 'Korean' {
+    return language !== undefined && CJK_TITLE_LANGUAGES.has(language);
+}
+
+function isNonLatinLocale(locale: AppLocale | undefined): boolean {
+    return locale !== undefined && !locale.toLowerCase().startsWith('en');
+}
+
+function messageLanguage(text: string): TitleLanguage | undefined {
+    const prose = unwrapUserMessageText(text)
+        .replace(LEADING_COMMAND_OR_SKILL, ' ')
         .replaceAll(/https?:\/\/\S+|`[^`]*`|\[(?:Image|图片) #\d+\]|<image>/giu, ' ')
+        .replaceAll(EMAIL_ADDRESS, ' ')
+        .replaceAll(FILE_PATH, ' ')
         .replaceAll(ISSUE_REFERENCE, ' ')
         .trim();
     if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(prose)) return 'Japanese';
@@ -109,15 +142,45 @@ function firstLanguageForRole(
 }
 
 /**
- * The first substantive user request owns the language; an issue-only request defers to the assistant's explanation.
+ * Picks the title script from the conversation. An explicit CJK opening request always wins (even if the assistant
+ * replied in English). Because Latin text in coding prompts is often ambiguous (slash-command arguments, model names,
+ * pasted terminal logs, identifiers), an unambiguous CJK assistant reply or follow-up message takes precedence over a
+ * Latin-only opening request; pure English conversations remain Latin.
  */
-function titleLanguage(context: AgentTitleContext): ReturnType<typeof messageLanguage> {
-    return (
-        firstLanguageForRole(context.opening, 'user') ??
-        firstLanguageForRole(context.opening, 'assistant') ??
-        firstLanguageForRole(context.recent, 'user') ??
-        firstLanguageForRole(context.recent, 'assistant')
-    );
+function titleLanguage(context: AgentTitleContext): TitleLanguage | undefined {
+    const openingUser = firstLanguageForRole(context.opening, 'user');
+    if (isCjkLanguage(openingUser)) return openingUser;
+    const openingAssistant = firstLanguageForRole(context.opening, 'assistant');
+    if (isCjkLanguage(openingAssistant)) return openingAssistant;
+    const recentUser = firstLanguageForRole(context.recent, 'user');
+    if (isCjkLanguage(recentUser)) return recentUser;
+    const recentAssistant = firstLanguageForRole(context.recent, 'assistant');
+    if (isCjkLanguage(recentAssistant)) return recentAssistant;
+    return openingUser ?? openingAssistant ?? recentUser ?? recentAssistant;
+}
+
+/**
+ * Whether an opening-request-only naming attempt (`turnStarted`, before any assistant reply exists) should wait for the
+ * first visible assistant reply instead of risking a wrong-language title. Defers when:
+ *
+ * - The opening request carries no natural-language prose yet (only attachments, images, URLs, emails, paths, issue keys,
+ *   or a bare slash command);
+ * - The opening request invokes a slash command or skill without CJK prose (arguments are typically ASCII identifiers);
+ * - Caxri's UI locale is non-Latin (such as `zh-CN`) and the opening request contains only Latin text (often a pasted log
+ *   or short identifier), so the reply confirms whether the conversation is CJK or English.
+ */
+export function shouldDeferOpeningNamingForLanguage(
+    context: AgentTitleContext,
+    displayLocale?: AppLocale,
+): boolean {
+    if (hasTitleNamingMaterial(context)) return false;
+    const openingUser = context.opening.find((message) => message.role === 'user');
+    if (!openingUser) return false;
+    const language = titleLanguage(context);
+    if (!language) return true;
+    if (isCjkLanguage(language)) return false;
+    if (LEADING_COMMAND_OR_SKILL.test(unwrapUserMessageText(openingUser.text))) return true;
+    return isNonLatinLocale(displayLocale);
 }
 
 export function buildAgentTitlePrompt(context: AgentTitleContext, isRetry = false): string {

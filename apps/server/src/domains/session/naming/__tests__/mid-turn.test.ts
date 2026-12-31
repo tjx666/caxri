@@ -2,7 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { AgentSnapshot } from '@caxri/protocol';
+import type { AgentSnapshot, AppLocale } from '@caxri/protocol';
+import { agentChatTextWithPathReferences } from '@caxri/protocol';
 import { logEventCatalog, StructuredLogger } from '@caxri/system';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -50,7 +51,7 @@ function namingReasons(log: { mock: { calls: unknown[][] } }) {
         });
 }
 
-async function namingFixture() {
+async function namingFixture(displayLocale?: () => AppLocale) {
     const directory = await mkdtemp(join(tmpdir(), 'caxri-mid-turn-naming-'));
     const database = new CaxriDatabase(join(directory, 'state.db'));
     const projectId = database.createProject(directory).id;
@@ -85,6 +86,8 @@ async function namingFixture() {
         { homeDirectory: directory, variables: {} },
         () => true,
         logger,
+        undefined,
+        displayLocale,
     );
     cleanups.push(async () => {
         await service.close();
@@ -304,5 +307,48 @@ describe('SessionAutoNamingService mid-turn retries', () => {
             'midTurnReply:insufficientContext',
             'turnFinished:completed',
         ]);
+    });
+
+    it('defers ambiguous attachment or Latin openings in zh-CN until the assistant reply confirms language', async () => {
+        const f = await namingFixture(() => 'zh-CN');
+        const attachmentOnly = {
+            opening: [
+                {
+                    role: 'user' as const,
+                    text: agentChatTextWithPathReferences(
+                        '[Image #1]',
+                        [{ path: '/Users/me/Desktop/monthly-report.html', isDirectory: false }],
+                        'Antigravity',
+                    ),
+                },
+            ],
+            recent: [],
+        };
+        const withChineseReply = {
+            opening: [
+                ...attachmentOnly.opening,
+                { role: 'assistant' as const, text: '我来核对这份月度对账明细。' },
+            ],
+            recent: [],
+        };
+        vi.spyOn(agentFunctions, 'readAgentTitleContext')
+            .mockResolvedValueOnce(attachmentOnly)
+            .mockResolvedValue(withChineseReply);
+        const generate = vi.spyOn(f.agents, 'generateTitle').mockResolvedValue('月度对账核对');
+
+        f.startTurn();
+        await vi.waitFor(() => expect(namingReasons(f.log)).toEqual(['turnStarted:skipped']));
+        // Deferred without spending a low-cost model call before the reply arrived.
+        expect(generate).not.toHaveBeenCalled();
+
+        f.service.observeMidTurnReply(f.terminalId);
+        await vi.waitFor(() =>
+            expect(f.database.getSession(f.sessionId)?.title).toBe('月度对账核对'),
+        );
+        expect(generate).toHaveBeenCalledOnce();
+        expect(generate.mock.calls[0]?.[1].prompt).toContain(
+            '<title_language>Chinese</title_language>',
+        );
+        expect(namingReasons(f.log)).toEqual(['turnStarted:skipped', 'midTurnReply:completed']);
     });
 });

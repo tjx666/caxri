@@ -1,21 +1,13 @@
-import { USAGE_LIMIT_CONTINUE_PROMPT } from './usage-limit-continue-prompt';
+import {
+    isHiddenContinuePrompt,
+    MODEL_SWITCH_CONTINUE_PROMPT,
+    NETWORK_ERROR_CONTINUE_PROMPT,
+    USAGE_LIMIT_CONTINUE_PROMPT,
+} from '../../agents';
 
-/**
- * What a Chat sends on its own after a transient network error interrupts a turn, instead of repeating the user's last
- * message. Providers that take a prompt to continue (Claude Code, Antigravity, Grok Build) send this text hidden from
- * the timeline, live and on a history replay, so the turn reads as the Agent continuing rather than the user asking.
- */
-export const NETWORK_ERROR_CONTINUE_PROMPT =
-    'The previous turn was interrupted by a temporary network error. Pick up where you left off and continue the work, without repeating steps that are already done.';
+export { isHiddenContinuePrompt, NETWORK_ERROR_CONTINUE_PROMPT };
 
 export type AutoContinueReason = 'modelSwitch' | 'networkError' | 'usageLimit';
-
-/**
- * What a Chat sends on its own after switching to another model because the previous model's quota ran out or reached
- * its 5-hour guard (issue #4339), hidden from the timeline like the other continuation prompts.
- */
-const MODEL_SWITCH_CONTINUE_PROMPT =
-    "The previous model's usage limit ran out, so this conversation now continues on another model. Pick up where you left off and continue the work, without repeating steps that are already done.";
 
 /**
  * The hidden prompt a Chat sends on its own when continuing after a usage-limit reset, a transient network error, or a
@@ -24,19 +16,6 @@ const MODEL_SWITCH_CONTINUE_PROMPT =
 export function autoContinuePrompt(reason: AutoContinueReason = 'usageLimit'): string {
     if (reason === 'modelSwitch') return MODEL_SWITCH_CONTINUE_PROMPT;
     return reason === 'networkError' ? NETWORK_ERROR_CONTINUE_PROMPT : USAGE_LIMIT_CONTINUE_PROMPT;
-}
-
-/**
- * Whether `text` is one of Caxri's own hidden automatic-continuation prompts, so a history replay keeps it out of the
- * timeline as the live Chat did.
- */
-export function isHiddenContinuePrompt(text: string): boolean {
-    const trimmed = text.trim();
-    return [
-        USAGE_LIMIT_CONTINUE_PROMPT,
-        NETWORK_ERROR_CONTINUE_PROMPT,
-        MODEL_SWITCH_CONTINUE_PROMPT,
-    ].includes(trimmed);
 }
 
 /**

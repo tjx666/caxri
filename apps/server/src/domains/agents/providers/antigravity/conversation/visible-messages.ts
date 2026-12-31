@@ -3,12 +3,11 @@ import { stripInjectedTranscriptContent } from '../../../visible-transcript-mess
 import { withAntigravityDatabase } from '../conversation-database';
 import type { WireField } from '../protobuf-wire';
 import { decodeWireFields, wireMessage, wireString } from '../protobuf-wire';
+import { antigravityUserInputText } from './user-input';
 
 const STEP_TYPE_USER_INPUT = 14;
 const STEP_TYPE_PLANNER_RESPONSE = 15;
 const Step = { userInput: 19, plannerResponse: 20 } as const;
-const UserInput = { query: 1, items: 3 } as const;
-const TextOrScopeItem = { text: 1 } as const;
 const PlannerResponse = { response: 1, modifiedResponse: 8 } as const;
 const DEFAULT_MAX_SCANNED_STEPS = 4_000;
 
@@ -26,16 +25,6 @@ export interface AntigravityVisibleMessageLimits {
     maxScannedSteps?: number;
 }
 
-function userText(input: readonly WireField[]): string {
-    const query = wireString(input, UserInput.query);
-    if (query.trim()) return query;
-    return input
-        .filter((field) => field.number === UserInput.items && field.bytes)
-        .map((field) => wireString(decodeWireFields(field.bytes), TextOrScopeItem.text))
-        .filter(Boolean)
-        .join('\n');
-}
-
 function plannerText(response: readonly WireField[]): string {
     const modified = wireString(response, PlannerResponse.modifiedResponse);
     return modified.trim() ? modified : wireString(response, PlannerResponse.response);
@@ -48,7 +37,9 @@ function decodeStepMessage(
     const fields = decodeWireFields(payload);
     if (stepType === STEP_TYPE_USER_INPUT) {
         const input = wireMessage(fields, Step.userInput);
-        const text = input ? stripInjectedTranscriptContent(userText(input)).trim() : '';
+        const text = input
+            ? stripInjectedTranscriptContent(antigravityUserInputText(input)).trim()
+            : '';
         return text ? { role: 'user', text } : undefined;
     }
     const response = wireMessage(fields, Step.plannerResponse);

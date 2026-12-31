@@ -28,14 +28,6 @@ type Json = Record<string, unknown>;
 export const MAX_TRACKED_TURNS = 200;
 
 /**
- * Whether a prompt runs `/compact`. Every Chat provider renders compaction through its live `compacting` operation and
- * settled `compacted` notice rather than as a user message bubble, both live and on history replay.
- */
-export function isCompactCommand(text: string): boolean {
-    return /^\/compact(?:\s|$)/u.test(text.trim());
-}
-
-/**
  * Opens turn `id` as the active one, now: appended to the tracked turns, with the previous turn's plan cleared.
  */
 export function startedTurnOperation(
@@ -320,3 +312,5 @@ export function isCompactionFailureNotice(item: AgentChatItem): boolean {
         (item.kind === 'error' && heading?.kind === 'command' && heading.command === 'compact')
     );
 }
+
+export { isCompactCommand } from '../agents';

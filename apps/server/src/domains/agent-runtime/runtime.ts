@@ -150,6 +150,7 @@ export async function createAgentRuntime(options: CreateAgentRuntimeOptions) {
             coordinator.isCurrentTerminalLaunch(terminalId, launchId),
         );
     };
+    const displayLocale = displayLocaleReader(configuration, dependencies);
     const automaticNaming = new SessionAutoNamingService(
         database,
         agents,
@@ -158,6 +159,7 @@ export async function createAgentRuntime(options: CreateAgentRuntimeOptions) {
         isCurrentNamingLaunch,
         logger,
         (notice) => send({ event: 'agent.automaticNamingUnavailable', payload: notice }),
+        displayLocale,
     );
     const manualTitles = new ManualTitleSync(database, sessionRenames, isCurrentNamingLaunch);
     namingState.service = automaticNaming;
@@ -171,7 +173,7 @@ export async function createAgentRuntime(options: CreateAgentRuntimeOptions) {
     const turnContext = new AgentTurnContext(
         database,
         () => agentSessionInstructionSettings(configuration.getSettings().value),
-        displayLocaleReader(configuration, dependencies),
+        displayLocale,
     );
     const agentHooks = new AgentHookManager({
         discoverExecutable,

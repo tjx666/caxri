@@ -165,6 +165,7 @@ export {
     hasTitleNamingMaterial,
     isBareIssueReferenceTitle,
     sampleAgentTitle,
+    shouldDeferOpeningNamingForLanguage,
 } from './title/generation';
 export type { AgentTranscriptIdentity, DelegationTranscriptBatch } from './transcript';
 export {
@@ -209,4 +210,11 @@ export {
     type TranscriptSessionContextScan,
 } from './transcript-session-context';
 export { AgentTranscriptWatcher } from './transcript-watcher';
-export { extractVisibleTranscriptMessage } from './visible-transcript-message';
+export {
+    extractVisibleTranscriptMessage,
+    isCompactCommand,
+    isHiddenContinuePrompt,
+    MODEL_SWITCH_CONTINUE_PROMPT,
+    NETWORK_ERROR_CONTINUE_PROMPT,
+    USAGE_LIMIT_CONTINUE_PROMPT,
+} from './visible-transcript-message';
