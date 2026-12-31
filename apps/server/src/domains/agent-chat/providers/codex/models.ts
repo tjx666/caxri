@@ -5,7 +5,7 @@ import type {
     AgentChatPatchOperation,
     AgentChatSnapshot,
 } from '@caxri/protocol';
-import { findAgentChatModel } from '@caxri/protocol';
+import { AgentChatCacheTtlTracker, findAgentChatModel } from '@caxri/protocol';
 
 import { hasForeverCodexCache } from '../../../agents';
 import { ChatTurnUsage, codexTurnResponse } from '../../../usage';
@@ -245,6 +245,7 @@ export class CodexUsage {
      * Minutes the cache survives an idle Chat (`codexCacheTtlMinutes`); none for a ChatGPT sign-in.
      */
     private cacheTtlMinutes: number | undefined = CODEX_CACHE_TTL_MINUTES;
+    private readonly cacheTtl = new AgentChatCacheTtlTracker(CODEX_CACHE_TTL_MINUTES);
     private readonly turnUsage = new ChatTurnUsage();
     /**
      * Whether the next compaction is the user's `/compact` rather than Codex's own near the context limit.
@@ -258,15 +259,23 @@ export class CodexUsage {
 
     constructor(private readonly host: Pick<AgentChatSessionHost, 'apply' | 'read'>) {}
 
+    private effectiveCacheTtlMinutes(): number | undefined {
+        if (this.cacheTtlMinutes === undefined) return undefined;
+        return this.cacheTtl.current()?.minutes ?? this.cacheTtlMinutes;
+    }
+
     private setCacheTtl(minutes: number | undefined): void {
         this.cacheTtlMinutes = minutes;
+        this.cacheTtl.setDefault(minutes);
+        const effective = this.effectiveCacheTtlMinutes();
         const { model, usage } = this.host.read();
-        if (!usage || usage.cacheTtlMinutes === minutes) return;
-        const restated = { ...usage, cacheTtlMinutes: minutes };
-        if (minutes === undefined) delete restated.cacheTtlMinutes;
+        if (!usage || usage.cacheTtlMinutes === effective) return;
+        const restated = { ...usage, cacheTtlMinutes: effective };
+        if (effective === undefined) delete restated.cacheTtlMinutes;
         delete restated.cacheRewriteUsd;
+        delete restated.idleCompactionMinTokens;
         this.host.apply([
-            { op: 'state', state: { usage: withCacheRewriteEstimate(restated, model) } },
+            { op: 'state', state: { usage: withCacheRewriteEstimate(restated, model, 'codex') } },
         ]);
     }
 
@@ -308,6 +317,7 @@ export class CodexUsage {
         }
         const started = this.compaction;
         this.compaction = undefined;
+        this.cacheTtl.markCompacted();
         const compaction: AgentChatNoticeCompaction | undefined = started && {
             trigger: started.trigger,
             ...(started.beforeTokens !== undefined &&
@@ -338,7 +348,34 @@ export class CodexUsage {
         }
         if (method !== 'thread/tokenUsage/updated') return false;
         const snapshot = this.host.read();
-        const usage = mapCodexUsage(parameters, snapshot.model, this.cacheTtlMinutes);
+        const now = Date.now();
+        if (this.cacheTtlMinutes !== undefined) {
+            const rawUsage = isRecord(parameters.tokenUsage) ? parameters.tokenUsage : undefined;
+            const last = isRecord(rawUsage?.last) ? rawUsage.last : undefined;
+            const input =
+                typeof last?.inputTokens === 'number' && Number.isFinite(last.inputTokens)
+                    ? Math.max(0, Math.trunc(last.inputTokens))
+                    : 0;
+            const cached =
+                typeof last?.cachedInputTokens === 'number' &&
+                Number.isFinite(last.cachedInputTokens)
+                    ? Math.min(Math.max(0, Math.trunc(last.cachedInputTokens)), input)
+                    : 0;
+            if (input > 0) {
+                this.cacheTtl.observe({
+                    at: now,
+                    ...(snapshot.model && { model: snapshot.model }),
+                    promptTokens: input,
+                    cacheReadTokens: cached,
+                });
+            }
+        }
+        const usage = mapCodexUsage(
+            parameters,
+            snapshot.model,
+            this.effectiveCacheTtlMinutes(),
+            now,
+        );
         if (usage) this.host.apply([{ op: 'state', state: { usage } }]);
         const turnId = stringField(parameters.turnId);
         // A late report of a finished turn must not land on the next one.

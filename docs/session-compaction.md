@@ -123,16 +123,25 @@ returns a time and that time has passed:
 
 - the provider is Claude Code, Grok Build, or Antigravity; Codex is excluded because a ChatGPT sign-in
   keeps its cache with no expiry, and its API-key cache is cheap to rebuild;
-- the context holds at least 80,000 tokens on Claude Code and Grok Build, where a summary is cheaper
-  than rewriting an expired cache (Claude Code's own 200,000 default sits above its 167k autocompact
-  point on a 200K window, so such a Chat never reached it), or 150,000 tokens on Antigravity: a week of
-  `agy` usage showed that 73% of the Chats an 80k floor would compact never got another message, and
-  each `agy` compaction reads the whole context and writes 3.5k to 4.7k output tokens, while 150k cut
-  the compactions by 40% and kept about 90% of the saved re-reads;
-- the cache lifetime is at least 60 minutes (Claude's observed lifetime; Grok Build uses a 60-minute
-  estimate because xAI publishes none, and Antigravity the Gemini API's 60-minute default, which
-  measured `agy` calls match: 91% of the context still hit the cache after a 45 to 54 minute gap, 47%
-  after 54 to 65 minutes);
+- the context meets the model's idle-compaction threshold (`usage.idleCompactionMinTokens`, computed
+  on Server Core in `apps/server/src/domains/usage/pricing/` from the bundled model rates and the
+  provider's empirical floor in `agentChatIdleCompactionFloor`):
+  - `idleCompactionBreakevenTokens` solves when compacting while warm (reading `N` cached tokens,
+    emitting an estimated 8k summary, and priming a 50k post-compact context) beats rewriting `N`
+    expired tokens from scratch, rounded up in 10k steps;
+  - the threshold is at least the provider's empirical floor: 80,000 tokens on Claude Code and Grok
+    Build (Claude Code's own 200,000 default sits above its 167k autocompact point on a 200K window,
+    so such a Chat never reached it), and 150,000 tokens on Antigravity (a week of `agy` usage showed
+    that 73% of the Chats an 80k floor would compact never got another message, and each `agy`
+    compaction reads the whole context and writes 3.5k to 4.7k output tokens, while 150k cut
+    compactions by 40% and kept about 90% of the saved re-reads); models with expensive output or
+    smaller cache discounts scale above the floor automatically (for example Grok 4.6/4.7 at 100k);
+  - models with no prompt-cache read discount report `idleCompactionMinTokens: null`, so idle
+    compaction is skipped; unpriced models fall back to the provider floor;
+- the cache lifetime is at least 60 minutes (Claude's explicit write tier when reported, otherwise
+  observed dynamically from pause-turn cache hits and misses on Claude Code and Antigravity via
+  `AgentChatCacheTtlTracker` starting from 60 minutes, and a 60-minute estimate on Grok Build where
+  xAI publishes no TTL or per-turn cache-read telemetry);
 - 90% of the lifetime has passed since the latest response (54 minutes of a one-hour cache);
 - the conversation did not end with its Session's merged pull request (`isAgentChatEndedByMerge`): the
   pull request merged and no message but Caxri's own merge notice reached the Chat since. Such a

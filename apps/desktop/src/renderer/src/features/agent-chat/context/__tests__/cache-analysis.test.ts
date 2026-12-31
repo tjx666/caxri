@@ -387,6 +387,48 @@ describe('analyzeContextCache', () => {
         expect(analysis.breaks.map((item) => item.kind)).toEqual(['model', 'prefix']);
         expect(analysis.breaks[1].ttlMinutes).toBe(60);
     });
+
+    it('extends observed TTL when a large prompt survives a pause longer than the fallback TTL', () => {
+        const analysis = analyzeContextCache(
+            [
+                request(0, { model: 'claude-opus', cacheWrite: 60_000 }),
+                request(25 * MINUTE, {
+                    model: 'claude-opus',
+                    cacheRead: 60_000,
+                    cacheWrite: 1_000,
+                }),
+            ],
+            [],
+            5,
+        );
+        expect(analysis.breaks).toEqual([]);
+        expect(analysis.ttlMinutes).toBe(25);
+    });
+
+    it('tightens observed TTL on a clean miss shorter than fallback, unless a prefix change explains it', () => {
+        const cleanMiss = analyzeContextCache(
+            [
+                request(0, { model: 'claude-opus', cacheWrite: 60_000 }),
+                request(20 * MINUTE, { model: 'claude-opus', cacheRead: 0, cacheWrite: 61_000 }),
+            ],
+            [],
+            60,
+        );
+        expect(cleanMiss.ttlMinutes).toBe(20);
+
+        const prefixChange: AgentChatContextChange[] = [
+            { at: 19 * MINUTE, kind: 'skillsAdded', names: ['new-skill'] },
+        ];
+        const explainedMiss = analyzeContextCache(
+            [
+                request(0, { model: 'claude-opus', cacheWrite: 60_000 }),
+                request(20 * MINUTE, { model: 'claude-opus', cacheRead: 0, cacheWrite: 61_000 }),
+            ],
+            prefixChange,
+            60,
+        );
+        expect(explainedMiss.ttlMinutes).toBe(60);
+    });
 });
 
 //END

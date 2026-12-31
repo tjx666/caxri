@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { usageLimitedUntil } from '../../domain/usage-contract';
-import { agentChatIdleCompactionAt } from '../agent-chat-usage';
+import { agentChatIdleCompactionAt, agentChatIdleCompactionFloor } from '../agent-chat-usage';
 
 const respondedAt = 1_000_000;
 const usage = { totalTokens: 80_000, cacheTtlMinutes: 60, lastResponseAt: respondedAt };
@@ -58,6 +58,35 @@ describe('agentChatIdleCompactionAt', () => {
         expect(agentChatIdleCompactionAt(usage, 'claude', hold(90, respondedAt - minute))).toBe(
             respondedAt + 54 * minute,
         );
+    });
+
+    it('honors price-derived idleCompactionMinTokens and skips models with no cache discount', () => {
+        expect(agentChatIdleCompactionFloor('claude')).toBe(80_000);
+        expect(agentChatIdleCompactionFloor('grok')).toBe(80_000);
+        expect(agentChatIdleCompactionFloor('antigravity')).toBe(150_000);
+        expect(agentChatIdleCompactionFloor('codex')).toBeUndefined();
+
+        // A model whose price breakeven is 100k does not compact at 90k, and compacts from 100k on.
+        expect(
+            agentChatIdleCompactionAt(
+                { ...usage, totalTokens: 90_000, idleCompactionMinTokens: 100_000 },
+                'grok',
+            ),
+        ).toBeUndefined();
+        expect(
+            agentChatIdleCompactionAt(
+                { ...usage, totalTokens: 100_000, idleCompactionMinTokens: 100_000 },
+                'grok',
+            ),
+        ).toBe(respondedAt + 54 * 60_000);
+
+        // `null` signals no cache discount: idle compaction never runs even for a huge context.
+        expect(
+            agentChatIdleCompactionAt(
+                { ...usage, totalTokens: 500_000, idleCompactionMinTokens: null },
+                'claude',
+            ),
+        ).toBeUndefined();
     });
 });
 

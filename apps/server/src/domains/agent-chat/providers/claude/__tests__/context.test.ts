@@ -1,6 +1,13 @@
+import { AgentChatCacheTtlTracker } from '@caxri/protocol';
 import { describe, expect, it, vi } from 'vitest';
 
-import { claudeCacheTtlMinutes, claudeContextDetails, ClaudeContextRefresh } from '../context';
+import {
+    claudeCacheTtlMinutes,
+    claudeContextDetails,
+    ClaudeContextRefresh,
+    claudeResponseUsage,
+    DEFAULT_CLAUDE_CACHE_TTL_MINUTES,
+} from '../context';
 
 describe('claudeCacheTtlMinutes', () => {
     it('reads the cache lifetime from the split of a cache write', () => {
@@ -24,6 +31,80 @@ describe('claudeCacheTtlMinutes', () => {
         ).toBeUndefined();
         expect(claudeCacheTtlMinutes({ input_tokens: 10 })).toBeUndefined();
         expect(claudeCacheTtlMinutes(undefined)).toBeUndefined();
+    });
+});
+
+describe('claudeResponseUsage with observed TTL', () => {
+    const MINUTE = 60_000;
+
+    it('adjusts cacheTtlMinutes from pause observations when responses omit ephemeral bucket splits', () => {
+        const tracker = new AgentChatCacheTtlTracker(DEFAULT_CLAUDE_CACHE_TTL_MINUTES);
+        const first = claudeResponseUsage(
+            {
+                model: 'claude-opus-5-5',
+                usage: {
+                    input_tokens: 1_000,
+                    cache_creation_input_tokens: 79_000,
+                    cache_read_input_tokens: 0,
+                },
+            },
+            { model: 'claude-opus-5-5' },
+            200_000,
+            0,
+            tracker,
+        );
+        expect(first?.cacheTtlMinutes).toBe(60);
+        expect(first?.idleCompactionMinTokens).toBe(80_000);
+
+        const coldAfter20m = claudeResponseUsage(
+            {
+                model: 'claude-opus-5-5',
+                usage: {
+                    input_tokens: 1_000,
+                    cache_creation_input_tokens: 81_000,
+                    cache_read_input_tokens: 0,
+                },
+            },
+            { model: 'claude-opus-5-5', usage: first },
+            200_000,
+            20 * MINUTE,
+            tracker,
+        );
+        expect(coldAfter20m?.cacheTtlMinutes).toBe(20);
+    });
+
+    it('keeps explicit ephemeral bucket TTL authoritative over later pause misses', () => {
+        const tracker = new AgentChatCacheTtlTracker(DEFAULT_CLAUDE_CACHE_TTL_MINUTES);
+        const first = claudeResponseUsage(
+            {
+                model: 'claude-opus-5-5',
+                usage: {
+                    input_tokens: 1_000,
+                    cache_creation_input_tokens: 79_000,
+                    cache_read_input_tokens: 0,
+                    cache_creation: { ephemeral_1h_input_tokens: 79_000 },
+                },
+            },
+            { model: 'claude-opus-5-5' },
+            200_000,
+            0,
+            tracker,
+        );
+        const laterMiss = claudeResponseUsage(
+            {
+                model: 'claude-opus-5-5',
+                usage: {
+                    input_tokens: 1_000,
+                    cache_creation_input_tokens: 81_000,
+                    cache_read_input_tokens: 0,
+                },
+            },
+            { model: 'claude-opus-5-5', usage: first },
+            200_000,
+            20 * MINUTE,
+            tracker,
+        );
+        expect(laterMiss?.cacheTtlMinutes).toBe(60);
     });
 });
 

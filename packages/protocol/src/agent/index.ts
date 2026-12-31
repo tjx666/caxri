@@ -56,6 +56,7 @@ export * from './bot/caxri-bot-handover-contract.js';
 export * from './bot/caxri-bot-inbox-contract.js';
 export * from './bot/caxri-bot-inbox-presentation.js';
 export { agentChatCommandReportMarkdown } from './command-reports/agent-chat-skill-doctor.js';
+export * from './context/agent-chat-cache-ttl.js';
 export * from './context/agent-chat-context-alerts.js';
 export * from './defaults/agent-chat-defaults.js';
 export * from './delegation/agent-delegated-task.js';

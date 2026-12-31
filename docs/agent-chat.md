@@ -2019,17 +2019,22 @@ as of the latest model response. Besides the total and the model window it can c
   The composer meter and the Context tab round the same whole percentage, and name a compaction
   point only while Claude Code reports auto-compact on (`isAutoCompactEnabled`).
 - `cacheTtlMinutes` and `lastResponseAt`: how long the prompt cache survives an idle Chat, counted
-  from the latest response. Claude Code's lifetime comes from the response's cache-write split (any
-  one-hour write means 60 minutes, otherwise five-minute writes mean 5) and defaults to 60. Codex
-  reports no lifetime, so it follows the sign-in that `account/read` reports at start (and
-  `account/updated` after a change, `CodexUsage`): a ChatGPT sign-in has none, because OpenAI keeps
-  signed-in Codex users' cache with no expiry, so its Chat never shows a cache notice; an API key,
-  Amazon Bedrock, or a Codex that cannot say keeps an estimated 30 minutes, OpenAI's default
-  retention.
-- `cacheRewriteUsd`: the standard API price of writing the whole context into the cache again,
-  from the price list bundled with the build (`apps/server/src/domains/usage/pricing.ts`, the
-  same LiteLLM data the Usage page uses) at the cache-write rate the lifetime selects. A
-  subscription spends allowance instead, so this is an estimate of weight, not an invoice.
+  from the latest response. When a provider reports an explicit write tier (Claude Code's
+  one-hour vs five-minute cache-write split), that tier is authoritative (60 or 5 minutes).
+  Otherwise `AgentChatCacheTtlTracker` (`packages/protocol/src/agent/context/agent-chat-cache-ttl.ts`)
+  starts from the provider's baseline (60 minutes on Claude Code, Grok Build, and Antigravity; 30
+  minutes on an API-key/Bedrock Codex sign-in) and refines the estimate from actual cache hits and
+  misses across idle pauses of large contexts (extending on verified cache hits past the baseline,
+  tightening on confirmed misses shorter than the baseline, and ignoring post-compaction or
+  tool-continuation turns). A ChatGPT Codex sign-in keeps `cacheTtlMinutes` unset because OpenAI
+  retains signed-in Codex caches without expiry.
+- `cacheRewriteUsd` and `idleCompactionMinTokens`: derived on Server Core from the bundled model
+  price list (`apps/server/src/domains/usage/pricing/`, the same LiteLLM data the Usage page
+  uses). `cacheRewriteUsd` is the standard API price of rewriting the whole context into the cache
+  at the rate the lifetime selects (an estimate of weight for subscriptions, not an invoice).
+  `idleCompactionMinTokens` is the model's idle-compaction breakeven threshold floored by the
+  provider's empirical minimum, or `null` when the model has no cache discount so idle compaction is
+  skipped.
 
 While no turn runs, the composer shows these as one row in the activity bar's place, judged on a
 minute clock, once the context is worth warning about: a rewrite priced at $0.25 or more, or at

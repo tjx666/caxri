@@ -23,6 +23,7 @@ import type {
     ChatTaskHistory,
 } from '../../chat-provider';
 import { AgentChatStartError } from '../../chat-provider';
+import { withCacheRewriteEstimate } from '../../chat-usage';
 import type { AutoContinueReason } from '../../continuation/transient-network-error';
 import { autoContinuePrompt } from '../../continuation/transient-network-error';
 import type { JsonRpcConnection, JsonRpcServerRequest } from '../../json-rpc-connection';
@@ -127,6 +128,7 @@ class AntigravityChatSession extends AcpChatSession {
             agentEnvironment: options.agentEnvironment,
             autoCompactOverride: options.environment.AGY_CLI_AUTO_COMPACT_OVERRIDE,
             sessionId: () => this.sessionId,
+            model: () => this.options.read().model,
         });
         this.planLimits = new AntigravityPlanLimits(
             () =>
@@ -249,6 +251,14 @@ class AntigravityChatSession extends AcpChatSession {
             };
         }
         return copyAntigravityConversation(agentEnvironment, agentSessionId, cut);
+    }
+
+    private activeTurnHasToolCalls(): boolean {
+        const turnId = this.activeTurn?.id;
+        if (!turnId) return false;
+        return this.options
+            .read()
+            .items.some((item) => item.turnId === turnId && item.type === 'toolCall');
     }
 
     protected launchArguments(): {
@@ -391,7 +401,8 @@ class AntigravityChatSession extends AcpChatSession {
         this.openedHasModels = Boolean(config.model) || models.length > 0;
         const modes = isRecord(opened) && isRecord(opened.modes) ? opened.modes : undefined;
         this.openedModeId = stringField(modes?.currentModeId);
-        const usage = this.contextUsage.resolveOpeningUsage(this.updates.endedWithCompaction);
+        const rawUsage = this.contextUsage.resolveOpeningUsage(this.updates.endedWithCompaction);
+        const usage = rawUsage && withCacheRewriteEstimate(rawUsage, config.model, 'antigravity');
         return {
             ...config,
             models,
@@ -400,16 +411,19 @@ class AntigravityChatSession extends AcpChatSession {
     }
 
     protected usage(result: unknown): AgentChatSnapshot['usage'] {
-        return this.contextUsage.readTurnUsage(result);
+        return this.contextUsage.readTurnUsage(result, !this.activeTurnHasToolCalls());
     }
 
     protected onContextUsage(used: number, size: number): void {
-        const usage = this.contextUsage.observeContextUsage(used, size, {
+        const snapshot = this.options.read();
+        const rawUsage = this.contextUsage.observeContextUsage(used, size, {
             isCompactionTurn: Boolean(this.activeTurn?.isCompaction),
             isActiveTurn: Boolean(this.activeTurn),
             isReplaying: this.updates.isReplaying,
-            lastResponseAt: this.options.read().usage?.lastResponseAt ?? null,
+            lastResponseAt: snapshot.usage?.lastResponseAt ?? null,
+            canClassifyPause: !this.activeTurnHasToolCalls(),
         });
+        const usage = rawUsage && withCacheRewriteEstimate(rawUsage, snapshot.model, 'antigravity');
         if (usage) this.updates.applyState({ usage });
     }
 

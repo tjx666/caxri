@@ -174,7 +174,7 @@ export function antigravityCommands(available: unknown): AgentChatCommand[] {
  *
  * @see https://ai.google.dev/gemini-api/docs/caching
  */
-const ANTIGRAVITY_CACHE_TTL_MINUTES = 60;
+export const ANTIGRAVITY_CACHE_TTL_MINUTES = 60;
 
 const AUTO_COMPACT_OVERRIDE_PATTERN = /^(\d+(?:\.\d+)?|\.\d+)([km%])?$/iu;
 
@@ -261,12 +261,13 @@ export function antigravityUsage(
     respondedAt: number | null = Date.now(),
     autoCompactOverride?: string,
     generation?: AntigravityGenerationUsage,
+    cacheTtlMinutes = ANTIGRAVITY_CACHE_TTL_MINUTES,
 ): AgentChatSnapshot['usage'] {
     const usage = isRecord(result) && isRecord(result.usage) ? result.usage : undefined;
     const base = acpUsage(
         context?.used ?? usage?.totalTokens,
         context?.size,
-        ANTIGRAVITY_CACHE_TTL_MINUTES,
+        cacheTtlMinutes,
         respondedAt,
     );
     if (!base) return undefined;

@@ -10,7 +10,9 @@ import {
     cacheWritePrice,
     costOf,
     estimateCacheRewriteUsd,
+    estimateIdleCompactionMinTokens,
     estimateResponseUsd,
+    idleCompactionBreakevenTokens,
     modelPriceCandidates,
     ModelPricing,
     modelUnitPrice,
@@ -229,6 +231,34 @@ describe('cache rewrite estimates', () => {
         expect(estimateCacheRewriteUsd(100_000, 'claude-opus-5-5', 5)).toBeCloseTo(0.5);
         expect(estimateCacheRewriteUsd(100_000, 'fake-model', 60)).toBeUndefined();
         expect(estimateCacheRewriteUsd(0, 'claude-opus-5-5', 60)).toBeUndefined();
+    });
+
+    it('derives idle compaction thresholds from model cache read, write, and output ratios', () => {
+        // Claude 1h cache (2x write, 0.05x-0.1x read, 5x output) breaks even around 72k-74k -> 80k.
+        expect(estimateIdleCompactionMinTokens('claude', 'claude-opus-5-5[1m]', 60)).toBe(80_000);
+        expect(estimateIdleCompactionMinTokens('claude', 'claude-sonnet-4-6', 60)).toBe(80_000);
+        // Grok models vary by cache-read and output ratios: 4.20 -> 80k, 4.5 -> 90k, 4.6/4.7 -> 100k.
+        expect(estimateIdleCompactionMinTokens('grok', 'grok-4.20', 60)).toBe(80_000);
+        expect(estimateIdleCompactionMinTokens('grok', 'grok-4.5', 60)).toBe(90_000);
+        expect(estimateIdleCompactionMinTokens('grok', 'grok-4.7', 60)).toBe(100_000);
+        // Antigravity retains its 150k empirical return-rate floor when breakeven is lower.
+        expect(estimateIdleCompactionMinTokens('antigravity', 'gemini-4-neon', 60)).toBe(150_000);
+        expect(estimateIdleCompactionMinTokens('antigravity', 'gemini-2.5-pro', 60)).toBe(150_000);
+        // High output-to-write ratio pushes breakeven above the 150k floor (12x output, 0.1x read -> 170k).
+        expect(idleCompactionBreakevenTokens([1, 12, 0.1, null, null], 60)).toBe(170_000);
+        // Models with no cache discount never break even (`null`).
+        expect(idleCompactionBreakevenTokens([1, 5, null, null, null], 60)).toBeNull();
+        expect(idleCompactionBreakevenTokens([1, 5, 1, null, null], 60)).toBeNull();
+        expect(
+            estimateIdleCompactionMinTokens(
+                'antigravity',
+                'gemini-2.5-computer-use-preview-10-2025',
+                60,
+            ),
+        ).toBeNull();
+        // Unpriced models and providers without idle compaction return undefined (fallback / unused).
+        expect(estimateIdleCompactionMinTokens('claude', 'fake-model', 60)).toBeUndefined();
+        expect(estimateIdleCompactionMinTokens('codex', 'gpt-5-codex', 60)).toBeUndefined();
     });
 
     it('prices an Antigravity response by its Gemini family from the bundled list', () => {

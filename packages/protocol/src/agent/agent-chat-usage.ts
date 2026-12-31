@@ -55,6 +55,12 @@ export const agentChatUsageSchema = z.strictObject({
      * Absent when the model is not in the price list.
      */
     cacheRewriteUsd: z.number().nonnegative().optional(),
+    /**
+     * Price-derived minimum context size, in tokens, from which idle compaction breaks even over rewriting an expired
+     * cache on the next turn (floored by the provider's empirical minimum). `null` means the model has no prompt-cache
+     * discount so idle compaction never pays; absent falls back to the provider default.
+     */
+    idleCompactionMinTokens: z.number().int().positive().nullable().optional(),
 });
 
 export type AgentChatUsage = z.infer<typeof agentChatUsageSchema>;
@@ -161,28 +167,47 @@ const IDLE_COMPACTION_POLICIES: Partial<Record<AgentProvider, { minTokens: numbe
 };
 
 /**
+ * Provider-level minimum context floor, in tokens, for idle compaction: used as the fallback when a model has no entry
+ * in the price list and as the lower bound beneath price-derived breakeven thresholds. Absent for providers that do not
+ * run idle compaction (Codex).
+ */
+export function agentChatIdleCompactionFloor(
+    provider: AgentProvider | undefined,
+): number | undefined {
+    return provider ? IDLE_COMPACTION_POLICIES[provider]?.minTokens : undefined;
+}
+
+/**
  * When an idle Chat becomes due for idle compaction, in epoch milliseconds, or `undefined` when it never will on this
- * usage: the provider is not covered, the cache lifetime is unknown or too short, the context is too small, or no
- * response started the cache. It is due from that moment until the cache expires (`lastResponseAt + cacheTtlMinutes`);
- * a compaction resets `lastResponseAt`, so one response is compacted at most once.
+ * usage: the provider is not covered, the model has no cache discount (`idleCompactionMinTokens === null`), the cache
+ * lifetime is unknown or too short, the context is too small, or no response started the cache. It is due from that
+ * moment until the cache expires (`lastResponseAt + cacheTtlMinutes`); a compaction resets `lastResponseAt`, so one
+ * response is compacted at most once.
  *
  * `hold` is the snapshot's `idleCompactionHold`: a used-up plan limit found when compaction came due. For the response
  * it names, compaction moves past the reset while the cache still holds then, and is dropped when the cache expires
  * first, so the user decides how to go on instead of a compaction failing into the limit.
  */
 export function agentChatIdleCompactionAt(
-    usage: Pick<AgentChatUsage, 'cacheTtlMinutes' | 'lastResponseAt' | 'totalTokens'> | undefined,
+    usage:
+        | Pick<
+              AgentChatUsage,
+              'cacheTtlMinutes' | 'idleCompactionMinTokens' | 'lastResponseAt' | 'totalTokens'
+          >
+        | undefined,
     provider: AgentProvider | undefined,
     hold?: AgentChatSnapshot['idleCompactionHold'],
 ): number | undefined {
     const policy = provider && IDLE_COMPACTION_POLICIES[provider];
     if (!usage || !policy) return undefined;
+    if (usage.idleCompactionMinTokens === null) return undefined;
+    const minTokens = usage.idleCompactionMinTokens ?? policy.minTokens;
     const { cacheTtlMinutes, lastResponseAt, totalTokens } = usage;
     if (
         lastResponseAt === undefined ||
         cacheTtlMinutes === undefined ||
         cacheTtlMinutes < IDLE_COMPACTION_MIN_TTL_MINUTES ||
-        totalTokens < policy.minTokens
+        totalTokens < minTokens
     )
         return undefined;
     const dueAt =

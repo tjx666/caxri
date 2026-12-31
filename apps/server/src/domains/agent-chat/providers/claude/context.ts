@@ -1,5 +1,5 @@
 import type { Query } from '@anthropic-ai/claude-agent-sdk';
-import type { AgentChatSnapshot, AgentChatUsage } from '@caxri/protocol';
+import type { AgentChatCacheTtlTracker, AgentChatSnapshot, AgentChatUsage } from '@caxri/protocol';
 import { MAX_AGENT_CHAT_USAGE_BREAKDOWN } from '@caxri/protocol';
 import { withTimeout } from '@caxri/utils';
 
@@ -18,7 +18,7 @@ const CONTEXT_USAGE_TIMEOUT_MS = 5_000;
  *
  * @see https://platform.claude.com/docs/en/build-with-claude/prompt-caching#1-hour-cache-duration
  */
-const DEFAULT_CLAUDE_CACHE_TTL_MINUTES = 60;
+export const DEFAULT_CLAUDE_CACHE_TTL_MINUTES = 60;
 
 /**
  * The cache lifetime a response's `usage.cache_creation` split reveals: any one-hour write means the hour, otherwise
@@ -32,6 +32,10 @@ export function claudeCacheTtlMinutes(usage: unknown): 5 | 60 | undefined {
     return undefined;
 }
 
+function nonNegativeTokens(value: unknown): number {
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
+}
+
 /**
  * The usage one assistant response reports, or `undefined` when it carries no token count. The previous breakdown stays
  * until a context refresh replaces it, so an open context meter keeps its rows instead of collapsing to the total for
@@ -43,11 +47,30 @@ export function claudeResponseUsage(
     snapshot: Pick<AgentChatSnapshot, 'model' | 'usage'>,
     contextWindow: number | undefined,
     respondedAt = Date.now(),
+    cacheTtlTracker?: AgentChatCacheTtlTracker,
 ): AgentChatUsage | undefined {
     const totalTokens = claudeUsageTokens(message.usage);
     if (totalTokens === undefined) return undefined;
     const { autoCompactThreshold, breakdown, compactWindow, cacheTtlMinutes } =
         snapshot.usage ?? {};
+    const model = stringField(message.model) ?? snapshot.model;
+    const reportedTtl = claudeCacheTtlMinutes(message.usage);
+    let resolvedTtl: number;
+    if (cacheTtlTracker) {
+        const rawUsage = isRecord(message.usage) ? message.usage : undefined;
+        const observed = cacheTtlTracker.observe({
+            at: respondedAt,
+            ...(model && { model }),
+            promptTokens: totalTokens,
+            cacheReadTokens: nonNegativeTokens(rawUsage?.cache_read_input_tokens),
+            cacheWriteTokens: nonNegativeTokens(rawUsage?.cache_creation_input_tokens),
+            ...(reportedTtl !== undefined && { reportedTtlMinutes: reportedTtl }),
+        });
+        resolvedTtl =
+            observed?.minutes ?? reportedTtl ?? cacheTtlMinutes ?? DEFAULT_CLAUDE_CACHE_TTL_MINUTES;
+    } else {
+        resolvedTtl = reportedTtl ?? cacheTtlMinutes ?? DEFAULT_CLAUDE_CACHE_TTL_MINUTES;
+    }
     return withCacheRewriteEstimate(
         {
             totalTokens,
@@ -55,13 +78,11 @@ export function claudeResponseUsage(
             ...(breakdown && { breakdown }),
             ...(compactWindow && { compactWindow }),
             ...(autoCompactThreshold && { autoCompactThreshold }),
-            cacheTtlMinutes:
-                claudeCacheTtlMinutes(message.usage) ??
-                cacheTtlMinutes ??
-                DEFAULT_CLAUDE_CACHE_TTL_MINUTES,
+            cacheTtlMinutes: resolvedTtl,
             lastResponseAt: respondedAt,
         },
-        stringField(message.model) ?? snapshot.model,
+        model,
+        'claude',
     );
 }
 

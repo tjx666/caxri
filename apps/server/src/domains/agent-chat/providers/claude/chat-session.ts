@@ -15,7 +15,7 @@ import type {
     AgentChatPermission,
     AgentChatResponse,
 } from '@caxri/protocol';
-import { CaxriError } from '@caxri/protocol';
+import { AgentChatCacheTtlTracker, CaxriError } from '@caxri/protocol';
 import { withTimeout } from '@caxri/utils';
 
 import { ChatTurnUsage, claudeTurnResponse } from '../../../usage';
@@ -48,7 +48,7 @@ import {
 } from '../../rewind/claude-rewind';
 import { askClaudeSideQuestion } from '../../side-question/claude-side-question';
 import { StartTimings } from '../start-timings';
-import { claudeResponseUsage } from './context';
+import { claudeResponseUsage, DEFAULT_CLAUDE_CACHE_TTL_MINUTES } from './context';
 import { ClaudeContextTracker } from './context-report';
 import {
     ClaudeCommandList,
@@ -123,6 +123,7 @@ class ClaudeChatSession implements AgentChatProviderSession {
     private readonly steers = new ClaudeSteers((operations) => this.options.apply(operations));
     private readonly toolClock = new ClaudeToolClock();
     private readonly turnUsage = new ChatTurnUsage();
+    private readonly cacheTtl = new AgentChatCacheTtlTracker(DEFAULT_CLAUDE_CACHE_TTL_MINUTES);
     private readonly fastMode = new ClaudeFastModeGate();
     private readonly planLimits = new ClaudePlanLimits({
         onEvent: (info) => this.turns.observeRateLimit(info),
@@ -226,7 +227,13 @@ class ClaudeChatSession implements AgentChatProviderSession {
         if (mapped.plan) operations.push({ op: 'state', state: { plan: mapped.plan } });
         if (operations.length > 0) this.options.apply(operations);
         this.turnUsage.record(this.options, claudeTurnResponse(message));
-        const usage = claudeResponseUsage(message, this.options.read(), this.turns.contextWindow);
+        const usage = claudeResponseUsage(
+            message,
+            this.options.read(),
+            this.turns.contextWindow,
+            Date.now(),
+            this.cacheTtl,
+        );
         if (usage) {
             this.options.apply([{ op: 'state', state: { usage } }]);
             this.context.request();
@@ -265,6 +272,7 @@ class ClaudeChatSession implements AgentChatProviderSession {
                 return;
             }
             case 'compact_boundary': {
+                this.cacheTtl.markCompacted();
                 onClaudeCompactBoundary(this.options, message);
                 // The breakdown described the context before the summary; ask for the rows of the new one.
                 this.context.request();
