@@ -210,7 +210,11 @@ function resolveAcpTurnOutcome(
 export function resolveAcpFinishedTurn(input: {
     dialect: Pick<
         AcpDialect,
-        'compactionUsageIsStale' | 'inBandTurnError' | 'isNoOpCompaction' | 'usageLimitError'
+        | 'compactionUsageIsStale'
+        | 'inBandTurnError'
+        | 'isNoOpCompaction'
+        | 'provider'
+        | 'usageLimitError'
     >;
     snapshot: AgentChatSnapshot;
     turnId: string;
@@ -242,7 +246,9 @@ export function resolveAcpFinishedTurn(input: {
         resolved.status,
     );
     const reported = isClearUsage ? undefined : input.readUsage(resolved.details.result);
-    const usage = reported && withCacheRewriteEstimate(reported, input.snapshot.model);
+    const usage =
+        reported &&
+        withCacheRewriteEstimate(reported, input.snapshot.model, input.dialect.provider);
     return {
         end: {
             ...resolved.details,

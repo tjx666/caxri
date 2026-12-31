@@ -1,5 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const agentMocks = vi.hoisted(() => ({
+    readAntigravityLatestGenerationUsage: vi.fn(),
+    isAntigravityLatestStepCheckpoint: vi.fn(() => false),
+}));
+
+vi.mock('../../../../agents', () => ({
+    readAntigravityLatestGenerationUsage: agentMocks.readAntigravityLatestGenerationUsage,
+    isAntigravityLatestStepCheckpoint: agentMocks.isAntigravityLatestStepCheckpoint,
+}));
+
+import { AntigravityContextUsage } from '../context-usage';
 import {
     antigravityUsage,
     antigravityUsageBreakdown,
@@ -187,5 +198,125 @@ describe('parseAntigravityAutoCompactOverride', () => {
         ['abc', 1_000_000],
     ])('rejects %s with window %s', (raw, contextWindow) => {
         expect(parseAntigravityAutoCompactOverride(raw, contextWindow)).toBeUndefined();
+    });
+});
+
+describe('AntigravityContextUsage observed cache TTL', () => {
+    beforeEach(() => {
+        agentMocks.readAntigravityLatestGenerationUsage.mockReset();
+        agentMocks.isAntigravityLatestStepCheckpoint.mockReset();
+        agentMocks.isAntigravityLatestStepCheckpoint.mockReturnValue(false);
+    });
+
+    it('extends TTL on a warm pause hit, ignores tool-continuation turns, and resets after compaction', () => {
+        let now = 1_700_000_000_000;
+        const tracker = new AntigravityContextUsage({
+            agentEnvironment: {} as never,
+            autoCompactOverride: undefined,
+            sessionId: () => 'session-1',
+            model: () => 'gemini-3-pro',
+            now: () => now,
+        });
+
+        agentMocks.readAntigravityLatestGenerationUsage.mockReturnValue({
+            input: 2_000,
+            output: 200,
+            cacheRead: 88_000,
+            cacheWrite: 0,
+        });
+        const first = tracker.observeContextUsage(90_000, 1_000_000, {
+            isCompactionTurn: false,
+            isActiveTurn: true,
+            isReplaying: false,
+            lastResponseAt: null,
+        });
+        expect(first?.cacheTtlMinutes).toBe(60);
+
+        // Tool-continuation turn (canClassifyPause: false) must not extend TTL even after a long gap.
+        now += 75 * 60_000;
+        agentMocks.readAntigravityLatestGenerationUsage.mockReturnValue({
+            input: 2_000,
+            output: 200,
+            cacheRead: 90_000,
+            cacheWrite: 0,
+        });
+        const toolContinuation = tracker.observeContextUsage(92_000, 1_000_000, {
+            isCompactionTurn: false,
+            isActiveTurn: true,
+            isReplaying: false,
+            lastResponseAt: now - 75 * 60_000,
+            canClassifyPause: false,
+        });
+        expect(toolContinuation?.cacheTtlMinutes).toBe(60);
+
+        // A real pause turn with a verified cache hit extends the observed TTL.
+        now += 75 * 60_000;
+        agentMocks.readAntigravityLatestGenerationUsage.mockReturnValue({
+            input: 2_000,
+            output: 200,
+            cacheRead: 92_000,
+            cacheWrite: 0,
+        });
+        const extended = tracker.readTurnUsage(
+            { stopReason: 'end_turn', usage: { totalTokens: 94_000 } },
+            true,
+        );
+        expect(extended?.cacheTtlMinutes).toBe(75);
+
+        // Compaction clears the previous prompt baseline so the next small-hit turn is not misread as expiry.
+        tracker.markCompacted();
+        now += 15 * 60_000;
+        agentMocks.readAntigravityLatestGenerationUsage.mockReturnValue({
+            input: 60_000,
+            output: 200,
+            cacheRead: 5_000,
+            cacheWrite: 0,
+        });
+        const postCompact = tracker.observeContextUsage(65_000, 1_000_000, {
+            isCompactionTurn: false,
+            isActiveTurn: true,
+            isReplaying: false,
+            lastResponseAt: now - 15 * 60_000,
+        });
+        expect(postCompact?.cacheTtlMinutes).toBe(75);
+    });
+
+    it('tightens TTL on a confirmed pause miss shorter than the 60-minute default', () => {
+        let now = 1_700_000_000_000;
+        const tracker = new AntigravityContextUsage({
+            agentEnvironment: {} as never,
+            autoCompactOverride: undefined,
+            sessionId: () => 'session-2',
+            model: () => 'gemini-3-pro',
+            now: () => now,
+        });
+
+        agentMocks.readAntigravityLatestGenerationUsage.mockReturnValue({
+            input: 2_000,
+            output: 200,
+            cacheRead: 88_000,
+            cacheWrite: 0,
+        });
+        tracker.observeContextUsage(90_000, 1_000_000, {
+            isCompactionTurn: false,
+            isActiveTurn: true,
+            isReplaying: false,
+            lastResponseAt: null,
+        });
+
+        now += 25 * 60_000;
+        agentMocks.readAntigravityLatestGenerationUsage.mockReturnValue({
+            input: 92_000,
+            output: 200,
+            cacheRead: 0,
+            cacheWrite: 0,
+        });
+        const tightened = tracker.observeContextUsage(92_000, 1_000_000, {
+            isCompactionTurn: false,
+            isActiveTurn: true,
+            isReplaying: false,
+            lastResponseAt: now - 25 * 60_000,
+        });
+        expect(tightened?.cacheTtlMinutes).toBe(25);
     });
 });

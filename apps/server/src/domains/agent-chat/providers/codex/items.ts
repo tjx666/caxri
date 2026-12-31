@@ -526,6 +526,7 @@ export function mapCodexUsage(
             lastResponseAt: now,
         },
         model,
+        'codex',
     );
 }
 

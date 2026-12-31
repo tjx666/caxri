@@ -407,4 +407,50 @@ describe('ChatIdleCompaction Antigravity idle compaction', () => {
         await f.compaction.sweep();
         expect(f.agentChat.compactIdle).toHaveBeenCalledTimes(2);
     });
+
+    it('honors price-derived idleCompactionMinTokens and skips models with no cache discount', async () => {
+        const priceyBelow = fixture({
+            provider: 'grok',
+            usage: {
+                totalTokens: 90_000,
+                cacheTtlMinutes: 60,
+                lastResponseAt: respondedAt,
+                idleCompactionMinTokens: 100_000,
+            },
+        });
+        priceyBelow.advanceTo(54);
+        await priceyBelow.compaction.sweep();
+        expect(priceyBelow.agentChat.compactIdle).not.toHaveBeenCalled();
+
+        const priceyAbove = fixture({
+            provider: 'grok',
+            usage: {
+                totalTokens: 100_000,
+                cacheTtlMinutes: 60,
+                lastResponseAt: respondedAt,
+                idleCompactionMinTokens: 100_000,
+            },
+        });
+        priceyAbove.advanceTo(54);
+        await priceyAbove.compaction.sweep();
+        expect(priceyAbove.agentChat.compactIdle).toHaveBeenCalledExactlyOnceWith(
+            'chat',
+            'launch',
+            'idle',
+        );
+
+        const noDiscount = fixture({
+            provider: 'claude',
+            usage: {
+                totalTokens: 300_000,
+                cacheTtlMinutes: 60,
+                lastResponseAt: respondedAt,
+                idleCompactionMinTokens: null,
+            },
+        });
+        noDiscount.advanceTo(54);
+        await noDiscount.compaction.sweep();
+        expect(noDiscount.agentChat.compactIdle).not.toHaveBeenCalled();
+        expect(noDiscount.compaction.isPending('chat')).toBe(false);
+    });
 });

@@ -157,9 +157,9 @@ const agentChatContextRequestSchema = z.strictObject({
     cacheWrite: tokens,
     output: tokens,
     /**
-     * Lifetime the request wrote its cache entries with, when it wrote any.
+     * Lifetime the request wrote its cache entries with, when it wrote any (or observed from pause turns).
      */
-    cacheTtlMinutes: z.union([z.literal(5), z.literal(60)]).optional(),
+    cacheTtlMinutes: z.number().int().positive().optional(),
     /**
      * Estimated standard API price of the cache write, in US dollars. Absent when the model is not in the price list.
      */

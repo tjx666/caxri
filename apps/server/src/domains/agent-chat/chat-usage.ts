@@ -1,18 +1,30 @@
-import type { AgentChatUsage } from '@caxri/protocol';
+import type { AgentChatUsage, AgentProvider } from '@caxri/protocol';
 
-import { estimateCacheRewriteUsd } from '../usage';
+import { estimateCacheRewriteUsd, estimateIdleCompactionMinTokens } from '../usage';
 
 /**
- * Adds what rewriting this context into an expired prompt cache would cost, so the composer can say what an idle Chat's
- * next message spends. The model is the one that answered, as the provider names it.
+ * Adds price-derived fields to a Chat's context usage: what rewriting the context into an expired prompt cache would
+ * cost (`cacheRewriteUsd`), and the minimum context size from which idle compaction breaks even
+ * (`idleCompactionMinTokens`). The model is the one that answered, as the provider names it.
  */
 export function withCacheRewriteEstimate(
     usage: AgentChatUsage,
     model: string | undefined,
+    provider?: AgentProvider,
 ): AgentChatUsage {
+    const ttlMinutes = usage.cacheTtlMinutes;
     const cost =
-        model && usage.cacheTtlMinutes
-            ? estimateCacheRewriteUsd(usage.totalTokens, model, usage.cacheTtlMinutes)
+        model && ttlMinutes
+            ? estimateCacheRewriteUsd(usage.totalTokens, model, ttlMinutes)
             : undefined;
-    return cost === undefined ? usage : { ...usage, cacheRewriteUsd: cost };
+    const minTokens =
+        provider && model && ttlMinutes
+            ? estimateIdleCompactionMinTokens(provider, model, ttlMinutes)
+            : undefined;
+    if (cost === undefined && minTokens === undefined) return usage;
+    return {
+        ...usage,
+        ...(cost !== undefined && { cacheRewriteUsd: cost }),
+        ...(minTokens !== undefined && { idleCompactionMinTokens: minTokens }),
+    };
 }

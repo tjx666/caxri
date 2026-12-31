@@ -1,4 +1,5 @@
 import type { AgentChatContextChange, AgentChatContextRequest } from '@caxri/protocol';
+import { AgentChatCacheTtlTracker } from '@caxri/protocol';
 
 /**
  * A request counts as a cache miss when it read more than this share of the previous prompt less than that prompt held.
@@ -123,13 +124,19 @@ export function analyzeContextCache(
             missedSharedGrowth: number;
         }
     >();
+    const conversationTracker = new AgentChatCacheTtlTracker(fallbackTtlMinutes);
+    const trackerByModel = new Map<string, AgentChatCacheTtlTracker>();
     let compactionEpoch = 0;
     let ttlMinutes = fallbackTtlMinutes;
     let previousPrompt = 0;
     let totals = { read: 0, write: 0, input: 0, writeUsd: 0, isUnpriced: false };
     for (const [index, request] of requests.entries()) {
         const prompt = promptTokens(request);
-        if (request.afterCompaction) compactionEpoch += 1;
+        if (request.afterCompaction) {
+            compactionEpoch += 1;
+            conversationTracker.markCompacted();
+            for (const tracker of trackerByModel.values()) tracker.markCompacted();
+        }
         const previous = index > 0 ? requests[index - 1] : null;
         const sameModel = request.model ? lastByModel.get(request.model) : undefined;
         const isModelSwitch = Boolean(
@@ -153,7 +160,42 @@ export function analyzeContextCache(
                 isModelSwitch,
             });
         if (found) breaks.push(found);
-        if (request.cacheTtlMinutes) ttlMinutes = request.cacheTtlMinutes;
+        const changeBaseline = hasSameModelBaseline ? sameModel!.request : previous;
+        const hasNoticedChange = Boolean(
+            changeBaseline &&
+            changes.some(
+                (change) =>
+                    change.at > changeBaseline.at &&
+                    change.at <= request.at + CHANGE_ATTRIBUTION_SLACK_MS,
+            ),
+        );
+        const observation = {
+            at: request.at,
+            ...(request.model && { model: request.model }),
+            promptTokens: prompt,
+            cacheReadTokens: request.cacheRead,
+            cacheWriteTokens: request.cacheWrite,
+            ...(request.cacheTtlMinutes !== undefined && {
+                reportedTtlMinutes: request.cacheTtlMinutes,
+            }),
+            samePrefix: !hasNoticedChange && !request.afterCompaction,
+            canClassifyPause: !request.afterCompaction,
+        };
+        const conversationReading = conversationTracker.observe({
+            ...observation,
+            canClassifyPause: !request.afterCompaction && !isModelSwitch,
+        });
+        let modelReading: ReturnType<AgentChatCacheTtlTracker['observe']>;
+        if (request.model) {
+            let tracker = trackerByModel.get(request.model);
+            if (!tracker) {
+                tracker = new AgentChatCacheTtlTracker(conversationReading?.minutes ?? ttlMinutes);
+                trackerByModel.set(request.model, tracker);
+            }
+            modelReading = tracker.observe(observation);
+        }
+        const resolvedTtl = modelReading?.minutes ?? conversationReading?.minutes;
+        if (resolvedTtl !== undefined) ttlMinutes = resolvedTtl;
         // Accumulate shared context growth onto other models in the current epoch after evaluating the current request
         // so previous.output is never double-counted on the model currently being switched back to.
         if (previous && !request.afterCompaction) {
@@ -171,6 +213,7 @@ export function analyzeContextCache(
         }
         if (request.model) {
             const modelTtlMinutes =
+                modelReading?.minutes ??
                 request.cacheTtlMinutes ??
                 (sameModel?.epoch === compactionEpoch ? sameModel.ttlMinutes : undefined) ??
                 ttlMinutes;

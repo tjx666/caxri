@@ -156,7 +156,7 @@ caps. Its HTTP requests use Node's `fetch`, upload no user data, and is replaced
 `CAXRI_E2E=1`, so E2E and Acceptance runs stay offline. The Relay WebSocket below is not an HTTP request and is
 not covered by that substitution.
 
-- **Model price list** (`apps/server/src/domains/usage/pricing.ts`): `GET` of LiteLLM's public
+- **Model price list** (`apps/server/src/domains/usage/pricing/model-pricing.ts`): `GET` of LiteLLM's public
   `model_prices_and_context_window.json` on raw.githubusercontent.com when a Usage report finds the
   cached copy older than a day. 15 s timeout; the body is streamed and dropped past 16 MiB. Any
   failure falls back to the cached copy, then the snapshot bundled at build time.

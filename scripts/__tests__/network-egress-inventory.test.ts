@@ -19,7 +19,8 @@ import {
  * is renamed or deleted without updating the mapping.
  *
  * Known limit: the scan matches literal call sites only. A request made through an injected `fetch` parameter that
- * defaults to the global (for example the Model price list in `usage/pricing.ts`) is reviewed by hand, not detected.
+ * defaults to the global (for example the Model price list in `usage/pricing/model-pricing.ts`) is reviewed by hand,
+ * not detected.
  */
 const REPOSITORY_ROOT = join(import.meta.dirname, '..', '..');
 
