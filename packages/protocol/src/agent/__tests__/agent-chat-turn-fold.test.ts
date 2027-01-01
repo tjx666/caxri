@@ -4,6 +4,7 @@ import type { AgentChatItem } from '../agent-chat-contract';
 import {
     agentChatFinalReplyId,
     agentChatFoldTiming,
+    agentChatSteerReplyThoughtIds,
     foldAgentChatTurn,
 } from '../agent-chat-turn-fold';
 
@@ -87,6 +88,151 @@ describe('foldAgentChatTurn', () => {
             'fold(r1,c1)',
             'a2',
         ]);
+    });
+
+    it('folds the opening steer thought once the steered segment gives a substantive reply or awaits the agent', () => {
+        const steer: AgentChatItem = {
+            id: 'u2',
+            type: 'userMessage',
+            text: 'Check overnight status',
+            delivery: 'steered',
+        };
+        const awaitingSteer: AgentChatItem = { ...steer, id: 'u3', isAwaitingAgent: true };
+        const answer: AgentChatItem = { ...reasoning, id: 'r2', text: 'Planning check' };
+        const substantive: AgentChatItem = {
+            id: 'a3',
+            type: 'agentMessage',
+            text: 'Overnight summary:\n\nEverything passed.',
+            streaming: false,
+        };
+        expect([
+            ...agentChatSteerReplyThoughtIds([user, steer, answer, command, substantive]),
+        ]).toEqual([]);
+        expect([...agentChatSteerReplyThoughtIds([user, steer, answer, command, reply])]).toEqual([
+            'r2',
+        ]);
+        expect([...agentChatSteerReplyThoughtIds([user, awaitingSteer, answer, command])]).toEqual(
+            [],
+        );
+        expect(shape(foldAgentChatTurn([user, steer, answer, command, substantive], 'a3'))).toEqual(
+            ['u1', 'u2', 'fold(r2,c1)', 'a3'],
+        );
+    });
+
+    it('keeps a substantive pass-end intermediate reply outside the fold and splits work around it', () => {
+        const phaseReply: AgentChatItem = {
+            id: 'a1',
+            type: 'agentMessage',
+            text: `Login expired overnight.\n\n${'Please approve the sign-in in your browser so I can finish collecting the overnight rollout metrics and publish the summary. '.repeat(2)}`,
+            streaming: false,
+        };
+        const nextThought: AgentChatItem = { ...reasoning, id: 'r2', text: 'Login approved' };
+        const finalReply: AgentChatItem = {
+            id: 'a2',
+            type: 'agentMessage',
+            text: 'Report ready.\n\nAll checks passed.',
+            streaming: false,
+        };
+        const parts = foldAgentChatTurn(
+            [user, command, phaseReply, nextThought, { ...command, id: 'c2' }, finalReply],
+            'a2',
+        );
+        expect(shape(parts)).toEqual(['u1', 'fold(c1)', 'a1', 'fold(r2,c2)', 'a2']);
+    });
+
+    it('keeps short multi-line pings, long single-line commentary, and non-steered pre-tool narration folded', () => {
+        const shortMultiLine: AgentChatItem = {
+            id: 'a1',
+            type: 'agentMessage',
+            text: 'Check 1 done.\nWaiting on CI.',
+            streaming: false,
+        };
+        const longSingleLine: AgentChatItem = {
+            id: 'a3',
+            type: 'agentMessage',
+            text: 'Checking the overnight logs and preparing the rollout summary. '.repeat(4),
+            streaming: false,
+        };
+        const preToolList: AgentChatItem = {
+            id: 'a4',
+            type: 'agentMessage',
+            text: `Loading the required skills before running checks:\n- skill-a (${'details '.repeat(20)})\n- skill-b`,
+            streaming: false,
+        };
+        const finalReply: AgentChatItem = {
+            id: 'a2',
+            type: 'agentMessage',
+            text: 'Done.\n\nAll clear.',
+            streaming: false,
+        };
+        expect(
+            shape(
+                foldAgentChatTurn(
+                    [
+                        user,
+                        command,
+                        shortMultiLine,
+                        { ...reasoning, id: 'r2' },
+                        longSingleLine,
+                        { ...reasoning, id: 'r3' },
+                        preToolList,
+                        { ...command, id: 'c2' },
+                        finalReply,
+                    ],
+                    'a2',
+                ),
+            ),
+        ).toEqual(['u1', 'fold(c1,a1,r2,a3,r3,a4,c2)', 'a2']);
+    });
+
+    it('keeps an in-depth steered reply outside the fold even when a tool call follows immediately', () => {
+        const steer: AgentChatItem = {
+            id: 'u2',
+            type: 'userMessage',
+            text: 'Is it live yet?',
+            delivery: 'steered',
+        };
+        const directAnswer: AgentChatItem = {
+            id: 'a3',
+            type: 'agentMessage',
+            text: `Not live yet.\n\n${'The release job stopped after the migration check failed on staging; I am patching the schema guard now and will redeploy once checks pass. '.repeat(4)}`,
+            streaming: false,
+        };
+        const shortSteerPreamble: AgentChatItem = {
+            id: 'a4',
+            type: 'agentMessage',
+            text: `Checking two things first:\n- staging logs (${'x'.repeat(160)})\n- rollout status`,
+            streaming: false,
+        };
+        const finalReply: AgentChatItem = {
+            id: 'a2',
+            type: 'agentMessage',
+            text: 'Deployed.\n\nStaging and prod are green.',
+            streaming: false,
+        };
+        expect(
+            shape(
+                foldAgentChatTurn(
+                    [user, command, steer, directAnswer, { ...command, id: 'c2' }, finalReply],
+                    'a2',
+                ),
+            ),
+        ).toEqual(['u1', 'fold(c1)', 'u2', 'a3', 'fold(c2)', 'a2']);
+        expect(
+            shape(
+                foldAgentChatTurn(
+                    [
+                        user,
+                        command,
+                        steer,
+                        shortSteerPreamble,
+                        { ...command, id: 'c2' },
+                        finalReply,
+                    ],
+                    'a2',
+                ),
+            ),
+        ).toEqual(['u1', 'fold(c1)', 'u2', 'fold(a4,c2)', 'a2']);
     });
 
     it('folds work and commentary at the first folded position and keeps prompt, reply, and notices', () => {
@@ -219,14 +365,17 @@ describe('isOpenByDefault', () => {
         ]);
     });
 
-    it('keeps an earlier answer of several lines in view before a one-line final reply, and folds the rest', () => {
+    it('keeps an earlier answer of several lines in view before a one-line final reply, splitting work around it', () => {
         const answer: AgentChatItem = { ...commentary, text: 'Merged.\n\nThe issue is closed.' };
         const parts = foldAgentChatTurn(
             [user, command, answer, { ...command, id: 'c2' }, reply],
             'a2',
         );
-        expect(shape(parts)).toEqual(['u1', 'fold(c1,c2)', 'a1', 'a2']);
-        expect(openFolds(parts)).toEqual([{ index: 0, isOpen: undefined }]);
+        expect(shape(parts)).toEqual(['u1', 'fold(c1)', 'a1', 'fold(c2)', 'a2']);
+        expect(openFolds(parts)).toEqual([
+            { index: 0, isOpen: undefined },
+            { index: 1, isOpen: undefined },
+        ]);
         // A final reply of several lines is the answer itself, so the commentary before it folds.
         expect(shape(foldAgentChatTurn([user, command, answer, longReply], 'a2'))).toEqual([
             'u1',
@@ -282,6 +431,28 @@ describe('agentChatFoldTiming', () => {
         expect(folds([user, command, timedCompaction, { ...command, id: 'c2' }, reply])).toEqual([
             { durationMs: 5_000, startedAt: 1_000, endedAt: 6_000 },
             { durationMs: 4_000, startedAt: 6_000, endedAt: 10_000 },
+        ]);
+    });
+
+    it('times each phase split by a kept intermediate reply using its timestamp', () => {
+        const phaseReply: AgentChatItem = {
+            id: 'a1',
+            type: 'agentMessage',
+            text: `Waiting on sign-in.\n\n${'Approve the browser prompt so I can resume collecting the overnight results and write the final report. '.repeat(2)}`,
+            streaming: false,
+            createdAt: 4_500,
+        };
+        const finalReply: AgentChatItem = {
+            id: 'a2',
+            type: 'agentMessage',
+            text: 'All done.\n\nReport attached.',
+            streaming: false,
+        };
+        expect(
+            folds([user, command, phaseReply, reasoning, { ...command, id: 'c2' }, finalReply]),
+        ).toEqual([
+            { durationMs: 3_500, startedAt: 1_000, endedAt: 4_500 },
+            { durationMs: 5_500, startedAt: 4_500, endedAt: 10_000 },
         ]);
     });
 

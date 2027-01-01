@@ -1113,7 +1113,15 @@ Request`, `agentChat.focusWaitingRequest`, bound to Cmd+Alt+W, unfolds it and mo
   (`Stopped after X`, `Failed after X`), keeping the prompt, the final reply, and notices other than
   a transient retry in view. A message steered into the running turn starts a new segment there:
   each segment folds its own work behind a row timed from its first item to the next segment's, and
-  keeps its own last reply in view, so every steered message stays above the answer it got. Only the
+  keeps its own last reply in view, so every steered message stays above the answer it got.
+  Substantive intermediate replies inside a segment (`isSubstantiveIntermediateReply`: a multi-line
+  reply longer than 160 characters whose next visible item is not a tool call, such as a phase
+  report before waiting on a background task or user login, or a multi-line reply longer than 400
+  characters inside a steered segment) stay in view too and split the segment's work into separate
+  folds before and after each kept reply. A steer's opening thought stays out of the fold only when
+  a tool call follows it immediately and the steered segment has not yet produced a substantive text
+  reply (`agentChatSteerReplyThoughtIds`), so normal tool-planning thoughts fold once the steer gets
+  a written answer. Only the
   closing segment's row carries the turn's outcome; a stopped turn whose closing segment folded nothing still gets that row before its reply. When the turn ended on a one-line final reply or none (`CI passed, all done.`), that reply does not stand in for the work: the closing segment keeps its last Agent message of several lines in view as the answer, as when the Agent answered and then woke for a background task, and without one its fold starts open (`isOpenByDefault`) until the user folds it. Desktop and the phone share the rule. A retry reads as a `--warning` row whose icon and words name the cause
   from a closed set (`retry.cause`: a lost connection shows Wi-Fi off, then rate limit, overload,
   server error, other) with the attempt against the provider's limit (`Connection lost, retrying
@@ -1452,7 +1460,8 @@ side)`, the selected diff lines with their signs in a `diff` fence, then the com
   fuller window or an older page arrives. The phone folds a finished turn as Desktop does
   (`foldAgentChatTurn`): its work and commentary sit behind a `Worked for X`, `Failed after X`, or
   `Stopped after X` row (`agentChatTurnLabel`) that a tap expands, and a turn with nothing to fold
-  keeps the row, without a chevron, before its reply. A steered turn folds per segment there too. The Chat view holds the expanded fold keys (the turn id, suffixed by the segment index after the first),
+  keeps the row, without a chevron, before its reply. A steered turn or one with kept intermediate
+  phase replies folds per sub-segment there too. The Chat view holds the expanded fold keys (the turn id, suffixed by the segment index after the first),
   not the rows, so FlashList recycling never moves one turn's state onto another. The window keeps `plan`, so the phone docks a
   one-row plan card above its composer (Desktop shows the same plan as its composer strip's
   collapsible Plan section instead) (`agentChatDockedPlan`: the latest plan

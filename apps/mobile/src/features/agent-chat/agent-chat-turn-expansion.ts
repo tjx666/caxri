@@ -54,28 +54,20 @@ export function holdEndedTurnsOpen(
             .filter((turn) => previouslyRunning.has(turn.id) && !running.has(turn.id))
             .map((turn) => turn.id),
     );
-    // Every fold of the turn stays open, including those its steered messages started; a key past its last fold is inert.
-    // A fold already open by default is left out: its key would fold it instead.
-    const openByDefault = new Set<string>();
+    // Every fold of the turn stays open, including folds split by steered messages, compactions, or kept intermediate
+    // replies. A fold already open by default is left out: adding its key would toggle it closed instead.
+    const keys: string[] = [];
     for (const turnId of ended) {
         const visible = snapshot.items.filter(
             (item) => item.turnId === turnId && isAgentChatItemVisible(item),
         );
         const parts = foldAgentChatTurn(visible, agentChatFinalReplyId(visible));
-        for (const part of parts)
-            if (part.kind === 'fold' && part.isOpenByDefault)
-                openByDefault.add(agentChatFoldKey(turnId, part.segment.index));
+        for (const part of parts) {
+            if (part.kind === 'fold' && !part.isOpenByDefault)
+                keys.push(agentChatFoldKey(turnId, part.segment.index));
+        }
     }
-    const keys = [...ended].map((turnId) => agentChatFoldKey(turnId, 0));
-    const segments = new Map<string, number>();
-    for (const item of snapshot.items) {
-        if (item.type !== 'userMessage' || item.turnId === undefined || !ended.has(item.turnId))
-            continue;
-        const index = (segments.get(item.turnId) ?? 0) + 1;
-        segments.set(item.turnId, index);
-        keys.push(agentChatFoldKey(item.turnId, index));
-    }
-    const added = keys.filter((key) => !expandedIds.has(key) && !openByDefault.has(key));
+    const added = keys.filter((key) => !expandedIds.has(key));
     if (added.length === 0) return expandedIds;
     return new Set([...expandedIds, ...added]);
 }
