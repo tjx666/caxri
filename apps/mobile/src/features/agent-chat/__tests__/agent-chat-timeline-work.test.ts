@@ -107,7 +107,25 @@ describe('agentChatWorkEntries', () => {
             { ids: ['c2', 'c3'], isSteerReply: false },
         ]);
 
-        const finished = buildAgentChatTimeline({
+        const finishedBrief = buildAgentChatTimeline(
+            {
+                items: [
+                    ...items.slice(0, -1),
+                    {
+                        id: 'a1',
+                        turnId: 't1',
+                        type: 'agentMessage',
+                        text: 'Done.',
+                        streaming: false,
+                    },
+                ],
+                turns: [{ id: 't1', status: 'completed' }],
+            },
+            new Set(['t1:1']),
+        );
+        expect(work(finishedBrief)).toEqual([{ ids: ['r1'], isSteerReply: true }]);
+
+        const finishedAnswered = buildAgentChatTimeline({
             items: [
                 ...items.slice(0, -1),
                 {
@@ -120,7 +138,7 @@ describe('agentChatWorkEntries', () => {
             ],
             turns: [{ id: 't1', status: 'completed' }],
         });
-        expect(work(finished)).toEqual([{ ids: ['r1'], isSteerReply: true }]);
+        expect(work(finishedAnswered)).toEqual([]);
     });
 
     it('folds subagents, workflows, and background shells into a multi-item summary while keeping a lone settled subagent as its own row', () => {
