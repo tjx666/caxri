@@ -132,6 +132,76 @@ export function createHtmlRenderCache(maxEntries = 16): HtmlRenderCache {
 
 export const mobileHtmlRenderCache = createHtmlRenderCache();
 
+export interface SharedHtmlRenderFetcher {
+    clear(): void;
+    load(
+        cacheKey: string,
+        loader: () => Promise<LoadedMobileChatHtmlRender | null>,
+        signal?: AbortSignal,
+    ): Promise<LoadedMobileChatHtmlRender | null>;
+}
+
+async function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+    if (!signal) return promise;
+    if (signal.aborted) throw createAbortError();
+    let onAbort: (() => void) | undefined;
+    const abortPromise = new Promise<never>((_resolve, reject) => {
+        onAbort = (): void => {
+            reject(createAbortError());
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+        return await Promise.race([promise, abortPromise]);
+    } finally {
+        if (onAbort) signal.removeEventListener('abort', onAbort);
+    }
+}
+
+/**
+ * Deduplicates concurrent chunk loads for the same immutable HTML card (for example when a user taps fullscreen while
+ * the inline card is still fetching chunks) and writes verified snapshots into `cache`. A generation counter ensures a
+ * fetch started before `clear()` (pairing switch or disconnect) never populates the cleared cache.
+ */
+export function createSharedHtmlRenderFetcher(cache: HtmlRenderCache): SharedHtmlRenderFetcher {
+    const inFlight = new Map<string, Promise<LoadedMobileChatHtmlRender | null>>();
+    let generation = 0;
+
+    return {
+        clear: () => {
+            generation += 1;
+            inFlight.clear();
+        },
+        load: (cacheKey, loader, signal) => {
+            if (signal?.aborted) return Promise.reject(createAbortError());
+            const cached = cache.get(cacheKey);
+            if (cached) return Promise.resolve(cached);
+            let shared = inFlight.get(cacheKey);
+            if (!shared) {
+                const startGeneration = generation;
+                const run = async (): Promise<LoadedMobileChatHtmlRender | null> => {
+                    try {
+                        const loaded = await loader();
+                        if (loaded && generation === startGeneration) {
+                            cache.set(cacheKey, loaded);
+                        }
+                        return loaded;
+                    } finally {
+                        if (inFlight.get(cacheKey) === shared) {
+                            inFlight.delete(cacheKey);
+                        }
+                    }
+                };
+                shared = run();
+                inFlight.set(cacheKey, shared);
+            }
+            return raceWithAbort(shared, signal);
+        },
+    };
+}
+
+export const mobileHtmlRenderFetcher = createSharedHtmlRenderFetcher(mobileHtmlRenderCache);
+
 /**
  * Fetches every chunk of one immutable HTML card with bounded concurrency after chunk 0 announces `chunkCount`,
  * verifies total byte length and SHA-256 digest, and decodes UTF-8 strictly. Returns `null` when the card is no longer

@@ -5,7 +5,7 @@ import type { MobileClientCloseReason, MobileSubscriptionResource } from '@caxri
 import type { CaxriMethod, MethodResult, ParametersArgument } from '@caxri/protocol';
 import * as Device from 'expo-device';
 
-import { mobileHtmlRenderCache } from '../../agent-chat/html-renders/agent-chat-html-render-loader';
+import { resetMobileHtmlRenderState } from '../../agent-chat/html-renders/inline-pool';
 import { pendingPreviewOpenStore } from '../../browser/preview-open-resolution';
 import { useReadCache } from '../../read-cache/read-cache-context';
 import type { MobileConnectionStatus } from '../connection-state';
@@ -531,7 +531,7 @@ export const useMobileClientController = (): MobileClientContextValue => {
     useEffect(() => {
         readCache.setScope(connectionScopeKey);
         if (previousScopeKey.current !== null && previousScopeKey.current !== connectionScopeKey) {
-            mobileHtmlRenderCache.clear();
+            resetMobileHtmlRenderState();
             pendingPreviewOpenStore.clear();
             telemetry.reset();
         }

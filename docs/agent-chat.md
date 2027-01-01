@@ -1655,14 +1655,20 @@ after this turn`, or `Queue paused · sends nothing until you resume` with Resum
   `agentChatMenuActions`, `agentChatDraftMatches`, `completeAgentChatAction`) live in
   `packages/protocol/src/agent/agent-chat-commands.ts`, shared with Desktop; the ranking
   Desktop; the ranking (`searchAgentActions`) lives beside it in `agent-action-search.ts`.
-- Inline HTML visual cards. On Mobile, turns with `htmlRenders` show lightweight artifact rows with
-  zero inline WebViews inside the scrolling conversation list. Tapping a row opens a fullscreen modal
-  that fetches the immutable snapshot in integrity-checked 45,000-character base64 chunks via
-  `mobile.agentChat.readHtmlRender` (verifying byte size, SHA-256, and fatal UTF-8), then mounts a
-  fresh hardened `<WebView>` wrapped by `buildMobileHtmlRenderOuterDocument` with the offline CSP on
-  both the outer document and the sandboxed inner `srcdoc` iframe, no native bridge, and theme
-  tokens from `MobileTheme`. Code lives in
-  `apps/mobile/src/features/agent-chat/html-renders/`.
+- Inline HTML visual cards. On Mobile, turns with `htmlRenders` render controlled inline HTML
+  cards directly inside the conversation timeline, backed by a bounded 2-slot LRU active-WebView
+  pool (`mobileHtmlRenderInlinePool`) so FlashList scrolling never mounts unbounded native
+  WebViews; evicted cards stay lightweight tap-to-preview placeholders while keeping the header
+  fullscreen button one tap away. Each active card fetches the immutable snapshot in
+  integrity-checked 45,000-character base64 chunks via `mobile.agentChat.readHtmlRender`
+  (deduplicated across inline and fullscreen callers, verifying byte size, SHA-256, and fatal
+  UTF-8), then mounts a hardened `<WebView>` wrapped by `buildMobileHtmlRenderOuterDocument` with
+  the offline CSP on both the outer document and the sandboxed inner `srcdoc` iframe and theme
+  tokens from `MobileTheme`. Inline cards enable height-only forwarding from the trusted outer
+  shell (keeping the opaque inner iframe bridge-free) and clamp inline height to `[80, 400]` px;
+  tapping the expand button opens a zero-bridge, zoomable fullscreen modal reusing the cached
+  snapshot, with Android (`onRenderProcessGone`) and iOS (`onContentProcessDidTerminate`) renderer
+  crash recovery. Code lives in `apps/mobile/src/features/agent-chat/html-renders/`.
 
 ## Images and slash commands
 

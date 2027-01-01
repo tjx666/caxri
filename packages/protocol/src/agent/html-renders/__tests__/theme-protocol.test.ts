@@ -132,5 +132,23 @@ describe('html render theme protocol', () => {
         expect(mobileDocument).toContain(HTML_RENDER_CSP.replaceAll('"', '&quot;'));
         expect(mobileDocument).toContain('<title>KPI &lt;Summary&gt;</title>');
         expect(mobileDocument).not.toContain('allow-same-origin');
+        expect(mobileDocument).not.toContain('data-caxri-html-render-mobile-bridge');
+        expect(mobileDocument).toContain('maximum-scale=4');
+
+        const inlineMobileDocument = buildMobileHtmlRenderOuterDocument({
+            title: 'Inline KPI',
+            html: source,
+            instanceId: 'inst-3',
+            theme: { mode: 'dark', tokens: { '--caxri-background': '#101014' } },
+            reportHeight: true,
+        });
+        expect(inlineMobileDocument).toContain('data-caxri-html-render-mobile-bridge');
+        expect(inlineMobileDocument).toContain('id="caxri-html-frame"');
+        expect(inlineMobileDocument).toContain('maximum-scale=1,user-scalable=no');
+        expect(inlineMobileDocument).toContain('sandbox="allow-scripts"');
+        expect(inlineMobileDocument).not.toContain('allow-same-origin');
+        expect(inlineMobileDocument.indexOf('data-caxri-html-render-mobile-bridge')).toBeLessThan(
+            inlineMobileDocument.indexOf('<iframe '),
+        );
     });
 });

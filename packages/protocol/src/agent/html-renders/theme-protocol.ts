@@ -215,14 +215,17 @@ export function injectHtmlRenderBootstrap(
 }
 
 /**
- * Wraps an HTML snapshot inside a trusted outer document for Mobile WebView fullscreen viewing, enforcing the offline
- * CSP on both the outer document and the sandboxed inner `srcdoc` iframe.
+ * Wraps an HTML snapshot inside a trusted outer document for Mobile WebView viewing, enforcing the offline CSP on both
+ * the outer document and the sandboxed inner `srcdoc` iframe. When `reportHeight` is enabled for inline timeline cards,
+ * only the trusted outer shell listens for validated height messages from the inner iframe and forwards them to
+ * `window.ReactNativeWebView.postMessage`; the opaque sandboxed inner frame never gains native bridge access.
  */
 export function buildMobileHtmlRenderOuterDocument(options: {
     title: string;
     html: string;
     instanceId: string;
     theme: HtmlRenderThemePayload;
+    reportHeight?: boolean;
 }): string {
     const inner = injectHtmlRenderBootstrap(options.html, {
         instanceId: options.instanceId,
@@ -236,5 +239,15 @@ export function buildMobileHtmlRenderOuterDocument(options: {
     const outerCsp = escapeHtmlAttribute(HTML_RENDER_CSP);
     const safeTitle = escapeHtmlAttribute(options.title);
     const safeSrcdoc = escapeHtmlAttribute(inner);
-    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=4"><meta http-equiv="Content-Security-Policy" content="${outerCsp}"><title>${safeTitle}</title><style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:${safeBg};color-scheme:${options.theme.mode}}iframe{border:0;width:100%;height:100%;display:block;background:transparent}</style></head><body><iframe title="${safeTitle}" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="${safeSrcdoc}"></iframe></body></html>`;
+    const viewportContent = options.reportHeight
+        ? 'width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'
+        : 'width=device-width,initial-scale=1,maximum-scale=4';
+    const bridgeScript = options.reportHeight
+        ? `<script data-caxri-html-render-mobile-bridge>(()=>{const c=${escapeInlineJson({
+              channel: HTML_RENDER_MESSAGE_CHANNEL,
+              version: HTML_RENDER_MESSAGE_VERSION,
+              instanceId: options.instanceId,
+          })};window.addEventListener('message',(e)=>{const f=document.getElementById('caxri-html-frame');if(!f||e.source!==f.contentWindow)return;const d=e.data;if(!d||d.channel!==c.channel||d.version!==c.version||d.instanceId!==c.instanceId)return;if(d.type!=='height'||typeof d.height!=='number'||!Number.isFinite(d.height)||d.height<=0)return;try{const b=window.ReactNativeWebView;if(b&&typeof b.postMessage==='function'){b.postMessage(JSON.stringify({channel:c.channel,version:c.version,instanceId:c.instanceId,type:'height',height:d.height}));}}catch{}});})();</script>`
+        : '';
+    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="${viewportContent}"><meta http-equiv="Content-Security-Policy" content="${outerCsp}"><title>${safeTitle}</title><style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:${safeBg};color-scheme:${options.theme.mode}}iframe{border:0;width:100%;height:100%;display:block;background:transparent}</style>${bridgeScript}</head><body><iframe id="caxri-html-frame" title="${safeTitle}" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="${safeSrcdoc}"></iframe></body></html>`;
 }

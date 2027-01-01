@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
     bytesToHex,
     createHtmlRenderCache,
+    createSharedHtmlRenderFetcher,
     decodeBase64ToBytes,
     HTML_RENDER_CHUNK_CONCURRENCY,
     htmlRenderCacheKey,
@@ -216,5 +217,55 @@ describe('createHtmlRenderCache', () => {
         expect(htmlRenderCacheKey('scope-1', 'term-1', 'render-1')).toBe('scope-1:term-1:render-1');
         expect(htmlRenderCacheKey(null, 'term-1', 'render-1')).toBeNull();
         expect(htmlRenderCacheKey('scope-1', undefined, 'render-1')).toBeNull();
+    });
+});
+
+describe('createSharedHtmlRenderFetcher', () => {
+    it('deduplicates concurrent loads, isolates per-caller aborts, and ignores stale results after clear', async () => {
+        const cache = createHtmlRenderCache(4);
+        const fetcher = createSharedHtmlRenderFetcher(cache);
+        const firstDeferred = Promise.withResolvers<{
+            renderId: string;
+            title: string;
+            html: string;
+        }>();
+        const loader = vi.fn(() => firstDeferred.promise);
+
+        const controllerA = new AbortController();
+        const firstCall = fetcher.load('k1', loader, controllerA.signal);
+        const secondCall = fetcher.load('k1', loader);
+        expect(loader).toHaveBeenCalledTimes(1);
+
+        controllerA.abort();
+        await expect(firstCall).rejects.toMatchObject({ name: 'AbortError' });
+
+        firstDeferred.resolve({ renderId: 'htmlr-1', title: 'Card', html: '<p>ok</p>' });
+        await expect(secondCall).resolves.toEqual({
+            renderId: 'htmlr-1',
+            title: 'Card',
+            html: '<p>ok</p>',
+        });
+        expect(cache.get('k1')?.html).toBe('<p>ok</p>');
+
+        // Subsequent load resolves straight from cache without calling loader again.
+        await expect(fetcher.load('k1', loader)).resolves.toEqual({
+            renderId: 'htmlr-1',
+            title: 'Card',
+            html: '<p>ok</p>',
+        });
+        expect(loader).toHaveBeenCalledTimes(1);
+
+        // Clearing mid-flight prevents stale pairing data from populating the cleared cache.
+        const staleDeferred = Promise.withResolvers<{
+            renderId: string;
+            title: string;
+            html: string;
+        }>();
+        const stalePromise = fetcher.load('k2', () => staleDeferred.promise);
+        cache.clear();
+        fetcher.clear();
+        staleDeferred.resolve({ renderId: 'htmlr-2', title: 'Stale', html: '<p>stale</p>' });
+        await stalePromise;
+        expect(cache.has('k2')).toBe(false);
     });
 });
