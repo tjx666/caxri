@@ -157,6 +157,7 @@ export async function executeMobileHtmlRenderScenario(
         // Confirm the newest 2 cards render inline WebViews while the oldest card stays a lightweight placeholder.
         await waitForCheck(serial, `agent-chat-html-render-inline-webview-${CARD_3}`);
         await waitForCheck(serial, `agent-chat-html-render-inline-webview-${CARD_2}`);
+        await waitForCheck(serial, `agent-chat-html-render-placeholder-${CARD_1}`);
         const nodes = await mobileSemantics(serial);
         if (hasCheck(nodes, `agent-chat-html-render-inline-webview-${CARD_1}`)) {
             throw new Error('Oldest HTML card exceeded the 2-slot active inline WebView cap');

@@ -47,10 +47,10 @@ export function useHtmlRenderContent({
     const canFetch = Boolean(terminalId && connectionScopeKey !== null && status === 'connected');
     const cacheKey = htmlRenderCacheKey(connectionScopeKey, terminalId, renderId);
     const cached = useMemo(
-        () => (cacheKey ? mobileHtmlRenderCache.get(cacheKey) : undefined),
-        // Re-check the cache after a live fetch writes to it, so going offline or retrying keeps using the cached HTML.
+        () => (enabled && cacheKey ? mobileHtmlRenderCache.get(cacheKey) : undefined),
+        // Re-check the cache after a live fetch writes to it; skip `get()` when disabled so placeholders do not bump LRU.
         // eslint-disable-next-line react-hooks/exhaustive-deps -- `asyncState` signals when the effect populated `mobileHtmlRenderCache`.
-        [asyncState, cacheKey],
+        [asyncState, cacheKey, enabled],
     );
     const requestKey = canFetch
         ? `${connectionScopeKey}:${terminalId}:${renderId}:${attempt}`
@@ -62,7 +62,7 @@ export function useHtmlRenderContent({
         void mobileHtmlRenderFetcher
             .load(
                 cacheKey,
-                () =>
+                (loaderSignal) =>
                     loadMobileChatHtmlRender({
                         readChunk: (chunkIndex) =>
                             request('mobile.agentChat.readHtmlRender', {
@@ -71,6 +71,7 @@ export function useHtmlRenderContent({
                                 chunkIndex,
                             }),
                         sha256Hex,
+                        signal: loaderSignal,
                     }),
                 controller.signal,
             )

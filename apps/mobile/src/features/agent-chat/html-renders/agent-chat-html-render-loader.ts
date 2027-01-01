@@ -136,17 +136,31 @@ export interface SharedHtmlRenderFetcher {
     clear(): void;
     load(
         cacheKey: string,
-        loader: () => Promise<LoadedMobileChatHtmlRender | null>,
+        loader: (signal: AbortSignal) => Promise<LoadedMobileChatHtmlRender | null>,
         signal?: AbortSignal,
     ): Promise<LoadedMobileChatHtmlRender | null>;
 }
 
-async function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+interface InFlightHtmlRender {
+    activeCallers: number;
+    controller: AbortController;
+    promise: Promise<LoadedMobileChatHtmlRender | null>;
+}
+
+async function raceWithAbort<T>(
+    promise: Promise<T>,
+    signal: AbortSignal | undefined,
+    onCallerAbort?: () => void,
+): Promise<T> {
     if (!signal) return promise;
-    if (signal.aborted) throw createAbortError();
+    if (signal.aborted) {
+        onCallerAbort?.();
+        throw createAbortError();
+    }
     let onAbort: (() => void) | undefined;
     const abortPromise = new Promise<never>((_resolve, reject) => {
         onAbort = (): void => {
+            onCallerAbort?.();
             reject(createAbortError());
         };
         signal.addEventListener('abort', onAbort, { once: true });
@@ -160,42 +174,63 @@ async function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal | undef
 
 /**
  * Deduplicates concurrent chunk loads for the same immutable HTML card (for example when a user taps fullscreen while
- * the inline card is still fetching chunks) and writes verified snapshots into `cache`. A generation counter ensures a
- * fetch started before `clear()` (pairing switch or disconnect) never populates the cleared cache.
+ * the inline card is still fetching chunks) and writes verified snapshots into `cache`. Each entry owns an internal
+ * `AbortController` forwarded to `loader` so `clear()` or all callers aborting cancels remaining Relay chunk RPCs, and
+ * a generation counter ensures a stale fetch never populates a cleared cache.
  */
 export function createSharedHtmlRenderFetcher(cache: HtmlRenderCache): SharedHtmlRenderFetcher {
-    const inFlight = new Map<string, Promise<LoadedMobileChatHtmlRender | null>>();
+    const inFlight = new Map<string, InFlightHtmlRender>();
     let generation = 0;
 
     return {
         clear: () => {
             generation += 1;
+            for (const entry of inFlight.values()) {
+                entry.controller.abort();
+            }
             inFlight.clear();
         },
         load: (cacheKey, loader, signal) => {
             if (signal?.aborted) return Promise.reject(createAbortError());
             const cached = cache.get(cacheKey);
             if (cached) return Promise.resolve(cached);
-            let shared = inFlight.get(cacheKey);
-            if (!shared) {
+            let entry = inFlight.get(cacheKey);
+            if (!entry) {
                 const startGeneration = generation;
+                const controller = new AbortController();
+                const currentEntry: InFlightHtmlRender = {
+                    activeCallers: 0,
+                    controller,
+                    promise: Promise.resolve(null),
+                };
                 const run = async (): Promise<LoadedMobileChatHtmlRender | null> => {
                     try {
-                        const loaded = await loader();
+                        const loaded = await loader(controller.signal);
                         if (loaded && generation === startGeneration) {
                             cache.set(cacheKey, loaded);
                         }
                         return loaded;
                     } finally {
-                        if (inFlight.get(cacheKey) === shared) {
+                        if (inFlight.get(cacheKey) === currentEntry) {
                             inFlight.delete(cacheKey);
                         }
                     }
                 };
-                shared = run();
-                inFlight.set(cacheKey, shared);
+                currentEntry.promise = run();
+                entry = currentEntry;
+                inFlight.set(cacheKey, entry);
             }
-            return raceWithAbort(shared, signal);
+            const activeEntry = entry;
+            activeEntry.activeCallers += 1;
+            return raceWithAbort(activeEntry.promise, signal, () => {
+                activeEntry.activeCallers -= 1;
+                if (activeEntry.activeCallers <= 0) {
+                    if (inFlight.get(cacheKey) === activeEntry) {
+                        inFlight.delete(cacheKey);
+                    }
+                    activeEntry.controller.abort();
+                }
+            });
         },
     };
 }

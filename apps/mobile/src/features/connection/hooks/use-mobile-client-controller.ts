@@ -531,12 +531,17 @@ export const useMobileClientController = (): MobileClientContextValue => {
     useEffect(() => {
         readCache.setScope(connectionScopeKey);
         if (previousScopeKey.current !== null && previousScopeKey.current !== connectionScopeKey) {
-            resetMobileHtmlRenderState();
             pendingPreviewOpenStore.clear();
             telemetry.reset();
         }
         previousScopeKey.current = connectionScopeKey;
     }, [connectionScopeKey, readCache, telemetry]);
+
+    // Reset HTML render stores in effect cleanup (runs before new-scope child effects) so newly claimed slots survive.
+    useEffect(
+        () => (connectionScopeKey === null ? undefined : () => resetMobileHtmlRenderState()),
+        [connectionScopeKey],
+    );
 
     const value = useMemo<MobileClientContextValue>(
         () => ({
