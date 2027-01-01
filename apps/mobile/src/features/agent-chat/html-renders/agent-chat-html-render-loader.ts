@@ -132,6 +132,111 @@ export function createHtmlRenderCache(maxEntries = 16): HtmlRenderCache {
 
 export const mobileHtmlRenderCache = createHtmlRenderCache();
 
+export interface SharedHtmlRenderFetcher {
+    clear(): void;
+    load(
+        cacheKey: string,
+        loader: (signal: AbortSignal) => Promise<LoadedMobileChatHtmlRender | null>,
+        signal?: AbortSignal,
+    ): Promise<LoadedMobileChatHtmlRender | null>;
+}
+
+interface InFlightHtmlRender {
+    activeCallers: number;
+    controller: AbortController;
+    promise: Promise<LoadedMobileChatHtmlRender | null>;
+}
+
+async function raceWithAbort<T>(
+    promise: Promise<T>,
+    signal: AbortSignal | undefined,
+    onCallerAbort?: () => void,
+): Promise<T> {
+    if (!signal) return promise;
+    if (signal.aborted) {
+        onCallerAbort?.();
+        throw createAbortError();
+    }
+    let onAbort: (() => void) | undefined;
+    const abortPromise = new Promise<never>((_resolve, reject) => {
+        onAbort = (): void => {
+            onCallerAbort?.();
+            reject(createAbortError());
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+        return await Promise.race([promise, abortPromise]);
+    } finally {
+        if (onAbort) signal.removeEventListener('abort', onAbort);
+    }
+}
+
+/**
+ * Deduplicates concurrent chunk loads for the same immutable HTML card (for example when a user taps fullscreen while
+ * the inline card is still fetching chunks) and writes verified snapshots into `cache`. Each entry owns an internal
+ * `AbortController` forwarded to `loader` so `clear()` or all callers aborting cancels remaining Relay chunk RPCs, and
+ * a generation counter ensures a stale fetch never populates a cleared cache.
+ */
+export function createSharedHtmlRenderFetcher(cache: HtmlRenderCache): SharedHtmlRenderFetcher {
+    const inFlight = new Map<string, InFlightHtmlRender>();
+    let generation = 0;
+
+    return {
+        clear: () => {
+            generation += 1;
+            for (const entry of inFlight.values()) {
+                entry.controller.abort();
+            }
+            inFlight.clear();
+        },
+        load: (cacheKey, loader, signal) => {
+            if (signal?.aborted) return Promise.reject(createAbortError());
+            const cached = cache.get(cacheKey);
+            if (cached) return Promise.resolve(cached);
+            let entry = inFlight.get(cacheKey);
+            if (!entry) {
+                const startGeneration = generation;
+                const controller = new AbortController();
+                const currentEntry: InFlightHtmlRender = {
+                    activeCallers: 0,
+                    controller,
+                    promise: Promise.resolve(null),
+                };
+                const run = async (): Promise<LoadedMobileChatHtmlRender | null> => {
+                    try {
+                        const loaded = await loader(controller.signal);
+                        if (loaded && generation === startGeneration) {
+                            cache.set(cacheKey, loaded);
+                        }
+                        return loaded;
+                    } finally {
+                        if (inFlight.get(cacheKey) === currentEntry) {
+                            inFlight.delete(cacheKey);
+                        }
+                    }
+                };
+                currentEntry.promise = run();
+                entry = currentEntry;
+                inFlight.set(cacheKey, entry);
+            }
+            const activeEntry = entry;
+            activeEntry.activeCallers += 1;
+            return raceWithAbort(activeEntry.promise, signal, () => {
+                activeEntry.activeCallers -= 1;
+                if (activeEntry.activeCallers <= 0) {
+                    if (inFlight.get(cacheKey) === activeEntry) {
+                        inFlight.delete(cacheKey);
+                    }
+                    activeEntry.controller.abort();
+                }
+            });
+        },
+    };
+}
+
+export const mobileHtmlRenderFetcher = createSharedHtmlRenderFetcher(mobileHtmlRenderCache);
+
 /**
  * Fetches every chunk of one immutable HTML card with bounded concurrency after chunk 0 announces `chunkCount`,
  * verifies total byte length and SHA-256 digest, and decodes UTF-8 strictly. Returns `null` when the card is no longer

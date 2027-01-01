@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
     bytesToHex,
     createHtmlRenderCache,
+    createSharedHtmlRenderFetcher,
     decodeBase64ToBytes,
     HTML_RENDER_CHUNK_CONCURRENCY,
     htmlRenderCacheKey,
@@ -216,5 +217,94 @@ describe('createHtmlRenderCache', () => {
         expect(htmlRenderCacheKey('scope-1', 'term-1', 'render-1')).toBe('scope-1:term-1:render-1');
         expect(htmlRenderCacheKey(null, 'term-1', 'render-1')).toBeNull();
         expect(htmlRenderCacheKey('scope-1', undefined, 'render-1')).toBeNull();
+    });
+});
+
+describe('createSharedHtmlRenderFetcher', () => {
+    it('deduplicates concurrent loads, isolates per-caller aborts, and ignores stale results after clear', async () => {
+        const cache = createHtmlRenderCache(4);
+        const fetcher = createSharedHtmlRenderFetcher(cache);
+        const firstDeferred = Promise.withResolvers<{
+            renderId: string;
+            title: string;
+            html: string;
+        }>();
+        let capturedSignal: AbortSignal | undefined;
+        const loader = vi.fn((signal: AbortSignal) => {
+            capturedSignal = signal;
+            return firstDeferred.promise;
+        });
+
+        const controllerA = new AbortController();
+        const firstCall = fetcher.load('k1', loader, controllerA.signal);
+        const secondCall = fetcher.load('k1', loader);
+        expect(loader).toHaveBeenCalledTimes(1);
+
+        controllerA.abort();
+        await expect(firstCall).rejects.toMatchObject({ name: 'AbortError' });
+        // A second caller still awaits the shared fetch, so the underlying loader signal stays active.
+        expect(capturedSignal?.aborted).toBe(false);
+
+        firstDeferred.resolve({ renderId: 'htmlr-1', title: 'Card', html: '<p>ok</p>' });
+        await expect(secondCall).resolves.toEqual({
+            renderId: 'htmlr-1',
+            title: 'Card',
+            html: '<p>ok</p>',
+        });
+        expect(cache.get('k1')?.html).toBe('<p>ok</p>');
+
+        // Subsequent load resolves straight from cache without calling loader again.
+        await expect(fetcher.load('k1', loader)).resolves.toEqual({
+            renderId: 'htmlr-1',
+            title: 'Card',
+            html: '<p>ok</p>',
+        });
+        expect(loader).toHaveBeenCalledTimes(1);
+
+        // Clearing mid-flight aborts the underlying loader signal and prevents stale pairing data from caching.
+        const staleDeferred = Promise.withResolvers<{
+            renderId: string;
+            title: string;
+            html: string;
+        }>();
+        let staleSignal: AbortSignal | undefined;
+        const stalePromise = fetcher.load('k2', (signal) => {
+            staleSignal = signal;
+            return staleDeferred.promise;
+        });
+        cache.clear();
+        fetcher.clear();
+        expect(staleSignal?.aborted).toBe(true);
+        staleDeferred.resolve({ renderId: 'htmlr-2', title: 'Stale', html: '<p>stale</p>' });
+        await stalePromise;
+        expect(cache.has('k2')).toBe(false);
+    });
+
+    it('aborts the underlying loader signal once every waiting caller aborts', async () => {
+        const cache = createHtmlRenderCache(4);
+        const fetcher = createSharedHtmlRenderFetcher(cache);
+        const deferred = Promise.withResolvers<{
+            renderId: string;
+            title: string;
+            html: string;
+        }>();
+        let loaderSignal: AbortSignal | undefined;
+        const loader = vi.fn((signal: AbortSignal) => {
+            loaderSignal = signal;
+            return deferred.promise;
+        });
+
+        const controllerA = new AbortController();
+        const controllerB = new AbortController();
+        const callA = fetcher.load('k3', loader, controllerA.signal);
+        const callB = fetcher.load('k3', loader, controllerB.signal);
+
+        controllerA.abort();
+        await expect(callA).rejects.toMatchObject({ name: 'AbortError' });
+        expect(loaderSignal?.aborted).toBe(false);
+
+        controllerB.abort();
+        await expect(callB).rejects.toMatchObject({ name: 'AbortError' });
+        expect(loaderSignal?.aborted).toBe(true);
     });
 });

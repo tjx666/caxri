@@ -11,6 +11,40 @@ export type HtmlRenderLoadState =
 const MAX_RENDER_PROCESS_RELOADS = 1;
 
 /**
+ * Allows only the WebView's own initial `about:blank` shell and sandboxed `about:srcdoc` frame; any external navigation
+ * attempt is rejected.
+ */
+export const isAllowedHtmlRenderFrameUrl = (url: string): boolean =>
+    url === 'about:blank' || url.startsWith('about:srcdoc');
+
+/**
+ * Maps a non-ready HTML card failure/offline status to the shared localized copy and `ScreenState` kind used by both
+ * inline cards and the fullscreen modal viewer.
+ */
+export const resolveHtmlRenderStateCopy = (status: 'error' | 'missing' | 'offline') => {
+    if (status === 'offline')
+        return {
+            actionKey: 'sessions.banner.reconnectNow' as const,
+            detailKey: 'chat.htmlRender.offline' as const,
+            kind: 'offline' as const,
+            titleKey: 'chat.htmlRender.offlineTitle' as const,
+        };
+    if (status === 'missing')
+        return {
+            actionKey: undefined,
+            detailKey: 'chat.htmlRender.unavailable' as const,
+            kind: 'empty' as const,
+            titleKey: 'chat.htmlRender.unavailableTitle' as const,
+        };
+    return {
+        actionKey: 'chat.htmlRender.retry' as const,
+        detailKey: 'chat.htmlRender.loadFailed' as const,
+        kind: 'error' as const,
+        titleKey: 'chat.htmlRender.loadFailedTitle' as const,
+    };
+};
+
+/**
  * Subtitle key for one HTML visual card row in the Chat timeline. A card already present in the in-memory cache can
  * still open offline, so it keeps the ordinary "Visual card" subtitle instead of claiming the user must reconnect.
  */

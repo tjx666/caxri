@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
     htmlRenderListSubtitleKey,
+    isAllowedHtmlRenderFrameUrl,
     nextHtmlRenderCrashOutcome,
     resolveHtmlRenderModalState,
     resolveHtmlRenderRetryMode,
+    resolveHtmlRenderStateCopy,
 } from '../agent-chat-html-render-state';
 
 const CACHED_CARD = {
@@ -114,5 +116,30 @@ describe('resolveHtmlRenderModalState', () => {
                 requestKey: 'scope:term:r1:1',
             }),
         ).toEqual({ status: 'loading' });
+    });
+});
+
+describe('isAllowedHtmlRenderFrameUrl and resolveHtmlRenderStateCopy', () => {
+    it('allows only about:blank and about:srcdoc URLs', () => {
+        expect(isAllowedHtmlRenderFrameUrl('about:blank')).toBe(true);
+        expect(isAllowedHtmlRenderFrameUrl('about:srcdoc')).toBe(true);
+        expect(isAllowedHtmlRenderFrameUrl('about:srcdoc#section')).toBe(true);
+        expect(isAllowedHtmlRenderFrameUrl('https://example.com')).toBe(false);
+        expect(isAllowedHtmlRenderFrameUrl('file:///etc/passwd')).toBe(false);
+    });
+
+    it('maps offline, missing, and error states to expected ScreenState copy', () => {
+        expect(resolveHtmlRenderStateCopy('offline')).toMatchObject({
+            actionKey: 'sessions.banner.reconnectNow',
+            kind: 'offline',
+        });
+        expect(resolveHtmlRenderStateCopy('missing')).toMatchObject({
+            actionKey: undefined,
+            kind: 'empty',
+        });
+        expect(resolveHtmlRenderStateCopy('error')).toMatchObject({
+            actionKey: 'chat.htmlRender.retry',
+            kind: 'error',
+        });
     });
 });

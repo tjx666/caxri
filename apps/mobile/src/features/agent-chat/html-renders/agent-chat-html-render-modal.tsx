@@ -1,12 +1,11 @@
 /* eslint-disable no-use-before-define, @typescript-eslint/no-use-before-define -- React Native styles stay after the component they describe. */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import { Modal, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 
 import type { AgentChatHtmlRenderReference } from '@caxri/protocol';
 import { buildMobileHtmlRenderOuterDocument } from '@caxri/protocol';
-import * as Crypto from 'expo-crypto';
 import { X } from 'lucide-react-native';
 
 import { IconButton } from '../../../components/icon-button';
@@ -15,51 +14,13 @@ import { Spinner } from '../../../components/spinner';
 import { useTranslation } from '../../../i18n';
 import { mobileSpace, mobileType } from '../../../theme/scale';
 import type { MobileTheme } from '../../../theme/tokens';
-import { useMobileClient } from '../../connection/mobile-client-provider';
-import {
-    bytesToHex,
-    htmlRenderCacheKey,
-    loadMobileChatHtmlRender,
-    mobileHtmlRenderCache,
-} from './agent-chat-html-render-loader';
 import type { HtmlRenderLoadState } from './agent-chat-html-render-state';
 import {
-    nextHtmlRenderCrashOutcome,
-    resolveHtmlRenderModalState,
-    resolveHtmlRenderRetryMode,
+    isAllowedHtmlRenderFrameUrl,
+    resolveHtmlRenderStateCopy,
 } from './agent-chat-html-render-state';
 import { buildMobileHtmlRenderThemePayload } from './mobile-html-render-theme';
-
-const sha256Hex = async (bytes: Uint8Array): Promise<string> => {
-    const buffer = await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, new Uint8Array(bytes));
-    return bytesToHex(new Uint8Array(buffer));
-};
-
-const isAllowedFrameUrl = (url: string): boolean =>
-    url === 'about:blank' || url.startsWith('about:srcdoc');
-
-const resolveHtmlRenderStateCopy = (status: 'error' | 'missing' | 'offline') => {
-    if (status === 'offline')
-        return {
-            actionKey: 'sessions.banner.reconnectNow' as const,
-            detailKey: 'chat.htmlRender.offline' as const,
-            kind: 'offline' as const,
-            titleKey: 'chat.htmlRender.offlineTitle' as const,
-        };
-    if (status === 'missing')
-        return {
-            actionKey: undefined,
-            detailKey: 'chat.htmlRender.unavailable' as const,
-            kind: 'empty' as const,
-            titleKey: 'chat.htmlRender.unavailableTitle' as const,
-        };
-    return {
-        actionKey: 'chat.htmlRender.retry' as const,
-        detailKey: 'chat.htmlRender.loadFailed' as const,
-        kind: 'error' as const,
-        titleKey: 'chat.htmlRender.loadFailedTitle' as const,
-    };
-};
+import { useHtmlRenderContent } from './use-html-render-content';
 
 const HtmlRenderModalBody = ({
     generation,
@@ -90,8 +51,11 @@ const HtmlRenderModalBody = ({
                 javaScriptCanOpenWindowsAutomatically={false}
                 javaScriptEnabled
                 key={`${state.instanceId}:${generation}`}
+                onContentProcessDidTerminate={onRenderProcessGone}
                 onRenderProcessGone={onRenderProcessGone}
-                onShouldStartLoadWithRequest={(request_) => isAllowedFrameUrl(request_.url)}
+                onShouldStartLoadWithRequest={(request_) =>
+                    isAllowedHtmlRenderFrameUrl(request_.url)
+                }
                 originWhitelist={['about:*']}
                 setSupportMultipleWindows={false}
                 source={{ html: outerDocument }}
@@ -145,73 +109,12 @@ const HtmlRenderModalContent = ({
     theme: MobileTheme;
 }) => {
     const { t } = useTranslation();
-    const { connectionScopeKey, request, retryConnection, status } = useMobileClient();
-    const [attempt, setAttempt] = useState(0);
-    const [generation, setGeneration] = useState(0);
-    const [hasRenderCrashed, setHasRenderCrashed] = useState(false);
-    const crashCountReference = useRef(0);
-    const [asyncState, setAsyncState] = useState<{ key: string; state: HtmlRenderLoadState }>();
-
-    const { renderId } = render;
-    const canFetch = Boolean(terminalId && connectionScopeKey !== null && status === 'connected');
-    const cacheKey = htmlRenderCacheKey(connectionScopeKey, terminalId, renderId);
-    const cached = useMemo(
-        () => (attempt === 0 && cacheKey ? mobileHtmlRenderCache.get(cacheKey) : undefined),
-        // Re-check the cache after a live fetch writes to it, so going offline or retrying keeps using the cached HTML.
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- `asyncState` signals when the effect populated `mobileHtmlRenderCache`.
-        [attempt, asyncState, cacheKey],
-    );
-    const requestKey = canFetch
-        ? `${connectionScopeKey}:${terminalId}:${renderId}:${attempt}`
-        : null;
-
-    useEffect(() => {
-        if (!requestKey || !terminalId || !cacheKey || cached) return;
-        const controller = new AbortController();
-        void loadMobileChatHtmlRender({
-            readChunk: (chunkIndex) =>
-                request('mobile.agentChat.readHtmlRender', {
-                    terminalId,
-                    renderId,
-                    chunkIndex,
-                }),
-            sha256Hex,
-            signal: controller.signal,
-        })
-            .then((loaded) => {
-                if (controller.signal.aborted) return;
-                if (!loaded) {
-                    setAsyncState({ key: requestKey, state: { status: 'missing' } });
-                    return;
-                }
-                mobileHtmlRenderCache.set(cacheKey, loaded);
-                setAsyncState({
-                    key: requestKey,
-                    state: {
-                        status: 'ready',
-                        html: loaded.html,
-                        instanceId: `${loaded.renderId}-${Date.now()}`,
-                    },
-                });
-            })
-            .catch(() => {
-                if (controller.signal.aborted) return;
-                setAsyncState({ key: requestKey, state: { status: 'error' } });
-            });
-        return () => controller.abort();
-    }, [cacheKey, cached, renderId, request, requestKey, terminalId]);
-
-    const state = useMemo<HtmlRenderLoadState>(
-        () =>
-            resolveHtmlRenderModalState({
-                asyncState,
-                cached,
-                canFetch,
-                hasRenderCrashed,
-                requestKey,
-            }),
-        [asyncState, cached, canFetch, hasRenderCrashed, requestKey],
-    );
+    const { generation, handleRenderProcessGone, handleRetry, isReconnecting, onReconnect, state } =
+        useHtmlRenderContent({
+            enabled: true,
+            render,
+            terminalId,
+        });
 
     const outerDocument = useMemo(() => {
         if (state.status !== 'ready') return null;
@@ -222,28 +125,6 @@ const HtmlRenderModalContent = ({
             theme: buildMobileHtmlRenderThemePayload(theme),
         });
     }, [render.title, state, theme]);
-
-    const handleRenderProcessGone = (): void => {
-        const outcome = nextHtmlRenderCrashOutcome(crashCountReference.current);
-        crashCountReference.current = outcome.nextCrashCount;
-        if (outcome.shouldReload) {
-            setGeneration((current) => current + 1);
-            return;
-        }
-        if (outcome.hasCrashed) setHasRenderCrashed(true);
-    };
-
-    const handleRetry = (): void => {
-        crashCountReference.current = 0;
-        setHasRenderCrashed(false);
-        const mode = resolveHtmlRenderRetryMode({ hasCached: cached !== undefined });
-        if (mode === 'rebuild-webview') {
-            setGeneration((current) => current + 1);
-            return;
-        }
-        setGeneration(0);
-        setAttempt((current) => current + 1);
-    };
 
     return (
         <SafeAreaView
@@ -270,8 +151,8 @@ const HtmlRenderModalContent = ({
             </View>
             <HtmlRenderModalBody
                 generation={generation}
-                isReconnecting={status === 'connecting'}
-                onReconnect={retryConnection}
+                isReconnecting={isReconnecting}
+                onReconnect={onReconnect}
                 onRenderProcessGone={handleRenderProcessGone}
                 onRetry={handleRetry}
                 outerDocument={outerDocument}
@@ -283,8 +164,8 @@ const HtmlRenderModalContent = ({
 };
 
 /**
- * Fullscreen modal that fetches one immutable HTML card in integrity-checked chunks and displays it inside an offline
- * double-sandboxed WebView with no native bridge.
+ * Fullscreen modal that fetches one immutable HTML card in integrity-checked chunks (reusing any snapshot already
+ * cached by the inline card) and displays it inside an offline double-sandboxed WebView with no native bridge.
  */
 export const AgentChatHtmlRenderModal = ({
     onClose,

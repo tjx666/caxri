@@ -5,7 +5,7 @@ import type { MobileClientCloseReason, MobileSubscriptionResource } from '@caxri
 import type { CaxriMethod, MethodResult, ParametersArgument } from '@caxri/protocol';
 import * as Device from 'expo-device';
 
-import { mobileHtmlRenderCache } from '../../agent-chat/html-renders/agent-chat-html-render-loader';
+import { resetMobileHtmlRenderState } from '../../agent-chat/html-renders/inline-pool';
 import { pendingPreviewOpenStore } from '../../browser/preview-open-resolution';
 import { useReadCache } from '../../read-cache/read-cache-context';
 import type { MobileConnectionStatus } from '../connection-state';
@@ -531,12 +531,17 @@ export const useMobileClientController = (): MobileClientContextValue => {
     useEffect(() => {
         readCache.setScope(connectionScopeKey);
         if (previousScopeKey.current !== null && previousScopeKey.current !== connectionScopeKey) {
-            mobileHtmlRenderCache.clear();
             pendingPreviewOpenStore.clear();
             telemetry.reset();
         }
         previousScopeKey.current = connectionScopeKey;
     }, [connectionScopeKey, readCache, telemetry]);
+
+    // Reset HTML render stores in effect cleanup (runs before new-scope child effects) so newly claimed slots survive.
+    useEffect(
+        () => (connectionScopeKey === null ? undefined : () => resetMobileHtmlRenderState()),
+        [connectionScopeKey],
+    );
 
     const value = useMemo<MobileClientContextValue>(
         () => ({
