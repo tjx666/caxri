@@ -21,6 +21,7 @@ import type {
 import { AgentAttentionRequests } from '../agents';
 import type { ConfigService } from '../config';
 import type { CaxriDatabase } from '../db';
+import { touchSessionUserMessage } from '../db';
 import type { DomainHandlers } from '../domain-services';
 import type { FileService } from '../files';
 import type { GitService } from '../git';
@@ -95,6 +96,7 @@ export function createMobileDomainHandlers(options: {
     imageDirectory?: string;
     fileDirectory?: string;
     queue: MobileTerminalMutationQueue;
+    recordUserMessage?: (sessionId: string) => number | undefined;
     terminals: TerminalManager;
     timeline: AgentTimelineService;
     transcripts: AgentTranscriptWatcher;
@@ -141,6 +143,14 @@ export function createMobileDomainHandlers(options: {
             const result = attentionRequests.answer(sessionId, requestId, { decision, answers });
             // Grant only after the answer itself validated; a rejected answer must not enable auto-allow.
             if (autoAllow && decision === 'allow') grantAutoAllow(sessionId);
+            const stampedAt = options.recordUserMessage
+                ? options.recordUserMessage(sessionId)
+                : touchSessionUserMessage(options.database.database, sessionId);
+            if (stampedAt !== undefined)
+                options.emit({
+                    event: 'state.changed',
+                    payload: { kind: 'records', sessionIds: [sessionId], terminalIds: [] },
+                });
             return result;
         },
         'mobile.attention.autoAllowRevokeInternal': ({ sessionId, principal }) => {

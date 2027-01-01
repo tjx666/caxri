@@ -40,6 +40,7 @@ export type {
     MobileGatewayPreferenceRow,
     ServerCredentialStores,
 } from './models/server-credentials';
+export { touchSessionUserMessage } from './models/session-activity';
 export { SessionViewsModel } from './models/session-views';
 export { CaxriDatabase } from './repository';
 export type { DelegationHandBackTrigger, DelegationNoticeKind } from './schema';

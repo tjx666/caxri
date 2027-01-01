@@ -8,6 +8,7 @@ import { CommandTooltip } from '../../components/command-tooltip';
 import { Button } from '../../components/ui/button';
 import { useTranslation } from '../../i18n';
 import { useAgentAttentionCount } from '../agent-activity/hooks/use-agent-attention-count';
+import { RecentChattedPopover } from './recent-chatted/recent-chatted-popover';
 import { SessionHistoryNavigation } from './session-history-navigation';
 
 const NO_DRAG = { WebkitAppRegion: 'no-drag' } as CSSProperties;
@@ -106,7 +107,10 @@ export function PrimarySidebarHeader({
             style={{ WebkitAppRegion: 'drag' } as CSSProperties}
         >
             {isFullScreen && <CaxriLogo className="mr-2" />}
-            <SessionHistoryNavigation />
+            <div className="flex items-center gap-0.5" style={NO_DRAG}>
+                <SessionHistoryNavigation />
+                <RecentChattedPopover />
+            </div>
             {/*
              * The header is the window's drag region, so anything clickable inside it has to opt out or the pointer
              * moves the window instead. `SessionHistoryNavigation` carries its own opt-out for the same reason.

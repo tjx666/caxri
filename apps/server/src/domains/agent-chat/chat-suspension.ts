@@ -58,7 +58,7 @@ async function planLimitedUntil(
  * What a Chat's maintenance sweeps need from the service that owns it.
  */
 interface ChatIdleMaintenanceHost {
-    database: Pick<CaxriDatabase, 'getTerminal'>;
+    database: Pick<CaxriDatabase, 'getTerminal' | 'listTerminals'>;
     states: Pick<ChatStates, 'apply' | 'get' | 'assertUsage' | 'snapshotCache'>;
     hasStart(terminalId: string): boolean;
     enqueue(terminalId: string, state: ChatState, deliver: ChatStateDelivery): Promise<void>;
@@ -183,6 +183,22 @@ export class ChatIdleMaintenance {
         })();
         state.sendQueue = Promise.allSettled([run]);
         return run;
+    }
+
+    /**
+     * Selecting a Session starts its suspended Chats again, as it restores suspended PTYs. Only a Chat this process
+     * suspended is started: one an earlier Server Core left `suspended` resumes lazily on its next read, like any idle
+     * Chat after a restart.
+     */
+    resumeSuspended(
+        sessionId: string,
+        start: (terminalId: string, state: ChatState) => void,
+    ): void {
+        for (const terminal of this.host.database.listTerminals(sessionId)) {
+            const state = this.host.states.get(terminal.id);
+            if (!state || state.session || terminal.lastProcessState !== 'suspended') continue;
+            start(terminal.id, state);
+        }
     }
 }
 

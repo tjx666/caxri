@@ -5,6 +5,7 @@ export type MobileRequestKind = 'fast-read' | 'mutation' | 'slow-read';
 const fastMobileReadMethods: ReadonlySet<CaxriMethod> = new Set([
     'mobile.dashboard',
     'mobile.session.show',
+    'mobile.session.recent',
     'mobile.session.archived',
     'mobile.session.menuState',
     'mobile.session.referenceCandidates',

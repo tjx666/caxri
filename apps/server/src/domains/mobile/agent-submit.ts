@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 
-import type { ServerOperationParameters } from '@caxri/protocol';
+import type { ServerEvent, ServerOperationParameters } from '@caxri/protocol';
 import { CaxriError } from '@caxri/protocol';
 
 import type { AgentEndpointLifecycle } from '../agent-endpoints';
 import type { CaxriDatabase } from '../db';
+import { touchSessionUserMessage } from '../db';
 import { assertPtyTerminal } from '../pty-guard';
 import type { TerminalManager } from '../terminal';
 import type { MobileFileStore } from './file-store';
@@ -15,6 +16,7 @@ type Parameters = ServerOperationParameters<'mobile.agent.submitInternal'>;
 
 export function createMobileAgentSubmitHandler(options: {
     database: CaxriDatabase;
+    emit?: (event: ServerEvent) => void;
     endpoints?: AgentEndpointLifecycle;
     images?: Pick<MobileImageStore, 'paths'>;
     uploads?: Pick<MobileFileStore, 'paths'>;
@@ -113,6 +115,11 @@ export function createMobileAgentSubmitHandler(options: {
             }
             if (result !== 'accepted') return { terminalId, outcome: 'unknown' } as const;
             options.database.mobileAgentSubmitReceipts.markAccepted(identity);
+            if (touchSessionUserMessage(options.database.database, sessionId) !== undefined)
+                options.emit?.({
+                    event: 'state.changed',
+                    payload: { kind: 'records', sessionIds: [sessionId], terminalIds: [] },
+                });
             return { terminalId, outcome: 'accepted' } as const;
         } catch (error) {
             if (isRejected) throw error;

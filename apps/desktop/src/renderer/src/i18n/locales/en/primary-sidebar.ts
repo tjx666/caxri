@@ -7,6 +7,12 @@ export const primarySidebar = {
     'primarySidebar.header.attentionOther': '{{count}} Sessions need attention',
     'primarySidebar.history.back': 'Go Back',
     'primarySidebar.history.forward': 'Go Forward',
+    'primarySidebar.recentChatted.title': 'Recently Chatted',
+    'primarySidebar.recentChatted.scope': 'All Projects',
+    'primarySidebar.recentChatted.current': 'Current',
+    'primarySidebar.recentChatted.emptyTitle': 'No recent chats yet',
+    'primarySidebar.recentChatted.emptyDescription':
+        'Sessions appear here after you send a message or reply.',
     'primarySidebar.footer.archivedAriaLabel': 'Archived Sessions ({{count}})',
 
     // Project tree

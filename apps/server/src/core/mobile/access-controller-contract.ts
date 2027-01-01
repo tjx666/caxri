@@ -33,6 +33,7 @@ export type MobileControlRequest = Extract<
             | 'mobile.access.status'
             | 'mobile.device.list'
             | 'mobile.dashboard'
+            | 'mobile.session.recent'
             | 'mobile.session.show'
             | 'mobile.timeline.read'
             | 'mobile.timeline.readMessage'

@@ -11,6 +11,11 @@ export const primarySidebar: TranslatedNamespace<typeof source> = {
     'primarySidebar.header.attentionOther': '{{count}} 个会话待处理',
     'primarySidebar.history.back': '后退',
     'primarySidebar.history.forward': '前进',
+    'primarySidebar.recentChatted.title': '最近聊过',
+    'primarySidebar.recentChatted.scope': '跨全部项目',
+    'primarySidebar.recentChatted.current': '当前',
+    'primarySidebar.recentChatted.emptyTitle': '还没有最近聊过的会话',
+    'primarySidebar.recentChatted.emptyDescription': '发送消息或回复后，会话会出现在这里。',
     'primarySidebar.footer.archivedAriaLabel': '已归档的会话（{{count}}）',
 
     // Project tree

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 
-import type { AgentChatMessageInput } from '@caxri/protocol';
+import type { AgentChatMessageInput, AgentChatResponse } from '@caxri/protocol';
 import { CaxriError } from '@caxri/protocol';
 
+import { touchSessionUserMessage } from '../../db';
 import { isAgentChatCommandListed } from '../chat-items';
 import { requireChatTerminal } from '../chat-launch';
 import type { AgentChatProviderSession } from '../chat-provider';
@@ -174,4 +175,39 @@ export async function deliverChatCommand(
         return;
     }
     await session.runCommand(name, trimmed);
+}
+
+/**
+ * Records the Session's latest human message/reply timestamp and broadcasts the record change so Desktop and Mobile
+ * update their recently chatted lists immediately.
+ */
+export function recordChatUserMessage(
+    options: Pick<AgentChatServiceOptions, 'database' | 'send'>,
+    terminalId: string,
+): void {
+    const terminal = options.database.getTerminal(terminalId);
+    if (!terminal) return;
+    if (touchSessionUserMessage(options.database.database, terminal.sessionId) === undefined)
+        return;
+    options.send({
+        event: 'state.changed',
+        payload: { kind: 'records', sessionIds: [terminal.sessionId], terminalIds: [] },
+    });
+}
+
+/**
+ * Answers a pending Chat permission or question request and stamps the Session's latest user message timestamp.
+ */
+export function respondToChatRequest(
+    options: Pick<AgentChatServiceOptions, 'database' | 'send'>,
+    states: ChatStates,
+    terminalId: string,
+    requestId: string,
+    response: AgentChatResponse,
+): void {
+    requireChatTerminal(options.database, terminalId);
+    const session = states.get(terminalId)?.session;
+    if (!session) throw new CaxriError('CONFLICT', 'This request is no longer pending');
+    session.respond(requestId, response);
+    recordChatUserMessage(options, terminalId);
 }

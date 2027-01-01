@@ -7,7 +7,7 @@ import type {
     AgentChatTaskSnapshot,
     TerminalRecord,
 } from '@caxri/protocol';
-import { agentChatSnapshotSchema, CaxriError } from '@caxri/protocol';
+import { agentChatSnapshotSchema } from '@caxri/protocol';
 import { assertE2EAgentChatInput, readE2EAgentPolicy, SingleFlight } from '@caxri/system';
 
 import { AgentRunAutonomy } from '../agents';
@@ -281,6 +281,7 @@ export class AgentChatService {
         await this.enqueue(terminalId, (session, state) =>
             queueActions.deliverChatMessage(session, state, message, delivery),
         );
+        if (origin === 'human') queueActions.recordChatUserMessage(this.options, terminalId);
     }
 
     async runCommand(terminalId: string, name: string, arguments_?: string): Promise<void> {
@@ -289,6 +290,7 @@ export class AgentChatService {
         await this.enqueue(terminalId, (session, state) =>
             queueActions.deliverChatCommand(session, state, name, arguments_),
         );
+        queueActions.recordChatUserMessage(this.options, terminalId);
     }
 
     async configure(terminalId: string, change: AgentChatModelRequest | 'reset'): Promise<void> {
@@ -418,10 +420,13 @@ export class AgentChatService {
     }
 
     respond(terminalId: string, requestId: string, response: AgentChatResponse): void {
-        requireChatTerminal(this.options.database, terminalId);
-        const session = this.states.get(terminalId)?.session;
-        if (!session) throw new CaxriError('CONFLICT', 'This request is no longer pending');
-        session.respond(requestId, response);
+        queueActions.respondToChatRequest(
+            this.options,
+            this.states,
+            terminalId,
+            requestId,
+            response,
+        );
     }
 
     /**
@@ -429,6 +434,7 @@ export class AgentChatService {
      */
     async rewind(terminalId: string, request: ChatRewindRequest): Promise<void> {
         await rewindChat(this.actionHost(), terminalId, request);
+        queueActions.recordChatUserMessage(this.options, terminalId);
     }
 
     /**
@@ -571,17 +577,10 @@ export class AgentChatService {
         return this.maintenance.suspendIdle(terminalId, reason);
     }
 
-    /**
-     * Selecting a Session starts its suspended Chats again, as it restores suspended PTYs. Only a Chat this process
-     * suspended is started: one an earlier Server Core left `suspended` resumes lazily on its next read, like any idle
-     * Chat after a restart.
-     */
     resumeSuspended(sessionId: string): void {
-        for (const terminal of this.options.database.listTerminals(sessionId)) {
-            const state = this.states.get(terminal.id);
-            if (!state || state.session || terminal.lastProcessState !== 'suspended') continue;
-            void this.startQuietly(terminal.id, state);
-        }
+        this.maintenance.resumeSuspended(sessionId, (terminalId, state) => {
+            void this.startQuietly(terminalId, state);
+        });
     }
 
     /**

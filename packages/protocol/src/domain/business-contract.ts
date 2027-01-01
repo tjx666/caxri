@@ -97,6 +97,10 @@ const sessionSummarySchema = sessionRecordSchema.pick({
      */
     turnStartedAt: true,
     /**
+     * When the user last sent a message or reply in this Session across any client.
+     */
+    lastUserMessageAt: true,
+    /**
      * What the unread attention is about, so the phone's Session row draws Desktop's attention shape.
      */
     lastAttentionKind: true,
