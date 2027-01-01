@@ -169,6 +169,12 @@ export const sessionRecordSchema = z.object({
      */
     turnStartedAt: z.number().int().nonnegative().optional(),
     /**
+     * When the user last sent a message, ran a Chat command, or answered an Agent request in this Session (across
+     * Desktop and Mobile). Independent of `lastVisitedAt` and automated delegation messages, so recently chatted lists
+     * stay focused on Sessions the user actively drove.
+     */
+    lastUserMessageAt: z.number().int().nonnegative().optional(),
+    /**
      * Ascending sidebar position, changed by dragging or meaningful activity.
      */
     sidebarOrder: z.number().int(),

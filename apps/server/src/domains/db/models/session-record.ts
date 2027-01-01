@@ -25,6 +25,7 @@ export const sessionSelection = {
     lastVisitedAt: sessions.lastVisitedAt,
     sessionActivityAt: sessions.sessionActivityAt,
     turnStartedAt: sessions.turnStartedAt,
+    lastUserMessageAt: sessions.lastUserMessageAt,
     sidebarOrder: sessions.sidebarOrder,
     sessionActivityReason: sessions.sessionActivityReason,
     archivedAt: sessions.archivedAt,
@@ -54,6 +55,7 @@ interface SessionJoinRow {
     lastVisitedAt: number;
     sessionActivityAt: number;
     turnStartedAt: number | null;
+    lastUserMessageAt: number | null;
     sidebarOrder: number;
     sessionActivityReason: string;
     archivedAt: number | null;
@@ -97,6 +99,7 @@ export function mapSession(row: SessionJoinRow): SessionRecord {
         resolvedAttentionGeneration: row.resolvedAttentionGeneration,
         ...(row.attentionResolvedAt !== null && { attentionResolvedAt: row.attentionResolvedAt }),
         ...(row.turnStartedAt !== null && { turnStartedAt: row.turnStartedAt }),
+        ...(row.lastUserMessageAt !== null && { lastUserMessageAt: row.lastUserMessageAt }),
         hasUnread: row.attentionGeneration > row.acknowledgedAttentionGeneration,
         hasPendingAttention: row.attentionGeneration > row.resolvedAttentionGeneration,
         ...(row.lastViewedAt !== null && { lastViewedAt: row.lastViewedAt }),

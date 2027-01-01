@@ -299,6 +299,7 @@ export class RecordQueryService {
                     hasPendingAttention,
                     attentionResolvedAt,
                     turnStartedAt,
+                    lastUserMessageAt,
                     lastAttentionKind,
                     workbenchRootProjectId,
                 }) => ({
@@ -320,6 +321,7 @@ export class RecordQueryService {
                     hasPendingAttention,
                     ...(attentionResolvedAt !== undefined && { attentionResolvedAt }),
                     ...(turnStartedAt !== undefined && { turnStartedAt }),
+                    ...(lastUserMessageAt !== undefined && { lastUserMessageAt }),
                     ...(lastAttentionKind !== undefined && { lastAttentionKind }),
                     workbenchRootProjectId,
                 }),

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { identifierSchema } from '../domain/identifiers.js';
 import { sessionRenameTitleSchema } from '../domain/session.js';
+import { RECENT_CHATTED_SESSIONS_LIMIT } from '../domain/session/recent-chatted.js';
 import {
     MAX_SESSION_REFERENCE_CANDIDATES,
     MAX_SESSION_REFERENCE_QUERY_LENGTH,
@@ -10,6 +11,7 @@ import {
 import { terminalKindSchema } from '../domain/terminal-record.js';
 import type { MethodSpec } from '../transport/method-spec.js';
 import { commandPolicy } from '../transport/method-spec.js';
+import { mobileDashboardSessionSchema } from './mobile-dashboard-session-contract.js';
 
 /**
  * An archived Session as the phone's Archived Sessions list shows it. Archived Sessions have no live Terminal, so only
@@ -35,11 +37,16 @@ const mobileSessionReferenceCandidateSchema = z.strictObject({
 });
 
 export const MOBILE_ARCHIVED_SESSIONS_MAX = 64;
+export const MOBILE_RECENT_SESSIONS_MAX = RECENT_CHATTED_SESSIONS_LIMIT;
 
 const mobileArchivedSessionsResultSchema = z.strictObject({
     sessions: z.array(mobileArchivedSessionSchema).max(MOBILE_ARCHIVED_SESSIONS_MAX),
     total: z.number().int().nonnegative().max(4_096),
     truncated: z.boolean(),
+});
+
+const mobileRecentSessionsResultSchema = z.strictObject({
+    sessions: z.array(mobileDashboardSessionSchema).max(MOBILE_RECENT_SESSIONS_MAX),
 });
 
 /**
@@ -128,7 +135,17 @@ export const mobileSessionManagementMethods = {
         params: z.strictObject({}),
         result: mobileArchivedSessionsResultSchema,
     },
+    /**
+     * Active Sessions across every Project granted to the device where the user recently sent a message or reply,
+     * newest first (`selectRecentChattedSessions`), independent of the home list's active Project filter chip.
+     */
+    'mobile.session.recent': {
+        ...commandPolicy('server', 'read', ['sessions.read']),
+        params: z.strictObject({}),
+        result: mobileRecentSessionsResultSchema,
+    },
 } as const satisfies Record<string, MethodSpec>;
 
 export type MobileArchivedSessionsResult = z.infer<typeof mobileArchivedSessionsResultSchema>;
+export type MobileRecentSessionsResult = z.infer<typeof mobileRecentSessionsResultSchema>;
 export type MobileSessionReferenceCandidate = z.infer<typeof mobileSessionReferenceCandidateSchema>;

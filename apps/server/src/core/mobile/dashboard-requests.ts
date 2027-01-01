@@ -2,7 +2,11 @@ import type { MobileDashboardParameters, Principal, ServerRequest } from '@caxri
 import { CaxriError } from '@caxri/protocol';
 
 import type { ServerDomainService } from '../domain-service';
-import { buildMobileDashboard, buildMobileSessionRow } from './dashboard';
+import {
+    buildMobileDashboard,
+    buildMobileRecentSessions,
+    buildMobileSessionRow,
+} from './dashboard';
 import { sessionForPrincipal } from './session-management';
 
 type DashboardProjection = Omit<
@@ -154,11 +158,55 @@ async function showMobileSession(
 }
 
 /**
- * The two reads that name the computer: the Session home and one Session's row. A paired device must still hold a role
- * that allows the method; Desktop's own principal reads the home with no device role.
+ * The phone's cross-Project "Recently chatted" list: active Sessions across every granted Project ordered by newest
+ * user message (`lastUserMessageAt`), reauthorized after the reads so a concurrent revoke never returns data.
+ */
+async function readMobileRecentSessions(
+    domainService: ServerDomainService,
+    principal: Extract<Principal, { kind: 'paired-device' }>,
+    projection: Pick<DashboardProjection, 'resolveAgentEndpoint'>,
+    reauthorize: () => unknown,
+) {
+    const [projects, sessions, terminals, rowContext] = await Promise.all([
+        domainService.request('project.queryForPrincipal', {
+            principal,
+            query: { mode: 'list' },
+        }),
+        domainService.request('session.queryForPrincipal', {
+            principal,
+            query: { mode: 'list', activeWithArchivedCreators: true },
+        }),
+        domainService.request('terminal.queryForPrincipal', {
+            principal,
+            query: { mode: 'list', activeSessionsOnly: true },
+        }),
+        readRowContext(domainService),
+    ]);
+    const grantedProjectIds = new Set(principal.projectIds);
+    const visibleProjects = projects.projects.filter((project) =>
+        grantedProjectIds.has(project.id),
+    );
+    const result = buildMobileRecentSessions({
+        resolveAgentEndpoint: projection.resolveAgentEndpoint,
+        ...rowContext,
+        projects: visibleProjects,
+        sessions: sessions.sessions,
+        terminals: terminals.terminals,
+    });
+    reauthorize();
+    return result;
+}
+
+/**
+ * The dashboard-projected reads: the Session home, one Session's row, and the cross-Project recently chatted list. A
+ * paired device must still hold a role that allows the method; Desktop's own principal reads the home with no device
+ * role.
  */
 export function invokeMobileDashboardRequest(
-    request: Extract<ServerRequest, { method: 'mobile.dashboard' | 'mobile.session.show' }>,
+    request: Extract<
+        ServerRequest,
+        { method: 'mobile.dashboard' | 'mobile.session.recent' | 'mobile.session.show' }
+    >,
     principal: Principal,
     domainService: ServerDomainService,
     context: Pick<DashboardProjection, 'hostDisplayName' | 'resolveAgentEndpoint'> & {
@@ -206,6 +254,10 @@ export function invokeMobileDashboardRequest(
         })();
     }
     const paired = currentPairedPrincipal(principal, request.method);
+    if (request.method === 'mobile.session.recent')
+        return readMobileRecentSessions(domainService, paired, projection, () =>
+            currentPairedPrincipal(paired, request.method),
+        );
     return showMobileSession(
         domainService,
         paired,

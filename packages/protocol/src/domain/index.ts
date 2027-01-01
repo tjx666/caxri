@@ -42,6 +42,7 @@ export * from './pull-request-merge-readiness.js';
 export * from './session.js';
 export * from './session/deep-link.js';
 export * from './session/live-signals.js';
+export * from './session/recent-chatted.js';
 export * from './session/session-activity-group.js';
 export * from './session/session-airplane-mode.js';
 export * from './session/session-archive-worktree.js';

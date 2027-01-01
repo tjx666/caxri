@@ -284,6 +284,7 @@ export const openMobileAccessController = (options: {
                 case 'mobile.device.list':
                     return { devices: registry.list() };
                 case 'mobile.dashboard':
+                case 'mobile.session.recent':
                 case 'mobile.session.show':
                     return invokeMobileDashboardRequest(request, context.principal, domainService, {
                         currentPairedPrincipal,

@@ -6,6 +6,7 @@ import type {
     MobileDashboardGroup,
     MobileDashboardParameters,
     MobileDashboardResult,
+    MobileRecentSessionsResult,
     MobileSessionReferenceCandidate,
     ProjectQueryResult,
     SessionActivityGroupId,
@@ -24,7 +25,9 @@ import {
     MOBILE_DASHBOARD_GROUPS,
     MOBILE_DASHBOARD_PAGE_MAX,
     MOBILE_MAX_PROJECT_GRANTS,
+    MOBILE_RECENT_SESSIONS_MAX,
     searchSessionReferenceCandidates,
+    selectRecentChattedSessions,
     SESSION_ACTIVITY_GROUP_ORDER,
     sessionActivityGroup,
 } from '@caxri/protocol';
@@ -163,6 +166,9 @@ const createRowProjector = (input: MobileRowInput) => {
                 attentionResolvedAt: session.attentionResolvedAt,
             }),
             ...(session.turnStartedAt !== undefined && { turnStartedAt: session.turnStartedAt }),
+            ...(session.lastUserMessageAt !== undefined && {
+                lastUserMessageAt: session.lastUserMessageAt,
+            }),
             ...(session.lastAttentionKind !== undefined && {
                 lastAttentionKind: session.lastAttentionKind,
             }),
@@ -319,6 +325,30 @@ export const buildMobileDashboard = (
     // Rows travel in list order, whatever order the budget took them in.
     const sessions = MOBILE_DASHBOARD_GROUPS.flatMap((group) => accepted[group]);
     return { ...reply, sessions, truncated: sessions.length < total };
+};
+
+/**
+ * Projects the principal's active recently chatted Sessions across every granted Project, newest user message first,
+ * independent of the home list's Project filter and bounded by count and frame budget.
+ */
+export const buildMobileRecentSessions = (input: MobileRowInput): MobileRecentSessionsResult => {
+    const projectIds = new Set(input.projects.map((project) => project.id));
+    const rows = createRowProjector(input);
+    const ranked = selectRecentChattedSessions(
+        input.sessions.filter((session) => projectIds.has(session.projectId)),
+        MOBILE_RECENT_SESSIONS_MAX,
+    );
+    const sessions: MobileRecentSessionsResult['sessions'] = [];
+    let bytes = Buffer.byteLength(JSON.stringify({ sessions: [] }), 'utf8');
+    for (const session of ranked) {
+        const candidate = rows.project(session);
+        const size =
+            Buffer.byteLength(JSON.stringify(candidate), 'utf8') + (sessions.length > 0 ? 1 : 0);
+        if (bytes + size > MOBILE_DASHBOARD_MAX_BYTES) break;
+        bytes += size;
+        sessions.push(candidate);
+    }
+    return { sessions };
 };
 
 /**

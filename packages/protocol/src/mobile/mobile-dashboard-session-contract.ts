@@ -38,6 +38,10 @@ export const mobileDashboardSessionSchema = z.strictObject({
      * When the latest turn started, which orders rows inside Running on both Desktop and the phone.
      */
     turnStartedAt: sessionRecordSchema.shape.turnStartedAt,
+    /**
+     * When the user last sent a message or reply in this Session across Desktop or Mobile.
+     */
+    lastUserMessageAt: sessionRecordSchema.shape.lastUserMessageAt,
     pinnedAt: sessionRecordSchema.shape.pinnedAt,
     pinnedOrder: sessionRecordSchema.shape.pinnedOrder,
     agentActivityState: sessionRecordSchema.shape.agentActivityState,

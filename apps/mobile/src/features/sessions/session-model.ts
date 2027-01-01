@@ -164,6 +164,20 @@ const compareMobileSessionRows =
 export const mobileSessionListGroup = (session: MobileSession): MobileSessionListGroup =>
     isPinnedSession(session) ? 'pinned' : groupForSession(session);
 
+export const toMobileSessionItem = (
+    session: MobileSession,
+    t: Translate = translate,
+    now = Date.now(),
+): MobileSessionItem => ({
+    ...session,
+    group: groupForSession(session),
+    stateLabel: session.primaryTerminal?.usageLimitWaitAt
+        ? t('sessions.state.usageWait', {
+              time: resetClockTime(session.primaryTerminal.usageLimitWaitAt, now, getLocale()),
+          })
+        : labelForState(session, t),
+});
+
 export const buildMobileSessionSections = (
     input: {
         groupTotals?: MobileDashboardResult['groupTotals'];
@@ -175,24 +189,11 @@ export const buildMobileSessionSections = (
 ): MobileSessionSections => {
     const groups = emptyMobileSessionGroups();
     for (const session of input.sessions) {
-        const group = groupForSession(session);
-        const item: MobileSessionItem = {
-            ...session,
-            group,
-            stateLabel: session.primaryTerminal?.usageLimitWaitAt
-                ? t('sessions.state.usageWait', {
-                      time: resetClockTime(
-                          session.primaryTerminal.usageLimitWaitAt,
-                          now,
-                          getLocale(),
-                      ),
-                  })
-                : labelForState(session, t),
-        };
+        const item = toMobileSessionItem(session, t, now);
         // Desktop repeats a pinned Session that has news under its status group; the phone lists each Session once
         // (no duplicate entries to the same data), and the row's status glyph still shows the state under Pinned.
         if (isPinnedSession(session)) groups.pinned.push(item);
-        else groups[group].push(item);
+        else groups[item.group].push(item);
     }
     groups.pinned.sort(compareSessionPinnedOrder);
     for (const group of SESSION_ACTIVITY_GROUP_ORDER)

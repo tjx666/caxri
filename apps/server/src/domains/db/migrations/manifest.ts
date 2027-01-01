@@ -26,6 +26,8 @@ import htmlRendersMigrationSql from './0020_html_renders.sql?raw';
 import agentChatSnapshotsMigrationSql from './0021_agent_chat_snapshots.sql?raw';
 import agentSessionUsageAgentSessionMigrationSql from './0022_agent_session_usage_agent_session.sql?raw';
 import sessionDetachedAtMigrationSql from './0023_session_detached_at.sql?raw';
+import sessionLastUserMessageAtMigrationSql from './0024_session_last_user_message_at.sql?raw';
+import sessionLastUserMessageAtBackfillMigrationSql from './0025_session_last_user_message_at_backfill.sql?raw';
 import migrationJournal from './meta/_journal.json';
 
 interface MigrationJournal {
@@ -103,6 +105,14 @@ export const migrationManifest = [
     {
         tag: '0023_session_detached_at',
         sql: sessionDetachedAtMigrationSql,
+    },
+    {
+        tag: '0024_session_last_user_message_at',
+        sql: sessionLastUserMessageAtMigrationSql,
+    },
+    {
+        tag: '0025_session_last_user_message_at_backfill',
+        sql: sessionLastUserMessageAtBackfillMigrationSql,
     },
 ] as const;
 

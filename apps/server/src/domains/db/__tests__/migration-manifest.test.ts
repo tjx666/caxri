@@ -18,6 +18,7 @@ import migrationJournal from '../migrations/meta/_journal.json';
  */
 const coveredByPreviousTag: ReadonlyMap<string, string> = new Map([
     ['0014_session_resolved_attention_backfill', '0013_session_resolved_attention'],
+    ['0025_session_last_user_message_at_backfill', '0024_session_last_user_message_at'],
 ]);
 
 const journal = (tags: readonly string[]) => ({

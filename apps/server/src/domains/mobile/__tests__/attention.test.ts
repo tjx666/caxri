@@ -22,16 +22,6 @@ const controlPrincipal = {
 };
 const viewPrincipal = { ...controlPrincipal, role: 'view' as const };
 
-const database = {
-    getSession: () => ({ id: 'session-granted', projectId: 'project-granted' }),
-    listVisibleProjects: () => [{ id: 'project-granted' }],
-} as unknown as CaxriDatabase;
-
-/**
- * Builds the handlers under test with a real `AgentAttentionRequests` store (so a card can actually be offered and
- * answered, matching `attention-requests.test.ts`) and spies for the three "Always allow in this Session" (issue
- * caxri#1295) callbacks that `agent-runtime/runtime.ts` normally supplies.
- */
 function handlersWith(
     overrides: {
         attentionAutoAllowStatus?: (sessionId: string) => PermissionAutoAllowStatus;
@@ -40,16 +30,25 @@ function handlersWith(
     } = {},
 ) {
     const attentionRequests = new AgentAttentionRequests();
+    const recordUserMessage = vi.fn(() => 1_700);
+    const emit = vi.fn();
+    const database = {
+        getSession: () => ({ id: 'session-granted', projectId: 'project-granted' }),
+        listVisibleProjects: () => [{ id: 'project-granted' }],
+    } as unknown as CaxriDatabase;
     return {
         attentionRequests,
+        emit,
+        recordUserMessage,
         handlers: createMobileDomainHandlers({
             attentionRequests,
             configuration: {} as ConfigService,
-            emit: vi.fn(),
+            emit,
             files: {} as FileService,
             database,
             git: {} as GitService,
             queue: {} as MobileTerminalMutationQueue,
+            recordUserMessage,
             terminals: {} as TerminalManager,
             timeline: {} as AgentTimelineService,
             transcripts: {} as AgentTranscriptWatcher,
@@ -161,7 +160,7 @@ describe('mobile.attention.answerInternal', () => {
 
     it('never grants when the answer itself is rejected', () => {
         const grantAutoAllow = vi.fn(() => ({ granted: true, grantedAt: 1 }));
-        const { handlers } = handlersWith({ grantAutoAllow });
+        const { handlers, recordUserMessage } = handlersWith({ grantAutoAllow });
 
         expect(() =>
             handlers['mobile.attention.answerInternal']({
@@ -173,6 +172,34 @@ describe('mobile.attention.answerInternal', () => {
             }),
         ).toThrow(/not found/iu);
         expect(grantAutoAllow).not.toHaveBeenCalled();
+        expect(recordUserMessage).not.toHaveBeenCalled();
+    });
+
+    it('stamps lastUserMessageAt and emits state.changed when an attention request is answered', async () => {
+        const { attentionRequests, emit, handlers, recordUserMessage } = handlersWith();
+        void attentionRequests.offer({
+            sessionId: 'session-granted',
+            terminalId: 'terminal-one',
+            launchId: 'launch-one',
+            kind: 'permission',
+            toolName: 'Bash',
+            summary: 'git status',
+            questions: [],
+        });
+        const requestId = attentionRequests.list('session-granted')[0].id;
+
+        await handlers['mobile.attention.answerInternal']({
+            sessionId: 'session-granted',
+            requestId,
+            decision: 'allow',
+            principal: controlPrincipal,
+        });
+
+        expect(recordUserMessage).toHaveBeenCalledExactlyOnceWith('session-granted');
+        expect(emit).toHaveBeenCalledWith({
+            event: 'state.changed',
+            payload: { kind: 'records', sessionIds: ['session-granted'], terminalIds: [] },
+        });
     });
 });
 

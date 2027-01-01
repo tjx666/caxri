@@ -8,6 +8,7 @@ import {
     EllipsisVertical,
     FolderPlus,
     Gauge,
+    History,
     Pencil,
     Radio,
     Search,
@@ -60,6 +61,7 @@ export const SessionHomeHeader = ({
     onOpenConnectionStatus,
     onOpenInbox,
     onOpenMoreProjects,
+    onOpenRecent,
     onOpenSearch,
     onOpenSettings,
     onOpenStatus,
@@ -93,6 +95,7 @@ export const SessionHomeHeader = ({
      * Present when the Project strip leaves Projects out; its More chip opens every Project.
      */
     onOpenMoreProjects?: () => void;
+    onOpenRecent: () => void;
     onOpenSearch: () => void;
     onOpenSettings: () => void;
     /**
@@ -139,6 +142,15 @@ export const SessionHomeHeader = ({
                 >
                     {hostDisplayName}
                 </Text>
+                <IconButton
+                    accessibilityHint={t('sessions.recentChatted.openHint')}
+                    accessibilityLabel={t('sessions.recentChatted.title')}
+                    icon={History}
+                    onPress={onOpenRecent}
+                    testID="session-recent-button"
+                    theme={theme}
+                    variant="toolbar"
+                />
                 <IconButton
                     accessibilityHint={t('sessions.search.openHint')}
                     accessibilityLabel={t('sessions.search.open')}

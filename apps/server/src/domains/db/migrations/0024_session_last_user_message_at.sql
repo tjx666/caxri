@@ -1,0 +1,1 @@
+ALTER TABLE `sessions` ADD `last_user_message_at` integer;

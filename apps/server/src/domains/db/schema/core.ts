@@ -186,6 +186,12 @@ export const sessions = sqliteTable(
          */
         turnStartedAt: integer('turn_started_at'),
         /**
+         * Latest time the user sent a message, ran a Chat command, or answered an Agent request in this Session (across
+         * Desktop and Mobile). Independent of `lastVisitedAt` and automated delegation messages, so both clients rank
+         * recently chatted Sessions in one order.
+         */
+        lastUserMessageAt: integer('last_user_message_at'),
+        /**
          * Explicit sidebar position; dragging must never manufacture Session activity.
          */
         sidebarOrder: integer('sidebar_order').notNull().default(0),

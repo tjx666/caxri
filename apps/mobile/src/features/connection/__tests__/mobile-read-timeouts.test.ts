@@ -6,6 +6,7 @@ describe('classifyMobileRequest', () => {
     it.each([
         'mobile.dashboard',
         'mobile.session.show',
+        'mobile.session.recent',
         'mobile.session.archived',
         'mobile.session.menuState',
         'mobile.session.referenceCandidates',

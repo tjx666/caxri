@@ -1,7 +1,10 @@
 import type { SessionActivityReason } from '@caxri/protocol';
+import type Database from 'better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
 
 import type { CaxriDrizzleDatabase } from '../connection';
+import * as schema from '../schema';
 import { sessions } from '../schema';
 
 /**
@@ -21,6 +24,28 @@ export function touchSessionLastOpened(
         .returning({ lastVisitedAt: sessions.lastVisitedAt })
         .all()
         .at(0)?.lastVisitedAt;
+}
+
+/**
+ * Advances `lastUserMessageAt` monotonically so rapid consecutive submissions across Desktop and Mobile always yield
+ * one deterministic newest-first order, returning the stored timestamp when the row exists.
+ */
+export function touchSessionUserMessage(
+    connection: Database.Database,
+    id: string,
+    now = Date.now(),
+): number | undefined {
+    const database = drizzle(connection, { schema });
+    const lastUserMessageAt = sql<number>`MAX(${now}, COALESCE((SELECT MAX(${sessions.lastUserMessageAt}) + 1 FROM ${sessions}), ${now}))`;
+    return (
+        database
+            .update(sessions)
+            .set({ lastUserMessageAt })
+            .where(eq(sessions.id, id))
+            .returning({ lastUserMessageAt: sessions.lastUserMessageAt })
+            .all()
+            .at(0)?.lastUserMessageAt ?? undefined
+    );
 }
 
 /**
@@ -46,10 +71,15 @@ const TURN_START_REASONS: ReadonlySet<SessionActivityReason> = new Set([
  */
 export function sessionActivityUpdate(reason: SessionActivityReason, now = Date.now()) {
     const sessionActivityAt = sql<number>`MAX(${now}, COALESCE((SELECT MAX(${sessions.sessionActivityAt}) + 1 FROM ${sessions}), ${now}))`;
+    const lastUserMessageAt =
+        reason === 'user_submission'
+            ? sql<number>`MAX(${now}, COALESCE((SELECT MAX(${sessions.lastUserMessageAt}) + 1 FROM ${sessions}), ${now}))`
+            : undefined;
     return {
         sessionActivityAt,
         sessionActivityReason: reason,
         sidebarOrder: sidebarTopOrder(),
         ...(TURN_START_REASONS.has(reason) && { turnStartedAt: sessionActivityAt }),
+        ...(lastUserMessageAt !== undefined && { lastUserMessageAt }),
     };
 }

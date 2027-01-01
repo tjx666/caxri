@@ -253,7 +253,11 @@ describe('MobileAccessController role and resource authority', () => {
             expect(isMobileGatewayMethodAllowedForRole('control', method)).toBe(true);
         }
         for (const role of ['view', 'reply', 'control'] as const)
-            for (const method of ['mobile.session.archived', 'mobile.session.search'])
+            for (const method of [
+                'mobile.session.archived',
+                'mobile.session.recent',
+                'mobile.session.search',
+            ])
                 expect(isMobileGatewayMethodAllowedForRole(role, method)).toBe(true);
         for (const method of [
             'mobile.project.browse',

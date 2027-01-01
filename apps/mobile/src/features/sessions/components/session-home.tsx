@@ -20,6 +20,7 @@ import { useRowMarkDone } from '../hooks/use-row-mark-done';
 import { useSessionManagement } from '../hooks/use-session-management';
 import { activeProjectFilter, filterSessionEntries } from '../project-filter';
 import { projectIndexInFullOrder, visibleProjectChips } from '../project-order';
+import { RecentChattedSheet } from '../recent-chatted';
 import { hasLoadedChosenProject } from '../session-home-empty-state';
 import {
     sessionListAttentionSource,
@@ -134,6 +135,7 @@ export const SessionHome = ({
     const [actionSession, setActionSession] = useState<MobileSessionItem | null>(null);
     const [isRenamingComputer, setIsRenamingComputer] = useState(false);
     const [isChoosingProject, setIsChoosingProject] = useState(false);
+    const [isRecentOpen, setIsRecentOpen] = useState(false);
     const { clearError } = management;
     const openActions = useCallback(
         (session: MobileSessionItem): void => {
@@ -405,6 +407,7 @@ export const SessionHome = ({
                         ? () => router.navigate(`/h/${encodeURIComponent(hostId)}/inbox`)
                         : undefined
                 }
+                onOpenRecent={() => setIsRecentOpen(true)}
                 onOpenSearch={() => router.navigate(`/h/${encodeURIComponent(hostId)}/search`)}
                 onOpenSettings={() => router.navigate(`/h/${encodeURIComponent(hostId)}/settings`)}
                 onOpenStatus={
@@ -471,6 +474,16 @@ export const SessionHome = ({
                 session={actionSession}
                 theme={theme}
             />
+            {isRecentOpen ? (
+                <RecentChattedSheet
+                    cachedEntries={sections.sessions}
+                    now={now}
+                    onClose={() => setIsRecentOpen(false)}
+                    onOpenSession={onOpenSession}
+                    savedAt={savedAt}
+                    theme={theme}
+                />
+            ) : null}
             {isChoosingProject ? (
                 <ProjectChooserSheet
                     activeProjectId={activeProjectId}
