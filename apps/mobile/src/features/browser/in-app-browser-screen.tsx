@@ -29,7 +29,13 @@ import { showToast } from '../../components/toast-store';
 import { usePopoverAnchor } from '../../components/use-popover-anchor';
 import { useTranslation } from '../../i18n';
 import { openExternalLink } from '../../lib/open-external-link';
-import { mobileRadius, mobileSpace, mobileType } from '../../theme/scale';
+import {
+    mobileControl,
+    mobileRadius,
+    mobileSpace,
+    mobileType,
+    PRESSED_OPACITY,
+} from '../../theme/scale';
 import type { MobileTheme } from '../../theme/tokens';
 import { useMobileTheme } from '../../theme/use-mobile-theme';
 import {
@@ -47,6 +53,10 @@ import { useBrowserInitialTarget } from './hooks/use-browser-initial-target';
  * there would leave such a page's default black text unreadable.
  */
 const PAGE_CANVAS = '#ffffff';
+/**
+ * Lifts the 36dp address pill to the 48dp minimum vertical touch target inside the 48dp docked toolbar.
+ */
+const PILL_HIT_SLOP = { bottom: 6, top: 6 } as const;
 
 interface PageState {
     canGoBack: boolean;
@@ -110,7 +120,7 @@ const MenuAction = ({
 );
 
 const BrowserToolbar = ({
-    bottomOffset,
+    bottomInset,
     canGoBack,
     currentUrl,
     isMenuOpen,
@@ -124,7 +134,7 @@ const BrowserToolbar = ({
     theme,
     title,
 }: {
-    bottomOffset: number;
+    bottomInset: number;
     canGoBack: boolean;
     currentUrl: string;
     isMenuOpen: boolean;
@@ -142,78 +152,76 @@ const BrowserToolbar = ({
     const isStopAction = isReady && isPageLoading;
     return (
         <View
-            pointerEvents="box-none"
-            style={[styles.toolbar, { bottom: bottomOffset }]}
+            style={[
+                styles.toolbar,
+                {
+                    backgroundColor: theme.background,
+                    borderTopColor: theme.border,
+                    paddingBottom: bottomInset,
+                },
+            ]}
             testID="in-app-browser-toolbar"
         >
-            <View
-                style={[
-                    styles.round,
-                    { backgroundColor: theme.elevated, borderColor: theme.border },
-                ]}
-            >
+            <View style={styles.toolbarRow}>
                 <IconButton
                     accessibilityLabel={t('browser.close')}
                     icon={X}
                     onPress={onClose}
+                    size={20}
                     testID="in-app-browser-close"
                     theme={theme}
+                    variant="toolbar"
                 />
-            </View>
-            <View
-                collapsable={false}
-                ref={menuAnchor}
-                style={[
-                    styles.pill,
-                    { backgroundColor: theme.elevated, borderColor: theme.border },
-                ]}
-            >
-                <Pressable
-                    accessibilityHint={t('browser.menuHint')}
-                    accessibilityLabel={`${t('browser.menu')}: ${title}`}
-                    accessibilityRole="button"
-                    accessibilityState={{ disabled: !isReady, expanded: isMenuOpen }}
-                    disabled={!isReady}
-                    onPress={onOpenMenu}
-                    style={[styles.pillButton, !isReady && styles.pillDisabled]}
-                    testID="in-app-browser-menu"
-                >
-                    {isSecurePage(currentUrl) ? <Lock color={theme.muted} size={14} /> : null}
-                    <Text numberOfLines={1} style={[styles.pillText, { color: theme.text }]}>
-                        {title}
-                    </Text>
-                    <Ellipsis color={theme.muted} size={18} />
-                </Pressable>
-            </View>
-            {canGoBack ? (
-                <View
-                    style={[
-                        styles.round,
-                        { backgroundColor: theme.elevated, borderColor: theme.border },
-                    ]}
-                >
+                {canGoBack ? (
                     <IconButton
                         accessibilityLabel={t('browser.back')}
                         icon={ArrowLeft}
                         onPress={onBack}
+                        size={20}
                         testID="in-app-browser-back"
                         theme={theme}
+                        variant="toolbar"
                     />
+                ) : null}
+                <View
+                    collapsable={false}
+                    ref={menuAnchor}
+                    style={[
+                        styles.pill,
+                        { backgroundColor: theme.surface, borderColor: theme.border },
+                    ]}
+                >
+                    <Pressable
+                        accessibilityHint={t('browser.menuHint')}
+                        accessibilityLabel={`${t('browser.menu')}: ${title}`}
+                        accessibilityRole="button"
+                        accessibilityState={{ disabled: !isReady, expanded: isMenuOpen }}
+                        disabled={!isReady}
+                        hitSlop={PILL_HIT_SLOP}
+                        onPress={onOpenMenu}
+                        style={({ pressed }) => [
+                            styles.pillButton,
+                            !isReady && styles.pillDisabled,
+                            pressed && { opacity: PRESSED_OPACITY },
+                        ]}
+                        testID="in-app-browser-menu"
+                    >
+                        {isSecurePage(currentUrl) ? <Lock color={theme.muted} size={13} /> : null}
+                        <Text numberOfLines={1} style={[styles.pillText, { color: theme.text }]}>
+                            {title}
+                        </Text>
+                        <Ellipsis color={theme.muted} size={18} />
+                    </Pressable>
                 </View>
-            ) : null}
-            <View
-                style={[
-                    styles.round,
-                    { backgroundColor: theme.elevated, borderColor: theme.border },
-                ]}
-            >
                 <IconButton
                     accessibilityLabel={t(isStopAction ? 'browser.stop' : 'browser.reload')}
                     disabled={!isReady}
                     icon={isStopAction ? X : RotateCw}
                     onPress={onReloadOrStop}
+                    size={20}
                     testID="in-app-browser-reload"
                     theme={theme}
+                    variant="toolbar"
                 />
             </View>
         </View>
@@ -221,9 +229,10 @@ const BrowserToolbar = ({
 };
 
 /**
- * A web page shown over the app, like X's in-app browser: the page fills the screen and a floating toolbar at the
- * bottom closes it, names the page, offers copy/share/open-elsewhere, goes back, and reloads. Closing returns to the
- * screen underneath exactly where it was, because the route is pushed over it rather than replacing it.
+ * A web page shown over the app: the page sits above a docked bottom toolbar so fixed or sticky page footers and bottom
+ * actions are never covered. The toolbar closes the browser, goes back when history exists, names the page with a menu
+ * for copy/share/open-elsewhere, and reloads. Closing returns to the screen underneath exactly where it was, because
+ * the route is pushed over it rather than replacing it.
  *
  * The page is an ordinary website, so the WebView keeps its own cookies and storage (a sign-in persists) but gets no
  * bridge into the app: no injected script and no message handler. Navigations to a non-web scheme leave for the app the
@@ -324,91 +333,93 @@ export const InAppBrowserScreen = () => {
             style={[styles.root, { backgroundColor: theme.background, paddingTop: insets.top }]}
             testID="in-app-browser"
         >
-            {isPageLoading && progress < 1 ? (
-                <View style={[styles.progressTrack, { top: insets.top }]}>
-                    <View
-                        style={[
-                            styles.progress,
-                            {
-                                backgroundColor: theme.primary,
-                                width: `${Math.max(progress, 0.05) * 100}%`,
-                            },
-                        ]}
-                    />
-                </View>
-            ) : null}
-            {isReady ? (
-                <WebView
-                    key={generation}
-                    ref={webview}
-                    allowsBackForwardNavigationGestures
-                    allowsInlineMediaPlayback
-                    javaScriptCanOpenWindowsAutomatically={false}
-                    onError={() => setHasLoadFailed(true)}
-                    onLoadStart={() => setHasLoadFailed(false)}
-                    onLoadProgress={(event) => setProgress(event.nativeEvent.progress)}
-                    onNavigationStateChange={onNavigationStateChange}
-                    onRenderProcessGone={() => {
-                        setRecoveredUrl(browserResumeUrl(currentUrl, initialUrl));
-                        setGeneration((current) => current + 1);
-                    }}
-                    onShouldStartLoadWithRequest={(request) => {
-                        if (browserNavigation(request.url) === 'load') return true;
-                        void openExternalLink(request.url);
-                        return false;
-                    }}
-                    originWhitelist={['*']}
-                    pullToRefreshEnabled
-                    // The WebView swaps this in while its load has failed, so Chromium's own error page never shows.
-                    renderError={() => (
+            <View style={styles.content}>
+                {isPageLoading && progress < 1 ? (
+                    <View style={styles.progressTrack}>
                         <View
-                            style={[styles.error, { backgroundColor: theme.background }]}
-                            testID="in-app-browser-error"
-                        >
-                            <ScreenState
-                                actionLabel={t('browser.reload')}
-                                detail={t('browser.errorBody')}
-                                kind="error"
-                                onAction={() => webview.current?.reload()}
-                                testID="in-app-browser-error-state"
-                                theme={theme}
-                                title={t('browser.errorTitle')}
-                            />
-                        </View>
-                    )}
-                    setSupportMultipleWindows={false}
-                    source={{ uri: sourceUrl }}
-                    style={[styles.webview, { backgroundColor: PAGE_CANVAS }]}
-                    testID="in-app-browser-webview"
-                />
-            ) : initialTarget.status === 'pending' ? (
-                <View
-                    style={[styles.stateCenter, { backgroundColor: theme.background }]}
-                    testID="in-app-browser-starting"
-                >
-                    <Spinner color={theme.primary} size={28} />
-                    <Text style={[styles.stateText, { color: theme.muted }]}>
-                        {t('browser.preview.starting')}
-                    </Text>
-                </View>
-            ) : (
-                <View
-                    style={[styles.stateCenter, { backgroundColor: theme.background }]}
-                    testID="in-app-browser-preview-error"
-                >
-                    <ScreenState
-                        actionLabel={initialTarget.retry ? t('common.retry') : undefined}
-                        detail={t('browser.preview.openFailedBody')}
-                        kind="error"
-                        onAction={initialTarget.retry}
-                        testID="in-app-browser-preview-error-state"
-                        theme={theme}
-                        title={t('browser.preview.openFailedTitle')}
+                            style={[
+                                styles.progress,
+                                {
+                                    backgroundColor: theme.primary,
+                                    width: `${Math.max(progress, 0.05) * 100}%`,
+                                },
+                            ]}
+                        />
+                    </View>
+                ) : null}
+                {isReady ? (
+                    <WebView
+                        key={generation}
+                        ref={webview}
+                        allowsBackForwardNavigationGestures
+                        allowsInlineMediaPlayback
+                        javaScriptCanOpenWindowsAutomatically={false}
+                        onError={() => setHasLoadFailed(true)}
+                        onLoadStart={() => setHasLoadFailed(false)}
+                        onLoadProgress={(event) => setProgress(event.nativeEvent.progress)}
+                        onNavigationStateChange={onNavigationStateChange}
+                        onRenderProcessGone={() => {
+                            setRecoveredUrl(browserResumeUrl(currentUrl, initialUrl));
+                            setGeneration((current) => current + 1);
+                        }}
+                        onShouldStartLoadWithRequest={(request) => {
+                            if (browserNavigation(request.url) === 'load') return true;
+                            void openExternalLink(request.url);
+                            return false;
+                        }}
+                        originWhitelist={['*']}
+                        pullToRefreshEnabled
+                        // The WebView swaps this in while its load has failed, so Chromium's own error page never shows.
+                        renderError={() => (
+                            <View
+                                style={[styles.error, { backgroundColor: theme.background }]}
+                                testID="in-app-browser-error"
+                            >
+                                <ScreenState
+                                    actionLabel={t('browser.reload')}
+                                    detail={t('browser.errorBody')}
+                                    kind="error"
+                                    onAction={() => webview.current?.reload()}
+                                    testID="in-app-browser-error-state"
+                                    theme={theme}
+                                    title={t('browser.errorTitle')}
+                                />
+                            </View>
+                        )}
+                        setSupportMultipleWindows={false}
+                        source={{ uri: sourceUrl }}
+                        style={[styles.webview, { backgroundColor: PAGE_CANVAS }]}
+                        testID="in-app-browser-webview"
                     />
-                </View>
-            )}
+                ) : initialTarget.status === 'pending' ? (
+                    <View
+                        style={[styles.stateCenter, { backgroundColor: theme.background }]}
+                        testID="in-app-browser-starting"
+                    >
+                        <Spinner color={theme.primary} size={28} />
+                        <Text style={[styles.stateText, { color: theme.muted }]}>
+                            {t('browser.preview.starting')}
+                        </Text>
+                    </View>
+                ) : (
+                    <View
+                        style={[styles.stateCenter, { backgroundColor: theme.background }]}
+                        testID="in-app-browser-preview-error"
+                    >
+                        <ScreenState
+                            actionLabel={initialTarget.retry ? t('common.retry') : undefined}
+                            detail={t('browser.preview.openFailedBody')}
+                            kind="error"
+                            onAction={initialTarget.retry}
+                            testID="in-app-browser-preview-error-state"
+                            theme={theme}
+                            title={t('browser.preview.openFailedTitle')}
+                        />
+                    </View>
+                )}
+            </View>
             <BrowserToolbar
-                bottomOffset={insets.bottom + 12}
+                bottomInset={insets.bottom}
                 canGoBack={page.canGoBack}
                 currentUrl={currentUrl}
                 isMenuOpen={menu.isOpen}
@@ -465,12 +476,13 @@ export const InAppBrowserScreen = () => {
 };
 
 const styles = StyleSheet.create({
+    content: { flex: 1, minHeight: 0, overflow: 'hidden' },
     error: { ...StyleSheet.absoluteFill, justifyContent: 'center' },
     menuAction: {
         alignItems: 'center',
         flexDirection: 'row',
         gap: mobileSpace.md,
-        minHeight: 48,
+        minHeight: mobileControl.row,
         paddingHorizontal: 14,
     },
     menuActionText: { ...mobileType.body },
@@ -484,43 +496,36 @@ const styles = StyleSheet.create({
         borderRadius: mobileRadius.pill,
         borderWidth: 1,
         flex: 1,
-        minHeight: 48,
+        height: 36,
     },
     pillButton: {
         alignItems: 'center',
         flex: 1,
         flexDirection: 'row',
         gap: 6,
-        paddingHorizontal: mobileSpace.lg,
+        paddingHorizontal: mobileSpace.md,
     },
     pillDisabled: { opacity: 0.5 },
     pillText: { ...mobileType.meta, flex: 1 },
     progress: { height: 2 },
-    progressTrack: { left: 0, position: 'absolute', right: 0, zIndex: 1 },
+    progressTrack: { left: 0, position: 'absolute', right: 0, top: 0, zIndex: 1 },
     root: { flex: 1 },
-    round: {
-        alignItems: 'center',
-        borderRadius: mobileRadius.pill,
-        borderWidth: 1,
-        height: 48,
-        justifyContent: 'center',
-        width: 48,
-    },
     stateCenter: {
         alignItems: 'center',
         flex: 1,
         gap: mobileSpace.md,
         justifyContent: 'center',
-        paddingBottom: 72,
     },
     stateText: mobileType.caption,
     toolbar: {
+        borderTopWidth: StyleSheet.hairlineWidth,
+    },
+    toolbarRow: {
         alignItems: 'center',
         flexDirection: 'row',
-        gap: mobileSpace.sm,
-        left: mobileSpace.md,
-        position: 'absolute',
-        right: mobileSpace.md,
+        gap: mobileSpace.xs,
+        height: mobileControl.row,
+        paddingHorizontal: mobileSpace.sm,
     },
     webview: { flex: 1 },
 });

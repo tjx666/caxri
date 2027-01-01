@@ -133,10 +133,11 @@ added without moving screens. Query keys include the same host identity.
 
 Every link the phone renders (Markdown links in Agent replies, pull request, issue, and acceptance
 report cards, Caxri Bot inbox's pull request chip) goes through `openLink`
-(`apps/mobile/src/lib/open-link.ts`). An `http` or `https` link opens the in-app browser, modeled on
-X's: the page fills the screen and a floating toolbar at the bottom offers Close, a pill naming the
-page (its title, else its host, with a lock for `https`) whose menu copies the link, shares it, or
-opens it in the system browser, Back while the page has history, and Reload (Stop while loading).
+(`apps/mobile/src/lib/open-link.ts`). An `http` or `https` link opens the in-app browser: the page
+sits above a compact 48dp docked bottom toolbar (so fixed or sticky page footers and bottom actions
+are never covered) offering Close, Back while the page has history, a pill naming the page (its
+title, else its host, with a lock for `https`) whose menu copies the link, shares it, or opens it in
+the system browser, and Reload (Stop while loading).
 Android Back walks the page's history before closing. Closing returns to the same scroll position,
 because the route is pushed over the screen that opened it. Any other scheme, including one a page
 navigates to, goes to the app the system assigns. The WebView keeps its own cookies, so a sign-in

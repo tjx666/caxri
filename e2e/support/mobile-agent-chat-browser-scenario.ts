@@ -91,13 +91,20 @@ export async function executeMobileChatBrowserScenario(
             (candidate) => candidate !== null,
             15_000,
         );
-        const toolbar = checkBounds(await mobileSemantics(serial), 'in-app-browser-toolbar');
-        if (!pillTitle || !toolbar) throw new Error('The browser toolbar is not laid out');
+        const semantics = await mobileSemantics(serial);
+        const toolbar = checkBounds(semantics, 'in-app-browser-toolbar');
+        const webview = checkBounds(semantics, 'in-app-browser-webview');
+        if (!pillTitle || !toolbar || !webview)
+            throw new Error('The browser toolbar or WebView is not laid out');
         if (pillTitle.top < toolbar.top || pillTitle.bottom > toolbar.bottom)
             throw new Error('The page title is not in the toolbar pill');
+        if (webview.bottom > toolbar.top)
+            throw new Error(
+                `The browser toolbar overlaps the WebView (${webview.bottom} > ${toolbar.top})`,
+            );
         const display = await mobileDisplayState(serial);
         const screen = display.size.override ?? display.size.physical;
-        // X's toolbar floats over the bottom of the page rather than taking a bar of its own at the top.
+        // The docked toolbar sits at the bottom of the screen, directly below the WebView.
         if (toolbar.top < screen.height * 0.8)
             throw new Error('The browser toolbar is not at the bottom of the screen');
         await capture(environment, 'browser', artifacts);

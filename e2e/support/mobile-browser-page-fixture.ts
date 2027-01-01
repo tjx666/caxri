@@ -19,9 +19,12 @@ const PAGE = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${MOBILE_BROWSER_PAGE_TITLE}</title>
 </head>
-<body style="font-family: sans-serif; padding: 24px">
+<body style="font-family: sans-serif; padding: 24px 24px 80px">
 <h1>Synthetic page heading</h1>
 <p>An invented page the in-app browser case opens from a Chat reply.</p>
+<div style="position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px; background: #181a20; border-top: 1px solid #303440; display: flex; justify-content: flex-end">
+<button type="button" style="padding: 8px 16px; border-radius: 8px; border: 0; background: #ffffff; color: #111318; font: 600 14px sans-serif">Bottom action</button>
+</div>
 </body>
 </html>
 `;
