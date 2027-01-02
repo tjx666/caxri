@@ -30,27 +30,21 @@
     }
 
     /*
-     * The closed Settings page (`features/settings/settings-page-host.tsx`) keeps its layout for the same reason:
-     * `display: none` would drop the settings list's scroll position and its virtualizer's row measurements, so a
-     * reopen would land somewhere in the middle of the list. It covers the Workbench rather than sharing a cell with
-     * it, so `visibility: hidden` also takes its own box out of painting and hit testing.
+     * Top-level Navigation Rail views stay mounted (keep-alive) when hidden so active Terminals, Chat streams, Monaco
+     * buffers, and virtualized Settings lists preserve their layout and scroll positions. `visibility: hidden` takes
+     * them out of painting, hit testing, the Tab order, and the accessibility tree without collapsing them to zero.
      */
+    .chat-workspace-view[hidden],
     .settings-page-host[hidden] {
         display: block !important;
         visibility: hidden;
         content-visibility: hidden;
+        z-index: -1;
     }
-}
 
-/*
- * While the window-level Settings page (`features/settings/settings-page-host.tsx`) covers them, the Workbench column
- * (its Panel included) and the Secondary Side Bar stay mounted but out of reach. `visibility: hidden` keeps their
- * layout, so no Terminal or tree re-measures to zero and resizes when Settings closes, while taking them out of
- * painting, hit testing, the Tab order, and the accessibility tree.
- */
-.app-shell.settings-page-open > .workbench-column,
-.app-shell.settings-page-open > .secondary-sidebar {
-    visibility: hidden;
+    .chat-workspace-view[hidden] {
+        display: grid !important;
+    }
 }
 
 /** Sonner supplies layout and lifecycle; these overrides follow the live Caxri theme. */
@@ -258,6 +252,30 @@
     --window-zoom-factor: 1;
     --traffic-light-clearance: calc(78px / var(--window-zoom-factor));
     --traffic-light-header-inset: calc(84px / var(--window-zoom-factor));
+    /*
+     * Persistent left Navigation Rail width (`48px` in the primary window outside Zen Mode, `0px` otherwise). The
+     * collapsed Chat tab bar subtracts it from the traffic-light clearance so the native lights sit over one unbroken
+     * 36px top band at every zoom level.
+     */
+    --navigation-rail-width: 0px;
+    --navigation-rail-inset: calc(var(--navigation-rail-width) + 12px);
+    --traffic-light-clearance-after-rail: max(
+        0px,
+        calc(var(--traffic-light-clearance) - var(--navigation-rail-width))
+    );
+}
+
+.app-shell.has-navigation-rail {
+    --navigation-rail-width: 48px;
+    /*
+     * Derived tokens must be re-declared on the same element that overrides `--navigation-rail-width`,
+     * because CSS resolves custom-property `calc()` expressions at the element where they are declared.
+     */
+    --navigation-rail-inset: calc(var(--navigation-rail-width) + 12px);
+    --traffic-light-clearance-after-rail: max(
+        0px,
+        calc(var(--traffic-light-clearance) - var(--navigation-rail-width))
+    );
 }
 
 :root {
@@ -1012,10 +1030,18 @@ html[data-translucent-sidebar] .app-shell {
 html[data-translucent-sidebar] .workbench-column {
     background: var(--background);
 }
-/* Zen Mode hides the sidebar, so nothing is see-through; the windowed title band must not show the material. */
-html[data-translucent-sidebar] .app-shell.zen-mode {
+/* Zen Mode and non-Chat full-page views hide the Primary Side Bar, so the shell stays opaque. */
+html[data-translucent-sidebar] .app-shell.zen-mode,
+html[data-translucent-sidebar] .app-shell.settings-page-open {
     background: var(--background);
 }
 html[data-translucent-sidebar] .session-primary-sidebar {
     background: var(--sidebar-translucent-fill);
+}
+/*
+ * While the Chat workspace's frosted Primary Side Bar is visible, it already tints the full left column from x=0
+ * behind the Navigation Rail; keeping the Rail transparent avoids double-tinting the 48px strip.
+ */
+html[data-translucent-sidebar] .app-shell.chat-sidebar-translucent .navigation-rail {
+    background: transparent;
 }

@@ -62,7 +62,7 @@ test('the Session menu follows the order and visibility chosen in Settings', asy
         await moveUp(renameIndex);
         await expect(deleteRow).toBeFocused();
         await page.screenshot({ path: test.info().outputPath('session-menu-settings.png') });
-        await settings.getByRole('button', { name: 'Back', exact: true }).click();
+        await page.locator('[data-navigation-rail]').getByRole('button', { name: 'Chat' }).click();
         await expect(settings).toBeHidden();
         // Settings debounces its writes, so wait for the Server to hold the edited layout before reading the menu.
         await expect

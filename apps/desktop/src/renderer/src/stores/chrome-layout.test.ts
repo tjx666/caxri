@@ -126,6 +126,16 @@ describe('clampLayoutToViewport', () => {
         expect(next.desiredPanelViewContainerId).toBe('caxri.info');
         expect(next.panelHeight).toBe(400);
     });
+
+    it('subtracts reserved chrome width (such as the 48px Navigation Rail) from the available viewport budget', () => {
+        const viewportWidth =
+            PRIMARY_SIDEBAR_DEFAULT_WIDTH + SECONDARY_SIDEBAR_DEFAULT_WIDTH + MIN_MAIN_WIDTH;
+
+        const next = clampLayoutToViewport(wideLayout, viewportWidth, 48);
+
+        expect(next.primarySidebarWidth).toBe(PRIMARY_SIDEBAR_DEFAULT_WIDTH);
+        expect(next.secondarySidebarWidth).toBe(SECONDARY_SIDEBAR_DEFAULT_WIDTH - 48);
+    });
 });
 
 describe('clampPanelHeight', () => {
@@ -278,5 +288,16 @@ describe('Zen Mode', () => {
         const state = useChromeLayoutStore.getState();
         expect(state.zenMode).toBe(true);
         expect(state.panelVisible).toBe(false);
+    });
+
+    it('exits Zen Mode cleanly through leaveZenMode without altering stored panel visibility', () => {
+        useChromeLayoutStore.getState().toggleZenMode();
+        useChromeLayoutStore.getState().leaveZenMode();
+
+        const state = useChromeLayoutStore.getState();
+        expect(state.zenMode).toBe(false);
+        expect(state.primarySidebarVisible).toBe(true);
+        expect(state.secondarySidebarVisible).toBe(true);
+        expect(state.panelVisible).toBe(true);
     });
 });

@@ -7,12 +7,12 @@ import { useTranslation } from '../../i18n';
 import { useChromeLayoutStore } from '../../stores/chrome-layout';
 import { useArchivedSessionCount, useIsFullScreen } from '../../stores/selectors';
 import { AgentActivityView } from '../agent-activity/agent-activity-view';
-import { PrimarySidebarFooter } from './primary-sidebar-footer';
 import { PrimarySidebarHeader } from './primary-sidebar-header';
 import { PrimarySidebarProjectTree } from './primary-sidebar-project-tree';
 
 /**
- * The Primary Side Bar's shell: a header, a footer, and exactly one of two bodies.
+ * The Primary Side Bar's shell: a full-width 36px header that spans the traffic-light inset from `x = 0`, and one of
+ * two bodies inset right of the 48px Navigation Rail (`pl-(--navigation-rail-width)`).
  *
  * The two bodies answer different questions: the tree answers "which Sessions exist", in the order the user arranged,
  * while Activity answers "which ones are waiting on me", across every Project and ordered by state. Neither order can
@@ -23,26 +23,32 @@ import { PrimarySidebarProjectTree } from './primary-sidebar-project-tree';
  * requests, or a hidden queue still re-projecting every Session on the retention clock, to preserve a scroll position
  * behind a surface the user cannot see.
  */
-export function PrimarySidebar() {
+export function PrimarySidebar({ hasNavigationRail = false }: { hasNavigationRail?: boolean }) {
     const isFullScreen = useIsFullScreen();
     const archivedCount = useArchivedSessionCount();
     const isActivityMode = useChromeLayoutStore((state) => state.primarySidebarActivityMode);
 
     return (
         <aside className="session-primary-sidebar flex min-w-0 flex-col bg-surface">
-            <PrimarySidebarHeader isActivityMode={isActivityMode} isFullScreen={isFullScreen} />
-            {isActivityMode ? (
-                <SurfaceErrorBoundary
-                    fallback={({ reset }) => <ActivityFailure reset={reset} />}
-                    resetKey="activity"
-                    scope="activity"
-                >
-                    <AgentActivityView />
-                </SurfaceErrorBoundary>
-            ) : (
-                <PrimarySidebarProjectTree />
-            )}
-            <PrimarySidebarFooter archivedCount={archivedCount} />
+            <PrimarySidebarHeader
+                archivedCount={archivedCount}
+                hasNavigationRail={hasNavigationRail}
+                isActivityMode={isActivityMode}
+                isFullScreen={isFullScreen}
+            />
+            <div className="flex min-h-0 flex-1 flex-col pl-(--navigation-rail-width)">
+                {isActivityMode ? (
+                    <SurfaceErrorBoundary
+                        fallback={({ reset }) => <ActivityFailure reset={reset} />}
+                        resetKey="activity"
+                        scope="activity"
+                    >
+                        <AgentActivityView />
+                    </SurfaceErrorBoundary>
+                ) : (
+                    <PrimarySidebarProjectTree />
+                )}
+            </div>
         </aside>
     );
 }

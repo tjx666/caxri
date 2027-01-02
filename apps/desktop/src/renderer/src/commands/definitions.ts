@@ -390,6 +390,9 @@ export const commandDefinitions: CommandDefinition[] = [
     fromCatalog('primarySidebar.focus', (context) => context.primarySidebar.focus(), {
         allowInEditable: true,
     }),
+    fromCatalog('navigation.showChat', (context) => context.navigation.showChat(), {
+        allowInEditable: true,
+    }),
     ...(
         [
             ['view.zoomIn', 'in'],

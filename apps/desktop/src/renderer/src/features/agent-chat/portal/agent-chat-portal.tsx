@@ -20,6 +20,7 @@ import {
     useChromeLayoutStore,
 } from '../../../stores/chrome-layout';
 import { useDialogStore } from '../../../stores/dialogs';
+import { useNavigationViewStore } from '../../../stores/navigation/navigation-view';
 import {
     useProjects,
     useSelectedSessionId,
@@ -52,10 +53,11 @@ const PORTAL_SURFACE_PANE_ID = 'agent-chat-portal';
  * It slides and fades in and out on the overlay tokens (reduced motion skips both), and opening it from the keyboard
  * moves focus to its active tab so the user lands inside what they opened.
  */
-export function AgentChatPortal() {
+export function AgentChatPortal({ hasNavigationRail = false }: { hasNavigationRail?: boolean }) {
     const sessionId = useSelectedSessionId();
     const isPrimarySidebarVisible = useChromeLayoutStore(isPrimarySidebarShown);
     const isSettingsPageOpen = useDialogStore((state) => state.settingsPageOpen);
+    const activeView = useNavigationViewStore((state) => state.activeView);
     const items = usePortalItems(sessionId);
     const isMaximized = useIsPortalMaximized(sessionId);
     const width = useChromeLayoutStore((state) => state.portalWidth);
@@ -69,7 +71,7 @@ export function AgentChatPortal() {
     const panelId = `${idBase}-panel`;
     const portalReference = useRef<HTMLElement>(null);
     const shouldReduceMotion = useShouldReduceMotion();
-    const isOpen = Boolean(sessionId && activePath && !isSettingsPageOpen);
+    const isOpen = Boolean(sessionId && activePath && !isSettingsPageOpen && activeView === 'chat');
     // A keyboard-opened (or keyboard-replaced) item takes focus into the Side View; a pointer open leaves it alone.
     useEffect(() => {
         const portal = portalReference.current;
@@ -127,9 +129,13 @@ export function AgentChatPortal() {
                                 ? 'w-full'
                                 : 'w-(--agent-chat-portal-width,480px) max-w-[calc(100%-320px)]',
                             'border-l border-border bg-surface shadow-[0_8px_24px_var(--shadow)]',
-                            // Settings covers the same grid area and hides the Portal; see `SettingsPageHost` in `app.tsx`.
+                            // Hosted inside `.chat-workspace-view`, covering the Workbench and Secondary Side Bar.
                             '[grid-row:1/2]',
-                            isPrimarySidebarVisible ? '[grid-column:3/-1]' : '[grid-column:1/-1]',
+                            isPrimarySidebarVisible
+                                ? '[grid-column:3/-1]'
+                                : hasNavigationRail
+                                  ? '[grid-column:2/-1]'
+                                  : '[grid-column:1/-1]',
                         )}
                         onKeyDown={closeOnEscape}
                     >

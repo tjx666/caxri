@@ -1,6 +1,7 @@
 import { isEditableEventTarget } from '../../lib/keybindings';
-import { closeSettings, useDialogStore } from '../../stores/dialogs';
+import { useDialogStore } from '../../stores/dialogs';
 import { getBootstrap } from '../../stores/selectors';
+import { revealChatWorkspace } from '../navigation-rail/navigation-commands';
 
 /**
  * Whether `settings.close` may take the key that triggered it. `Escape` inside a dialog belongs to that dialog, which
@@ -20,24 +21,14 @@ export function canCloseSettingsPage(): boolean {
             Object.hasOwn(focused.dataset, 'settingsSearch') &&
             focused.value === ''
         );
-    return focused.closest('[data-settings-page]') !== null;
+    return focused.closest('[data-settings-page], [data-navigation-rail]') !== null;
 }
 
 /**
- * Closes the Settings page for `Cmd+W`, handing focus back. The page covers the Workbench, so the tab `Cmd+W` would
- * otherwise close is one nobody can see. Returns whether it closed anything.
- */
-export function didCloseSettingsForTabClose(): boolean {
-    if (!useDialogStore.getState().settingsPageOpen) return false;
-    closeSettings({ restoreFocus: true });
-    return true;
-}
-
-/**
- * Opening a document in the selected Session is a request to look at it, so the Settings page that covers the Workbench
- * steps aside. Closed when the open starts rather than when its read lands, so a file read still in flight when the
- * user pressed `Cmd+,` cannot close Settings again behind their back.
+ * Opening a document in the selected Session is a request to look at it, so any non-Chat view steps aside. Closed when
+ * the open starts rather than when its read lands, so a file read still in flight when the user switched views cannot
+ * snap back behind their back.
  */
 export function revealSelectedSessionWorkbench(sessionId: string): void {
-    if (getBootstrap()?.selectedSessionId === sessionId) closeSettings({ restoreFocus: false });
+    if (getBootstrap()?.selectedSessionId === sessionId) revealChatWorkspace();
 }

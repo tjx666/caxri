@@ -96,6 +96,7 @@ roles below.
 | `--surface`                                               | chrome: primarySidebar, tab strip, secondarySidebar, status bar                 |
 | `--elevated`                                              | hover states, cards, popovers                                                   |
 | `--border`                                                | 1px hairlines between regions                                                   |
+| `--chrome-seam`                                           | quiet 1px chrome seam (7% `--foreground`), used on the Navigation Rail edge     |
 | `--foreground`                                            | primary text                                                                    |
 | `--muted`                                                 | secondary text, inactive icons                                                  |
 | `--accent`                                                | the single focus indicator + primary buttons                                    |
@@ -310,49 +311,36 @@ drift this replaces; do not reintroduce it.
 
 ## Component redlines
 
-**Window chrome**: `titleBarStyle: 'hiddenInset'`. The 36px PrimarySidebar, workbench, and
-SecondarySidebar top rails share one bottom edge, and the workbench rail is the focused pane's tab
-bar, which doubles as the title bar (see **One tab level**). Workbench tabs fill the full 36px rail, VS Code
-style, so the active tab's `--background` fill reaches the rail's top edge. The macOS traffic lights
-are centered in 36px (`y: 11`). SecondarySidebar rail tabs fill their 36px rail. SecondarySidebar tabs divide the whole
-rail evenly; a compact capped indicator marks the selected slot. The logo-free PrimarySidebar header is
-the drag region (`-webkit-app-region: drag`, interactive children `no-drag`). The Session history
-back/forward pair is the only control that rail carries, and it opts out of the drag region so the
-buttons navigate instead of moving the window. Add Project has no chrome of its own there: its entry
-points are `Cmd+O` (which works from a focused Terminal or editor too), the native Project menu, the
-command palette, and the Welcome view's primary action while no Project exists. A workbench-wide
-action that a shortcut, a menu, and the palette all reach does not also earn a hover-revealed button
-in a 36px rail. The collapsed PrimarySidebar preserves the same 36px-tall drag region beneath the
-traffic lights.
+**Window chrome**: `titleBarStyle: 'hiddenInset'`. The primary Workbench window pairs one
+continuous 36px top chrome strip (`y: 0..36`) with a persistent 48px icon-only **Navigation Rail**
+pinned below it (`y: 36..bottom`, left edge) and bounded on its right edge by one 1px
+`--chrome-seam`. Tear-off secondary windows omit the Navigation Rail so single-Session popouts
+stay lightweight. The 36px PrimarySidebar, workbench, and SecondarySidebar top rails share one
+bottom edge, and the workbench rail is the focused pane's tab bar, which doubles as the title bar
+(see **One tab level**). Workbench tabs fill the full 36px rail, VS Code style, so the active
+tab's `--background` fill reaches the rail's top edge. The macOS traffic lights are centered in
+36px (`y: 11`) over the uninterrupted top strip so no vertical seam cuts through them at any zoom
+level; in fullscreen the single Caxri mark centers inside the 48px top-left cap above the Rail.
+SecondarySidebar rail tabs fill their 36px rail. SecondarySidebar tabs divide the whole rail
+evenly; a compact capped indicator marks the selected slot. The logo-free PrimarySidebar header is
+the drag region (`-webkit-app-region: drag`, interactive children `no-drag`). It carries the
+Session history back/forward pair after the traffic-light clearance, and on its trailing edge
+Recent Chatted, Activity mode, and Archived Sessions. Add Project has no chrome of its own there:
+its entry points are `Cmd+O` (which works from a focused Terminal or editor too), the native
+Project menu, the command palette, and the Welcome view's primary action while no Project exists.
+A workbench-wide action that a shortcut, a menu, and the palette all reach does not also earn a
+hover-revealed button in a 36px rail. The collapsed PrimarySidebar preserves the same 36px-tall
+drag region beneath the traffic lights (the 48px cap above the Rail plus the remaining clearance
+inset on the root pane tab bar). Navigation Rail items are 36px icon-only buttons with right-side
+tooltips naming the view and shortcut; the active item uses `--elevated` and `--foreground` with no
+accent bar (principle 2). Clicking the active Chat item toggles the
+Primary Side Bar, and `Cmd+[` always toggles only the active view's own left side bar without
+hiding the Rail.
 
-**Files caption actions**: `New File`, `New Folder`, `Collapse Folders`, in that order. Search left
-this row when the centered overlay took the job: a caption 34px tall has to share its width with a
-Project name, and a shortcut, a menu and the palette all reach the overlay already, so a glyph there
-bought nothing.
-
-**Welcome**: after VS Code's empty editor, with no heading or slogan: a faint single-color Caxri
-mark, one primary button, and a short list of entry points a newcomer cannot guess (Command Palette,
-Keyboard Shortcuts, Documentation), each with its live shortcut or an external-link glyph. With no
-Project the button is Add Project with `Cmd+O`; once a Project exists it is New Session in the most
-recently used Project, with Add Project beside it as a secondary button. Copy uses "folder" to match
-VS Code's Open Folder / Add Folder to Workspace, not "directory" or "local folder". With no Project
-the PrimarySidebar shows a 12px `--muted` `No Projects yet` instead of an empty list.
-
-**Path browser**: `Cmd+P` opens one 44px palette input with the current Project rendered as a
-removable leading anchor. With an empty field and the caret at its start, Backspace or Delete removes
-that anchor and turns the same control into a normal path field. Free-path mode accepts `~/`, `../`,
-relative paths from the last browsed folder, and `/`-rooted absolute paths. Matching folders and files
-remain visible below the field while the user types; Tab completes one unambiguous result, arrows move
-through results, and Enter opens the selected result. This flow never opens a native folder picker.
-Project-anchored mode retains Project-local create actions. Free-path mode is browse-and-open only: a
-file inside the current Project still uses its normal editable Editor path, while an external file becomes
-an editable virtual Editor tab in the current Session whose saves write back to that file through Main. The
-tab survives only for the Renderer lifetime and never creates a Project or Session or enters durable Session
-state.
-
-**Zen Mode** (`view.toggleZenMode`, `Cmd+K Z`): hides the Primary Side Bar, Secondary Side Bar,
-Panel, pane tab bars, and status bar so only the current Chat or Terminal remains. It is an
-overlay on the stored layout: each surface keeps its stored visibility, so leaving Zen
+**Zen Mode** (`view.toggleZenMode`, `Cmd+K Z`): hides the Navigation Rail, Primary Side Bar,
+Secondary Side Bar, Panel, pane tab bars, and status bar so only the current Chat or Terminal
+remains. Entering Zen Mode from another Rail view returns to Chat first. It is an overlay on the
+stored layout: each surface keeps its stored visibility, so leaving Zen
 restores the layout exactly. Toggling or revealing any hidden surface (its toggle, a focus or open
 command) leaves Zen first, so a command never acts on a surface the user cannot see. In a windowed
 layout the top 36px stays a drag band for the traffic lights; full screen drops it. With
@@ -622,18 +610,13 @@ on a focused Session row moves it within its Project and announces the move. The
 keyboard-equivalent reorder and announces the resulting position. The PrimarySidebar header
 carries the Session history pair: Back then Forward, ghost icon buttons in `--muted` that lift to
 `--foreground` on hover, placed immediately after the traffic-light clearance because that is
-where every browser puts them. They are `no-drag` islands in the header's drag region. A direction
-with an empty stack renders disabled rather than hidden, so the pair never reflows and its
-position stays learnable; the shortcut and command name reach the user through the shared command
-tooltip instead of a bespoke label. The PrimarySidebar footer is one row
-that reads as the Session tree's last row (same height, glyph inset, 14px glyph, and `--state-hover`
-tint), pairing Settings with Archived Sessions as Maka's sidebar does: a gear and the `Settings` label
-fill the row on the left as one button (the command tooltip shows its shortcut), and Archived Sessions is
-a 28px archive-glyph button on the right. The archived count is nothing the user acts on, so it shows only
-in that button's tooltip and accessible name, never as visible text. No divider sits above the row; the
-list's bottom scroll cue marks that edge. A glyph-only Archived chip alone in the row left most of it
-dead to clicks, which the Settings button now fills. Search, filters, Project-grouped results, restore, and delete live in a
-full-width management dialog. Its footer carries the jump to Session search as a small ghost
+where every browser puts them. They are `no-drag` islands in the header's drag region. A direction with an empty stack renders disabled rather than hidden, so the pair never reflows and
+its position stays learnable; the shortcut and command name reach the user through the shared
+command tooltip instead of a bespoke label. The PrimarySidebar has no footer: Settings lives at the
+bottom of the persistent Navigation Rail, and Archived Sessions sits in the PrimarySidebar header
+beside Activity mode as a ghost archive-glyph icon button. The archived count is nothing the user
+acts on, so it shows only in that button's tooltip and accessible name, never as visible text.
+Search, filters, Project-grouped results, restore, and delete live in a full-width management dialog. Its footer carries the jump to Session search as a small ghost
 `Search Sessions` button beside `Done`, the Keyboard Shortcuts `Edit Keybindings` pattern, so the
 header stays a title plus description. Project disclosures contain active Sessions only, so low-frequency
 history never fragments navigation. A disclosure renders its first five Sessions in sidebar order
@@ -1222,8 +1205,7 @@ not an underline.
 glyph reused for two meanings on one screen is a bug: the Git tab keeps the branch mark, so the
 Source Control caption drops it, repository rows take a repository mark (`FolderGit2`, or the
 vendored `archive` codicon for a submodule) regardless of panel mode, and the mode switch's
-working-tree segment takes a diff mark. The Settings page's Back button takes an arrow, not the
-gear, because the button leaves Settings rather than naming it; the Agent status tab and the `tok/s`
+working-tree segment takes a diff mark. The Agent status tab and the `tok/s`
 chip share `Gauge` because they show the same measurement. A Chat turn's rate in its fold row takes
 the glyph of the service tier most of its responses ran on (`Rabbit` for fast, `Gauge` for standard
 or unknown, `Turtle` for flex), never a threshold on the number, since what counts as fast differs by
@@ -1780,15 +1762,19 @@ Terminal` otherwise, with the command's shortcut (`⌥⌘K`) beside it. It sends
 the shortcut does: a Chat gets it at the end of its draft and comes forward with the caret after it.
 The editor toolbar shows only while the editor has focus. References: Cursor, VS Code Copilot.
 
-**Settings**: a window-level page, not a modal and not a pane tab: `Cmd+,`, the menu, the palette,
-and every Open Settings action replace the center workspace with the page, and Settings never
-enters a Session's pane layout. The Primary Side Bar stays; the Workbench, Panel, and Secondary
-Side Bar stay mounted but hidden underneath, so a half-typed Terminal command or a Monaco
-selection survives. The page header is the window title bar, with a Back button on the left; Back
-or `Escape` (only when nothing inside the page claims it, such as a popup, an input, or Monaco)
-returns to the covered Session and the focus it had. Selecting another Session, opening a file,
-creating a Terminal, or `Cmd+W` also closes the page. Before the first Project exists the same page
-covers the Welcome view. Leaving the page commits a valid Source draft; an invalid one is kept,
+**Settings**: a window-level full-stage Rail view, not a modal and not a pane tab: `Cmd+,`, the
+Navigation Rail's Settings item, the menu, the palette, and every Open Settings action switch the
+stage beside the Navigation Rail to Settings, and Settings never enters a Session's pane layout.
+The Primary Side Bar hides with the rest of the Chat workspace (avoiding a double sidebar beside
+Settings's own category column), while the whole Chat workspace stays mounted and hidden underneath
+so a half-typed Terminal command or a Monaco selection survives. Session-scoped Status Bar chips
+(SSH host, Project/Git context, and active editor/Terminal metrics) hide while away from Chat so
+global device chrome stays clean. The page header is the 36px window title bar with no redundant
+Back button: switching views in the Navigation Rail, toggling Settings again, or pressing `Escape`
+(only when nothing inside the page claims it, such as a popup, an input, or Monaco) returns to the
+previous view and restores its focus. Selecting another Session, opening a file, creating a
+Terminal, or `Cmd+W` also returns to Chat. Before the first Project exists the same page covers
+the Welcome view. Leaving the page commits a valid Source draft; an invalid one is kept,
 a warning says it was not saved, and the next plain open lands back on it. The Archived Sessions
 manager still floats its own dialog over the page. References: Superset, Orca, T3 Code. Its
 description reads: "Changes apply immediately and are stored as editable files."

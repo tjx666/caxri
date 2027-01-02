@@ -5,6 +5,7 @@ import { assertNever } from '@caxri/protocol';
 
 import { runCommand } from './commands/execute';
 import { useCommandShortcuts } from './commands/use-command-shortcuts';
+import { CaxriLogo } from './components/caxri-logo';
 import { HoverCardProvider } from './components/ui/hover-card';
 import { TooltipProvider } from './components/ui/tooltip';
 import { AgentActionsDialog } from './features/agent-actions/agent-actions-dialog';
@@ -27,6 +28,8 @@ import { useExternalDocumentSync } from './features/editor/external-sync';
 import { subscribeUnsavedEditorRequests } from './features/editor/unsaved-editor-commands';
 import { useEnvironmentTabOpener } from './features/environment-monitor/environment-monitor-page-request';
 import { KeyboardShortcutsDialog } from './features/keyboard-shortcuts/keyboard-shortcuts-dialog';
+import { revealChatWorkspace } from './features/navigation-rail/navigation-commands';
+import { NavigationRail } from './features/navigation-rail/navigation-rail';
 import { CommandPalette } from './features/palette/command-palette';
 import { PathBrowserDialog } from './features/path-browser/path-browser-dialog';
 import { PerformanceOverlay } from './features/performance-monitor/performance-overlay';
@@ -100,7 +103,8 @@ import {
 import { useDialogStore } from './stores/dialogs';
 import { subscribeEnvironment } from './stores/environment';
 import { subscribeHostPreferences } from './stores/host-preferences';
-import { useIsFullScreen } from './stores/selectors';
+import { NAVIGATION_RAIL_WIDTH, useNavigationViewStore } from './stores/navigation/navigation-view';
+import { useIsFullScreen, useIsPrimaryWindow } from './stores/selectors';
 import { syncWindowFullScreen } from './stores/window-full-screen';
 import {
     initializeWorkbench,
@@ -151,6 +155,7 @@ function useRuntimeAttachment(): void {
                 /* oxlint-enable typescript/no-unnecessary-condition */
             },
             onDesktopOpen: ({ focusEditor, kind, location, path, sessionId, showPreview }) => {
+                revealChatWorkspace();
                 // Fire-and-forget: a rejection here surfaces through the global
                 // `unhandledrejection` reporter (see renderer-error-reporter.ts), which is the
                 // established pattern for one-shot Server-triggered opens.
@@ -186,55 +191,203 @@ function SessionEffects({ isAttached }: { isAttached: boolean }) {
 }
 
 /**
- * The App shell grid's rows and columns. Zen Mode drops the 24px Status Bar row. Outside full screen the traffic lights
- * still float over the window's top edge, so a title-bar-height band keeps them off the content and gives the frameless
- * window something to drag by, as VS Code's windowed Zen keeps its title bar.
+ * The Chat workspace grid's columns inside the top-level stage. When the Primary Side Bar is visible, its column spans
+ * `rail + primarySidebarWidth` so its 36px header runs unbroken across the traffic-light inset from `x = 0`; when the
+ * Primary Side Bar is collapsed in the primary window, a leading `var(--navigation-rail-width)` column reserves space
+ * for the persistent Rail and renders the matching 36px title-bar drag cap above it.
  */
-function appShellGridClassName({
-    isZenMode,
-    isFullScreen,
+function chatWorkspaceGridClassName({
+    hasNavigationRail,
     isPrimarySidebarVisible,
     isSecondarySidebarVisible,
 }: {
-    isZenMode: boolean;
-    isFullScreen: boolean;
+    hasNavigationRail: boolean;
     isPrimarySidebarVisible: boolean;
     isSecondarySidebarVisible: boolean;
 }): string {
-    const rows = isZenMode
-        ? cn('zen-mode grid-rows-[minmax(0,1fr)]', !isFullScreen && 'pt-9')
-        : 'grid-rows-[minmax(0,1fr)_24px]';
     if (isPrimarySidebarVisible && isSecondarySidebarVisible)
-        return cn(
-            rows,
-            'grid-cols-[var(--primary-sidebar-width,230px)_0px_minmax(320px,1fr)_0px_var(--secondary-sidebar-width,310px)]',
-        );
+        return 'grid-cols-[calc(var(--navigation-rail-width)+var(--primary-sidebar-width,230px))_0px_minmax(320px,1fr)_0px_var(--secondary-sidebar-width,310px)]';
     if (isPrimarySidebarVisible)
-        return cn(
-            rows,
-            'secondary-sidebar-collapsed grid-cols-[var(--primary-sidebar-width,230px)_0px_minmax(320px,1fr)]',
-        );
+        return 'secondary-sidebar-collapsed grid-cols-[calc(var(--navigation-rail-width)+var(--primary-sidebar-width,230px))_0px_minmax(320px,1fr)]';
+    if (hasNavigationRail && isSecondarySidebarVisible)
+        return 'primary-sidebar-collapsed grid-cols-[var(--navigation-rail-width)_minmax(320px,1fr)_0px_var(--secondary-sidebar-width,310px)]';
+    if (hasNavigationRail)
+        return 'primary-sidebar-collapsed secondary-sidebar-collapsed grid-cols-[var(--navigation-rail-width)_minmax(320px,1fr)]';
     if (isSecondarySidebarVisible)
-        return cn(
-            rows,
-            'primary-sidebar-collapsed grid-cols-[minmax(320px,1fr)_0px_var(--secondary-sidebar-width,310px)]',
-        );
+        return 'primary-sidebar-collapsed grid-cols-[minmax(320px,1fr)_0px_var(--secondary-sidebar-width,310px)]';
+    return 'primary-sidebar-collapsed secondary-sidebar-collapsed grid-cols-[minmax(320px,1fr)]';
+}
+
+function ChatWorkspaceStage({
+    hasNavigationRail,
+    isChatView,
+    isPrimarySidebarVisible,
+    isSecondarySidebarVisible,
+    primarySidebarWidth,
+    secondarySidebarWidth,
+}: {
+    hasNavigationRail: boolean;
+    isChatView: boolean;
+    isPrimarySidebarVisible: boolean;
+    isSecondarySidebarVisible: boolean;
+    primarySidebarWidth: number;
+    secondarySidebarWidth: number;
+}) {
+    const { t } = useTranslation();
+    return (
+        <div
+            className={cn(
+                'chat-workspace-view absolute inset-0 grid grid-rows-[minmax(0,1fr)]',
+                chatWorkspaceGridClassName({
+                    hasNavigationRail,
+                    isPrimarySidebarVisible,
+                    isSecondarySidebarVisible,
+                }),
+            )}
+            data-navigation-view="chat"
+            hidden={!isChatView}
+        >
+            {!isPrimarySidebarVisible && hasNavigationRail && (
+                <div
+                    aria-hidden="true"
+                    className="collapsed-primary-sidebar-titlebar navigation-rail-top-cap h-9 bg-title-bar-active-background [-webkit-app-region:drag] window-inactive:bg-title-bar-inactive-background"
+                />
+            )}
+            {isPrimarySidebarVisible && (
+                <>
+                    <RendererPerformanceProfiler surface="primary-sidebar">
+                        <PrimarySidebar hasNavigationRail={hasNavigationRail} />
+                    </RendererPerformanceProfiler>
+                    <PanelDivider
+                        ariaLabel={t('workbench.resizePrimarySidebar')}
+                        size={primarySidebarWidth}
+                        min={PRIMARY_SIDEBAR_MIN_WIDTH}
+                        max={PRIMARY_SIDEBAR_MAX_WIDTH}
+                        defaultSize={PRIMARY_SIDEBAR_DEFAULT_WIDTH}
+                        cssVariable="--primary-sidebar-width"
+                        growDirection={1}
+                        orientation="vertical"
+                        onCommit={(width) =>
+                            useChromeLayoutStore.getState().setPrimarySidebarWidth(width)
+                        }
+                    />
+                </>
+            )}
+            <RendererPerformanceProfiler surface="workbench">
+                <WorkbenchColumn />
+            </RendererPerformanceProfiler>
+            {/*
+             * Hosted inside the Chat workspace layer so switching to Settings (or another top-level
+             * Rail view) hides the Portal cleanly along with the rest of Chat.
+             */}
+            <AgentChatPortal hasNavigationRail={hasNavigationRail} />
+            {isSecondarySidebarVisible && (
+                <>
+                    <PanelDivider
+                        ariaLabel={t('workbench.resizeSecondarySidebar')}
+                        size={secondarySidebarWidth}
+                        min={SECONDARY_SIDEBAR_MIN_WIDTH}
+                        max={SECONDARY_SIDEBAR_MAX_WIDTH}
+                        defaultSize={SECONDARY_SIDEBAR_DEFAULT_WIDTH}
+                        cssVariable="--secondary-sidebar-width"
+                        growDirection={-1}
+                        orientation="vertical"
+                        onCommit={(width) =>
+                            useChromeLayoutStore.getState().setSecondarySidebarWidth(width)
+                        }
+                    />
+                    <RendererPerformanceProfiler surface="secondary-sidebar">
+                        <SecondarySidebar />
+                    </RendererPerformanceProfiler>
+                </>
+            )}
+        </div>
+    );
+}
+
+function appShellClassName({
+    hasNavigationRail,
+    isChatView,
+    isFullScreen,
+    isPrimarySidebarVisible,
+    isZenMode,
+}: {
+    hasNavigationRail: boolean;
+    isChatView: boolean;
+    isFullScreen: boolean;
+    isPrimarySidebarVisible: boolean;
+    isZenMode: boolean;
+}): string {
     return cn(
-        rows,
-        'primary-sidebar-collapsed secondary-sidebar-collapsed grid-cols-[minmax(320px,1fr)]',
+        'app-shell relative grid h-screen w-screen bg-background',
+        hasNavigationRail && 'has-navigation-rail',
+        !isChatView && 'settings-page-open',
+        isChatView && isPrimarySidebarVisible && 'chat-sidebar-translucent',
+        isZenMode
+            ? cn('zen-mode grid-rows-[minmax(0,1fr)]', !isFullScreen && 'pt-9')
+            : 'grid-rows-[minmax(0,1fr)_24px]',
+    );
+}
+
+function AppStage({
+    hasNavigationRail,
+    isChatView,
+    isFullScreen,
+    isPrimarySidebarVisible,
+    isSecondarySidebarVisible,
+    primarySidebarWidth,
+    secondarySidebarWidth,
+}: {
+    hasNavigationRail: boolean;
+    isChatView: boolean;
+    isFullScreen: boolean;
+    isPrimarySidebarVisible: boolean;
+    isSecondarySidebarVisible: boolean;
+    primarySidebarWidth: number;
+    secondarySidebarWidth: number;
+}) {
+    return (
+        <div className="app-stage relative min-h-0">
+            {hasNavigationRail && <NavigationRail />}
+            {hasNavigationRail && isFullScreen && (
+                <div
+                    aria-hidden="true"
+                    className="navigation-rail-logo-cap pointer-events-none absolute top-0 left-0 z-30 flex h-9 w-12 items-center justify-center"
+                >
+                    <CaxriLogo />
+                </div>
+            )}
+            <ChatWorkspaceStage
+                hasNavigationRail={hasNavigationRail}
+                isChatView={isChatView}
+                isPrimarySidebarVisible={isPrimarySidebarVisible}
+                isSecondarySidebarVisible={isSecondarySidebarVisible}
+                primarySidebarWidth={primarySidebarWidth}
+                secondarySidebarWidth={secondarySidebarWidth}
+            />
+            {/*
+             * Full-page Settings view: sits over the stage from `x = 0` so its own 36px title bar spans
+             * the traffic-light inset and its body clears the 48px Navigation Rail without leaving the
+             * Primary Side Bar visible beside `SettingsSidebar`.
+             */}
+            <SettingsPageHost hasNavigationRail={hasNavigationRail} />
+        </div>
     );
 }
 
 export function App() {
-    const { t } = useTranslation();
     const isAttached = useWorkbenchStore((state) => state.bootstrap !== undefined);
+    const isPrimaryWindow = useIsPrimaryWindow();
     const primarySidebarWidth = useChromeLayoutStore((state) => state.primarySidebarWidth);
     const secondarySidebarWidth = useChromeLayoutStore((state) => state.secondarySidebarWidth);
     const isPrimarySidebarVisible = useChromeLayoutStore(isPrimarySidebarShown);
     const isZenMode = useChromeLayoutStore((state) => state.zenMode);
     const isFullScreen = useIsFullScreen();
     const isSecondarySidebarVisible = useIsSecondarySidebarShown();
+    const activeView = useNavigationViewStore((state) => state.activeView);
     const isSettingsPageOpen = useDialogStore((state) => state.settingsPageOpen);
+    const isChatView = activeView === 'chat' && !isSettingsPageOpen;
+    const hasNavigationRail = isPrimaryWindow && !isZenMode;
 
     useEffect(() => subscribeEnvironment(), []);
     useEffect(() => subscribeHostPreferences(), []);
@@ -260,7 +413,7 @@ export function App() {
     useFreshChatDiscardOnLeave();
     useCommandShortcuts();
     useExternalDocumentSync();
-    useChromeViewportClamp();
+    useChromeViewportClamp(hasNavigationRail ? NAVIGATION_RAIL_WIDTH : 0);
     useStatusOnNewPullRequest();
     useWorkbenchAppearance();
     useTranslucentSidebar();
@@ -307,24 +460,15 @@ export function App() {
             <TooltipProvider>
                 <HoverCardProvider>
                     <main
-                        className={cn(
-                            /*
-                             * PrimarySidebar/SecondarySidebar widths are device-local UI state (`stores/chrome-layout.ts`), not part
-                             * of the Server-synced Session; each panel writes its own custom property directly on
-                             * drag and through React on commit/reset. The 0px tracks hold the divider hit bands, which
-                             * straddle the seam; see `PanelDivider`. `minmax(320px, 1fr)` reserves the main pane so a resize never overlaps it.
-                             */
-                            'app-shell relative grid h-screen w-screen bg-background',
-                            isSettingsPageOpen && 'settings-page-open',
-                            appShellGridClassName({
-                                isZenMode,
-                                isFullScreen,
-                                isPrimarySidebarVisible,
-                                isSecondarySidebarVisible,
-                            }),
-                        )}
+                        className={appShellClassName({
+                            hasNavigationRail,
+                            isChatView,
+                            isFullScreen,
+                            isPrimarySidebarVisible,
+                            isZenMode,
+                        })}
                     >
-                        {!isPrimarySidebarVisible && !isFullScreen && (
+                        {!isPrimarySidebarVisible && !hasNavigationRail && !isFullScreen && (
                             <div
                                 aria-hidden="true"
                                 className={cn(
@@ -333,72 +477,16 @@ export function App() {
                                 )}
                             />
                         )}
-                        {isPrimarySidebarVisible && (
-                            <RendererPerformanceProfiler surface="primary-sidebar">
-                                <PrimarySidebar />
-                            </RendererPerformanceProfiler>
-                        )}
-                        {isPrimarySidebarVisible && (
-                            <PanelDivider
-                                ariaLabel={t('workbench.resizePrimarySidebar')}
-                                size={primarySidebarWidth}
-                                min={PRIMARY_SIDEBAR_MIN_WIDTH}
-                                max={PRIMARY_SIDEBAR_MAX_WIDTH}
-                                defaultSize={PRIMARY_SIDEBAR_DEFAULT_WIDTH}
-                                cssVariable="--primary-sidebar-width"
-                                growDirection={1}
-                                orientation="vertical"
-                                onCommit={(width) =>
-                                    useChromeLayoutStore.getState().setPrimarySidebarWidth(width)
-                                }
-                            />
-                        )}
-                        <RendererPerformanceProfiler surface="workbench">
-                            <WorkbenchColumn />
-                        </RendererPerformanceProfiler>
-                        {/*
-                         * Spans every track right of the Primary Side Bar: Settings replaces the Workbench and the
-                         * Session-scoped Secondary Side Bar, while the Session list stays usable for leaving it.
-                         * Absolutely positioned inside that grid area, so it overlaps the tracks without taking part in
-                         * auto-placement, which would otherwise push the Workbench column into a new row.
-                         */}
-                        <SettingsPageHost
-                            className={cn(
-                                // An explicit end line: an absolutely positioned grid item's `auto` end
-                                // reaches the container's edge, which would cover the status bar.
-                                '[grid-row:1/2]',
-                                isPrimarySidebarVisible
-                                    ? '[grid-column:3/-1]'
-                                    : '[grid-column:1/-1]',
-                            )}
+                        <AppStage
+                            hasNavigationRail={hasNavigationRail}
+                            isChatView={isChatView}
+                            isFullScreen={isFullScreen}
+                            isPrimarySidebarVisible={isPrimarySidebarVisible}
+                            isSecondarySidebarVisible={isSecondarySidebarVisible}
+                            primarySidebarWidth={primarySidebarWidth}
+                            secondarySidebarWidth={secondarySidebarWidth}
                         />
-                        {/*
-                         * The Portal floats over the right edge of the same area Settings spans, covering the
-                         * SecondarySidebar rather than taking a track of its own; see `AgentChatPortal`.
-                         */}
-                        <AgentChatPortal />
-                        {isSecondarySidebarVisible && !isSettingsPageOpen && (
-                            <PanelDivider
-                                ariaLabel={t('workbench.resizeSecondarySidebar')}
-                                size={secondarySidebarWidth}
-                                min={SECONDARY_SIDEBAR_MIN_WIDTH}
-                                max={SECONDARY_SIDEBAR_MAX_WIDTH}
-                                defaultSize={SECONDARY_SIDEBAR_DEFAULT_WIDTH}
-                                cssVariable="--secondary-sidebar-width"
-                                growDirection={-1}
-                                orientation="vertical"
-                                onCommit={(width) =>
-                                    useChromeLayoutStore.getState().setSecondarySidebarWidth(width)
-                                }
-                            />
-                        )}
-                        {isSecondarySidebarVisible && (
-                            <RendererPerformanceProfiler surface="secondary-sidebar">
-                                <SecondarySidebar />
-                            </RendererPerformanceProfiler>
-                        )}
-                        {!isZenMode && <StatusBar />}
-                        {isZenMode && <ZenExitButton />}
+                        {isZenMode ? <ZenExitButton /> : <StatusBar />}
                         <CreateSessionDialog />
                         <CreateSessionResumeBanner />
                         <ArchivedSessionsDialog />

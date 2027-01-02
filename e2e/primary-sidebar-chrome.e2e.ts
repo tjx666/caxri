@@ -32,22 +32,25 @@ test('primarySidebar titlebar is logo-free, holds only history and the Activity 
         const titlebar = running.page.locator('.primary-sidebar-title');
         await expect(titlebar.locator('[data-caxri-logo]')).toHaveCount(0);
         // The Add Project entry points are the `Cmd+O` shortcut, the Project menu, and the command
-        // palette; the titlebar carries exactly three controls: the Session history pair and the
-        // Activity toggle that swaps the side bar's body, and every one of them opts out of the
-        // drag region so a click acts instead of moving the window.
-        await expect(titlebar.getByRole('button')).toHaveCount(3);
+        // palette; the titlebar carries history navigation, recently chatted, archived sessions,
+        // and the Activity toggle, and every control opts out of the drag region so a click acts
+        // instead of moving the window.
+        await expect(titlebar.getByRole('button')).toHaveCount(5);
         await expect(titlebar.locator('[data-session-history="back"]')).toHaveCount(1);
         await expect(titlebar.locator('[data-session-history="forward"]')).toHaveCount(1);
+        await expect(titlebar.locator('.archived-sessions-entry')).toHaveCount(1);
         await expect(titlebar.locator('.primary-sidebar-activity-toggle')).toHaveCount(1);
         expect(
             await titlebar
-                .locator('.session-history-navigation, .primary-sidebar-activity-toggle')
+                .locator(
+                    '.session-history-navigation, .archived-sessions-entry, .primary-sidebar-activity-toggle',
+                )
                 .evaluateAll((elements) =>
                     elements.map((element) =>
                         getComputedStyle(element).getPropertyValue('-webkit-app-region'),
                     ),
                 ),
-        ).toEqual(['no-drag', 'no-drag']);
+        ).toEqual(['no-drag', 'no-drag', 'no-drag']);
         const titlebarMetrics = await titlebar.evaluate((element) => {
             const titlebarBounds = element.getBoundingClientRect();
             return {
@@ -62,16 +65,16 @@ test('primarySidebar titlebar is logo-free, holds only history and the Activity 
             ),
         ).toEqual({ x: 15, y: 11 });
 
-        // macOS hides the traffic lights in fullscreen; the logo takes their place.
+        // macOS hides the traffic lights in fullscreen; the logo takes their place above the Navigation Rail.
         await publishFullScreenState(running.app, true);
-        const logo = titlebar.locator('img[data-caxri-logo]');
+        const logo = running.page.locator('.navigation-rail-logo-cap img[data-caxri-logo]');
         await expect(logo).toHaveCount(1);
         await expect(logo).toHaveAttribute('alt', 'Caxri');
         await expect(logo).toBeVisible();
-        await expect(titlebar).toHaveCSS('padding-left', '12px');
+        await expect(titlebar).toHaveCSS('padding-left', '60px');
 
         await publishFullScreenState(running.app, false);
-        await expect(titlebar.locator('[data-caxri-logo]')).toHaveCount(0);
+        await expect(running.page.locator('[data-caxri-logo]')).toHaveCount(0);
         await expect(titlebar).toHaveCSS('padding-left', '84px');
     } finally {
         await closeAppQuietly(running.app);
@@ -232,14 +235,15 @@ test('Session rows support keyboard selection independently from rename', async 
         await expect(archivedEntry).toBeVisible();
         await expect(archivedEntry).toHaveAccessibleName('Archived Sessions (0)');
 
-        // The tree keeps one roving Tab stop, followed by the footer's Settings entry and the global archive entry.
+        // The tree keeps one roving Tab stop: Tab leaves `aside` without stepping through inner tree buttons.
         await firstCard.focus();
         await running.page.keyboard.press('Tab');
-        await expect(
-            running.page.locator('aside').getByRole('button', { name: 'Settings' }),
-        ).toBeFocused();
-        await running.page.keyboard.press('Tab');
-        await expect(archivedEntry).toBeFocused();
+        expect(
+            await running.page.evaluate(() => {
+                const active = document.activeElement;
+                return active instanceof HTMLElement && active.closest('aside') !== null;
+            }),
+        ).toBe(false);
 
         await firstCard.focus();
         await firstCard.press('Space');
@@ -260,7 +264,10 @@ test('Session rows support keyboard selection independently from rename', async 
         await expect(secondCard).toHaveCount(0);
         await expect(firstCard).toBeFocused();
 
-        await running.page.locator('aside').getByRole('button', { name: 'Settings' }).click();
+        await running.page
+            .locator('[data-navigation-rail]')
+            .getByRole('button', { name: 'Settings' })
+            .click();
         await expect(running.page.locator('[data-settings-page]')).toBeVisible();
     } finally {
         await closeAppQuietly(running.app);

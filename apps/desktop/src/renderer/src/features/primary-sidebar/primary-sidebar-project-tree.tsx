@@ -5,6 +5,7 @@ import { defaultAppSettings, SESSION_REVEAL_STEP } from '@caxri/protocol';
 
 import { useScrollEdge } from '../../hooks/use-scroll-edge';
 import { useTranslation } from '../../i18n';
+import { useNavigationViewStore } from '../../stores/navigation/navigation-view';
 import {
     useProjects,
     useSelectedSessionId,
@@ -221,8 +222,9 @@ function usePrimarySidebarProjectTreeController() {
         selectedSessionId,
         sessions,
     });
+    const isChatView = useNavigationViewStore((state) => state.activeView === 'chat');
     // Owns the cadence only; each Session row subscribes to its own slice of the snapshot this keeps fresh.
-    useSessionPullRequestPoll();
+    useSessionPullRequestPoll(isChatView);
     const orderedSessions = useMemo(
         () => unpinnedSessions(rowSessionsByProject(projects, placement)),
         [projects, placement],

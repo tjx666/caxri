@@ -771,15 +771,15 @@ test('the collapsed root tab bar only reserves traffic-light space outside fulls
         await expect(running.page.locator('.primary-sidebar-title')).toHaveCount(0);
         await expect(collapsedTitlebar).toHaveCount(1);
 
-        await expect(rootBar).toHaveCSS('padding-left', '78px');
+        await expect(rootBar).toHaveCSS('padding-left', '30px');
 
         await publishFullScreenState(running.app, true);
-        await expect(collapsedTitlebar).toHaveCount(0);
+        await expect(collapsedTitlebar).toHaveCount(1);
         await expect(rootBar).toHaveCSS('padding-left', '0px');
 
         await publishFullScreenState(running.app, false);
         await expect(collapsedTitlebar).toHaveCount(1);
-        await expect(rootBar).toHaveCSS('padding-left', '78px');
+        await expect(rootBar).toHaveCSS('padding-left', '30px');
     } finally {
         await closeAppQuietly(running.app);
         await removeQuitTestDirectory(testDirectory);

@@ -1,8 +1,9 @@
 import { focusChromeSurface } from '../../stores/chrome-focus-handoff';
 import { isPrimarySidebarShown, useChromeLayoutStore } from '../../stores/chrome-layout';
+import { revealChatWorkspace } from '../navigation-rail/navigation-commands';
 
 /**
- * Moves keyboard focus into the Primary Side Bar's Session tree, revealing the side bar first when it is hidden.
+ * Moves keyboard focus into the Primary Side Bar's Session tree, revealing Chat and the side bar first when hidden.
  *
  * Showing the side bar has never moved focus into it, so reaching the Session tree meant Tabbing there from whatever
  * owned focus, and the surface that usually owns focus is a Terminal, which swallows Tab. This is the only entry point
@@ -13,6 +14,7 @@ import { isPrimarySidebarShown, useChromeLayoutStore } from '../../stores/chrome
  * drift apart on what "focus the side bar" means.
  */
 export function focusPrimarySidebar(): void {
+    revealChatWorkspace();
     const layout = useChromeLayoutStore.getState();
     if (!isPrimarySidebarShown(layout)) layout.setPrimarySidebarVisible(true);
     focusChromeSurface('primarySidebar');

@@ -8,6 +8,7 @@ import { useScrollEdge } from '../../hooks/use-scroll-edge';
 import { useSessionExcerpts } from '../../hooks/use-session-excerpts';
 import { useTranslation } from '../../i18n';
 import { isTreeVerticalKey } from '../../lib/tree-navigation';
+import { useNavigationViewStore } from '../../stores/navigation/navigation-view';
 import {
     useProjects,
     useSelectedSession,
@@ -89,8 +90,9 @@ export function AgentActivityView() {
     // The Project tree's own inset-shadow scroll cue (`primary-sidebar-project-tree.tsx`), bound to this queue's
     // scroller too: `.scroll-edge-shell`'s `::after` in styles.css reads the `data-scrolled` attribute this sets.
     useScrollEdge(scrollReference);
+    const isChatView = useNavigationViewStore((state) => state.activeView === 'chat');
     // Owns the cadence only; each row subscribes to its own slice of the snapshot this keeps fresh.
-    useSessionPullRequestPoll();
+    useSessionPullRequestPoll(isChatView);
 
     const projects = useMemo(() => topLevelProjects(allProjects ?? NO_RECORDS), [allProjects]);
     // Matches `useDelegatedSessionNesting`'s creator-id chunks so toggling from the Project tree reuses the cache.

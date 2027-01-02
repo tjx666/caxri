@@ -27,6 +27,13 @@ export const viewCommandDefinitions: CommandDefinition[] = [
             'Move keyboard focus into the Primary Side Bar, revealing it first when hidden',
     },
     {
+        id: 'navigation.showChat',
+        title: 'Show Chat',
+        category: 'View',
+        description: 'Switch the main window to the Chat workspace',
+        keywords: ['chat', 'workbench', 'sessions', 'navigation', 'rail'],
+    },
+    {
         id: 'view.zoomIn',
         title: 'Zoom In',
         category: 'View',

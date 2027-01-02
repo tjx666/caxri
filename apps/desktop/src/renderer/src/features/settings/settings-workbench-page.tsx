@@ -3,20 +3,16 @@ import { useRef, useState } from 'react';
 
 import type { AppSettings, SystemColorScheme } from '@caxri/protocol';
 import { resolveEffectiveTheme } from '@caxri/protocol';
-import { ArrowLeft, Braces, SlidersHorizontal } from 'lucide-react';
+import { Braces, SlidersHorizontal } from 'lucide-react';
 
 import { useFocusOnRevision } from '@/hooks/use-focus-on-revision';
 
 import { SurfaceErrorBoundary } from '../../components/surface-error-boundary';
-import { Button } from '../../components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '../../components/ui/toggle-group';
 import { Tooltip } from '../../components/ui/tooltip';
 import { useSystemColorScheme } from '../../hooks/use-system-color-scheme';
 import { useTranslation } from '../../i18n';
-import { useCommandShortcut } from '../../lib/keybindings';
 import { cn } from '../../lib/utilities';
-import { isPrimarySidebarShown, useChromeLayoutStore } from '../../stores/chrome-layout';
-import { closeSettings } from '../../stores/dialogs';
 import { useImportedThemes, useIsFullScreen } from '../../stores/selectors';
 import { ConfigSourceView } from './config-source-view';
 import type { SettingsPageController } from './hooks/use-settings-page-controller';
@@ -51,41 +47,41 @@ function setPreferredTheme(
 }
 
 /**
- * The page's header takes the place of the Workbench's root tab bar, so it is the window's title bar too: the same
- * fill, drag region, and windowed traffic-light inset. It leads with Back, the way the full-page settings of comparable
- * apps return to where the user was, and names the page visibly: with no tab above it, nothing else on screen says
- * "Settings".
+ * The Settings page's single 36px window title bar and drag region, spanning from `x = 0` so the native traffic lights
+ * sit cleanly inside it while the persistent 48px Navigation Rail starts directly beneath it. Leaving Settings uses the
+ * Navigation Rail or `Escape` (`settings.close`), so no duplicate Back button sits in the title bar.
  */
-function SettingsPageTitleBar({ children }: { children: ReactNode }) {
+function SettingsPageTitleBar({
+    children,
+    hasNavigationRail,
+}: {
+    children: ReactNode;
+    hasNavigationRail: boolean;
+}) {
     const { t } = useTranslation();
-    const closeShortcut = useCommandShortcut('settings.close');
-    const isPrimarySidebarVisible = useChromeLayoutStore(isPrimarySidebarShown);
     const isFullScreen = useIsFullScreen();
+    const leadingPadding = isFullScreen
+        ? hasNavigationRail
+            ? 'pl-(--navigation-rail-inset)'
+            : 'pl-3'
+        : 'pl-(--traffic-light-clearance)';
     return (
         <div
             className={cn(
-                'flex h-9 items-center gap-3 bg-title-bar-active-background pr-2 pl-2 text-title-bar-active-foreground [-webkit-app-region:drag] window-inactive:bg-title-bar-inactive-background window-inactive:text-title-bar-inactive-foreground',
-                !isPrimarySidebarVisible && !isFullScreen && 'pl-(--traffic-light-clearance)',
+                'flex h-9 items-center gap-3 bg-title-bar-active-background pr-2 text-title-bar-active-foreground [-webkit-app-region:drag] window-inactive:bg-title-bar-inactive-background window-inactive:text-title-bar-inactive-foreground',
+                leadingPadding,
             )}
         >
-            <Tooltip content={t('settings.page.backTooltip')} shortcut={closeShortcut}>
-                <Button
-                    className="[-webkit-app-region:no-drag]"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => closeSettings({ restoreFocus: true })}
-                >
-                    <ArrowLeft size={14} />
-                    {t('settings.page.back')}
-                </Button>
-            </Tooltip>
             <h1 className="m-0 shrink-0 text-[13px] font-semibold">{t('settings.page.heading')}</h1>
             {children}
         </div>
     );
 }
 
-function SettingsWorkbenchView(controller: SettingsPageController) {
+function SettingsWorkbenchView({
+    hasNavigationRail,
+    ...controller
+}: SettingsPageController & { hasNavigationRail: boolean }) {
     const { commitSource, sourceErrors, state, tab, updateSource, view } = controller;
     const { t } = useTranslation();
     const { categories } = useSettingsRegistry();
@@ -205,7 +201,7 @@ function SettingsWorkbenchView(controller: SettingsPageController) {
                 className="grid h-full min-w-[30rem] grid-rows-[auto_minmax(0,1fr)] overflow-hidden"
             >
                 {/* A background step over the `bg-background` content, not a hairline (see `renderer-design-contract.test.ts`). */}
-                <SettingsPageTitleBar>
+                <SettingsPageTitleBar hasNavigationRail={hasNavigationRail}>
                     <p className="m-0 min-w-0 flex-1 truncate text-[11px] leading-[1.45] text-muted">
                         {t('settings.page.intro')}
                     </p>
@@ -245,7 +241,7 @@ function SettingsWorkbenchView(controller: SettingsPageController) {
                         </Tooltip>
                     </ToggleGroup>
                 </SettingsPageTitleBar>
-                <div className="grid min-h-0 grid-cols-[208px_minmax(0,1fr)] overflow-hidden">
+                <div className="grid min-h-0 grid-cols-[208px_minmax(0,1fr)] overflow-hidden pl-(--navigation-rail-width)">
                     <SettingsSidebar
                         hiddenAdvancedCount={navigationState?.hiddenAdvancedCount}
                         query={query}
@@ -289,7 +285,11 @@ function SettingsWorkbenchView(controller: SettingsPageController) {
  * every keyboard shortcut in `use-command-shortcuts.ts` before a command reaches `runCommand`, so a modal Settings
  * would swallow `Escape`, `Cmd+W`, and the Session-switch gestures that are supposed to leave it.
  */
-export function SettingsWorkbenchPage() {
+export function SettingsWorkbenchPage({
+    hasNavigationRail = false,
+}: {
+    hasNavigationRail?: boolean;
+}) {
     const controller = useSettingsPageController();
-    return <SettingsWorkbenchView {...controller} />;
+    return <SettingsWorkbenchView {...controller} hasNavigationRail={hasNavigationRail} />;
 }

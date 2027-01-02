@@ -1,0 +1,114 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { useChromeLayoutStore } from '../../stores/chrome-layout';
+import { openSettings, useDialogStore } from '../../stores/dialogs';
+import {
+    resetNavigationFocusMemoryForTests,
+    useNavigationViewStore,
+} from '../../stores/navigation/navigation-view';
+import { canCloseSettingsPage } from '../settings/settings-page-commands';
+import {
+    activateChatRailItem,
+    didHandleTabCloseForNonChatView,
+    revealChatWorkspace,
+    showNavigationView,
+    toggleActiveViewActivityMode,
+    toggleActiveViewSidebar,
+    toggleSettingsNavigationView,
+    toggleZenModeForNavigation,
+} from './navigation-commands';
+
+describe('navigation commands', () => {
+    beforeEach(() => {
+        resetNavigationFocusMemoryForTests();
+        useNavigationViewStore.setState({ activeView: 'chat', previousView: 'chat' });
+        useDialogStore.setState({
+            settingsPageOpen: false,
+            settingsRequest: { id: 0, view: 'ui' },
+        });
+        useChromeLayoutStore.setState({
+            primarySidebarVisible: true,
+            primarySidebarActivityMode: false,
+            zenMode: false,
+        });
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('synchronizes settingsPageOpen and activeView through showNavigationView and toggleSettingsNavigationView', () => {
+        showNavigationView('settings');
+        expect(useNavigationViewStore.getState().activeView).toBe('settings');
+        expect(useDialogStore.getState().settingsPageOpen).toBe(true);
+
+        toggleSettingsNavigationView();
+        expect(useNavigationViewStore.getState().activeView).toBe('chat');
+        expect(useDialogStore.getState().settingsPageOpen).toBe(false);
+
+        toggleSettingsNavigationView();
+        expect(useNavigationViewStore.getState().activeView).toBe('settings');
+        expect(useDialogStore.getState().settingsPageOpen).toBe(true);
+
+        showNavigationView('chat');
+        expect(useNavigationViewStore.getState().activeView).toBe('chat');
+        expect(useDialogStore.getState().settingsPageOpen).toBe(false);
+    });
+
+    it('toggles Primary Side Bar when clicking Chat while already on Chat, and switches to Chat otherwise', () => {
+        activateChatRailItem();
+        expect(useChromeLayoutStore.getState().primarySidebarVisible).toBe(false);
+
+        openSettings();
+        activateChatRailItem();
+        expect(useNavigationViewStore.getState().activeView).toBe('chat');
+        expect(useDialogStore.getState().settingsPageOpen).toBe(false);
+        expect(useChromeLayoutStore.getState().primarySidebarVisible).toBe(false);
+    });
+
+    it('gates Cmd+[ sidebar toggle and Cmd+Alt+U Activity toggle to the Chat view', () => {
+        openSettings();
+        toggleActiveViewSidebar();
+        toggleActiveViewActivityMode();
+        expect(useChromeLayoutStore.getState().primarySidebarVisible).toBe(true);
+        expect(useChromeLayoutStore.getState().primarySidebarActivityMode).toBe(false);
+
+        revealChatWorkspace();
+        toggleActiveViewSidebar();
+        toggleActiveViewActivityMode();
+        expect(useChromeLayoutStore.getState().primarySidebarVisible).toBe(false);
+        expect(useChromeLayoutStore.getState().primarySidebarActivityMode).toBe(true);
+    });
+
+    it('allows Escape to close Settings while keyboard focus sits on the Navigation Rail', () => {
+        openSettings();
+        const railButton = {
+            tagName: 'BUTTON',
+            isContentEditable: false,
+            closest: (selector: string) =>
+                selector.includes('[data-navigation-rail]') ? railButton : null,
+        };
+        vi.stubGlobal('document', { activeElement: railButton, body: {} });
+
+        expect(canCloseSettingsPage()).toBe(true);
+    });
+
+    it('returns to Chat before entering Zen Mode from Settings', () => {
+        openSettings();
+
+        toggleZenModeForNavigation();
+
+        expect(useNavigationViewStore.getState().activeView).toBe('chat');
+        expect(useDialogStore.getState().settingsPageOpen).toBe(false);
+        expect(useChromeLayoutStore.getState().zenMode).toBe(true);
+    });
+
+    it('intercepts Cmd+W while Settings is open and lets it pass through on Chat', () => {
+        expect(didHandleTabCloseForNonChatView()).toBe(false);
+
+        openSettings();
+        expect(didHandleTabCloseForNonChatView()).toBe(true);
+        expect(useNavigationViewStore.getState().activeView).toBe('chat');
+        expect(useDialogStore.getState().settingsPageOpen).toBe(false);
+    });
+});

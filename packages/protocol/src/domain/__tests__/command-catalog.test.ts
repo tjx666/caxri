@@ -41,6 +41,7 @@ const taggedGenerationDigests: ReadonlyArray<readonly [firstVersion: string, dig
     ['v0.0.135', '0f487a471ef3653d'],
     ['v0.0.138', '34a749658b210ddd'],
     ['v0.0.142', '761520263b04b76c'],
+    ['v0.0.148', '2d3a81e7f3c0ec47'],
 ];
 
 /**

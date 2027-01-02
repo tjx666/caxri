@@ -32,6 +32,7 @@
     --color-surface: var(--surface);
     --color-elevated: var(--elevated);
     --color-border: var(--border);
+    --color-chrome-seam: var(--chrome-seam);
     --color-foreground: var(--foreground);
     --color-muted: var(--muted);
     --color-accent: var(--accent);
@@ -148,6 +149,11 @@
     --overlay: color-mix(in srgb, var(--background) 60%, transparent);
     --shadow: #00000073;
     --indicator: color-mix(in srgb, var(--foreground) 45%, transparent);
+    /*
+     * Quiet vertical seam between adjacent `--surface` chrome columns (such as the Navigation Rail and the view's own
+     * side bar), softer than `--border` so persistent navigation stays light across dark and light themes.
+     */
+    --chrome-seam: color-mix(in srgb, var(--foreground) 7%, transparent);
     /*
      * Interaction-state tokens: the one owner of the hover, selected, and focus washes that surfaces used to hand-mix.
      * They derive from base roles (not stored per theme), so every built-in and imported theme gets a matching wash

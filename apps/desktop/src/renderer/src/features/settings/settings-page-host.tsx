@@ -3,6 +3,7 @@ import { lazy, Suspense, useState } from 'react';
 import { SurfaceErrorBoundary } from '../../components/surface-error-boundary';
 import { cn } from '../../lib/utilities';
 import { useDialogStore } from '../../stores/dialogs';
+import { useNavigationViewStore } from '../../stores/navigation/navigation-view';
 import { useSettingsPageSelectionClose } from './settings-page-selection';
 
 /**
@@ -22,8 +23,16 @@ const SettingsWorkbenchPage = lazy(async () => {
  * Mounted on the first open and kept mounted (hidden, with its layout kept; see `styles.css`) after closing: a Source
  * view draft that cannot be saved yet survives the close instead of being thrown away, and reopening is instant.
  */
-export function SettingsPageHost({ className }: { className?: string }) {
-    const isOpen = useDialogStore((state) => state.settingsPageOpen);
+export function SettingsPageHost({
+    className,
+    hasNavigationRail = false,
+}: {
+    className?: string;
+    hasNavigationRail?: boolean;
+}) {
+    const isDialogOpen = useDialogStore((state) => state.settingsPageOpen);
+    const activeView = useNavigationViewStore((state) => state.activeView);
+    const isOpen = isDialogOpen || activeView === 'settings';
     const [hasOpened, setHasOpened] = useState(isOpen);
     if (isOpen && !hasOpened) setHasOpened(true);
     useSettingsPageSelectionClose();
@@ -31,13 +40,14 @@ export function SettingsPageHost({ className }: { className?: string }) {
     return (
         <div
             className={cn('settings-page-host absolute inset-0 z-10 bg-background', className)}
+            data-navigation-view="settings"
             hidden={!isOpen}
         >
             {/* Its own scope: this outer boundary only catches a failed page load, and sharing `settings` with the
                 content boundary inside would let it claim an injected Settings fault before the content does. */}
             <SurfaceErrorBoundary resetKey="settings-page" scope="settings-page">
                 <Suspense fallback={null}>
-                    <SettingsWorkbenchPage />
+                    <SettingsWorkbenchPage hasNavigationRail={hasNavigationRail} />
                 </Suspense>
             </SurfaceErrorBoundary>
         </div>
