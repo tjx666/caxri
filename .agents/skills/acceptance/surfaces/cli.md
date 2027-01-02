@@ -64,6 +64,58 @@ Cite both files in `cases[].evidence` with a `description` that names what each
 one demonstrates. Declare `requiredEvidence: ["text"]` for a stdout artifact;
 `markdown` only when the artifact is genuinely a reviewer-facing document.
 
+## Terminal evidence
+
+> Needs an `lh` that provides `lh acceptance run evidence capture|import` (check
+> with `lh acceptance run evidence capture --help`). With an older `lh`, upgrade
+> it or use the redirected `text` flow above.
+
+When the criterion is "this `caxri` command does X", publish the execution
+itself as a `terminal` evidence bundle under `$ARTIFACT_DIR` instead of a plain
+pasted log. The report renders a command card (command, cwd, exit status,
+duration, and whether it was captured, imported, or authored) with stdout and
+stderr separated, and a read-only replay when recorded in a pty.
+
+```bash
+# Capture a Caxri CLI run directly into the round's assets (nothing is uploaded yet)
+lh acceptance run evidence capture --out "$ARTIFACT_DIR/$CASE_ID-cmd" -- \
+  env -u CAXRI_AGENT_ENDPOINT_HOST_ID -u CAXRI_AGENT_ENDPOINT_ID \
+  -u CAXRI_AGENT_ENDPOINT_GENERATION -u CAXRI_AGENT_ENDPOINT_TOKEN \
+  node apps/cli/dist/caxri.cjs --profile "$PROFILE" project list --json
+
+# Interactive output or progress drawing: record a real pty session
+lh acceptance run evidence capture --mode pty --out "$ARTIFACT_DIR/$CASE_ID-pty" -- \
+  node apps/cli/dist/caxri.cjs --help
+```
+
+If you already ran the command and saved its real output, import it instead of
+rerunning just to upload, and pass only facts you actually observed:
+
+```bash
+lh acceptance run evidence import --out "$ARTIFACT_DIR/$CASE_ID-import" \
+  --input "$TMP_OUTPUT_LOG" --command 'caxri settings get --json' --exit-code 0 --tool Bash
+```
+
+- `capture` exits 0 whenever the bundle was written. The command's own exit
+  status, signal, or timeout is inside `terminal.json`; inspect both
+  `terminal.json` and `transcript.txt` before citing the bundle.
+- Leave unknown facts unknown on import: omit `--exit-code` unless you observed
+  it. `--source authored` marks a hand-written example; it may explain behavior,
+  but it never satisfies a check whose `requiredEvidence` declares
+  `"provenance": "execution"`.
+- Bundles are redacted locally before write (secret-like env values, tokens,
+  auth headers, URL credentials, and your home path); add
+  `--redact <text|/re/>` for Caxri-specific private strings such as pairing
+  links, Session names, or Project paths, and inspect `transcript.txt` before
+  publishing. A bundle edited after write is refused at upload; capture or
+  import again instead.
+- In `result.json`, list the bundle directory path (for example
+  `assets/<case-id>-cmd`) in `cases[].evidence` with a reviewer-facing Chinese
+  `description`. Require execution provenance in the plan with
+  `{ "type": "terminal", "provenance": "execution" }`.
+- A missing pty in the installed CLI is an error, never a silent fallback to
+  `pipe`.
+
 A `cli` case still runs against an isolated profile, so its plan keeps
 `stateIsolation` and its `assets/<case-id>-state-isolation.json` receipt exactly
 as a desktop case does.
@@ -77,7 +129,8 @@ as a desktop case does.
   must scan.
 - **Never upload secrets.** Pairing links, QR payloads, delegation credentials,
   tokens, Agent transcripts, Session names, and Project paths stay out of the
-  artifact; strip them before writing the file.
+  artifact; strip them before writing the file. Terminal bundles are redacted
+  locally, but still read `transcript.txt` before publishing.
 - **A streaming command needs a stop condition.** `logs follow` and
   `events watch` run until Ctrl+C; name the observable end marker in the plan
   before running one, and keep keepalive noise (stderr) out of the artifact.

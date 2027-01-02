@@ -301,4 +301,153 @@ describe('Acceptance media integrity', () => {
             }),
         ).rejects.toThrow('duplicates video evidence across cases first and second');
     });
+
+    it('allows a follow-up passing case to reuse its unchanged before baseline when paired with fresh after media', async () => {
+        const root = await temporaryRoot();
+        const firstRound = join(root, 'round-1');
+        const secondRound = join(root, 'round-2');
+        await Promise.all([
+            mkdir(join(firstRound, 'assets'), { recursive: true }),
+            mkdir(join(secondRound, 'assets'), { recursive: true }),
+        ]);
+        await Promise.all([
+            writeFile(join(firstRound, 'assets/before.png'), 'baseline-before-image'),
+            writeFile(join(firstRound, 'assets/after-r1.png'), 'broken-after-image'),
+            writeFile(join(secondRound, 'assets/before.png'), 'baseline-before-image'),
+            writeFile(join(secondRound, 'assets/after-r2.png'), 'fixed-after-image'),
+            writeFile(
+                join(firstRound, 'result.json'),
+                JSON.stringify({
+                    cases: [
+                        {
+                            evidence: [
+                                {
+                                    comparison: { id: 'layout-fix', role: 'before' },
+                                    path: 'assets/before.png',
+                                },
+                                {
+                                    comparison: { id: 'layout-fix', role: 'after' },
+                                    path: 'assets/after-r1.png',
+                                },
+                            ],
+                            id: 'layout-case',
+                            status: 'fail',
+                        },
+                    ],
+                }),
+            ),
+        ]);
+
+        await expect(
+            validateReportMediaEvidence({
+                cases: [
+                    {
+                        evidence: [
+                            {
+                                comparison: { id: 'layout-fix', role: 'before' },
+                                path: 'assets/before.png',
+                            },
+                            {
+                                comparison: { id: 'layout-fix', role: 'after' },
+                                path: 'assets/after-r2.png',
+                            },
+                        ],
+                        id: 'layout-case',
+                        status: 'pass',
+                    },
+                ],
+                directory: secondRound,
+                plans: [{ id: 'layout-case', requiredEvidence: ['screenshot'] }],
+                runner: runnerFor(),
+            }),
+        ).resolves.toBeUndefined();
+    });
+
+    it('rejects reusing a prior after screenshot as before or reusing before without fresh after media', async () => {
+        const root = await temporaryRoot();
+        const firstRound = join(root, 'round-1');
+        const secondRound = join(root, 'round-2');
+        await Promise.all([
+            mkdir(join(firstRound, 'assets'), { recursive: true }),
+            mkdir(join(secondRound, 'assets'), { recursive: true }),
+        ]);
+        await Promise.all([
+            writeFile(join(firstRound, 'assets/before.png'), 'baseline-before-image'),
+            writeFile(join(firstRound, 'assets/after-r1.png'), 'broken-after-image'),
+            writeFile(join(secondRound, 'assets/before.png'), 'baseline-before-image'),
+            writeFile(join(secondRound, 'assets/after-r1.png'), 'broken-after-image'),
+            writeFile(join(secondRound, 'assets/after-r2.png'), 'fixed-after-image'),
+            writeFile(
+                join(firstRound, 'result.json'),
+                JSON.stringify({
+                    cases: [
+                        {
+                            evidence: [
+                                {
+                                    comparison: { id: 'layout-fix', role: 'before' },
+                                    path: 'assets/before.png',
+                                },
+                                {
+                                    comparison: { id: 'layout-fix', role: 'after' },
+                                    path: 'assets/after-r1.png',
+                                },
+                            ],
+                            id: 'layout-case',
+                            status: 'fail',
+                        },
+                    ],
+                }),
+            ),
+        ]);
+
+        // Reusing before paired with the old after from round 1 still fails.
+        await expect(
+            validateReportMediaEvidence({
+                cases: [
+                    {
+                        evidence: [
+                            {
+                                comparison: { id: 'layout-fix', role: 'before' },
+                                path: 'assets/before.png',
+                            },
+                            {
+                                comparison: { id: 'layout-fix', role: 'after' },
+                                path: 'assets/after-r1.png',
+                            },
+                        ],
+                        id: 'layout-case',
+                        status: 'pass',
+                    },
+                ],
+                directory: secondRound,
+                plans: [{ id: 'layout-case', requiredEvidence: ['screenshot'] }],
+                runner: runnerFor(),
+            }),
+        ).rejects.toThrow('reuses media from layout-case in non-passing round-1');
+
+        // Re-labeling round 1's failing after image as before still fails.
+        await expect(
+            validateReportMediaEvidence({
+                cases: [
+                    {
+                        evidence: [
+                            {
+                                comparison: { id: 'layout-fix', role: 'before' },
+                                path: 'assets/after-r1.png',
+                            },
+                            {
+                                comparison: { id: 'layout-fix', role: 'after' },
+                                path: 'assets/after-r2.png',
+                            },
+                        ],
+                        id: 'layout-case',
+                        status: 'pass',
+                    },
+                ],
+                directory: secondRound,
+                plans: [{ id: 'layout-case', requiredEvidence: ['screenshot'] }],
+                runner: runnerFor(),
+            }),
+        ).rejects.toThrow('reuses media from layout-case in non-passing round-1');
+    });
 });

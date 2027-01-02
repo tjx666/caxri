@@ -6,9 +6,10 @@ Use this surface for Caxri's macOS Electron product behavior. Follow
 
 ```bash
 PORT=<recorded-port>
+SESSION="acceptance-<issue>-<round>-<random>"
 ARTIFACT_DIR="$ROUND_DIR/assets"
-agent-browser --cdp "$PORT" get url
-agent-browser --cdp "$PORT" snapshot -i
+agent-browser --session "$SESSION" --no-pin-tab --cdp "$PORT" get url
+agent-browser --session "$SESSION" --no-pin-tab --cdp "$PORT" snapshot -i
 ```
 
 The URL must belong to the Caxri Renderer. If target selection is ambiguous,
@@ -61,11 +62,12 @@ launch must pass it through `--case-id`. A different id silently produces an unf
 
 ## Finish
 
-Stop only the owned launcher:
+Close only this round's `agent-browser` session and stop only the owned launcher:
 
 ```bash
+agent-browser --session "$SESSION" close
 bun run .agents/skills/acceptance/scripts/stop-electron.ts
 ```
 
-Never use a broad process-name kill or a command that closes unrelated automation
-sessions.
+Never use `agent-browser close --all`, a broad process-name kill, or a command
+that closes unrelated automation sessions.

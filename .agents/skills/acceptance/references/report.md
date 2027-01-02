@@ -76,6 +76,23 @@ contains:
 
 Use stable ids tied to the owning GitHub issue. A planned item with no matching
 case remains visibly unexecuted; never delete it to make coverage look complete.
+**A visual item's `method` states its fixture data**: the item counts, title
+lengths, and state mix the screenshot will show, matching what real users see
+(for example, several groups with several items each including long titles, or a
+populated settings view rather than an empty state). An empty or single-item
+fixture is allowed only when that state is itself the criterion, and `method`
+says so. **Each item follows the user's operation chain to its last screen**:
+`method` reads as user action -> screen it opens -> next action, and `expected`
+is the result on that final screen. When a step opens a dialog, drawer, or
+preview that offers a further action, the item continues through it rather than
+stopping where the container opens. Record each item's **expectation basis**
+(a code location `path:line`, a design, or current behavior) in the
+requirement-to-case mapping ([acceptance-checker.md](acceptance-checker.md#shared-contract)).
+Every round's review notes also record the non-sensitive test data identifiers
+later rounds reuse (fixture ids, seeded records, and seeding commands; never
+passwords, tokens, or credentials) so a follow-up round reuses them instead of
+recreating them, and before recapturing a visual case in a follow-up round the
+primary writes its fixture data into that round's review notes and seeds to it.
 Use `surface: "desktop"` for macOS Electron and `surface: "mobile"` for Android or iOS. The
 scaffold defaults an omitted surface to `desktop`, copies each planned surface into its case
 placeholder, and derives the top-level `surfaces[]` list. Finalization rejects a case whose surface
@@ -299,11 +316,11 @@ app on its emulator.
 
 The pipeline acts on these values; they are not labels.
 
-| field                           | values                                                                | what it does                                                                                                         |
-| ------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `verifier`                      | `program` / `agent` / `llm` (default `agent`)                         | How the verdict is reached. A command-asserted check is `program`; calling it `agent` hides what actually judged it. |
-| `requiredEvidence`              | `screenshot` / `gif` / `video` / `text` / `markdown` / `dom_snapshot` | The artifact this check **must** produce. Finalization fails a `pass`/`fail` case whose required medium is missing.  |
-| `surfaces` / per-case `surface` | `desktop` / `cli` / `mobile`                                          | The product surface a check ran **on**. A test kind (`unit`, `e2e`) or runtime mode is not a surface.                |
+| field                           | values                                                                                                                           | what it does                                                                                                                                                                                                    |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `verifier`                      | `program` / `agent` / `llm` (default `agent`)                                                                                    | How the verdict is reached. A command-asserted check is `program`; calling it `agent` hides what actually judged it.                                                                                            |
+| `requiredEvidence`              | `screenshot` / `gif` / `video` / `text` / `markdown` / `dom_snapshot` / `terminal`; object form adds `"provenance": "execution"` | The artifact this check **must** produce. Finalization fails a `pass`/`fail` case whose required medium is missing, and with `"provenance": "execution"` requires a `captured` or `imported` `terminal` bundle. |
+| `surfaces` / per-case `surface` | `desktop` / `cli` / `mobile`                                                                                                     | The product surface a check ran **on**. A test kind (`unit`, `e2e`) or runtime mode is not a surface.                                                                                                           |
 
 `category` names the user-facing requirement area (e.g. `终端布局`, `配对恢复`):
 never a technical surface. `method` / `expected` stay free Chinese prose; they
@@ -396,10 +413,14 @@ Pass `--conclusion` only when the generic Chinese conclusion is not precise
 enough. It never writes observations or changes case verdicts.
 
 Evidence type follows Caxri's publication schema. Supported required types are
-`screenshot`, `gif`, `video`, `text`, `markdown`, and `dom_snapshot`.
+`screenshot`, `gif`, `video`, `text`, `markdown`, `dom_snapshot`, and `terminal`.
 In particular, save a required DOM snapshot with `.html` or `.htm`, Markdown
-with `.md` or `.markdown`, and text or transcript-like output with `.txt`. The
-schema does not define a `transcript` evidence type.
+with `.md` or `.markdown`, text or transcript-like output with `.txt`, and a
+`terminal` command run as a bundle directory under `assets/` created by
+`lh acceptance run evidence capture|import` (which also satisfies a required
+`text` item; `{ "type": "terminal", "provenance": "execution" }` accepts only a
+`captured` or `imported` bundle). The schema does not define a `transcript`
+evidence type.
 
 ## Publish immutable history
 
@@ -431,8 +452,14 @@ ingest only; it is immutable afterwards. `--source agent-testing` is already the
 default and stays explicit here so later readback can match it. Do not pass
 `--subject`: Caxri rounds are standalone, and a subject is only for a Task,
 Topic, or Document the caller explicitly named. The command uploads cases,
-evidence, `report.md`, and `proposal.md`, and prints `/acceptance/<acceptanceId>`
-plus its `?r=<roundIndex>` snapshot form.
+evidence, `report.md`, and `proposal.md`, and returns `roundUrl` for this
+round's view (`?r=<n>`, or `null` when no round index is available) and
+`acceptanceUrl` for the stable "All rounds" acceptance page. In the final chat
+reply, copy `roundUrl` verbatim as the single handoff link (falling back to
+`acceptanceUrl` only when `roundUrl` is `null` or omitted, and normalizing a
+LobeHub Cloud subdomain to `https://lobehub.com`); do not print both URLs. Keep
+the roundless `acceptanceUrl` for whole-acceptance entry points such as a PR
+body.
 
 Preserve the returned Acceptance id and URL. Append every repair as a new round:
 
@@ -457,11 +484,19 @@ lh acceptance feedback "$ACCEPTANCE_ID" --actionable --json
 ```
 
 - Never overwrite a prior round or hide a failed attempt.
-- Reuse rejected stable ids. A semantic replacement declares its complete
+- Reuse rejected or affected stable ids. A semantic replacement declares its complete
   `supersedes` lineage.
-- Omit accepted checks unless the repair can regress them.
-- Publish only the stable Acceptance URL in the final handoff, never local
-  report paths or internal round URLs.
+- **Follow-up rounds contain only this round's delta:** put only checks added or
+  re-verified in this round into both `plan[]` and `cases[]`; omit unaffected
+  checks regardless of `userReview` state so the acceptance page preserves their
+  earlier-round evidence and provenance automatically, and never copy
+  prior-round artifacts into `assets/` as fresh outcomes (only an unchanged
+  `before` baseline paired with fresh `after` evidence may be reused for a
+  re-verified check).
+- In the final chat handoff, print the single `roundUrl` (`?r=<n>`, falling back
+  to `acceptanceUrl` only when `roundUrl` is `null` or omitted), never local
+  report paths or internal run-page URLs; keep the roundless `acceptanceUrl` for
+  whole-acceptance entry points such as a PR body.
 
 ## Render locally when not signed in
 
@@ -538,7 +573,11 @@ versus filled, are ordinary evidence, not a pair; a skeleton change pairs the
 old skeleton with the new one. Sequential interaction steps are ordinary ordered
 evidence, not a comparison pair. Capture the `before` half from a build of the
 merge base (for example a separate worktree at `origin/main`) and prove it runs
-the old code by reading the changed value, not by trusting the checkout.
+the old code by reading the changed value, not by trusting the checkout. In a
+follow-up round, a re-verified check may reuse an unchanged `before` baseline
+image from an earlier round paired with freshly captured `after` evidence; never
+reuse an earlier round's `after` or standalone evidence to re-publish an
+unaffected check.
 
 A mobile case cannot carry that pair in one round: finalization binds every
 cited Android or iOS screenshot to the round's own device receipt and frozen
