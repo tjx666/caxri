@@ -5,7 +5,7 @@ import type { E2EApp } from './electron-app.ts';
 import { dismissContextMenu, isContextMenuItemEnabled } from './native-context-menu.ts';
 
 export async function terminalTextBounds(page: Page, text: string) {
-    return page.locator('.xterm-rows').evaluate((rows, target) => {
+    return page.locator('.xterm-rows:visible').evaluate((rows, target) => {
         /**
          * Finds the text-node offsets spanning `[start, start + length)` within one row's own text nodes. The range
          * never leaves `row`, so it stays valid even when the DOM order across rows does not match their visual order
@@ -147,7 +147,7 @@ export async function hoverTerminalLink(
     if (!bounds) throw new Error(`Terminal text not found: ${text}`);
     const x = bounds.x + bounds.width / 2;
     const y = bounds.y + bounds.height / 2;
-    const rows = page.locator('.xterm-rows > div');
+    const rows = page.locator('.xterm-rows:visible > div');
     const [firstRow, lastRow] = await Promise.all([
         rows.first().boundingBox(),
         rows.last().boundingBox(),

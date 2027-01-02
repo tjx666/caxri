@@ -1,7 +1,14 @@
+import { caxri } from '../../lib/caxri';
 import { useChromeLayoutStore } from '../../stores/chrome-layout';
 import { closeSettings, openSettings, useDialogStore } from '../../stores/dialogs';
 import type { AppNavigationView } from '../../stores/navigation/navigation-view';
-import { useNavigationViewStore } from '../../stores/navigation/navigation-view';
+import {
+    isPrimaryWorkbenchWindow,
+    useNavigationViewStore,
+} from '../../stores/navigation/navigation-view';
+import { getBootstrap } from '../../stores/selectors';
+import { setBotBoardVisible, useBotBoardUiStore } from '../caxri-bot/bot-board-store';
+import { revealBotInbox } from '../caxri-bot/bot-inbox-store';
 
 /**
  * Switches the main window to a top-level Navigation Rail view, keeping `settingsPageOpen`, Zen Mode, and focus handoff
@@ -13,6 +20,12 @@ export function showNavigationView(
 ): void {
     if (view === 'settings') {
         openSettings();
+        return;
+    }
+    if (view === 'bot' && !isPrimaryWorkbenchWindow(getBootstrap()?.windowKey)) {
+        // Tear-off windows do not host the Navigation Rail or Caxri Bot view; forward to Main so the primary
+        // window comes forward and switches to Caxri Bot instead of blanking this window.
+        void caxri.request('caxriBot.open');
         return;
     }
     const restoreFocus = options?.restoreFocus ?? true;
@@ -46,12 +59,31 @@ export function activateChatRailItem(): void {
 }
 
 /**
+ * Click handler for the Caxri Bot Rail icon: switches to Bot (revealing Inbox when items await the user), or collapses
+ * and expands Bot's Sessions board when Bot is already active.
+ */
+export function activateBotRailItem(hasPendingInbox = false): void {
+    if (useNavigationViewStore.getState().activeView === 'bot') {
+        setBotBoardVisible(!useBotBoardUiStore.getState().isVisible);
+        return;
+    }
+    showNavigationView('bot');
+    if (hasPendingInbox) revealBotInbox();
+}
+
+/**
  * `Cmd+[` only toggles the active view's own left side bar so it never mutates a hidden view's sidebar behind the
  * user's back.
  */
 export function toggleActiveViewSidebar(): void {
-    if (useNavigationViewStore.getState().activeView !== 'chat') return;
-    useChromeLayoutStore.getState().togglePrimarySidebar();
+    const activeView = useNavigationViewStore.getState().activeView;
+    if (activeView === 'chat') {
+        useChromeLayoutStore.getState().togglePrimarySidebar();
+        return;
+    }
+    if (activeView === 'bot') {
+        setBotBoardVisible(!useBotBoardUiStore.getState().isVisible);
+    }
 }
 
 /**

@@ -332,15 +332,10 @@ export const persistedWindowStateSchema = z.object({
 });
 
 /**
- * Cross-restart bounds/open state for the two Main-owned auxiliary windows, persisted together as one `app_state` row.
- * `bounds` is absent before a window has ever been positioned; only Caxri Bot remembers `wasOpenAtQuit`, since only it
- * reopens itself at the next launch.
+ * Cross-restart bounds state for Main-owned auxiliary windows, persisted together as one `app_state` row. `bounds` is
+ * absent before a window has ever been positioned.
  */
 export const auxiliaryWindowStateSchema = z.object({
-    caxriBot: z.object({
-        bounds: persistedWindowStateSchema.shape.bounds.optional(),
-        wasOpenAtQuit: z.boolean(),
-    }),
     processExplorer: z.object({
         bounds: persistedWindowStateSchema.shape.bounds.optional(),
     }),

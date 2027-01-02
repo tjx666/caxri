@@ -19,13 +19,19 @@ import type { TranslationKey } from '../../i18n';
 import { translate } from '../../i18n';
 import { caxri } from '../../lib/caxri';
 import { closeSettings } from '../../stores/dialogs';
-import { getBootstrap, getSelectedSession, getSessionState } from '../../stores/selectors';
+import {
+    getBootstrap,
+    getSelectedSession,
+    getSessionState,
+    getTerminalById,
+} from '../../stores/selectors';
 import { pushToast, tryCommand } from '../../stores/toasts';
 import {
     patchSessionState,
     refreshWorkbench,
     refreshWorkbenchRecords,
 } from '../../stores/workbench';
+import { isBotTerminalId, refreshCaxriBotSnapshot } from '../caxri-bot/bot-client';
 import { confirmBeforeEndingTurn } from './agent-turn-guard';
 import { newAgentSurface, newTerminalCommandKind } from './new-terminal-agent';
 import { canSendTerminalInput } from './terminal-pane-handlers';
@@ -226,12 +232,16 @@ export function refreshTerminalState(): void {
     void tryCommand(translate('terminal.errors.refreshFailed'), refreshWorkbench);
 }
 
+function refreshForTerminal(terminalId: string): () => Promise<void> {
+    return isBotTerminalId(terminalId) ? refreshCaxriBotSnapshot : refreshWorkbench;
+}
+
 async function requestTerminalRestart(
     terminalId: string,
     mode: 'resume' | 'fresh',
     onRestartSubmitted?: () => void,
 ): Promise<void> {
-    const terminal = getBootstrap()?.terminals.find((entry) => entry.id === terminalId);
+    const terminal = getTerminalById(terminalId);
     /**
      * A stopped PTY lost Server attachment ownership, while a running PTY must not be reattached because replaying its
      * screen without a new xterm consumer would discard queued live output.
@@ -257,7 +267,7 @@ export function restartTerminalWithRecovery(
     let isRestartSubmitted = false;
     // Captured before the attempt: the offer stays in the notification center indefinitely, and the handler refuses it
     // once this Terminal is running something else, so the number has to describe the failure rather than the present.
-    const processId = getBootstrap()?.terminals.find((entry) => entry.id === terminalId)?.processId;
+    const processId = getTerminalById(terminalId)?.processId;
     void tryCommand(
         translate(failureTitle),
         () =>
@@ -265,7 +275,7 @@ export function restartTerminalWithRecovery(
                 isRestartSubmitted = true;
             }),
         {
-            refresh: refreshWorkbench,
+            refresh: refreshForTerminal(terminalId),
             // Restart replaces a live PTY. Repeating a submitted request after a lost reply would kill the new process.
             recovery: () =>
                 isRestartSubmitted
@@ -285,9 +295,7 @@ export const RESTART_AGENT_FAILED: TranslationKey = 'terminal.errors.restartAgen
  * Activity can still read `running` because the crashed provider never reported the turn's end.
  */
 export function restartTerminal(terminalId: string): void {
-    const isAgent = Boolean(
-        getBootstrap()?.terminals.find((entry) => entry.id === terminalId)?.provider,
-    );
+    const isAgent = Boolean(getTerminalById(terminalId)?.provider);
     const failureTitle = isAgent ? RESTART_AGENT_FAILED : TERMINAL_RESTART_FAILED;
     void confirmBeforeEndingTurn(
         terminalId,
@@ -316,7 +324,7 @@ export function restartActiveTerminal(terminalId: string): void {
  * The UI says "conversation" rather than "Agent Session" because a bare "session" collides with Caxri's Session.
  */
 export function startNewAgentSession(terminalId: string): void {
-    const terminal = getBootstrap()?.terminals.find((entry) => entry.id === terminalId);
+    const terminal = getTerminalById(terminalId);
     if (!terminal?.provider || !terminal.agentSessionId) {
         pushToast('info', translate('terminal.newConversation.none'));
         return;
@@ -337,7 +345,7 @@ export function startNewAgentSession(terminalId: string): void {
         () =>
             // eslint-disable-next-line no-void -- tryCommand routes any failure into a toast
             void tryCommand(failureTitle, () => requestTerminalRestart(terminalId, 'fresh'), {
-                refresh: refreshWorkbench,
+                refresh: refreshForTerminal(terminalId),
             }),
     );
 }

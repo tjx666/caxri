@@ -393,6 +393,9 @@ export const commandDefinitions: CommandDefinition[] = [
     fromCatalog('navigation.showChat', (context) => context.navigation.showChat(), {
         allowInEditable: true,
     }),
+    fromCatalog('navigation.showBot', (context) => context.navigation.showBot(), {
+        allowInEditable: true,
+    }),
     ...(
         [
             ['view.zoomIn', 'in'],

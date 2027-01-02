@@ -6,7 +6,6 @@ import type { SystemAppearance } from './theme';
 
 const DEFAULT_WINDOW_BOUNDS: PersistedWindowState['bounds'] = { width: 1440, height: 900 };
 const DEFAULT_AUXILIARY_WINDOW_STATE: AuxiliaryWindowState = {
-    caxriBot: { wasOpenAtQuit: false },
     processExplorer: {},
 };
 

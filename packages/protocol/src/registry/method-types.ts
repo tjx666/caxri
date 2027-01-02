@@ -290,8 +290,6 @@ export const effectfulCommandRecovery = {
     'caxriBot.clearData': 'durable',
     'caxriBot.open': 'durable',
     'caxriBot.openFileLink': 'memory',
-    'caxriBot.openSettings': 'durable',
-    'caxriBot.revealSession': 'durable',
     'caxriBot.stop': 'durable',
     'dialog.selectDirectory': 'memory',
     'dialog.selectPaths': 'memory',

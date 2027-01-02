@@ -7,6 +7,9 @@ import { retainBotManagedSessionsFeed } from '../bot-managed-sessions';
  * `bot.managedSessions` read behind the Session row marker, and the notice when typing takes a Session back. See
  * `retainBotManagedSessionsFeed`.
  */
-export function useBotManagedSessions(): void {
-    useEffect(() => retainBotManagedSessionsFeed(), []);
+export function useBotManagedSessions(isEnabled = true): void {
+    useEffect(() => {
+        if (!isEnabled) return;
+        return retainBotManagedSessionsFeed();
+    }, [isEnabled]);
 }

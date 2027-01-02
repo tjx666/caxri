@@ -1,8 +1,5 @@
 import { useEffect } from 'react';
 
-import type { SettingsTarget } from '@caxri/protocol';
-import { assertNever } from '@caxri/protocol';
-
 import { runCommand } from './commands/execute';
 import { useCommandShortcuts } from './commands/use-command-shortcuts';
 import { CaxriLogo } from './components/caxri-logo';
@@ -16,7 +13,11 @@ import { AgentMessageApprovalDialog } from './features/agent-inbox/agent-message
 import { subscribeHeldMessageQueue } from './features/agent-inbox/agent-message-approval-store';
 import { SecretRequestCards } from './features/agent-secrets/secret-request-cards';
 import { BugReportDialog } from './features/bug-report/bug-report-dialog';
+import { BotClearDataDialog } from './features/caxri-bot/bot-clear-data-dialog';
+import { openBotInbox } from './features/caxri-bot/bot-commands';
 import { BotHandoverDialog } from './features/caxri-bot/bot-handover-dialog';
+import { CaxriBotView } from './features/caxri-bot/caxri-bot-view';
+import { useBotManagedSessions } from './features/caxri-bot/hooks/use-bot-managed-sessions';
 import { ConfirmationDialog } from './features/confirmations/confirmation-dialog';
 import {
     openFileForSession,
@@ -28,7 +29,10 @@ import { useExternalDocumentSync } from './features/editor/external-sync';
 import { subscribeUnsavedEditorRequests } from './features/editor/unsaved-editor-commands';
 import { useEnvironmentTabOpener } from './features/environment-monitor/environment-monitor-page-request';
 import { KeyboardShortcutsDialog } from './features/keyboard-shortcuts/keyboard-shortcuts-dialog';
-import { revealChatWorkspace } from './features/navigation-rail/navigation-commands';
+import {
+    revealChatWorkspace,
+    showNavigationView,
+} from './features/navigation-rail/navigation-commands';
 import { NavigationRail } from './features/navigation-rail/navigation-rail';
 import { CommandPalette } from './features/palette/command-palette';
 import { PathBrowserDialog } from './features/path-browser/path-browser-dialog';
@@ -135,24 +139,9 @@ function useRuntimeAttachment(): void {
         const unsubscribe = subscribeWorkbenchEvents({
             onCommand: (command, wasViaAccelerator) =>
                 runCommand(command, undefined, { viaAccelerator: wasViaAccelerator }),
-            onSettingsTarget: (target: SettingsTarget) => {
-                // `SettingsTarget` has only one `kind` today, so this switch is trivially exhaustive; it stays a switch
-                // (with the `assertNever(target.kind, ...)` default below) so adding a second `kind` later gets a real
-                // compiler error instead of silent fallthrough.
-                /* oxlint-disable typescript/no-unnecessary-condition -- see comment above */
-                switch (target.kind) {
-                    case 'agentExecutable':
-                        useDialogStore.getState().openSettings('agent-executable', target.provider);
-                        return;
-                    default:
-                        // `assertNever(target.kind, ...)`, not `assertNever(target, ...)`: with only one member today,
-                        // `SettingsTarget` is a plain object type rather than a real union, so TypeScript cannot narrow
-                        // the whole value to `never` here; only its literal `kind` property does. Once a second
-                        // `kind` is added this still catches an unhandled case, because `target.kind` then narrows to
-                        // that member's literal instead of `never`.
-                        assertNever(target.kind, 'Unhandled Settings deep-link target');
-                }
-                /* oxlint-enable typescript/no-unnecessary-condition */
+            onCaxriBotOpen: (target) => {
+                if (target === 'inbox') openBotInbox();
+                else showNavigationView('bot');
             },
             onDesktopOpen: ({ focusEditor, kind, location, path, sessionId, showPreview }) => {
                 revealChatWorkspace();
@@ -182,6 +171,7 @@ function useRuntimeAttachment(): void {
  */
 function SessionEffects({ isAttached }: { isAttached: boolean }) {
     useFileMutationReconciliation(isAttached);
+    useBotManagedSessions(isAttached);
     useSessionNavigationHistory();
     useSessionAttentionAcknowledgement();
     useSessionLookTracker();
@@ -330,7 +320,9 @@ function appShellClassName({
 }
 
 function AppStage({
+    hasBotView,
     hasNavigationRail,
+    isBotView,
     isChatView,
     isFullScreen,
     isPrimarySidebarVisible,
@@ -338,7 +330,9 @@ function AppStage({
     primarySidebarWidth,
     secondarySidebarWidth,
 }: {
+    hasBotView: boolean;
     hasNavigationRail: boolean;
+    isBotView: boolean;
     isChatView: boolean;
     isFullScreen: boolean;
     isPrimarySidebarVisible: boolean;
@@ -365,6 +359,9 @@ function AppStage({
                 primarySidebarWidth={primarySidebarWidth}
                 secondarySidebarWidth={secondarySidebarWidth}
             />
+            {hasBotView && (
+                <CaxriBotView hasNavigationRail={hasNavigationRail} isActive={isBotView} />
+            )}
             {/*
              * Full-page Settings view: sits over the stage from `x = 0` so its own 36px title bar spans
              * the traffic-light inset and its body clears the 48px Navigation Rail without leaving the
@@ -386,8 +383,10 @@ export function App() {
     const isSecondarySidebarVisible = useIsSecondarySidebarShown();
     const activeView = useNavigationViewStore((state) => state.activeView);
     const isSettingsPageOpen = useDialogStore((state) => state.settingsPageOpen);
-    const isChatView = activeView === 'chat' && !isSettingsPageOpen;
     const hasNavigationRail = isPrimaryWindow && !isZenMode;
+    const hasBotView = isPrimaryWindow;
+    const isBotView = hasBotView && activeView === 'bot' && !isSettingsPageOpen;
+    const isChatView = !isSettingsPageOpen && !isBotView;
 
     useEffect(() => subscribeEnvironment(), []);
     useEffect(() => subscribeHostPreferences(), []);
@@ -478,7 +477,9 @@ export function App() {
                             />
                         )}
                         <AppStage
+                            hasBotView={hasBotView}
                             hasNavigationRail={hasNavigationRail}
+                            isBotView={isBotView}
                             isChatView={isChatView}
                             isFullScreen={isFullScreen}
                             isPrimarySidebarVisible={isPrimarySidebarVisible}
@@ -490,7 +491,8 @@ export function App() {
                         <CreateSessionDialog />
                         <CreateSessionResumeBanner />
                         <ArchivedSessionsDialog />
-                        <BotHandoverDialog isFromWorkbench />
+                        <BotHandoverDialog isFromWorkbench={!isBotView} />
+                        <BotClearDataDialog />
                         <SessionSearchDialog />
                         <KeyboardShortcutsDialog />
                         <UpdateDialog />

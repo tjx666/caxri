@@ -76,13 +76,11 @@ test('Caxri Bot hand-over picker hands Sessions and an outside conversation over
         const ownSessionIds = before.sessions.map(({ id }) => id);
         expect(ownSessionIds).toHaveLength(2);
 
-        await openCaxriBot(running.page);
-        await expect.poll(() => running.app.windows().length).toBe(2);
-        const bot = running.app.windows().find((page) => page !== running.page)!;
+        const bot = await openCaxriBot(running.page);
         await expect(bot.locator('.terminal-pane .xterm-rows')).toContainText('Fake codex ready');
 
         await bot.locator('.caxri-bot-handover').click();
-        const dialog = bot.getByRole('dialog', { name: 'Hand Over to Caxri Bot' });
+        const dialog = running.page.getByRole('dialog', { name: 'Hand Over to Caxri Bot' });
         await expect(dialog).toBeVisible();
         // Caxri Bot's own Session is never offered.
         await expect(dialog.locator('.bot-handover-row')).toHaveCount(2);
@@ -100,13 +98,13 @@ test('Caxri Bot hand-over picker hands Sessions and an outside conversation over
         // The search hides nothing that stays selected: the two Sessions still count.
         await expect(dialog.getByText('3 selected')).toBeVisible();
         await testInfo.attach('bot-handover-picker', {
-            body: await bot.screenshot(),
+            body: await running.page.screenshot(),
             contentType: 'image/png',
         });
 
         await dialog.locator('.bot-handover-submit').click();
         await expect(dialog).toBeHidden();
-        await expect(bot.getByText('Handed 3 Sessions to Caxri Bot')).toBeVisible();
+        await expect(running.page.getByText('Handed 3 Sessions to Caxri Bot')).toBeVisible();
 
         const after = await pageRequest<{ sessions: Array<{ id: string; title: string }> }>(
             running.page,

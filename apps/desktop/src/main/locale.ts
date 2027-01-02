@@ -9,7 +9,6 @@ import { desktop as zhCNDesktop } from '../shared/i18n/zh-cn/desktop';
 
 const auxiliaryWindowLocale = {
     'en': {
-        'desktop.window.caxriBotTitle': 'Caxri Bot — Caxri',
         'desktop.window.processExplorerTitle': 'Process Explorer — Caxri',
         'desktop.window.performanceMonitorTitle': 'Performance Monitor — Caxri',
         'desktop.window.crashLoopTitle': '{{window}} Closed After Repeated Crashes',
@@ -17,7 +16,6 @@ const auxiliaryWindowLocale = {
             'Automatic reload stopped to keep Caxri responsive. Reopen the window to try again.',
     },
     'zh-CN': {
-        'desktop.window.caxriBotTitle': 'Caxri Bot — Caxri',
         'desktop.window.processExplorerTitle': '进程资源管理器 — Caxri',
         'desktop.window.performanceMonitorTitle': '性能监视器 — Caxri',
         'desktop.window.crashLoopTitle': '{{window}} 因反复崩溃已关闭',

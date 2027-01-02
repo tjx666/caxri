@@ -1939,7 +1939,8 @@ Grok Build does not, and the PTY surface is untouched.
 - **Method.** `agentChat.askSideQuestion {terminalId, question, history}` returns `{response}`. The
   Client sends the earlier answered exchanges as `history` (at most 20). The method never starts a
   provider: a Chat that is not running answers `UNAVAILABLE`, and a provider without the capability
-  answers `VALIDATION`. Caxri Bot refuses it (`caxri-bot-policy.ts`).
+  answers `VALIDATION`. Caxri Bot hides the side-question entry (`host="bot"` via
+  `agentChatHostCapabilities`).
 - **Claude.** The SDK query's `askSideQuestion` (a runtime method missing from the published types)
   sends a `side_question` control request with the history; the answer comes from the live session's
   context without a turn.
@@ -2082,8 +2083,8 @@ no Details button and the tab shows an unsupported notice. Codex records each re
 cache-hit tokens (`last_token_usage.cached_input_tokens`), but no cache writes (its
 `cache_write_input_tokens` stays 0), no item-by-item window, and no prefix change to blame for a
 miss, so the tab's main parts have no source. Grok Build describes neither the window nor each
-request's cache usage. Caxri Bot window refuses
-`agentChat.readContext` (`apps/desktop/src/main/caxri-bot-policy.ts`) and hides the button.
+request's cache usage. Caxri Bot's Chat hides the Details button (`host="bot"` via
+`agentChatHostCapabilities`) because Caxri Bot mounts no pane layout to host a Context tab.
 
 `agentChat.readContext` (`packages/protocol/src/agent/agent-chat-context.ts`,
 `apps/server/src/domains/agent-chat/chat-context.ts`) returns one report with three parts:

@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import process from 'node:process';
 
 import type { BotInboxItem } from '@caxri/protocol';
-import type { Page } from '@playwright/test';
 
 import { createFakeAgentMode } from './support/agent-fixture.ts';
 import { openCaxriBot } from './support/caxri-bot.ts';
@@ -90,10 +89,6 @@ test('Caxri Bot Needs you column groups, replies, dismisses, merges, and becomes
         testRootPath: root,
         env: { PATH: `${bin}:${process.env.PATH ?? ''}` },
     });
-    const botWindow = async (): Promise<Page> => {
-        await expect.poll(() => running.app.windows().length).toBe(2);
-        return running.app.windows().find((page) => page !== running.page)!;
-    };
     try {
         await createShellSession(running.page);
         const merge = await pageRequest<BotInboxItem>(running.page, 'bot.inbox.add', {
@@ -111,9 +106,8 @@ test('Caxri Bot Needs you column groups, replies, dismisses, merges, and becomes
             title: 'Approve the release?',
         });
 
-        await openCaxriBot(running.page);
-        const bot = await botWindow();
-        await bot.setViewportSize({ width: 1400, height: 800 });
+        const bot = await openCaxriBot(running.page);
+        await running.page.setViewportSize({ width: 1400, height: 800 });
         const inbox = bot.locator('.caxri-bot-inbox');
         await expect(inbox).toBeVisible();
         const card = (item: BotInboxItem) => inbox.locator(`[data-inbox-item-id="${item.id}"]`);
@@ -129,14 +123,14 @@ test('Caxri Bot Needs you column groups, replies, dismisses, merges, and becomes
         await expect(ready.locator(`[data-inbox-item-id="${merge.id}"]`)).toBeVisible();
         // GitHub reports the verified head with passing checks, so the card offers Merge.
         await expect(card(merge).getByText('Checks passed')).toBeVisible();
-        await bot.screenshot({ path: testInfo.outputPath('inbox-grouped.png') });
+        await running.page.screenshot({ path: testInfo.outputPath('inbox-grouped.png') });
 
         // With two open questions nothing is the reply target until `@` picks one.
         const input = inbox.locator('.bot-inbox-input');
         await expect(inbox.locator('.bot-inbox-target')).toHaveCount(0);
         await input.click();
         await input.pressSequentially('@Approve');
-        const suggestions = bot.getByRole('listbox', { name: 'Inbox items' });
+        const suggestions = running.page.getByRole('listbox', { name: 'Inbox items' });
         await expect(suggestions.getByRole('option')).toHaveCount(1);
         await expect(suggestions.getByRole('option')).toContainText('Approve the release?');
         await input.press('Enter');
@@ -157,26 +151,28 @@ test('Caxri Bot Needs you column groups, replies, dismisses, merges, and becomes
         // Dismiss acts at once without asking: the item leaves the column and a toast offers Undo, which puts it back
         // because the request is only sent once the Undo window ends.
         await card(database).locator('.bot-inbox-dismiss').click();
-        await expect(bot.getByRole('dialog')).toHaveCount(0);
+        await expect(running.page.getByRole('dialog')).toHaveCount(0);
         await expect(card(database)).toHaveCount(0);
         await expect(questions.locator('h3')).toHaveText('Questions · 1');
         // The header badge stops counting the item with the list, not when the Undo window ends.
         const inboxCount = bot.locator('.caxri-bot-inbox-count');
         await expect(inboxCount).toHaveText('2');
-        const dismissedToast = bot.locator('[data-sonner-toast]').filter({ hasText: 'Dismissed' });
-        await bot.screenshot({ path: testInfo.outputPath('bot-inbox-dismissed.png') });
+        const dismissedToast = running.page
+            .locator('[data-sonner-toast]')
+            .filter({ hasText: 'Dismissed' });
+        await running.page.screenshot({ path: testInfo.outputPath('bot-inbox-dismissed.png') });
         await dismissedToast.getByRole('button', { name: 'Undo' }).click();
         await expect(card(database)).toHaveCount(1);
         await expect(questions.locator('h3')).toHaveText('Questions · 2');
         await expect(inboxCount).toHaveText('3');
-        await bot.screenshot({ path: testInfo.outputPath('bot-inbox-undone.png') });
+        await running.page.screenshot({ path: testInfo.outputPath('bot-inbox-undone.png') });
         await card(database).locator('.bot-inbox-dismiss').click();
         await expect(card(database)).toHaveCount(0);
         await expect(questions.locator('h3')).toHaveText('Questions · 1');
 
         // Merge asks first, then calls `gh` pinned to the verified head and closes the item.
         await card(merge).locator('.bot-inbox-merge').click();
-        const mergeDialog = bot.getByRole('dialog', {
+        const mergeDialog = running.page.getByRole('dialog', {
             name: 'Merge caxri-e2e/project#42?',
         });
         await expect(mergeDialog).toContainText(VERIFIED_HEAD.slice(0, 7));
@@ -195,14 +191,14 @@ test('Caxri Bot Needs you column groups, replies, dismisses, merges, and becomes
             ]);
         await expect(card(merge)).toHaveCount(0);
         await expect(ready).toHaveCount(0);
-        await bot.screenshot({ path: testInfo.outputPath('inbox-after-actions.png') });
+        await running.page.screenshot({ path: testInfo.outputPath('inbox-after-actions.png') });
 
         /**
          * Beside the Terminal in a wide window; in a narrow one the column overlays it as a drawer.
          */
         const position = () => inbox.evaluate((element) => getComputedStyle(element).position);
         expect(await position()).toBe('static');
-        await bot.setViewportSize({ width: 900, height: 700 });
+        await running.page.setViewportSize({ width: 900, height: 700 });
         await expect.poll(position).toBe('absolute');
         const inboxToggle = bot.getByRole('button', { name: /^Needs you/u });
         await inboxToggle.click();
@@ -211,7 +207,7 @@ test('Caxri Bot Needs you column groups, replies, dismisses, merges, and becomes
         await expect(inbox).toBeVisible();
         await expect.poll(position).toBe('absolute');
         await expect(card(release)).toBeVisible();
-        await bot.screenshot({ path: testInfo.outputPath('inbox-narrow-drawer.png') });
+        await running.page.screenshot({ path: testInfo.outputPath('inbox-narrow-drawer.png') });
     } finally {
         await closeAppQuietly(running.app);
         await rm(directory, { recursive: true, force: true });

@@ -128,7 +128,7 @@ describe('publishFullScreenState', () => {
         const window = { isFullScreen: () => isFullScreen, on };
         const emit = (name: string) => listeners.get(name)?.();
         const sendEvent = vi.fn<(event: ServerEvent) => void>();
-        publishFullScreenState(window as unknown as BrowserWindow, 'caxriBot', sendEvent);
+        publishFullScreenState(window as unknown as BrowserWindow, 'benchmark', sendEvent);
 
         isFullScreen = true;
         emit('enter-full-screen');
@@ -138,7 +138,7 @@ describe('publishFullScreenState', () => {
         expect(sendEvent.mock.calls.map(([event]) => event)).toEqual(
             [true, false].map((value) => ({
                 event: 'window.fullScreen',
-                payload: { window: 'caxriBot', isFullScreen: value },
+                payload: { window: 'benchmark', isFullScreen: value },
             })),
         );
     });

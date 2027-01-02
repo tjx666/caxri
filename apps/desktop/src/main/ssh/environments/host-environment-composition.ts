@@ -32,7 +32,6 @@ import type { PrimaryWindowChannel } from './primary-window-channel';
 type SharedMainMethodOptions = Pick<
     MainMethodHandlerOptions,
     | 'allowGpuTestInjection'
-    | 'getCaxriBot'
     | 'getProcessExplorer'
     | 'getRemoteDebugging'
     | 'getUpdateService'
@@ -100,24 +99,8 @@ export function composeSshHostEnvironments(
                         },
                     },
                     logger: options.logger,
-                    revealSessionInWorkbench: async (sessionId) => {
-                        await input.connection.request('session.select', {
-                            sessionId,
-                            windowKey: PRIMARY_WINDOW_KEY,
-                        });
-                        await input.focusWindow();
-                    },
-                    openSettingsInWorkbench: async (target) => {
-                        await input.focusWindow();
-                        input.sendEvent(
-                            target
-                                ? { event: 'settings.openRequested', payload: { target } }
-                                : {
-                                      event: 'command.execute',
-                                      payload: { command: 'settings.open', viaAccelerator: false },
-                                  },
-                        );
-                    },
+                    openCaxriBotInWorkbench: async () => {},
+                    stopCaxriBot: async () => {},
                     getSupervisor: () => input.connection,
                     getWindow: input.window,
                     sendEvent: input.sendEvent,

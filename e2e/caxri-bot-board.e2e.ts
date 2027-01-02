@@ -84,9 +84,7 @@ test('Caxri Bot board moves a task stuck at Agent startup to Needs attention', a
             source: JSON.stringify(settings.value),
         });
         await createShellSession(running.page);
-        await openCaxriBot(running.page);
-        await expect.poll(() => running.app.windows().length).toBe(2);
-        const bot = running.app.windows().find((page) => page !== running.page)!;
+        const bot = await openCaxriBot(running.page);
 
         const readResult = async () => {
             try {

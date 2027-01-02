@@ -25,7 +25,10 @@ describe('parseAppStateValue', () => {
             expect.objectContaining({ code: 'VALIDATION' }) as Error,
         );
         expect(() =>
-            parseAppStateValue('auxiliaryWindowState', '{"caxriBot":{"wasOpenAtQuit":"yes"}}'),
+            parseAppStateValue(
+                'auxiliaryWindowState',
+                '{"processExplorer":{"bounds":{"width":10}}}',
+            ),
         ).toThrow(expect.objectContaining({ code: 'VALIDATION' }) as Error);
     });
 
@@ -49,12 +52,9 @@ describe('parseAppStateValue', () => {
         expect(
             parseAppStateValue('windowState', '{"isMaximized":false,"isFullScreen":true}'),
         ).toEqual({ isMaximized: false, isFullScreen: true });
-        expect(
-            parseAppStateValue(
-                'auxiliaryWindowState',
-                '{"caxriBot":{"wasOpenAtQuit":true},"processExplorer":{}}',
-            ),
-        ).toEqual({ caxriBot: { wasOpenAtQuit: true }, processExplorer: {} });
+        expect(parseAppStateValue('auxiliaryWindowState', '{"processExplorer":{}}')).toEqual({
+            processExplorer: {},
+        });
     });
 });
 

@@ -36,7 +36,7 @@ import { dismissToast } from './toasts';
 import { refreshWorkbench, subscribeWorkbenchEvents, useWorkbenchStore } from './workbench';
 
 function eventHandlers() {
-    return { onCommand: vi.fn(), onDesktopOpen: vi.fn(), onSettingsTarget: vi.fn() };
+    return { onCaxriBotOpen: vi.fn(), onCommand: vi.fn(), onDesktopOpen: vi.fn() };
 }
 
 afterEach(() => {

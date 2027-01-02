@@ -1,11 +1,15 @@
 import { translate } from '../../i18n';
 import { caxri } from '../../lib/caxri';
+import { caxriQueryKey, queryClient } from '../../queries/client';
+import { useNavigationViewStore } from '../../stores/navigation/navigation-view';
 import { tryCommand } from '../../stores/toasts';
+import { showNavigationView } from '../navigation-rail/navigation-commands';
+import { clearCaxriBotRuntime } from './bot-client';
 
 /**
- * Stops Caxri Bot from the Workbench (command palette or native menu). The Workbench cannot see Caxri Bot's Terminal,
- * so it reads the content-free `bot.status`: a `working` Caxri Bot asks the same question as the The Caxri Bot window's
- * own Stop button before its turn ends.
+ * Stops Caxri Bot from anywhere in the window (Bot More menu, Command Palette, or native View menu). Checks
+ * `bot.status` first so a working turn asks before ending, then clears the in-window Bot snapshot and leaves the Bot
+ * Rail view if it is currently showing.
  */
 export async function stopBotFromWorkbench(): Promise<void> {
     const failureTitle = translate('caxriBot.commands.stopFailed');
@@ -21,5 +25,12 @@ export async function stopBotFromWorkbench(): Promise<void> {
         );
         if (isConfirmed !== true) return;
     }
-    await tryCommand(failureTitle, () => caxri.request('caxriBot.stop'));
+    const result = await tryCommand(failureTitle, () => caxri.request('caxriBot.stop'));
+    if (result === undefined) return;
+    clearCaxriBotRuntime();
+    // Fire-and-forget: status refresh keeps the Navigation Rail indicator current immediately after stop.
+    void queryClient.invalidateQueries({ queryKey: caxriQueryKey('bot.status', {}) });
+    if (useNavigationViewStore.getState().activeView === 'bot') {
+        showNavigationView('chat');
+    }
 }

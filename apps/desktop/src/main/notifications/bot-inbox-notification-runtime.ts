@@ -2,7 +2,6 @@ import type { MainRequest } from '@caxri/protocol';
 import { isCaxriError } from '@caxri/protocol';
 import type { StructuredLogger } from '@caxri/system';
 import { logEventCatalog } from '@caxri/system';
-import { BrowserWindow } from 'electron';
 
 import type { DesktopServerConnection } from '../connection/server-connection';
 import type { AgentNotificationDelivery } from './agent-notification-delivery';
@@ -15,36 +14,24 @@ interface DesktopBotInboxNotificationOptions {
      */
     delivery: AgentNotificationDelivery;
     handleMainMethod: (request: MainRequest) => Promise<unknown>;
+    isBotShown: () => boolean;
     logger: () => StructuredLogger | undefined;
     supervisor: DesktopServerConnection;
 }
 
 /**
- * True when the focused window renders Caxri Bot's page. Matching the page keeps this module independent of the window
- * controller, which the composition root creates later and replaces on every reopen.
- */
-function isCaxriBotWindowFocused(): boolean {
-    const window = BrowserWindow.getFocusedWindow();
-    if (!window || window.isDestroyed()) return false;
-    try {
-        return new URL(window.webContents.getURL()).pathname.endsWith('/caxri-bot.html');
-    } catch {
-        return false;
-    }
-}
-
-/**
  * Binds the Bot Inbox coordinator to Electron. A click goes through the ordinary `caxriBot.open` Main method, so it
- * opens (or focuses) Caxri Bot's window with its Inbox shown exactly like the status-bar chip does.
+ * raises the primary Workbench window and switches its Navigation Rail to Caxri Bot with its Inbox shown.
  */
 export function createDesktopBotInboxNotifications({
     delivery,
     handleMainMethod,
+    isBotShown,
     logger,
     supervisor,
 }: DesktopBotInboxNotificationOptions): BotInboxNotificationCoordinator {
     return createBotInboxNotificationCoordinator({
-        isBotFocused: isCaxriBotWindowFocused,
+        isBotFocused: isBotShown,
         loadInbox: async () => (await supervisor.request('bot.inbox.list', {})).items,
         loadSettings: async () => (await supervisor.request('settings.get')).value,
         onDecision: ({ itemCount, outcome }) => {

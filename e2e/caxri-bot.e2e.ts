@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { BotSnapshot, BotStatus } from '@caxri/protocol';
 
 import { createFakeAgentMode } from './support/agent-fixture.ts';
-import { openCaxriBot } from './support/caxri-bot.ts';
+import { botView, openCaxriBot } from './support/caxri-bot.ts';
 import { dropFinderFiles } from './support/finder-file-drop.ts';
 import { expect, test } from './support/fixtures.ts';
 import {
@@ -20,7 +20,7 @@ import { chooseContextMenuItem, contextMenuLabels } from './support/native-conte
 import { readFileForPoll } from './support/result-file-polling.ts';
 
 // eslint-disable-next-line no-empty-pattern -- Playwright requires object destructuring for its fixture argument
-test('Caxri Bot keeps running after its window closes and stops on request', async ({}, testInfo) => {
+test('Caxri Bot keeps running after leaving its view and stops on request', async ({}, testInfo) => {
     const directory = await mkdtemp(join(tmpdir(), 'caxri-bot-e2e-'));
     const userData = join(directory, 'user-data');
     const root = join(directory, 'project');
@@ -30,64 +30,64 @@ test('Caxri Bot keeps running after its window closes and stops on request', asy
         providers: { codex: {} },
     });
     const running = await launchCaxri({ agentMode, userDataDir: userData, testRootPath: root });
-    const botWindow = async () => {
-        await expect.poll(() => running.app.windows().length).toBe(2);
-        return running.app.windows().find((page) => page !== running.page)!;
-    };
     try {
         await createShellSession(running.page);
-        const chip = running.page.locator('.bot-status-chip');
-        await expect(chip).toHaveCount(0);
+        const botRailButton = running.page.locator('[data-navigation-rail-item="bot"]');
+        const chatRailButton = running.page.locator('[data-navigation-rail-item="chat"]');
+        const runningDot = botRailButton.locator('[data-bot-running-dot]');
+        await expect(runningDot).toHaveCount(0);
 
         await pageRequest(running.page, 'caxriBot.open');
-        const firstWindow = await botWindow();
+        const bot = botView(running.page);
+        await expect(bot).toBeVisible();
+        // No auxiliary window is opened: Caxri Bot lives inside the primary window's Navigation Rail.
+        expect(running.app.windows().length).toBe(1);
         // The first open explains what will run and starts nothing until the user presses Start.
-        const startPrompt = firstWindow.getByRole('region', { name: 'Start Caxri Bot' });
+        const startPrompt = bot.getByRole('region', { name: 'Start Caxri Bot' });
         await expect(startPrompt).toContainText(
-            'Closing this window keeps Caxri Bot and its Agents running',
+            'Leaving this view keeps Caxri Bot and its Agents running',
         );
         await expect(startPrompt.getByRole('button', { name: 'Codex' })).toHaveAttribute(
             'aria-pressed',
             'true',
         );
         await testInfo.attach('bot-start-prompt', {
-            body: await firstWindow.screenshot(),
+            body: await running.page.screenshot(),
             contentType: 'image/png',
         });
         expect(await pageRequest(running.page, 'bot.snapshot')).toBeNull();
-        await expect(chip).toHaveCount(0);
+        await expect(runningDot).toHaveCount(0);
         await startPrompt.getByRole('button', { name: 'Start Caxri Bot', exact: true }).click();
         await expect(startPrompt).toHaveCount(0);
-        await expect(chip).toContainText('Caxri Bot');
+        await expect(bot.locator('.terminal-pane .xterm-rows')).toContainText('Fake codex ready');
         const { identity } = await pageRequest<BotSnapshot>(running.page, 'bot.snapshot');
 
-        await firstWindow.close();
-        await expect.poll(() => running.app.windows().length).toBe(1);
-        await expect(chip).toContainText('Caxri Bot');
+        await chatRailButton.click();
+        await expect(bot).toBeHidden();
+        await expect(runningDot).toBeVisible();
         await testInfo.attach('bot-running-in-background', {
-            body: await chip.screenshot(),
+            body: await botRailButton.screenshot(),
             contentType: 'image/png',
         });
 
         await running.app.evaluate(({ Menu }) => {
             Menu.getApplicationMenu()?.getMenuItemById('command.caxriBot.stop')?.click();
         });
-        await expect(chip).toHaveCount(0);
+        await expect(runningDot).toHaveCount(0);
         await expect
             .poll(() => pageRequest<BotStatus>(running.page, 'bot.status'))
             .toEqual({ state: 'stopped' });
 
         await openCaxriBot(running.page);
-        const reopenedWindow = await botWindow();
-        await expect(chip).toContainText('Caxri Bot');
+        await expect(bot).toBeVisible();
         const reopened = await pageRequest<BotSnapshot>(running.page, 'bot.snapshot');
         expect(reopened.identity).toEqual(identity);
 
         // Stop sits in the title bar's More menu, below the commands used more often.
-        await reopenedWindow.getByRole('button', { name: 'More', exact: true }).click();
-        await reopenedWindow.getByRole('menuitem', { name: 'Stop Caxri Bot', exact: true }).click();
-        await expect.poll(() => running.app.windows().length).toBe(1);
-        await expect(chip).toHaveCount(0);
+        await bot.getByRole('button', { name: 'More', exact: true }).click();
+        await running.page.getByRole('menuitem', { name: 'Stop Caxri Bot', exact: true }).click();
+        await expect(bot).toHaveCount(0);
+        await expect(runningDot).toHaveCount(0);
     } finally {
         try {
             await running.app.close();
@@ -99,11 +99,11 @@ test('Caxri Bot keeps running after its window closes and stops on request', asy
 });
 
 /**
- * The native menu belongs to the whole app, so Close Tab pressed in the Caxri Bot window used to close the active tab
- * of the Workbench behind it. It must close the Caxri Bot window instead and leave Caxri Bot running.
+ * While viewing Caxri Bot, Close Tab (`Cmd+W`) returns to Chat instead of closing an unseen Workbench tab underneath
+ * and leaves Caxri Bot running in the background.
  */
 // eslint-disable-next-line no-empty-pattern -- Playwright requires object destructuring for its fixture argument
-test('Close Tab in the focused Caxri Bot window closes that window, not a Workbench tab', async ({}, testInfo) => {
+test('Close Tab while viewing Caxri Bot returns to Chat without closing a Workbench tab', async ({}, testInfo) => {
     const directory = await mkdtemp(join(tmpdir(), 'caxri-bot-menu-e2e-'));
     const userData = join(directory, 'user-data');
     const root = join(directory, 'project');
@@ -115,38 +115,25 @@ test('Close Tab in the focused Caxri Bot window closes that window, not a Workbe
     const running = await launchCaxri({ agentMode, userDataDir: userData, testRootPath: root });
     try {
         await createShellSession(running.page);
-        const workbenchTerminals = running.page.locator('.terminal-pane');
+        const workbenchTerminals = running.page.locator('.workbench-session .terminal-pane');
         await expect(workbenchTerminals).toHaveCount(1);
-        await openCaxriBot(running.page);
-        await expect.poll(() => running.app.windows().length).toBe(2);
-        await expect(running.page.locator('.bot-status-chip')).toContainText('Caxri Bot');
+        const bot = await openCaxriBot(running.page);
+        await expect(bot.locator('.terminal-pane .xterm-rows')).toContainText('Fake codex ready');
 
-        /**
-         * Electron hands a menu item's click the focused window; passing Caxri Bot's reproduces its Cmd+W without
-         * depending on which app macOS has in front during the run.
-         */
-        await running.app.evaluate(({ BrowserWindow, Menu }) => {
-            const bot = BrowserWindow.getAllWindows().find((window) =>
-                window.webContents.getURL().includes('caxri-bot.html'),
-            );
-            const item = Menu.getApplicationMenu()?.getMenuItemById(
-                'command.workbench.closeActiveTab',
-            );
-            if (!bot || !item) throw new Error('Caxri Bot window or Close Tab is missing');
-            (item.click as (...parameters: unknown[]) => void)(
-                { triggeredByAccelerator: true },
-                bot,
-                bot.webContents,
-            );
+        await running.app.evaluate(({ Menu }) => {
+            Menu.getApplicationMenu()?.getMenuItemById('command.workbench.closeActiveTab')?.click();
         });
 
-        await expect.poll(() => running.app.windows().length).toBe(1);
+        await expect(bot).toBeHidden();
         await expect(workbenchTerminals).toHaveCount(1);
         await expect
             .poll(() => pageRequest<BotStatus>(running.page, 'bot.status'))
             .not.toEqual({ state: 'stopped' });
+        await expect(
+            running.page.locator('[data-navigation-rail-item="bot"] [data-bot-running-dot]'),
+        ).toBeVisible();
         await testInfo.attach('workbench-after-bot-close-tab', {
-            body: await running.page.locator('.bot-status-chip').screenshot(),
+            body: await running.page.locator('[data-navigation-rail-item="bot"]').screenshot(),
             contentType: 'image/png',
         });
     } finally {
@@ -160,11 +147,11 @@ test('Close Tab in the focused Caxri Bot window closes that window, not a Workbe
 });
 
 /**
- * The Caxri Bot Terminal is an ordinary Terminal pane, so its right-click menu must open over the Caxri Bot window and
- * its entries must act on the Caxri Bot Terminal, not be refused by the window's request policy.
+ * The Caxri Bot Terminal is an ordinary Terminal pane, so its right-click menu must open and act on the Caxri Bot
+ * Terminal inside the Bot Rail view.
  */
 // eslint-disable-next-line no-empty-pattern -- Playwright requires object destructuring for its fixture argument
-test('Caxri Bot Terminal opens its context menu in Caxri Bot window', async ({}, testInfo) => {
+test('Caxri Bot Terminal opens its context menu in the Bot view', async ({}, testInfo) => {
     const directory = await mkdtemp(join(tmpdir(), 'caxri-bot-context-menu-e2e-'));
     const userData = join(directory, 'user-data');
     const root = join(directory, 'project');
@@ -176,9 +163,7 @@ test('Caxri Bot Terminal opens its context menu in Caxri Bot window', async ({},
     const running = await launchCaxri({ agentMode, userDataDir: userData, testRootPath: root });
     try {
         await createShellSession(running.page);
-        await openCaxriBot(running.page);
-        await expect.poll(() => running.app.windows().length).toBe(2);
-        const bot = running.app.windows().find((page) => page !== running.page)!;
+        const bot = await openCaxriBot(running.page);
         const pane = bot.locator('.terminal-pane');
         await expect(pane.locator('.terminal-surface')).toHaveAttribute(
             'data-terminal-attached',
@@ -209,10 +194,10 @@ test('Caxri Bot Terminal opens its context menu in Caxri Bot window', async ({},
 
 /**
  * Server Core restart takes every PTY with it, and the Server restores only the selected Session, which is never the
- * Caxri Bot's. An open window must bring Caxri Bot back itself instead of showing a Terminal nothing restarts.
+ * Caxri Bot's. An active Bot view must bring Caxri Bot back itself instead of showing a Terminal nothing restarts.
  */
 // eslint-disable-next-line no-empty-pattern -- Playwright requires object destructuring for its fixture argument
-test('Caxri Bot restarts under its open window after Server Core restarts', async ({}, testInfo) => {
+test('Caxri Bot restarts under its open view after Server Core restarts', async ({}, testInfo) => {
     const directory = await mkdtemp(join(tmpdir(), 'caxri-bot-restart-e2e-'));
     const userData = join(directory, 'user-data');
     const root = join(directory, 'project');
@@ -239,9 +224,7 @@ test('Caxri Bot restarts under its open window after Server Core restarts', asyn
     };
     try {
         await createShellSession(running.page);
-        await openCaxriBot(running.page);
-        await expect.poll(() => running.app.windows().length).toBe(2);
-        const bot = running.app.windows().find((page) => page !== running.page)!;
+        const bot = await openCaxriBot(running.page);
         await expect.poll(status).not.toEqual({ state: 'stopped' });
         /**
          * Kill the Server only once the pane settled: a mounting pane attaches, then writes its Session state on focus,
@@ -258,19 +241,19 @@ test('Caxri Bot restarts under its open window after Server Core restarts', asyn
                 running.page,
                 'bot.snapshot',
             );
-            const shown = await bot.evaluate(
+            const shown = await running.page.evaluate(
                 (sessionId) =>
                     (
                         globalThis as unknown as {
                             __caxriStores: {
                                 getState: (name: string) => {
-                                    bootstrap?: { sessionStates: Array<{ sessionId: string }> };
+                                    workbench?: { sessionStates: Array<{ sessionId: string }> };
                                 };
                             };
                         }
                     ).__caxriStores
-                        .getState('workbench')
-                        .bootstrap?.sessionStates.find((state) => state.sessionId === sessionId),
+                        .getState('caxri-bot')
+                        .workbench?.sessionStates.find((state) => state.sessionId === sessionId),
                 identity.sessionId,
             );
             const stored = workbench.sessionStates.find(
@@ -314,9 +297,9 @@ test('Caxri Bot restarts under its open window after Server Core restarts', asyn
         await expect.poll(botTerminalState, { timeout: 30_000 }).toBe('running');
         await expect(bot.getByText('Interrupted by app shutdown')).toHaveCount(0);
         /**
-         * The restart took Caxri Bot's PTY with it, so the open window relaunched Codex (`docs/caxri-bot.md`). That
-         * restore launch must trust the workspace exactly like the first one, or Codex would stop at its folder-trust
-         * prompt instead of coming back.
+         * The restart took Caxri Bot's PTY with it, so the mounted Bot view relaunched Codex (`docs/caxri-bot.md`).
+         * That restore launch must trust the workspace exactly like the first one, or Codex would stop at its
+         * folder-trust prompt instead of coming back.
          */
         const workspace = await realpath(join(userData, 'caxri-bot'));
         const trust = `projects={ ${JSON.stringify(workspace)} = { trust_level = "trusted" } }`;
@@ -324,9 +307,8 @@ test('Caxri Bot restarts under its open window after Server Core restarts', asyn
         const launches = await readLaunches();
         for (const launch of launches) expect(launch[launch.indexOf(trust) - 1]).toBe('-c');
         await expect.poll(status).not.toEqual({ state: 'stopped' });
-        await expect(running.page.locator('.bot-status-chip')).toContainText('Caxri Bot');
         await testInfo.attach('bot-after-server-restart', {
-            body: await bot.screenshot(),
+            body: await running.page.screenshot(),
             contentType: 'image/png',
         });
     } finally {
@@ -352,15 +334,13 @@ test('Caxri Bot Terminal runs the shortcuts its context menu offers', async ({},
     const running = await launchCaxri({ agentMode, userDataDir: userData, testRootPath: root });
     try {
         await createShellSession(running.page);
-        await openCaxriBot(running.page);
-        await expect.poll(() => running.app.windows().length).toBe(2);
-        const bot = running.app.windows().find((page) => page !== running.page)!;
+        const bot = await openCaxriBot(running.page);
         const pane = bot.locator('.terminal-pane');
         await expect(pane.locator('.xterm-rows')).toContainText('https://example.com/bot');
         const terminalInput = pane.locator('.xterm-helper-textarea');
 
         await terminalInput.press('Meta+Shift+O');
-        const picker = bot.getByRole('dialog', { name: 'Open Detected Link' });
+        const picker = running.page.getByRole('dialog', { name: 'Open Detected Link' });
         await expect(
             picker.getByRole('option', {
                 name: 'Open external link https://example.com/bot',
@@ -368,17 +348,17 @@ test('Caxri Bot Terminal runs the shortcuts its context menu offers', async ({},
             }),
         ).toBeVisible();
         await testInfo.attach('bot-shortcut-detected-links', {
-            body: await bot.screenshot(),
+            body: await running.page.screenshot(),
             contentType: 'image/png',
         });
-        await bot.keyboard.press('Escape');
+        await running.page.keyboard.press('Escape');
         await expect(picker).toBeHidden();
 
         await terminalInput.press('Meta+f');
         const search = bot.getByRole('textbox', { name: 'Find in Terminal', exact: true });
         await expect(search).toBeFocused();
         await testInfo.attach('bot-shortcut-find', {
-            body: await bot.screenshot(),
+            body: await running.page.screenshot(),
             contentType: 'image/png',
         });
     } finally {
@@ -417,9 +397,7 @@ test('Caxri Bot Terminal restarts from its shortcut after it exits', async ({}, 
     const running = await launchCaxri({ agentMode, userDataDir: userData, testRootPath: root });
     try {
         await createShellSession(running.page);
-        await openCaxriBot(running.page);
-        await expect.poll(() => running.app.windows().length).toBe(2);
-        const bot = running.app.windows().find((page) => page !== running.page)!;
+        const bot = await openCaxriBot(running.page);
         const pane = bot.locator('.terminal-pane');
         const terminalInput = pane.locator('.xterm-helper-textarea');
         const botTerminal = async () => {
@@ -440,7 +418,7 @@ test('Caxri Bot Terminal restarts from its shortcut after it exits', async ({}, 
         const stopped = bot.locator('[data-terminal-exit-state="stopped"]');
         await expect(stopped).toContainText('Process exited normally');
 
-        await bot.keyboard.press('Meta+Shift+R');
+        await running.page.keyboard.press('Meta+Shift+R');
         await expect(stopped).toHaveCount(0);
         await expect
             .poll(async () => {
@@ -452,7 +430,7 @@ test('Caxri Bot Terminal restarts from its shortcut after it exits', async ({}, 
             })
             .toBe(true);
         await testInfo.attach('bot-restarted-from-shortcut', {
-            body: await bot.screenshot(),
+            body: await running.page.screenshot(),
             contentType: 'image/png',
         });
     } finally {
@@ -481,13 +459,11 @@ test('Caxri Bot Terminal inserts the path of a screenshot dropped from Finder', 
     const running = await launchCaxri({ agentMode, userDataDir: userData, testRootPath: root });
     try {
         await createShellSession(running.page);
-        await openCaxriBot(running.page);
-        await expect.poll(() => running.app.windows().length).toBe(2);
-        const bot = running.app.windows().find((page) => page !== running.page)!;
+        const bot = await openCaxriBot(running.page);
         const pane = bot.locator('.terminal-pane');
         await expect(pane.locator('.xterm-rows')).toContainText('Fake codex ready');
 
-        await dropFinderFiles(bot, pane, [screenshot]);
+        await dropFinderFiles(running.page, pane, [screenshot]);
 
         // Caxri Bot works outside every Project, so the path stays absolute, quoted for its spaces.
         await expect
@@ -495,7 +471,7 @@ test('Caxri Bot Terminal inserts the path of a screenshot dropped from Finder', 
             .toBe(`'${screenshot}'\n`);
         await expect(pane.locator('.xterm-helper-textarea')).toBeFocused();
         await testInfo.attach('bot-finder-drop', {
-            body: await bot.screenshot(),
+            body: await running.page.screenshot(),
             contentType: 'image/png',
         });
     } finally {

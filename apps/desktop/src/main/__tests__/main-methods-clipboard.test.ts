@@ -30,9 +30,8 @@ import type { UpdateService } from '../updates/updates';
 import type { createWorkbenchRootAuthority } from '../workbench-root-authority';
 
 const handle = createMainMethodHandler({
-    getCaxriBot: vi.fn(),
-    revealSessionInWorkbench: () => Promise.resolve(),
-    openSettingsInWorkbench: () => Promise.resolve(),
+    openCaxriBotInWorkbench: () => Promise.resolve(),
+    stopCaxriBot: () => Promise.resolve(),
     getProcessExplorer: () => ({}) as ProcessExplorerWindowController,
     getRemoteDebugging: () => ({ port: '9223', transport: 'port' }) as const,
     getUserDataPath: () => '/user-data',

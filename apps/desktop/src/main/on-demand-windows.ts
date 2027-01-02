@@ -8,7 +8,6 @@ import { app, nativeTheme } from 'electron';
 
 import { effectiveTheme, systemScheme } from './auxiliary-window/effective-theme';
 import { BenchmarkWindowController } from './benchmark/window';
-import { CaxriBotWindowController } from './caxri-bot-window';
 import type { DesktopServerConnection } from './connection/server-connection';
 import {
     createSharedProcessReader,
@@ -23,8 +22,8 @@ import type { E2EWindowMode } from './window-mode';
 import type { CompanionRendererPolicy } from './workbench-ipc';
 
 /**
- * Creates the controllers of Main's on-demand windows: Process Explorer, Performance Monitor, Caxri Bot, and Benchmark.
- * No window opens here; each controller creates its BrowserWindow on first `open()`.
+ * Creates the controllers of Main's on-demand windows: Process Explorer, Performance Monitor, and Benchmark. No window
+ * opens here; each controller creates its BrowserWindow on first `open()`.
  */
 export function createOnDemandWindows(options: {
     currentDirectory: string;
@@ -37,42 +36,9 @@ export function createOnDemandWindows(options: {
     zoomLevel: () => number;
 }) {
     const { currentDirectory, supervisor, windowMode } = options;
-    /**
-     * The previous quit's combined bounds/open state, fetched at most once and shared by both controllers'
-     * `loadWindowState`: each window only needs its own half, but they persist to one Server row (see
-     * `auxiliaryWindowStateSchema`), so there is exactly one read here to match the one write below.
-     */
     let auxiliaryWindowStatePromise: Promise<AuxiliaryWindowState> | undefined;
     const auxiliaryWindowState = (): Promise<AuxiliaryWindowState> =>
         (auxiliaryWindowStatePromise ??= supervisor.request('app.auxiliaryWindowState.get'));
-    /**
-     * Set right after Process Explorer's own construction below. Declared first only so Caxri Bot's `saveWindowState`
-     * can fold in Process Explorer's half of the combined row without a circular `const` initializer; by the time
-     * either `saveWindowState` actually runs (at quit), both controllers already exist.
-     */
-    let processExplorerState: () => AuxiliaryWindowState['processExplorer'] = () => ({});
-    const caxriBot = new CaxriBotWindowController({
-        currentDirectory,
-        detachTerminal: (terminalId) => supervisor.request('terminal.detach', { terminalId }),
-        isPackaged: app.isPackaged,
-        isQuitting: options.isQuitting,
-        loadWindowState: async () => (await auxiliaryWindowState()).caxriBot,
-        logger: () => options.logger,
-        rendererUrl: process.env.ELECTRON_RENDERER_URL,
-        /**
-         * Folds in Process Explorer's own current state so one window's persistence never clobbers the other's half of
-         * the combined row; see `ProcessExplorerWindowController.currentWindowState`.
-         */
-        saveWindowState: (state) =>
-            supervisor.request('app.auxiliaryWindowState.update', {
-                caxriBot: state,
-                processExplorer: processExplorerState(),
-            }),
-        sendEvent: options.sendEvent,
-        stopBot: () => supervisor.request('bot.stop'),
-        windowMode,
-        zoomLevel: options.zoomLevel,
-    });
     const benchmark = new BenchmarkWindowController({
         currentDirectory,
         isPackaged: app.isPackaged,
@@ -143,7 +109,6 @@ export function createOnDemandWindows(options: {
         rendererUrl: process.env.ELECTRON_RENDERER_URL,
         saveWindowState: (state) =>
             supervisor.request('app.auxiliaryWindowState.update', {
-                caxriBot: caxriBot.currentWindowState(),
                 processExplorer: state,
             }),
         sampler: new ProcessExplorerSampler({
@@ -166,8 +131,6 @@ export function createOnDemandWindows(options: {
                 if (workbenchPid !== undefined) roles.set(workbenchPid, 'workbench');
                 const explorerPid = processExplorer.processId();
                 if (explorerPid !== undefined) roles.set(explorerPid, 'process explorer');
-                const botPid = caxriBot.processId();
-                if (botPid !== undefined) roles.set(botPid, 'Caxri Bot');
                 const benchmarkPid = benchmark.processId();
                 if (benchmarkPid !== undefined) roles.set(benchmarkPid, 'benchmark');
                 const monitorPid = performanceMonitor.processId();
@@ -181,7 +144,6 @@ export function createOnDemandWindows(options: {
         windowMode,
         zoomLevel: options.zoomLevel,
     });
-    processExplorerState = () => processExplorer.currentWindowState();
     /**
      * Process Explorer loads no Workbench snapshot, so it hears about `workbench.language` from here. The event names
      * no key, so every settings change re-sends the current value.
@@ -210,7 +172,7 @@ export function createOnDemandWindows(options: {
         void performanceMonitor.refreshTheme();
     });
     performanceMonitor.installIpc();
-    return { caxriBot, benchmarkWindow: benchmark, performanceMonitor, processExplorer };
+    return { benchmarkWindow: benchmark, performanceMonitor, processExplorer };
 }
 
 /**

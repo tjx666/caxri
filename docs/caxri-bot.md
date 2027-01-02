@@ -5,228 +5,96 @@ status: current
 
 # Caxri Bot
 
-Caxri Bot is a second Caxri window for delegating work instead of doing it. It has two
-parts: an Agent Terminal running Codex or Claude Code (Caxri Bot) and a board of every visible
-Project and Session.
+Caxri Bot is a top-level view in the primary window's left Navigation Rail for delegating work
+instead of doing it. It has two parts: an Agent Terminal running Codex or Claude Code (Caxri Bot)
+and a board of every visible Project and Session.
 You describe a goal to Caxri Bot. It breaks the goal into tasks, starts a coding Agent for each
 one in a visible Session, tracks the Agents, and reports back. Routine product and engineering
 decisions stay with Caxri Bot. It asks you only about high-risk decisions, such as a database
 schema, a large new feature that needs design, or an irreversible operation.
 
-Open it with **View > Open Caxri Bot** or the Command Palette entry
-**View: Open Caxri Bot**. There is only ever one Caxri Bot window, so opening it again just
-brings the existing window forward. Clicking a board row selects that Session in the Workbench and
-focuses the main window.
+Open it from the Navigation Rail's **Caxri Bot** icon (`Ctrl+Alt+2`), **View > Open Caxri Bot**,
+or the Command Palette entry **View: Open Caxri Bot**. Clicking a board row selects that Session
+and switches back to the Chat view.
 
-The first time the window opens, before Caxri Bot has ever been created, its middle column shows a
+The first time the view opens, before Caxri Bot has ever been created, its middle column shows a
 start prompt instead of a Terminal (`bot-start-prompt.tsx`). It names the Agent (Codex or Claude
 Code, preselected from the stored `app_state.botAgent` choice), the permissions (full access, the
 same default every Agent starts with), that it runs in a Terminal the title bar can switch to Chat,
-and that closing the window keeps Caxri Bot and its Agents running until **Stop Caxri Bot**. Nothing
+and that leaving the view keeps Caxri Bot and its Agents running until **Stop Caxri Bot**. Nothing
 is created or launched until the user presses **Start Caxri Bot**: the prompt is decided by
 `bot.snapshot` and `bot.data`, which only read. Start runs `bot.ensure`, or `bot.switchAgent` when
 the user picked the other Agent, which stores the choice and creates Caxri Bot on it in one request.
-Once Caxri Bot's rows exist, even stopped, reopening the window resumes it as described under
+Once Caxri Bot's rows exist, even stopped, reopening the view resumes it as described under
 [Server model](#server-model). Clear Caxri Bot Data keeps those rows, so it does not bring the prompt
 back. The Workbench's **Hand Over to Caxri Bot** is an explicit request too, so it still starts
 Caxri Bot directly.
 
-## Window and Desktop Main
+## Navigation Rail View and Desktop Integration
 
-`CaxriBotWindowController` (`apps/desktop/src/main/caxri-bot-window.ts`) owns the window.
-It loads `caxri-bot.html` with the Workbench preload and shares Main's single authenticated
-Desktop connection. It does not get a second Server connection or a second Desktop lease.
-`createAuxiliaryWindow` (`auxiliary-window.ts`) supplies the hardening shared with the Process
-Explorer:
+Caxri Bot renders inside the primary Workbench window (`CaxriBotView` in
+`apps/desktop/src/renderer/src/features/caxri-bot/caxri-bot-view.tsx`) rather than a separate
+auxiliary window. It mounts lazily on first activation, stays mounted in a keep-alive container
+(`hidden` when another Rail view is active) while Bot has an active runtime so its live
+Terminal/Chat stream, scroll position, and column state survive view switches, and unmounts cleanly
+once **Stop Caxri Bot** clears that runtime and returns to Chat. Because it lives in the primary
+window, it inherits window zoom, macOS fullscreen chrome, native menus, the shared Command Palette,
+and the single authenticated Desktop connection without a separate window policy or event router.
 
-- `window.open` is denied.
-- Navigation is pinned to the entry URL.
-- Console and preload errors are logged under the `caxri_bot.*` event group.
-- Hangs are observed.
-- Crash recovery is bounded, and a crash loop destroys only Caxri Bot window.
+Caxri Bot's scoped `bot.snapshot` lives in `useCaxriBotStore` (`bot-client.ts`), separate from
+`useWorkbenchStore`, so Bot's hidden system Project and Session never enter Workbench selectors.
+Shared Terminal and Chat helpers (`getTerminalById`, `isBotTerminalId`, `terminal-pane-host.ts`,
+and `agent-chat-composer-scope.ts`) resolve per-Terminal behavior by identity:
 
-The window follows the app-wide `window.zoomLevel` setting. It opens at the current level, and
-`createWindowZoomController` (`window-chrome.ts`) applies every later change to it along with the
-Workbench, recentering its traffic lights in the zoomed header. View > Zoom In, Zoom Out, and
-Actual Size from the focused Caxri Bot run on the Workbench, which owns the setting, without
-bringing it forward, so Caxri Bot zooms in place. Zoom is the one command a Workbench modal
-dialog does not block (`allowBehindModal`), so an open dialog the user cannot see never swallows
-it. The Process Explorer follows the same app-wide zoom, the same way.
+- **Bot composer scope.** Unsent drafts, pasted images, and Edit-from-here state for Caxri Bot's
+  Terminal stay in their own `'bot'` device-store scope rather than mixing with Workbench Tabs.
+- **No Workbench Git or beside-Chat tabs.** Caxri Bot mounts no Workbench pane layout or Git view,
+  so commit SHAs are not underlined, reference hover cards keep their basic content without loading
+  Workbench details, and `agentChatHostCapabilities` (`host="bot"`) hides Fork, Context Details,
+  side-question, and beside-Chat task/review tabs so no hidden tab is ever written into Caxri Bot
+  Session's layout.
+- **Settings and file links.** Open Settings on a failed Bot Terminal opens the in-window Settings
+  view directly scrolled to the missing Agent's Executable setting. Opening a file link still goes
+  through `caxriBot.openFileLink` (resolving against visible Projects in
+  `workbench-root-authority.ts` so Bot's hidden system Project never grants cross-Project
+  authority) and switches to the Chat view so the opened editor or revealed directory is visible.
+- **Finder and Workbench drops.** `BotTerminal` (`bot-terminal.tsx`) accepts file drops from Finder
+  and drags from the Workbench through the same drop-to-input rule while running.
+- **Agent Chat surface.** Caxri Bot Terminal can run as a Terminal or as an
+  [Agent Chat](agent-chat.md) via the title bar's surface toggle or `terminal.switchAgentSurface`
+  (`Cmd+Shift+J`). In Chat mode it mounts the shared `AgentChatTerminalContent` directly.
+- **Shortcuts and Close Tab.** The Workbench's shared command dispatcher routes Terminal chords
+  (`Cmd+F`, `Cmd+Shift+K`, `Cmd+Shift+R`, `Cmd+Shift+O`, `Cmd+Shift+J`) and Chat composer shortcuts
+  to Caxri Bot's Terminal whenever `activeView === 'bot'`. `Cmd+[` toggles Caxri Bot's Sessions
+  board while Caxri Bot is active, and `Cmd+W` returns to Chat instead of closing an unseen
+  Workbench tab underneath.
+- **Presence and notifications.** The primary window reports `viewingBot` alongside
+  `viewingSessionId` to `WindowPresenceRegistry` (`window-presence-registry.ts`), so native Bot
+  Inbox notifications are suppressed while the primary window is focused and showing Caxri Bot.
+  Clicking a native Bot Inbox notification emits `caxriBot.openRequested`, which switches the
+  primary window to Caxri Bot and reveals the Inbox.
 
-The window reports its own macOS fullscreen state as `window.fullScreen` with
-`window: 'caxriBot'`; the Workbench publishes the same event as `window: 'workbench'`, and
-each Renderer applies only its own because both receive every durable event. In fullscreen the
-title bar drops the traffic-light clearance and shows the Caxri logo, like the Workbench sidebar
-header.
-
-Closing the window leaves Caxri Bot running, so the user reopens it often. The controller
-records the window's bounds after each move and resize and on close, and reopens it there for the
-rest of the app run. That bounds/open state also survives an app restart: `app.auxiliaryWindowState`
-(`auxiliaryWindowStateSchema`, one combined `app_state` row shared with the Process Explorer) persists
-it at quit, `AuxiliaryWindowBoundsMemory` (`bounds.ts`) clamps the remembered
-rectangle to whichever display it currently matches every time the window opens: not only at
-launch, so a monitor unplugged while the app keeps running never reopens the window off-screen,
-while the unclamped rectangle is kept so the window returns once that monitor is back, and
-`reopenAuxiliaryWindowsAtStartup` (`lifecycle.ts`) reopens the
-Caxri Bot automatically, after the Workbench window's Renderer has actually finished booting (not
-merely created) and Server startup is already up, exactly when it was still open at the previous
-quit. The Process Explorer remembers its bounds the same way but never
-reopens itself; the user opens it again through the same entry points as any other launch.
-
-The window runs with the Desktop principal. Main therefore authorizes it separately, through
-`CaxriBotRendererPolicy` (`caxri-bot-policy.ts`) in the `caxri:request` IPC path:
-
-- **Always admitted.** A short read list (`bot.board`, Settings, keybindings, theme,
-  `events.recover`), Caxri Bot's own lifecycle (`bot.ensure`, `bot.snapshot`,
-  `caxriBot.stop` for **Stop Caxri Bot**, and `bot.switchAgent`), Clear Caxri Bot Data
-  (`bot.data` and `caxriBot.clearData`, which still passes Main's native confirmation),
-  `external.open`, the Terminal pane's
-  context menu (`contextMenu.show`), and two Workbench hand-offs: `caxriBot.revealSession`
-  and `caxriBot.openSettings`, which the pane's Open Settings sends when the Agent CLI is
-  missing. An optional `target` on `caxriBot.openSettings` (see `settingsTargetSchema` in
-  `packages/protocol`) scrolls Settings to one specific row, such as the missing Agent's Executable
-  setting, instead of landing on its default view. Each raises the Workbench, reopening it if
-  needed, before it acts. Main pops that menu over Caxri Bot window, not the Workbench: the IPC
-  boundary records the requesting window (`request-window.ts`) because the command dispatcher
-  carries no Electron objects. The menu only reports the chosen entry back, and that entry's action
-  is a separate request this policy admits on its own. The window cannot call `bot.stop`
-  directly; Main closes the window before it stops Caxri Bot. `app.bootstrap` and
-  `app.records` are refused: the window reads its rows only through `bot.snapshot`.
-- **Terminal requests** (attach, detach, input, resize, restart, long paste, the pane's
-  reference-context read, `caxriBot.openFileLink`, `terminal.switchSurface`, the Chat
-  pane's `agentChat.*` requests, and the Chat composer's `agentActions.list`/`agentActions.read`)
-  are admitted only when they name Caxri Bot Terminal, and `session.updateState` (the pane's
-  own layout and focus) only when it names Caxri Bot Session. Main learns both IDs from the
-  reply to `bot.ensure` or `bot.snapshot`. The admitted Chat requests are `read`,
-  `send`, `respond`, `configure`, `interrupt`, `runCommand`, `readImage`, `readTask`, `stopTask`,
-  `removeQueued`, `restoreQueued`, `editQueued`, `takeQueued`, `sendQueuedNow`, `resumeQueue`, `saveLongPaste`, `rewind` (Edit from here), and
-  `restoreFiles` (Restore code to here), and `previewRestoreFiles` (its read-only dry run). `agentChat.confirmRevertFiles`, the native confirmation
-  before either reverts files, names no Terminal and is admitted on its own, since it only returns
-  the answer.
-- **Fork is not available in Caxri Bot window.** `agentChat.fork` is refused even for the
-  Caxri Bot Terminal, and the Chat pane hides Fork from here there (`host="bot"` on
-  `AgentChatTerminalContent`, read through `agentChatHostCapabilities`): a fork opens a new Session in the hidden Caxri Bot system Project
-  and selects it, and this window has no Workbench to show it. Every `agentChat.*` method in the
-  protocol registry must be classified as admitted or refused in `caxri-bot-policy.ts`; a
-  unit test fails until a new one is.
-- **Everything else** is refused with `FORBIDDEN` and logged. That includes file edits, Project and
-  Session mutations, Settings writes, and any other Session's Terminal.
-
-Main routes events through the same policy:
-
-- **Durable journal envelopes** (anything with a `cursor`) reach both windows, so each window's
-  recovering event client sees a gap-free cursor sequence.
-- **Terminal-scoped transient events** (`terminal.output`, `terminal.outputRecovery`,
-  `terminal.sizeOwnership`) go only to the window viewing that Terminal.
-- **Shared transient events** (`host.connectionChanged`, `sessionPullRequests.changed`) reach both
-  windows: a reconnect dropped PTY output to every mounted pane, and the board shows the pull
-  requests the second announces. Neither is a command, so delivering it twice runs nothing twice.
-- **Other transient events** go only to the Workbench, including `command.execute` and
-  `desktop.openRequested`, so a menu accelerator never runs twice.
-
-Each window tracks its own events-ready state.
-
-Caxri Bot window has no Settings, editor, or Git view, so its entry installs a Terminal pane
-host (`terminal-pane-host.ts`) before the first render. The pane's Open Settings hands off to the
-Workbench, scrolled to the missing Agent's Executable setting. URLs and file paths are links; commit
-SHAs get no underline, hint, or Open Detected Link entry (there is no Git view here to open one in),
-and a reference's hover card keeps its basic content instead of loading details.
-
-Opening a file link hands off to the Workbench through `caxriBot.openFileLink` (a link to a directory
-reveals it in the Workbench's Files explorer instead of opening an editor), resolved by
-the same `terminal.fileLink.resolve` every Terminal uses, unmodified for Caxri Bot. An absolute
-path, a `~/...` path, and an explicit `.../` cross-Project search all match by containment across
-every added Project; a bare relative link instead falls back to a suffix search scoped to the source
-Terminal's own Workbench Root (`apps/server/src/domains/terminal/file-links.ts`). Caxri Bot's own
-Workbench Root is its hidden system Project, so a bare relative path in its own Terminal output will
-not match a file that lives in a different, visible Project: only an absolute, `~/...`, or
-explicitly cross-Project link does. This is an existing property of the shared resolver, not
-something this hand-off changes. Caxri Bot's own cwd is its hidden system Project, so this
-hand-off must never grant it authority over another Project: Main always substitutes a real, visible
-Session for Caxri Bot's own before opening anything, in `workbench-root-authority.ts`'s
-`pickBotFileLinkSession` (path resolves inside a Project: prefers a Session Caxri Bot
-itself created, then the Workbench's current selection, then the first) and `pickAnyVisibleSessionId`
-(path resolves outside every Project: any live Session, to host the ephemeral tab). An
-ambiguous resolution answers Caxri Bot's own already-mounted link picker without raising the
-Workbench; every other branch raises it first, so the external-file confirmation dialog and the
-opened editor both land on a window the user can see.
-
-The Workbench accepts drops on its pane surface, which this window does not mount, so Caxri Bot
-Terminal accepts them itself (`bot-terminal.tsx`) through the same drop-to-input rule while it
-runs. A file dropped from Finder, usually a bug screenshot for Caxri Bot to hand on, inserts its
-path, and so does a Files entry, Editor tab, or Project dragged over from the Workbench.
-
-Caxri Bot Terminal can run as a Terminal or as an [Agent Chat](agent-chat.md), like any Codex or
-Claude Code Terminal in the Workbench. The title bar's surface toggle and the Switch Agent
-Surface shortcut (`terminal.switchAgentSurface`, `Cmd+Shift+J` by default) flip it through `terminal.switchSurface`, which keeps the bound
-conversation. In Chat mode the window mounts the same `AgentChatTerminalContent` the Workbench
-pane uses and subscribes to `agentChat.patch` itself. The Chat's file-change Open in Editor stays
-unavailable here, because the window mounts no pane session. For the same reason the Chat opens
-nothing beside itself (`canOpenBesideChat` in `agentChatHostCapabilities`): background work lists
-each subagent and shell as a plain row that can still be stopped, timeline rows do not link to their
-task, and a turn's file changes offer no Review, so no tab is ever written into Caxri Bot
-Session's layout where nothing would show it.
-
-Closing or reloading Caxri Bot window detaches its view of Caxri Bot Terminal, but the PTY
-keeps running and the next window re-attaches from a snapshot. Closing the main window detaches
-every Terminal view, Caxri Bot's included, and then closes Caxri Bot window.
-
-The native menu belongs to the whole app, and its command items act on the Workbench. While the
-Caxri Bot window (or the Process Explorer) is focused, Main therefore routes them by the focused
-window (`apps/desktop/src/main/menu/template.ts`): Close Tab (`Cmd+W`) closes the focused window, a shortcut
-typed there is dropped except the app-level Settings shortcut, and an item picked from the menu bar
-brings the Workbench forward before it runs. The Command Palette (`Cmd+Shift+P`) is the exception:
-it opens Caxri Bot's own palette (see [Title bar and Command Palette](#title-bar-and-command-palette)).
-
-Terminal chords such as Find (`Cmd+F`), Clear (`Cmd+Shift+K`), and Restart (`Cmd+Shift+R`) have no
-native accelerator; the focused Renderer dispatches them. Caxri Bot window does not mount the
-Workbench's dispatcher, whose Terminal commands resolve the active Terminal from a pane layout this
-window lacks. Its own dispatcher (`features/caxri-bot/bot-shortcuts.ts`) resolves the
-user's keybindings narrowed to the actions its Terminal context menu offers, Clear, Find in
-Terminal, and Open Detected Link, plus the Restart an exited pane shows with its shortcut. As in the
-Workbench, Restart does not reach through a focused Terminal or input, so a stray `Cmd+Shift+R`
-never replaces a running Caxri Bot; a stopped Terminal gives up focus, and the shortcut then works.
-It also runs the Chat composer's model menu, permission menu, and plan mode toggle
-(`agentChat.changeModel`, `agentChat.changePermissionMode`, `agentChat.togglePlanMode`) while the
-Caxri Bot shows a Chat that offers them. Every other chord reaches the focused surface untouched.
-
-A notification raised in this window can run only the follow-ups it has a surface for
-(`bot-toast-actions.ts`): the pane's Retry and Refresh, and the Open Settings of the notice
-that pins Caxri Bot Terminal to software rendering, which hands off to the Workbench like the
-pane's own Open Settings. Any other follow-up keeps the fail-closed answer.
-
-While Caxri Bot runs, the Workbench status bar shows a muted `Caxri Bot` chip with its state
-(`starting`, `working`, `needs input`, or `idle`) from `bot.status`; clicking it opens the
-window. A stopped Caxri Bot shows no chip. While the Inbox holds open items, a second muted chip
-reads `1 needs you` or `N need you` and opens the window; it is never hidden for width, because the
-main window has no other trace that Caxri Bot is waiting on the owner. **View > Stop Caxri Bot** (also in the Command
-Palette) and **Stop Caxri Bot** in the window's More menu and palette run `caxriBot.stop`: Main closes the window, then
-calls `bot.stop`. Every entry asks **Stop the running turn?** (**Stop and Close**) first while the
-Caxri Bot is working; the menu and the Command Palette run in the Workbench, which reads
-`bot.status` because it cannot see Caxri Bot's Terminal. Main logs a failed stop as `caxri_bot.stop_failed` with its error
-code.
+While the user is in another view, the Navigation Rail's **Caxri Bot** icon surfaces Bot status
+without taking status bar space: open Inbox items render a count badge (`data-bot-inbox-badge`)
+and clicking the icon switches to Caxri Bot with the Inbox revealed; otherwise a running Bot shows
+a subtle running-state dot (`data-bot-running-dot`) with its current state in the tooltip. A
+stopped Caxri Bot shows no dot. **View > Stop Caxri Bot**, the Command Palette entry, and
+**Stop Caxri Bot** in the Bot header's More menu all run `stopBotFromWorkbench`: they confirm
+**Stop the running turn?** first while Caxri Bot is working, call `bot.stop`, clear Bot's runtime
+snapshot, and return to Chat if Caxri Bot was active.
 
 ## Title bar and Command Palette
 
-The title bar keeps only the controls used all the time: Caxri Bot's Agent chip, the surface
-toggle, the **Sessions** and **Needs you** column toggles, and a **More** (`⋯`) menu. More holds the
-Command Palette, **Clear Caxri Bot Data…**, and **Stop Caxri Bot**, so a rarely used and
+The 36px header (`caxri-bot-header.tsx`) aligns with the primary window's continuous top chrome and
+keeps only the controls used all the time: Caxri Bot's Agent chip, the surface toggle, **Hand Over
+to Caxri Bot**, the **Sessions** and **Needs you** column toggles, and a **More** (`⋯`) menu. More
+holds the Command Palette, **Clear Caxri Bot Data…**, and **Stop Caxri Bot**, so a rarely used and
 destructive command is never one stray click away.
 
-The window has its own Command Palette (`bot-command-palette.tsx`), on the Workbench palette's
-picker shell and row layout. Its rows (`bot-palette.ts`) are grouped as **Caxri Bot** (switch
-the Agent, Hand Over to Caxri Bot, Clear Caxri Bot Data, Open Settings, Stop), **View** (each
-column toggle names the state it moves to, plus the board scope), and **Agent** (Caxri Bot
-Terminal's own commands, such as Find, Clear, Open Detected Link, and Restart, each with its
-shortcut). Typing a Session title also lists the board's Sessions, and choosing one reveals it in the
-Workbench.
-
-`Cmd+Shift+P` is a native menu accelerator, so no Renderer ever sees the key. While Caxri Bot
-window is focused, Main forwards the menu item to it as the transient event
-`caxriBot.commandPaletteRequested` instead of raising the Workbench palette behind it
-(`openWindowCommandPalette` in `apps/desktop/src/main/menu/template.ts`, wired by
-`caxriBotMenuOptions` in `caxri-bot-window.ts`). The forward reaches only that window;
-the Workbench ignores the event.
+`Cmd+Shift+P` opens the shared Workbench Command Palette (`command-palette.tsx`). While Caxri Bot
+is active, the palette includes Bot's dynamic commands (`bot-palette.ts`, such as toggling the
+Sessions or Needs you columns and switching the board scope) alongside the shared Caxri Bot and
+Terminal commands; choosing any Project or Session from the palette switches back to Chat.
 
 ## Server model
 

@@ -117,6 +117,7 @@ export const commands = {
     'commands.primarySidebar.toggleActivity': 'Toggle Activity',
     'commands.primarySidebar.focus': 'Focus Primary Side Bar',
     'commands.navigation.showChat': 'Show Chat',
+    'commands.navigation.showBot': 'Show Caxri Bot',
     'commands.view.zoomIn': 'Zoom In',
     'commands.view.toggleZenMode': 'Toggle Zen Mode',
     'commands.view.zoomOut': 'Zoom Out',

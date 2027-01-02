@@ -6,7 +6,6 @@ import { app, dialog } from 'electron';
 import type { AppQuitIntent } from './app-quit';
 import { createAppQuitHandler, createAppQuitPromptOptions, readAppQuitStatus } from './app-quit';
 import { persistAllWindowState } from './auxiliary-window/lifecycle';
-import type { CaxriBotWindowController } from './caxri-bot-window';
 import type { DesktopServerConnection } from './connection/server-connection';
 import type { ProcessExplorerWindowController } from './process-explorer/window';
 import type { SshHostEnvironments } from './ssh/environments/host-environments';
@@ -14,7 +13,6 @@ import type { createWorkbenchUnsavedEditors } from './unsaved-editors';
 import { readWindowState } from './window-placement';
 
 interface MainQuitWiringOptions {
-    caxriBot(): CaxriBotWindowController | undefined;
     /**
      * Starts a staged in-place update right before Main exits; see `AppQuitOptions.applyUpdate`. Resolves whether the
      * installer started.
@@ -100,7 +98,6 @@ export function createMainQuitHandler(options: MainQuitWiringOptions) {
                     window && !window.isDestroyed()
                         ? server().request('app.windowState.update', readWindowState(window))
                         : undefined,
-                () => options.caxriBot()?.persistWindowState(),
                 () => options.processExplorer().persistWindowState(),
             ]);
         },

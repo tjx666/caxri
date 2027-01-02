@@ -31,7 +31,7 @@ export interface DirectoryDensityFamily extends DirectoryDensityOwner {
 }
 
 export const DIRECTORY_DENSITY_OWNERS: readonly DirectoryDensityOwner[] = [
-    { cap: 66, directory: 'apps/desktop/src/main' },
+    { cap: 64, directory: 'apps/desktop/src/main' },
     { cap: 52, directory: 'apps/desktop/src/renderer/src/features/editor' },
     { cap: 27, directory: 'apps/desktop/src/renderer/src/features/editor/git' },
     { cap: 21, directory: 'apps/desktop/src/renderer/src/features/view-containers' },
@@ -47,7 +47,7 @@ export const DIRECTORY_DENSITY_OWNERS: readonly DirectoryDensityOwner[] = [
     { cap: 9, directory: 'apps/desktop/src/renderer/src/features/agent-chat' },
     { cap: 18, directory: 'apps/desktop/src/main/ssh' },
     { cap: 12, directory: 'apps/desktop/src/main/updates' },
-    { cap: 74, directory: 'packages/protocol/src/domain' },
+    { cap: 73, directory: 'packages/protocol/src/domain' },
     { cap: 55, directory: 'packages/protocol/src/agent' },
     { cap: 15, directory: 'packages/protocol/src/domain/logging' },
     { cap: 47, directory: 'apps/desktop/src/renderer/src/features/agent-chat/hooks' },
@@ -68,7 +68,7 @@ export const DIRECTORY_DENSITY_OWNERS: readonly DirectoryDensityOwner[] = [
     { cap: 12, directory: 'apps/desktop/src/renderer/src/features/agent-activity' },
     { cap: 21, directory: 'apps/desktop/src/renderer/src/features/benchmark' },
     { cap: 15, directory: 'apps/desktop/src/renderer/src/features/bug-report' },
-    { cap: 39, directory: 'apps/desktop/src/renderer/src/features/caxri-bot' },
+    { cap: 36, directory: 'apps/desktop/src/renderer/src/features/caxri-bot' },
     { cap: 17, directory: 'apps/desktop/src/renderer/src/features/delegation' },
     { cap: 15, directory: 'apps/desktop/src/renderer/src/features/performance-monitor' },
     { cap: 38, directory: 'apps/desktop/src/renderer/src/features/preview' },
@@ -78,7 +78,7 @@ export const DIRECTORY_DENSITY_OWNERS: readonly DirectoryDensityOwner[] = [
     { cap: 46, directory: 'apps/desktop/src/renderer/src/features/session' },
     { cap: 80, directory: 'apps/desktop/src/renderer/src/features/settings' },
     { cap: 23, directory: 'apps/desktop/src/renderer/src/features/ssh-host' },
-    { cap: 46, directory: 'apps/desktop/src/renderer/src/features/status-bar' },
+    { cap: 43, directory: 'apps/desktop/src/renderer/src/features/status-bar' },
     { cap: 72, directory: 'apps/desktop/src/renderer/src/features/terminal' },
     { cap: 21, directory: 'apps/desktop/src/renderer/src/features/usage' },
     { cap: 34, directory: 'apps/desktop/src/renderer/src/features/workbench' },

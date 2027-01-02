@@ -1,6 +1,6 @@
 import { isChatTerminal } from '@caxri/protocol';
 
-import { getBootstrap } from '../../stores/selectors';
+import { getTerminalById } from '../../stores/selectors';
 import type { TerminalCommandNavigationDirection } from './terminal-command-tracker';
 import { didNavigateTerminalCommand } from './terminal-command-tracker';
 import { openTerminalSearch } from './terminal-search';
@@ -68,7 +68,7 @@ export function registerTerminalInputGate(
  * A Chat Terminal has no PTY to write bytes into (ADR 0012), so every PTY input path refuses it here, at one boundary.
  */
 export function canSendTerminalInput(terminalId: string): boolean {
-    const terminal = getBootstrap()?.terminals.find((entry) => entry.id === terminalId);
+    const terminal = getTerminalById(terminalId);
     if (terminal && isChatTerminal(terminal)) return false;
     return inputGates.get(terminalId)?.() ?? true;
 }

@@ -9,6 +9,7 @@ import {
     agentMessageReceiptSchema,
 } from '../agent/agent-inbox-contract.js';
 import { agentProviderSchema } from '../agent/agents.js';
+import { caxriBotOpenTargetSchema } from '../agent/bot/caxri-bot-contract.js';
 import { delegationApprovalChangedSchema } from '../agent/delegation/agent-delegation-approval.js';
 import { delegationQuestionChangedSchema } from '../agent/delegation/agent-delegation-question.js';
 import { agentDelegationProgressSchema } from '../agent/delegation/agent-delegation-sessions.js';
@@ -32,7 +33,6 @@ import { identifierSchema, pathSchema } from '../domain/identifiers.js';
 import { lowCostSandboxFailureReasonSchema } from '../domain/low-cost-generation.js';
 import { sessionSignalsSchema } from '../domain/session/live-signals.js';
 import { airplaneModeStateSchema } from '../domain/session/session-airplane-mode.js';
-import { settingsTargetSchema } from '../domain/settings-target.js';
 import {
     terminalPtyAlertSchema,
     terminalResourceAlertSchema,
@@ -349,11 +349,11 @@ export const serverEventPayloads = {
     ]),
     /**
      * One native window entered or left macOS fullscreen. Durable delivery reaches every Renderer, so `window` names
-     * the window whose state this is: each Renderer applies only its own, since the Workbench, Caxri Bot window, and
-     * the Benchmark window go fullscreen independently.
+     * the window whose state this is: each Renderer applies only its own, since the Workbench and the Benchmark window
+     * go fullscreen independently.
      */
     'window.fullScreen': z.object({
-        window: z.enum(['workbench', 'caxriBot', 'benchmark']),
+        window: z.enum(['workbench', 'benchmark']),
         isFullScreen: z.boolean(),
     }),
     /**
@@ -471,24 +471,12 @@ export const serverEventPayloads = {
         viaAccelerator: z.boolean().optional(),
     }),
     /**
-     * Main-originated request to open Settings scrolled to one specific row. `command.execute` cannot carry this: its
-     * `CommandId` bus is zero-argument by design (menu items and keyboard shortcuts), so a companion window's targeted
-     * Settings hand-off (see `caxriBot.openSettings`) gets its own event instead of growing a payload onto every
-     * command.
+     * Main-originated, primary-window request to switch the Navigation Rail to the Caxri Bot view, optionally revealing
+     * its Inbox and focusing the first open item (`target: 'inbox'`).
      */
-    'settings.openRequested': z.object({ target: settingsTargetSchema }),
-    /**
-     * Main-originated, Caxri Bot-window-only request to open its Inbox and focus the first open item, sent after
-     * `caxriBot.open` with `target: 'inbox'` raised the window. Main holds it until a newly opened window's Renderer
-     * subscribes to events, so a window the request itself opened still receives it.
-     */
-    'caxriBot.inboxRequested': z.object({}),
-    /**
-     * Main-originated, Caxri Bot-window-only request to open the window's own Command Palette. The native menu owns the
-     * `commandPalette.open` accelerator, so the chord never reaches the focused Caxri Bot Renderer as a keydown; Main
-     * sends this to that window instead of dropping the shortcut or raising the Workbench.
-     */
-    'caxriBot.commandPaletteRequested': z.object({}),
+    'caxriBot.openRequested': z.object({
+        target: caxriBotOpenTargetSchema.optional(),
+    }),
 } as const;
 
 type ServerEventName = keyof typeof serverEventPayloads;

@@ -15,6 +15,13 @@ export const workbench = {
     'workbench.resizeSecondarySidebar': 'Resize Secondary Side Bar',
     'workbench.navigationRail.ariaLabel': 'Primary Navigation',
     'workbench.navigationRail.chat': 'Chat',
+    'workbench.navigationRail.bot': 'Caxri Bot',
+    'workbench.navigationRail.botNeedsYouOne': 'Caxri Bot · {{count}} needs you',
+    'workbench.navigationRail.botNeedsYouOther': 'Caxri Bot · {{count}} need you',
+    'workbench.navigationRail.botState.starting': 'Caxri Bot · Starting',
+    'workbench.navigationRail.botState.working': 'Caxri Bot · Working',
+    'workbench.navigationRail.botState.waiting': 'Caxri Bot · Needs input',
+    'workbench.navigationRail.botState.idle': 'Caxri Bot · Idle',
 
     'workbench.pane.empty': 'No Terminal in this Session.',
     'workbench.pane.tabListLabel': 'Open tabs in pane {{index}} of {{count}}',

@@ -15,9 +15,7 @@ import type { ServerEvent } from '@caxri/protocol';
  * - `gitReview.changed` (issue caxri#1294) likewise refreshes `gitReview.list` and `gitReview.pending`.
  * - `agentChat.patch` and `agentChat.taskPatch` update cached snapshots through `subscribeAgentChatPatches`.
  * - `botInbox.changed` goes to `subscribeRuntimeQueryInvalidation`, which refreshes the `bot.inbox.list` read behind the
- *   status bar's "Needs you" chip; the Caxri Bot window re-reads its own Inbox in `useCaxriBot`.
- * - `caxriBot.inboxRequested` and `caxriBot.commandPaletteRequested` are sent only to Caxri Bot window, whose
- *   `useCaxriBot` opens its Inbox or its Command Palette.
+ *   Navigation Rail badge and the in-window Caxri Bot Inbox.
  * - `subscribeUnsavedEditorRequests` answers `editor.unsavedRequest`, and `subscribeExternalDocumentSync` handles
  *   `externalDocument.changed`.
  * - `sshHost.preferencesChanged` goes to `subscribeHostPreferences` in `host-preferences.ts`.
@@ -56,8 +54,6 @@ const WORKBENCH_IGNORED_EVENTS = [
     'terminal.sessionSignalsChanged',
     'agentChat.patch',
     'agentChat.taskPatch',
-    'caxriBot.commandPaletteRequested',
-    'caxriBot.inboxRequested',
     'agentHooks.changed',
     'agentSecrets.changed',
     'agentTranscript.changed',

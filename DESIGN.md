@@ -335,7 +335,10 @@ inset on the root pane tab bar). Navigation Rail items are 36px icon-only button
 tooltips naming the view and shortcut; the active item uses `--elevated` and `--foreground` with no
 accent bar (principle 2). Clicking the active Chat item toggles the
 Primary Side Bar, and `Cmd+[` always toggles only the active view's own left side bar without
-hiding the Rail.
+hiding the Rail (Primary Side Bar in Chat, Sessions board in Caxri Bot). Clicking the Caxri Bot
+Rail item switches into Caxri Bot (revealing its Needs you Inbox when items await the user), or
+toggles the Bot Sessions board when Caxri Bot is already active; while the user is in another view,
+the Caxri Bot Rail icon carries the Inbox count badge (when items wait) or a running-state dot.
 
 **Zen Mode** (`view.toggleZenMode`, `Cmd+K Z`): hides the Navigation Rail, Primary Side Bar,
 Secondary Side Bar, Panel, pane tab bars, and status bar so only the current Chat or Terminal
@@ -373,10 +376,10 @@ usage, Linear issue, acceptance, pull request. A chip in its warning state (the 
 limit is nearly spent or, at the current rate, on track to run out before it resets, which its tooltip explains) drops only after
 every calm chip, because hiding a warning defeats it. A chip's label is never truncated. The decision is by
 measured width, not fixed window breakpoints, because which chips are present (an Agent's two chips,
-a Caxri Bot chip, a debugging disclosure) changes how much room the rest needs; a hidden chip is
+a debugging disclosure) changes how much room the rest needs; a hidden chip is
 still measured off screen, so it returns once its current width fits again, and one whose data goes
 away stops crowding out chips that fit. Everything else (the bell, degraded and update
-chips, Terminal progress, the debugging disclosure, Caxri Bot chips including `N need you`,
+chips, Terminal progress, the debugging disclosure,
 pending peer approvals, and the Project root and branch pickers) is never
 dropped; the pickers cap their own width instead.
 Acceptance outranks Linear because it reports whether the current work passed, which changes what
@@ -2040,7 +2043,7 @@ popup itself hold focus until then.
   fades out 1.5s after the last change; hovering it or holding keyboard focus inside keeps it up,
   and a hidden HUD is `inert` so it never takes a click or a Tab stop. While the zoom is not 100%, a
   zoom indicator keeps saying so (Chrome's address-bar magnifier, VS Code's status bar entry): a
-  magnifier and the percentage in the Workbench status bar and Caxri Bot's title bar.
+  magnifier and the percentage in the Workbench status bar.
   Clicking it opens the same row in a popover, and the HUD stays hidden while that popover is open;
   the indicator leaves once the zoom is back to 100% and the popover closes.
 - Launch shows the Caxri mark over the translucent (vibrancy) window from the first frame: the

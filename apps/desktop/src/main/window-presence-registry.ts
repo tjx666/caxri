@@ -56,6 +56,7 @@ interface WindowPresenceRegistryOptions {
 
 interface PresenceEntry {
     focusedAt: number;
+    viewingBot: boolean;
     viewingSessionId: string | null;
     window: PresenceWindow;
 }
@@ -164,6 +165,7 @@ export class WindowPresenceRegistry {
         this.keys.set(owner, windowKey);
         const entry: PresenceEntry = {
             focusedAt: window.isFocused() ? this.now() : 0,
+            viewingBot: false,
             viewingSessionId: null,
             window,
         };
@@ -191,13 +193,30 @@ export class WindowPresenceRegistry {
     }
 
     /**
-     * Records the Session a window renders, as its Renderer reported it. A repeat of the current value sends nothing.
+     * Records the Session a window renders (and whether the primary window currently displays the Caxri Bot view), as
+     * its Renderer reported it. A repeat of the current values sends nothing; toggling `viewingBot` alone updates local
+     * notification suppression without publishing an unchanged Session presence row to the Server.
      */
-    setViewing(windowKey: string, sessionId: string | null): void {
+    setViewing(windowKey: string, sessionId: string | null, isViewingBot = false): void {
         const entry = this.entries.get(windowKey);
-        if (!entry || entry.viewingSessionId === sessionId) return;
+        if (!entry) return;
+        const isSessionChanged = entry.viewingSessionId !== sessionId;
+        entry.viewingBot = isViewingBot;
+        if (!isSessionChanged) return;
         entry.viewingSessionId = sessionId;
         this.publish(windowKey);
+    }
+
+    /**
+     * True only when some window renders the Caxri Bot view and is focused, visible, and not minimized right now.
+     */
+    isBotShown(): boolean {
+        for (const [windowKey, entry] of this.entries) {
+            if (!entry.viewingBot) continue;
+            const row = this.row(windowKey, entry);
+            if (row.focused && row.visible) return true;
+        }
+        return false;
     }
 
     /**

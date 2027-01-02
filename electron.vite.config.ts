@@ -187,7 +187,6 @@ export default defineConfig(async ({ command }) => {
                         'browser-auth-hud': resolve(
                             'apps/desktop/src/renderer/browser-auth-hud.html',
                         ),
-                        'caxri-bot': resolve('apps/desktop/src/renderer/caxri-bot.html'),
                         'benchmark': resolve('apps/desktop/src/renderer/benchmark.html'),
                         'performance-monitor': resolve(
                             'apps/desktop/src/renderer/performance-monitor.html',

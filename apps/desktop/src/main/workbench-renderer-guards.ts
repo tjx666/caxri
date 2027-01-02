@@ -21,7 +21,7 @@ function stripHash(url: string): string {
  * it closes. Hash-only updates stay allowed so the bootstrap can read `#caxri-theme=...`, while initial `about:blank`
  * loads, file preview tabs (`caxri-html://<24hex>/...`), and Vite HMR remain untouched.
  */
-export function installChatRenderWindowGuards(window: BrowserWindow): void {
+function installChatRenderWindowGuards(window: BrowserWindow): void {
     window.webContents.on('will-frame-navigate', (details) => {
         const frameUrl = details.frame?.url ?? '';
         if (!frameUrl.startsWith(CHAT_RENDER_URL_PREFIX)) return;

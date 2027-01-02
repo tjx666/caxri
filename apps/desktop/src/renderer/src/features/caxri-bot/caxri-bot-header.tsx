@@ -3,7 +3,6 @@ import type { ReactNode } from 'react';
 import { botAgentSchema } from '@caxri/protocol';
 import { HandHelping, MessageSquareWarning, PanelLeft } from 'lucide-react';
 
-import { CaxriLogo } from '../../components/caxri-logo';
 import { Button } from '../../components/ui/button';
 import { Toggle } from '../../components/ui/toggle';
 import { Tooltip } from '../../components/ui/tooltip';
@@ -12,7 +11,6 @@ import { cn } from '../../lib/utilities';
 import { useIsFullScreen, useTerminal } from '../../stores/selectors';
 import { AgentSurfaceToggle } from '../terminal/agent-surface-toggle';
 import { canSwitchTerminalSurface } from '../terminal/terminal-surface-commands';
-import { WindowZoomIndicator } from '../window-zoom/window-zoom-indicator';
 import { BotAgentMenu } from './bot-agent-menu';
 import { setBotBoardVisible, useBotBoardUiStore } from './bot-board-store';
 import { useCaxriBotStore } from './bot-client';
@@ -23,21 +21,13 @@ import { BotMoreMenu } from './bot-more-menu';
 import { useBotInbox } from './hooks/use-bot-inbox';
 
 /**
- * The zoom indicator in the title bar matches the ghost `sm` buttons beside it, muted like the Hand Over button.
+ * The Caxri Bot view's 36px top chrome band and drag region, spanning from `x = 0` so the native traffic lights sit
+ * cleanly inside it while the persistent 48px Navigation Rail starts directly beneath it. In fullscreen the traffic
+ * lights are gone and `AppStage` paints the brand mark over the Rail slot, so the title clears the Rail inset instead.
+ * The column toggles follow the layout from left to right (Sessions, then Needs you), and the `Terminal | Chat` switch
+ * follows so Caxri Bot opens as either surface with the same control and shortcut.
  */
-const HEADER_ZOOM_TRIGGER =
-    'inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11px] text-muted outline-none hover:bg-[var(--selection)] focus-visible:shadow-[0_0_0_3px_var(--state-focus-ring)]';
-
-/**
- * The window's whole title bar, and its drag region. Its left padding clears the macOS `hiddenInset` traffic lights,
- * the same zoom-aware clearance the Workbench's collapsed header uses; in fullscreen the traffic lights are gone, so
- * the clearance gives way to the logo, as it does in the Workbench's sidebar header. The column toggles follow the
- * layout from left to right (Sessions, then Needs you), and the Workbench tab rail's `Terminal | Chat` switch follows,
- * so Caxri Bot opens as either surface with the same control and shortcut. The Agent Caxri Bot runs sits beside the
- * title it qualifies; Stop and the rarer actions wait in the trailing More menu and the Command Palette, so the bar
- * keeps only what is used all the time.
- */
-export function CaxriBotHeader() {
+export function CaxriBotHeader({ hasNavigationRail }: { hasNavigationRail: boolean }) {
     const { t } = useTranslation();
     const workspacePath = useCaxriBotStore((state) => state.workspacePath);
     const terminalId = useCaxriBotStore((state) => state.identity?.terminalId);
@@ -45,14 +35,18 @@ export function CaxriBotHeader() {
     const isBoardVisible = useBotBoardUiStore((state) => state.isVisible);
     const isFullScreen = useIsFullScreen();
     const agent = botAgentSchema.safeParse(terminal?.provider).data;
+    const leadingPadding = isFullScreen
+        ? hasNavigationRail
+            ? 'pl-(--navigation-rail-inset)'
+            : 'pl-3'
+        : 'pl-(--traffic-light-clearance)';
     return (
         <header
             className={cn(
-                'caxri-bot-header flex h-9 flex-none items-center gap-2 bg-surface pr-3 [-webkit-app-region:drag]',
-                isFullScreen ? 'pl-3' : 'pl-(--traffic-light-clearance)',
+                'caxri-bot-header flex h-9 flex-none items-center gap-2 bg-title-bar-active-background pr-3 text-title-bar-active-foreground [-webkit-app-region:drag] window-inactive:bg-title-bar-inactive-background window-inactive:text-title-bar-inactive-foreground',
+                leadingPadding,
             )}
         >
-            {isFullScreen && <CaxriLogo />}
             {/*
              * Caxri Bot's folder is a generated one whose name (`caxri-bot`) read as a raw slug beside the
              * title, so the bar shows only the title and the folder's path waits in its tooltip. The title opts out of
@@ -60,12 +54,12 @@ export function CaxriBotHeader() {
              */}
             {workspacePath ? (
                 <Tooltip content={workspacePath}>
-                    <h1 className="caxri-bot-title m-0 flex-none text-[13px] font-medium [-webkit-app-region:no-drag]">
+                    <h1 className="caxri-bot-title m-0 flex-none text-[13px] font-semibold [-webkit-app-region:no-drag]">
                         {t('caxriBot.window.title')}
                     </h1>
                 </Tooltip>
             ) : (
-                <h1 className="caxri-bot-title m-0 flex-none text-[13px] font-medium">
+                <h1 className="caxri-bot-title m-0 flex-none text-[13px] font-semibold">
                     {t('caxriBot.window.title')}
                 </h1>
             )}
@@ -75,7 +69,6 @@ export function CaxriBotHeader() {
                 </div>
             )}
             <div className="ml-auto flex flex-none items-center gap-2 [-webkit-app-region:no-drag]">
-                <WindowZoomIndicator side="bottom" triggerClassName={HEADER_ZOOM_TRIGGER} />
                 <BotColumnToggle
                     className="caxri-bot-board-toggle"
                     icon={<PanelLeft size={13} />}

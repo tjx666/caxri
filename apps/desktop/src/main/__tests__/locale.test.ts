@@ -41,7 +41,6 @@ describe('Main locale', () => {
         const unsubscribe = onMainLanguageChanged(onChange);
         try {
             setMainLanguage('en', ['zh-Hans-CN']);
-            expect(translateMain('desktop.window.caxriBotTitle')).toBe('Caxri Bot — Caxri');
             expect(translateMain('desktop.window.processExplorerTitle')).toBe(
                 'Process Explorer — Caxri',
             );

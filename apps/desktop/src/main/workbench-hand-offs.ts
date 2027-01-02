@@ -18,31 +18,28 @@ export function workbenchCommandDispatcher(
 }
 
 /**
- * The hand-offs an optional window (Caxri Bot) uses to show something in the Workbench, which it cannot render itself:
- * a Session, or Settings. Each raises the Workbench first, reopening it when it was closed.
+ * Routes Caxri Bot open and stop controls from Main (native notifications, menu bar, or CLI/E2E) to the primary
+ * Workbench window and the local Server.
  */
 export function createWorkbenchHandOffs(options: {
-    dispatchWorkbenchCommand: (command: CommandId, isViaAccelerator: boolean) => void;
     /**
-     * Raises a Workbench window: the primary window by default, or the window that owns a Session.
+     * Raises a Workbench window: the primary window by default.
      */
     focusMainWindow: (windowKey?: string) => Promise<unknown>;
-    sendEvent: (event: ServerEvent) => void;
+    sendEvent: (event: ServerEvent, windowKey?: string) => void;
     supervisor: () => DesktopServerConnection;
-}): Pick<MainMethodHandlerOptions, 'openSettingsInWorkbench' | 'revealSessionInWorkbench'> {
+}): Pick<MainMethodHandlerOptions, 'openCaxriBotInWorkbench' | 'stopCaxriBot'> {
     return {
-        revealSessionInWorkbench: async (sessionId) => {
-            const { ownerWindowKey } = await options.supervisor().request('session.select', {
-                sessionId,
-                windowKey: PRIMARY_WINDOW_KEY,
-            });
-            await options.focusMainWindow(ownerWindowKey);
+        openCaxriBotInWorkbench: async (target) => {
+            // Wait for the primary Workbench Renderer so a reopened window is already listening for the navigation event.
+            await options.focusMainWindow(PRIMARY_WINDOW_KEY);
+            options.sendEvent(
+                { event: 'caxriBot.openRequested', payload: target ? { target } : {} },
+                PRIMARY_WINDOW_KEY,
+            );
         },
-        openSettingsInWorkbench: async (target) => {
-            // Unlike a menu pick, wait for the Workbench Renderer: a reopened window must be listening for the event.
-            await options.focusMainWindow();
-            if (target) options.sendEvent({ event: 'settings.openRequested', payload: { target } });
-            else options.dispatchWorkbenchCommand('settings.open', false);
+        stopCaxriBot: async () => {
+            await options.supervisor().request('bot.stop');
         },
     };
 }

@@ -17,20 +17,20 @@ import {
 import { BotInboxView } from './bot-inbox-view';
 
 /**
- * Below these window widths the column overlays the Terminal as a drawer and hides its resize edge. With the board open
- * that is 1080px: the board (360px), a usable Terminal, and this column no longer fit side by side. A collapsed board
- * frees its 360px, so the column stays beside the Terminal down to 720px. Tailwind needs each breakpoint as a literal.
+ * Below these window widths the column overlays the Terminal as a drawer and hides its resize edge. The thresholds
+ * include the 48px Navigation Rail (`1080 + 48 = 1128px` with the board open; `720 + 48 = 768px` with the board
+ * collapsed). Tailwind needs each breakpoint as a literal.
  */
 const INBOX_DRAWER_CLASS_NAMES = {
     withBoard: {
-        edge: 'max-[1080px]:hidden',
-        column: 'max-[1080px]:absolute max-[1080px]:inset-y-0 max-[1080px]:right-0 max-[1080px]:z-20 max-[1080px]:max-w-[calc(100%-48px)] max-[1080px]:border-l max-[1080px]:border-border max-[1080px]:shadow-[0_8px_24px_var(--shadow)]',
-        query: '(max-width: 1080px)',
+        edge: 'max-[1128px]:hidden',
+        column: 'max-[1128px]:absolute max-[1128px]:inset-y-0 max-[1128px]:right-0 max-[1128px]:z-20 max-[1128px]:max-w-[calc(100%-48px)] max-[1128px]:border-l max-[1128px]:border-border max-[1128px]:shadow-[0_8px_24px_var(--shadow)]',
+        query: '(max-width: 1128px)',
     },
     withoutBoard: {
-        edge: 'max-[720px]:hidden',
-        column: 'max-[720px]:absolute max-[720px]:inset-y-0 max-[720px]:right-0 max-[720px]:z-20 max-[720px]:max-w-[calc(100%-48px)] max-[720px]:border-l max-[720px]:border-border max-[720px]:shadow-[0_8px_24px_var(--shadow)]',
-        query: '(max-width: 720px)',
+        edge: 'max-[768px]:hidden',
+        column: 'max-[768px]:absolute max-[768px]:inset-y-0 max-[768px]:right-0 max-[768px]:z-20 max-[768px]:max-w-[calc(100%-48px)] max-[768px]:border-l max-[768px]:border-border max-[768px]:shadow-[0_8px_24px_var(--shadow)]',
+        query: '(max-width: 768px)',
     },
 } as const;
 

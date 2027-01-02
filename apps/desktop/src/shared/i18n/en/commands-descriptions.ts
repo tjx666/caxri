@@ -153,6 +153,7 @@ export const commandDescriptions = {
     'commands.description.primarySidebar.focus':
         'Move keyboard focus into the Primary Side Bar, revealing it first when hidden',
     'commands.description.navigation.showChat': 'Switch the main window to the Chat workspace',
+    'commands.description.navigation.showBot': 'Switch the main window to the Caxri Bot view',
     'commands.description.view.zoomIn': 'Enlarge the whole interface by one zoom step',
     'commands.description.view.toggleZenMode':
         'Hide the side bars, Panel, tab bars, and status bar so only the current Chat or Terminal remains',

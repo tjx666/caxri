@@ -18,8 +18,7 @@ export type TransientServerEvent = Extract<
         event:
             | 'agentChat.patch'
             | 'agentChat.taskPatch'
-            | 'caxriBot.commandPaletteRequested'
-            | 'caxriBot.inboxRequested'
+            | 'caxriBot.openRequested'
             | 'agent.delegation.progress'
             | 'agent.delegation.questionChanged'
             | 'agent.delegation.approval'
@@ -54,7 +53,6 @@ export type TransientServerEvent = Extract<
             | 'session.airplaneModeChanged'
             | 'session.autoArchived'
             | 'sessionPullRequests.changed'
-            | 'settings.openRequested'
             | 'terminal.output'
             | 'terminal.outputRecovery'
             | 'terminal.ptyAlert'
@@ -202,20 +200,10 @@ const TRANSIENT_SERVER_EVENT_NAMES = new Set<ServerEvent['event']>([
     'projectStatus.changed',
     'sessionPullRequests.changed',
     /**
-     * One-shot: a companion window's Settings deep-link hand-off. Replaying it after a reconnect would re-open Settings
-     * the user may have already closed.
+     * One-shot: Main asked the primary window to switch its Navigation Rail to Caxri Bot (and optionally reveal the
+     * Inbox). Replaying it after a reconnect would unexpectedly navigate away from the user's current view.
      */
-    'settings.openRequested',
-    /**
-     * One-shot: the status bar chip asked the Caxri Bot window to show its Inbox. Replaying it after a reconnect would
-     * reopen an Inbox the user may have closed since.
-     */
-    'caxriBot.inboxRequested',
-    /**
-     * One-shot: the Command Palette shortcut typed in the Caxri Bot window. Replaying it would reopen a palette the
-     * user already dismissed.
-     */
-    'caxriBot.commandPaletteRequested',
+    'caxriBot.openRequested',
     'viewContainers.catalogChanged',
     'viewContainers.treeChanged',
     'viewContainers.viewChanged',

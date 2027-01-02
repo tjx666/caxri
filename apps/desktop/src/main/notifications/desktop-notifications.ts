@@ -29,6 +29,7 @@ import { createDesktopDeliveryNotifications } from './delivery-notification-runt
 interface DesktopNotificationOptions {
     currentDirectory: string;
     focusMainWindow: (windowKey?: string) => Promise<BrowserWindow>;
+    isBotShown: () => boolean;
     isSessionShown: (sessionId: string) => boolean;
     handleMainMethod: (request: MainRequest) => Promise<unknown>;
     isPackaged: boolean;
@@ -69,6 +70,7 @@ export function createDesktopNotifications({
     currentDirectory,
     focusMainWindow,
     handleMainMethod,
+    isBotShown,
     isSessionShown,
     isPackaged,
     isQuitting,
@@ -109,6 +111,7 @@ export function createDesktopNotifications({
     const botInbox = createDesktopBotInboxNotifications({
         delivery: systemNotifications,
         handleMainMethod,
+        isBotShown,
         logger,
         supervisor,
     });

@@ -5,19 +5,16 @@ import { debounce } from 'es-toolkit';
 
 import { caxri } from '../../../lib/caxri';
 import { caxriQueryKey, queryClient } from '../../../queries/client';
-import { syncWindowFullScreen } from '../../../stores/window-full-screen';
-import { refreshWorkbench, useWorkbenchStore } from '../../../stores/workbench';
 import {
     ensureCaxriBot,
     readCaxriBotStartPrompt,
     refreshBotBoardPullRequests,
+    refreshCaxriBotSnapshot,
     startCaxriBot,
     useCaxriBotStore,
 } from '../bot-client';
-import { requestBotPalette } from '../bot-dialogs-store';
 import { botEventEffect } from '../bot-events';
 import { invalidateBotInbox } from '../bot-inbox-commands';
-import { revealBotInbox } from '../bot-inbox-store';
 
 /**
  * Long enough to fold one burst of `state.changed` (a delegation touches a Session, its Terminal, and its Project) into
@@ -29,7 +26,7 @@ export type CaxriBotStatus =
     | { kind: 'error'; error: unknown }
     | { kind: 'loading' }
     /**
-     * Caxri Bot has never been created: the window asks before the first start, with this Agent preselected.
+     * Caxri Bot has never been created: the view asks before the first start, with this Agent preselected.
      */
     | { kind: 'prompt'; agent: BotAgent }
     | { kind: 'ready' };
@@ -38,18 +35,19 @@ const LOADING: CaxriBotStatus = { kind: 'loading' };
 const READY: CaxriBotStatus = { kind: 'ready' };
 
 /**
- * A snapshot read an event asked for before the first snapshot landed. It cannot run yet: this window has no Workbench
- * store to replace, and it cannot be dropped, because `bot.ensure` may have read its rows before the change.
+ * A snapshot read an event asked for before the first snapshot landed. It cannot run yet until `bot.ensure` or
+ * `bot.snapshot` populates `useCaxriBotStore`, and it cannot be dropped because `bot.ensure` may have read its rows
+ * before the change.
  */
 const deferredSnapshot = { isPending: false };
 
 function refreshBotSnapshot(): void {
-    if (!useWorkbenchStore.getState().bootstrap) {
+    if (!useCaxriBotStore.getState().workbench) {
         deferredSnapshot.isPending = true;
         return;
     }
-    // Fire-and-forget: refreshWorkbench() reports its own Server request failures.
-    void refreshWorkbench();
+    // Fire-and-forget: background refresh failures leave the previous snapshot on screen until the next change.
+    void refreshCaxriBotSnapshot().catch(() => {});
 }
 
 function flushDeferredSnapshot(): void {
@@ -59,9 +57,8 @@ function flushDeferredSnapshot(): void {
 }
 
 /**
- * The Caxri Bot window's whole lifecycle: create or reuse Caxri Bot, then keep its scoped snapshot and the board
- * current from Server events. This is the window's only event subscription; it never calls `subscribeWorkbenchEvents`,
- * whose UI commands and Workbench-wide reads belong to the Workbench window.
+ * The mounted in-window Caxri Bot view's lifecycle: checks whether to show the first-start prompt or resume Caxri Bot,
+ * and keeps its scoped snapshot, board, and Inbox current from Server events.
  */
 export function useCaxriBot(): {
     retry: () => void;
@@ -78,9 +75,11 @@ export function useCaxriBot(): {
 
     useEffect(() => {
         const refetchBoard = debounce(() => {
-            // Fire-and-forget: the board query surfaces its own failure in the board.
+            // `refetchType: 'active'` marks the cached board stale without fetching while the Bot view is hidden;
+            // `BotBoardView` refetches immediately once the user returns.
             void queryClient.invalidateQueries({
                 queryKey: caxriQueryKey('bot.board', undefined),
+                refetchType: 'active',
             });
         }, BOARD_REFRESH_DEBOUNCE_MS);
         /**
@@ -101,29 +100,20 @@ export function useCaxriBot(): {
             void patchPendingPullRequestRows();
         }, BOARD_REFRESH_DEBOUNCE_MS);
         const unsubscribe = caxri.onLocalEvent((event) => {
-            const effect = botEventEffect(event, useCaxriBotStore.getState().identity);
-            if (effect.reattach)
-                useWorkbenchStore.setState((current) => ({
-                    attachEpoch: current.attachEpoch + 1,
-                }));
-            if (effect.isFullScreen !== undefined)
-                useWorkbenchStore.setState({ isFullScreen: effect.isFullScreen });
+            const currentIdentity = useCaxriBotStore.getState().identity;
+            const effect = botEventEffect(event, currentIdentity);
             if (effect.snapshot) refreshBotSnapshot();
             if (effect.board) refetchBoard();
             // Fire-and-forget: the Inbox query surfaces its own failure in the Inbox column.
             if (effect.inbox) void invalidateBotInbox();
-            if (effect.revealInbox) revealBotInbox();
-            if (effect.openPalette) requestBotPalette();
             if (effect.pullRequestSessionIds.length > 0) {
                 for (const sessionId of effect.pullRequestSessionIds)
                     pullRequestSessionIds.add(sessionId);
                 patchPullRequestRows();
             }
-            // Re-runs the start effect without its loading state: the pane keeps its screen while the Server resumes it.
-            if (effect.ensure) setAttempt((current) => current + 1);
+            // Re-runs the start effect without its loading state so a Server restart resumes a running Bot in place.
+            if (currentIdentity && effect.ensure) setAttempt((current) => current + 1);
         });
-        // Fire-and-forget: syncWindowFullScreen() swallows its own request failure.
-        void syncWindowFullScreen();
         return () => {
             unsubscribe();
             refetchBoard.cancel();

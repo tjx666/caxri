@@ -1,18 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { CaxriBotWindowController } from '../../caxri-bot-window';
 import type { ProcessExplorerWindowController } from '../../process-explorer/window';
 import { persistAllWindowState, reopenAuxiliaryWindowsAtStartup } from '../lifecycle';
-
-function fakeCaxriBot(wasOpenAtQuit: boolean) {
-    return {
-        loadPersistedState: vi.fn().mockResolvedValue(wasOpenAtQuit),
-        open: vi.fn(),
-    } as unknown as CaxriBotWindowController & {
-        loadPersistedState: () => Promise<boolean>;
-        open: () => void;
-    };
-}
 
 function fakeProcessExplorer() {
     return {
@@ -21,39 +10,16 @@ function fakeProcessExplorer() {
 }
 
 describe('reopenAuxiliaryWindowsAtStartup', () => {
-    it('reopens Caxri Bot when it was open at the previous quit', async () => {
-        const caxriBot = fakeCaxriBot(true);
-        const processExplorer = fakeProcessExplorer();
-
-        await reopenAuxiliaryWindowsAtStartup(caxriBot, processExplorer);
-
-        expect(caxriBot.open).toHaveBeenCalledOnce();
-        expect(processExplorer.loadPersistedState).toHaveBeenCalledOnce();
-    });
-
-    it('leaves Caxri Bot closed when it was closed at the previous quit', async () => {
-        const caxriBot = fakeCaxriBot(false);
-        const processExplorer = fakeProcessExplorer();
-
-        await reopenAuxiliaryWindowsAtStartup(caxriBot, processExplorer);
-
-        expect(caxriBot.open).not.toHaveBeenCalled();
-    });
-
     it('never reopens Process Explorer on its own, only loads its remembered bounds', async () => {
         const processExplorer = fakeProcessExplorer();
 
-        await reopenAuxiliaryWindowsAtStartup(fakeCaxriBot(false), processExplorer);
+        await reopenAuxiliaryWindowsAtStartup(processExplorer);
 
         expect(processExplorer.loadPersistedState).toHaveBeenCalledOnce();
     });
 
-    it('treats a missing Caxri Bot controller as closed, without throwing', async () => {
-        const processExplorer = fakeProcessExplorer();
-
-        await expect(
-            reopenAuxiliaryWindowsAtStartup(undefined, processExplorer),
-        ).resolves.toBeUndefined();
+    it('treats a missing Process Explorer controller as a no-op without throwing', async () => {
+        await expect(reopenAuxiliaryWindowsAtStartup(undefined)).resolves.toBeUndefined();
     });
 });
 

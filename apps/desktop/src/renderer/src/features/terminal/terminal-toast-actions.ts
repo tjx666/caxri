@@ -1,5 +1,5 @@
 import { translate } from '../../i18n';
-import { getBootstrap } from '../../stores/selectors';
+import { getTerminalById } from '../../stores/selectors';
 import type { ToastActionHandlers } from '../../stores/toast-actions';
 import {
     refreshTerminalState,
@@ -24,7 +24,7 @@ export const terminalToastActionHandlers: Pick<
          * and retrying then would kill work that is running right now.
          */
         unavailable: ({ processId, terminalId }) => {
-            const terminal = getBootstrap()?.terminals.find((entry) => entry.id === terminalId);
+            const terminal = getTerminalById(terminalId);
             if (!terminal) return translate('terminal.toastAction.notOpen');
             return terminal.processId === processId
                 ? undefined
@@ -34,7 +34,7 @@ export const terminalToastActionHandlers: Pick<
     },
     'terminal.stopRunaway': {
         unavailable: ({ processId, terminalId }) => {
-            const terminal = getBootstrap()?.terminals.find((entry) => entry.id === terminalId);
+            const terminal = getTerminalById(terminalId);
             if (!terminal) return translate('terminal.toastAction.notOpen');
             return terminal.processId === processId
                 ? undefined

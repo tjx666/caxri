@@ -1,9 +1,8 @@
-import type { CommandId, ServerEvent, SettingsTarget } from '@caxri/protocol';
+import type { CaxriBotOpenTarget, CommandId, ServerEvent } from '@caxri/protocol';
 
 /**
- * Split out of `workbench.ts` (source-layout / ESLint `max-lines`): this interface's own callers still live there, but
- * the store file was already at the repository's 800-line budget before the Settings deep-link hand-off added its third
- * handler.
+ * Split out of `workbench.ts` (source-layout / ESLint `max-lines`): this interface's own callers still live there, and
+ * keeping it separate keeps `workbench.ts` within the repository's line budget.
  */
 export interface WorkbenchEventHandlers {
     /**
@@ -21,7 +20,8 @@ export interface WorkbenchEventHandlers {
         request: Extract<ServerEvent, { event: 'desktop.openRequested' }>['payload'],
     ): void;
     /**
-     * Opens Settings scrolled to one row; Main sends this instead of the zero-argument `command.execute` bus.
+     * Switches the main window to the Caxri Bot Rail view, optionally opening its Inbox and focusing the first item
+     * (from native menu items, desktop notification clicks, or `caxriBot.open` IPC requests).
      */
-    onSettingsTarget(target: SettingsTarget): void;
+    onCaxriBotOpen(target?: CaxriBotOpenTarget): void;
 }

@@ -34,6 +34,13 @@ export const viewCommandDefinitions: CommandDefinition[] = [
         keywords: ['chat', 'workbench', 'sessions', 'navigation', 'rail'],
     },
     {
+        id: 'navigation.showBot',
+        title: 'Show Caxri Bot',
+        category: 'View',
+        description: 'Switch the main window to the Caxri Bot view',
+        keywords: ['bot', 'caxri bot', 'inbox', 'board', 'navigation', 'rail'],
+    },
+    {
         id: 'view.zoomIn',
         title: 'Zoom In',
         category: 'View',

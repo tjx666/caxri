@@ -151,23 +151,6 @@ export const statusBar = {
     'statusBar.branch.dialogLabel': 'Branches',
     'statusBar.branch.switching': 'Switching to {{branch}}…',
     'statusBar.branch.switchFrom': 'Switch branch from {{branch}}',
-    'statusBar.bot.starting.text': 'Caxri Bot starting',
-    'statusBar.bot.starting.description':
-        'Caxri Bot is starting. It keeps running after its window closes. Click to open it; stop it from View > Stop Caxri Bot.',
-    'statusBar.bot.working.text': 'Caxri Bot working',
-    'statusBar.bot.working.description':
-        'Caxri Bot is working on a turn. It keeps running after its window closes. Click to open it; stop it from View > Stop Caxri Bot.',
-    'statusBar.bot.waiting.text': 'Caxri Bot needs input',
-    'statusBar.bot.waiting.description':
-        'Caxri Bot is waiting for your answer in its window. It keeps running after its window closes. Click to open it; stop it from View > Stop Caxri Bot.',
-    'statusBar.bot.idle.text': 'Caxri Bot idle',
-    'statusBar.bot.idle.description':
-        'Caxri Bot is idle. It keeps running after its window closes. Click to open it; stop it from View > Stop Caxri Bot.',
-    'statusBar.botInbox.textOne': '{{count}} needs you',
-    'statusBar.botInbox.textOther': '{{count}} need you',
-    'statusBar.botInbox.descriptionOne': 'Open Inbox: 1 Caxri Bot item needs your answer or merge.',
-    'statusBar.botInbox.descriptionOther':
-        'Open Inbox: {{count}} Caxri Bot items need your answer or merge.',
     'statusBar.environmentMonitor.label': 'Environment warning',
     'statusBar.environmentMonitor.clickToOpen': 'Click to open Environment',
     'statusBar.environmentMonitor.ariaLabel': 'Open Environment: {{count}} warnings',

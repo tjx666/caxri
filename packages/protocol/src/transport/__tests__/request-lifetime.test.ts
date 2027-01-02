@@ -114,8 +114,6 @@ const shortLivedDurableMethods = new Set<string>([
     'bugReport.send',
     'caxriBot.clearData',
     'caxriBot.open',
-    'caxriBot.openSettings',
-    'caxriBot.revealSession',
     'caxriBot.stop',
     'desktop.focus',
     'desktop.openFile',

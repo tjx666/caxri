@@ -8,7 +8,6 @@ import {
     pullRequestUnavailableSchema,
     sessionPullRequestSchema,
 } from '../../domain/session-pull-request.js';
-import { settingsTargetSchema } from '../../domain/settings-target.js';
 import { terminalFileLinkOpenResultSchema } from '../../domain/terminal-file-link.js';
 import { terminalKindSchema, terminalRecordSchema } from '../../domain/terminal-record.js';
 import type { MethodSpec } from '../../transport/method-spec.js';
@@ -230,9 +229,9 @@ export type BotTaskUpdate = z.infer<typeof botTaskUpdateSchema>;
 const noParameters = z.object({}).default({});
 
 /**
- * What `caxriBot.open` brings into view in the Caxri Bot window beyond raising it.
+ * What `caxriBot.open` brings into view inside the primary window's Caxri Bot view beyond switching to it.
  */
-const caxriBotOpenTargetSchema = z.enum(['inbox']);
+export const caxriBotOpenTargetSchema = z.enum(['inbox']);
 export type CaxriBotOpenTarget = z.infer<typeof caxriBotOpenTargetSchema>;
 
 /**
@@ -321,9 +320,9 @@ export const botMethods = {
         result: z.strictObject({ tasks: z.array(botTaskSchema).max(MAX_BOT_TASKS) }),
     },
     /**
-     * Desktop-owned window controls: open (or raise) the Caxri Bot window, and select a Session in the Workbench and
-     * focus it. An optional `target` names what the raised window must show: `inbox` opens its Inbox ("Needs you"), as
-     * a drawer in a narrow window, and focuses the first open item, for the status bar's `N need you` chip.
+     * Desktop-owned navigation control: focuses the primary Workbench window and switches its Navigation Rail to the
+     * Caxri Bot view. An optional `target` names what the view must show: `inbox` reveals its Inbox ("Needs you") and
+     * focuses the first open item.
      */
     'caxriBot.open': {
         ...commandPolicy('desktop', 'control'),
@@ -331,36 +330,17 @@ export const botMethods = {
         result: z.null(),
     },
     /**
-     * Closes the Caxri Bot window, if open, then stops Caxri Bot through `bot.stop`.
+     * Stops Caxri Bot through `bot.stop`.
      */
     'caxriBot.stop': {
         ...commandPolicy('desktop', 'control'),
         params: noParameters,
         result: z.null(),
     },
-    'caxriBot.revealSession': {
-        ...commandPolicy('desktop', 'control'),
-        params: z.object({ sessionId: identifierSchema }),
-        result: z.null(),
-    },
     /**
-     * Brings the Workbench forward with Settings open. The Caxri Bot window has no Settings of its own, so its
-     * Terminal's Open Settings, offered when the Agent CLI is missing, hands off here. An optional `target` scrolls
-     * Settings to one specific row (see `settingsTargetSchema`) instead of landing on its default view; omitting it
-     * matches the plain "Settings…" menu behavior.
-     */
-    'caxriBot.openSettings': {
-        ...commandPolicy('desktop', 'control'),
-        params: z.object({ target: settingsTargetSchema.optional() }).default({}),
-        result: z.null(),
-    },
-    /**
-     * Opens a file link detected in the Caxri Bot Terminal, handed to the Workbench because Caxri Bot's own Project is
-     * hidden system state with no editor of its own. Main picks a real, visible Session to open it in rather than
-     * trusting Caxri Bot's own (system) Session (see `pickBotFileLinkSession` in `workbench-root-authority.ts`), so
-     * this never grants the Caxri Bot window authority over a Project it does not already have through the Workbench.
-     * `terminalId` must be Caxri Bot's own Terminal; Caxri Bot policy validates that the same way it validates every
-     * other `TERMINAL_METHODS` request.
+     * Opens a file link detected in the Caxri Bot Terminal, resolved against a real, visible Session because Caxri
+     * Bot's own Project is hidden system state with no editor of its own (see `pickBotFileLinkSession` in
+     * `workbench-root-authority.ts`).
      */
     'caxriBot.openFileLink': {
         ...commandPolicy('desktop', 'control'),

@@ -47,7 +47,14 @@ vi.mock('../features/updates/update-commands', () => ({
 }));
 vi.mock('./execute', () => ({ executeCommand: mocks.executeCommand }));
 vi.mock('../stores/dialogs', () => ({ openSettings: mocks.openSettings }));
-vi.mock('../stores/selectors', () => ({ getBootstrap: mocks.getBootstrap }));
+vi.mock('../stores/selectors', () => ({
+    getBootstrap: mocks.getBootstrap,
+    getTerminalById: (id: string) => {
+        const bootstrap = mocks.getBootstrap() as
+            { terminals?: Array<{ id: string; processId?: number }> } | undefined;
+        return bootstrap?.terminals?.find((terminal) => terminal.id === id);
+    },
+}));
 vi.mock('../stores/toasts', () => ({ pushToast: vi.fn(), tryCommand: mocks.tryCommand }));
 
 import {

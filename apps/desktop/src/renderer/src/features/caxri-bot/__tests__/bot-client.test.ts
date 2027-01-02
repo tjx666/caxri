@@ -12,17 +12,15 @@ const mocks = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('../../../lib/caxri', () => ({ caxri: { request: mocks.request } }));
 
 import { caxriQueryKey, queryClient } from '../../../queries/client';
+import { getTerminalById } from '../../../stores/selectors';
+import { useWorkbenchStore } from '../../../stores/workbench';
 import {
-    configureWorkbenchSnapshotSource,
-    refreshWorkbench,
-    refreshWorkbenchRecords,
-    useWorkbenchStore,
-} from '../../../stores/workbench';
-import {
+    clearCaxriBotRuntime,
     ensureCaxriBot,
+    isBotTerminalId,
     readCaxriBotStartPrompt,
-    readCaxriBotWorkbench,
     refreshBotBoardPullRequests,
+    refreshCaxriBotSnapshot,
     startCaxriBot,
     useCaxriBotStore,
 } from '../bot-client';
@@ -45,18 +43,22 @@ function snapshot(terminalId: string): BotSnapshot {
     };
 }
 
-function storedTerminalIds(): string[] | undefined {
-    return useWorkbenchStore.getState().bootstrap?.terminals.map((terminal) => terminal.id);
+function storedBotTerminalIds(): string[] | undefined {
+    return useCaxriBotStore.getState().workbench?.terminals.map((terminal) => terminal.id);
 }
 
 describe('Caxri Bot snapshot', () => {
     beforeEach(() => {
         mocks.request.mockReset();
         useWorkbenchStore.setState({ bootstrap: undefined });
-        useCaxriBotStore.setState({ identity: undefined, workspacePath: undefined });
+        useCaxriBotStore.setState({
+            identity: undefined,
+            workbench: undefined,
+            workspacePath: undefined,
+        });
     });
 
-    it('seeds the Workbench store and identity from one shared ensure request', async () => {
+    it('seeds useCaxriBotStore from one shared ensure request without touching useWorkbenchStore', async () => {
         const reply = Promise.withResolvers<BotSnapshot>();
         mocks.request.mockReturnValueOnce(reply.promise);
 
@@ -67,7 +69,10 @@ describe('Caxri Bot snapshot', () => {
 
         expect(mocks.request).toHaveBeenCalledOnce();
         expect(mocks.request).toHaveBeenCalledWith('bot.ensure');
-        expect(storedTerminalIds()).toEqual(['bot-terminal']);
+        expect(storedBotTerminalIds()).toEqual(['bot-terminal']);
+        expect(useWorkbenchStore.getState().bootstrap).toBeUndefined();
+        expect(isBotTerminalId('bot-terminal')).toBe(true);
+        expect(getTerminalById('bot-terminal')?.id).toBe('bot-terminal');
         expect(useCaxriBotStore.getState()).toMatchObject({
             identity: { terminalId: 'bot-terminal' },
             workspacePath: '/workspace/bot',
@@ -82,30 +87,47 @@ describe('Caxri Bot snapshot', () => {
         await ensureCaxriBot();
 
         expect(mocks.request).toHaveBeenCalledTimes(2);
-        expect(storedTerminalIds()).toEqual(['bot-terminal']);
+        expect(storedBotTerminalIds()).toEqual(['bot-terminal']);
     });
 
-    it('routes every Workbench refresh through bot.snapshot instead of app.bootstrap', async () => {
-        configureWorkbenchSnapshotSource(readCaxriBotWorkbench, { supportsRecordReads: false });
+    it('refreshes the Bot snapshot in place without touching the Workbench store', async () => {
         mocks.request.mockResolvedValueOnce(snapshot('replacement-terminal'));
 
-        await refreshWorkbench();
+        await refreshCaxriBotSnapshot();
 
         expect(mocks.request.mock.calls).toEqual([['bot.snapshot']]);
-        expect(storedTerminalIds()).toEqual(['replacement-terminal']);
+        expect(storedBotTerminalIds()).toEqual(['replacement-terminal']);
         expect(useCaxriBotStore.getState().identity?.terminalId).toBe('replacement-terminal');
-
-        mocks.request.mockResolvedValueOnce(snapshot('record-refresh-terminal'));
-        await refreshWorkbenchRecords(['bot-session'], ['record-refresh-terminal']);
-        expect(mocks.request.mock.calls).toEqual([['bot.snapshot'], ['bot.snapshot']]);
-        expect(storedTerminalIds()).toEqual(['record-refresh-terminal']);
+        expect(useWorkbenchStore.getState().bootstrap).toBeUndefined();
     });
 
-    it('reports a Caxri Bot that no longer exists instead of emptying the store', async () => {
-        mocks.request.mockResolvedValueOnce(null);
+    it('clears runtime identity and snapshot when bot.snapshot returns null or runtime is cleared', async () => {
+        mocks.request.mockResolvedValueOnce(snapshot('bot-terminal'));
+        await ensureCaxriBot();
 
-        await expect(readCaxriBotWorkbench()).rejects.toThrow('Caxri Bot is no longer set up');
+        mocks.request.mockResolvedValueOnce(null);
+        await refreshCaxriBotSnapshot();
+
         expect(useCaxriBotStore.getState().identity).toBeUndefined();
+        expect(useCaxriBotStore.getState().workbench).toBeUndefined();
+
+        mocks.request.mockResolvedValueOnce(snapshot('bot-terminal-2'));
+        await ensureCaxriBot();
+        clearCaxriBotRuntime();
+        expect(isBotTerminalId('bot-terminal-2')).toBe(false);
+    });
+
+    it('drops an in-flight snapshot refresh after clearCaxriBotRuntime so Stop Caxri Bot stays unmounted', async () => {
+        const reply = Promise.withResolvers<BotSnapshot>();
+        mocks.request.mockReturnValueOnce(reply.promise);
+
+        const refresh = refreshCaxriBotSnapshot();
+        clearCaxriBotRuntime();
+        reply.resolve(snapshot('stopped-bot-terminal'));
+        await refresh;
+
+        expect(useCaxriBotStore.getState().identity).toBeUndefined();
+        expect(useCaxriBotStore.getState().workbench).toBeUndefined();
     });
 });
 
@@ -113,7 +135,11 @@ describe('Caxri Bot start prompt', () => {
     beforeEach(() => {
         mocks.request.mockReset();
         useWorkbenchStore.setState({ bootstrap: undefined });
-        useCaxriBotStore.setState({ identity: undefined, workspacePath: undefined });
+        useCaxriBotStore.setState({
+            identity: undefined,
+            workbench: undefined,
+            workspacePath: undefined,
+        });
     });
 
     it('asks before the first start with the stored Agent and launches nothing', async () => {
@@ -138,7 +164,7 @@ describe('Caxri Bot start prompt', () => {
         await startCaxriBot('codex', 'codex');
 
         expect(mocks.request.mock.calls).toEqual([['bot.ensure']]);
-        expect(storedTerminalIds()).toEqual(['bot-terminal']);
+        expect(storedBotTerminalIds()).toEqual(['bot-terminal']);
     });
 
     it('starts on another Agent by storing it in the same request', async () => {
@@ -147,7 +173,7 @@ describe('Caxri Bot start prompt', () => {
         await startCaxriBot('claude', 'codex');
 
         expect(mocks.request.mock.calls).toEqual([['bot.switchAgent', { agent: 'claude' }]]);
-        expect(storedTerminalIds()).toEqual(['bot-terminal']);
+        expect(storedBotTerminalIds()).toEqual(['bot-terminal']);
         expect(useCaxriBotStore.getState().identity?.terminalId).toBe('bot-terminal');
     });
 });
