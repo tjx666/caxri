@@ -26,6 +26,9 @@ export const workbench: TranslatedNamespace<typeof source> = {
     'workbench.navigationRail.botState.working': 'Caxri Bot · 工作中',
     'workbench.navigationRail.botState.waiting': 'Caxri Bot · 需要输入',
     'workbench.navigationRail.botState.idle': 'Caxri Bot · 空闲',
+    'workbench.navigationRail.accounts': '账号与用量',
+    'workbench.navigationRail.accountsQuotaLow': '账号与用量 · {{provider}} 剩余配额偏低',
+    'workbench.navigationRail.accountsCreditExpiring': '账号与用量 · {{provider}} 重置额度即将过期',
 
     'workbench.pane.empty': '此会话中没有终端。',
     'workbench.pane.tabListLabel': '窗格 {{index}}/{{count}} 中打开的标签页',

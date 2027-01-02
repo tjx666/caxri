@@ -339,6 +339,14 @@ hiding the Rail (Primary Side Bar in Chat, Sessions board in Caxri Bot). Clickin
 Rail item switches into Caxri Bot (revealing its Needs you Inbox when items await the user), or
 toggles the Bot Sessions board when Caxri Bot is already active; while the user is in another view,
 the Caxri Bot Rail icon carries the Inbox count badge (when items wait) or a running-state dot.
+The Accounts & Usage Rail item (`ChartColumn`, `Ctrl+Alt+3`) opens a full-window view pairing its
+36px top chrome (`Accounts & Usage` heading, dense `Accounts | Usage` segmented switch, and honest
+Refresh action) with either the two-tier single-account overview (installed/signed-out provider
+quota and Usage Guard cards, full-width Claude 5-hour window keeper when signed in, and a compact
+Not installed card) or the embedded Usage report (without a duplicate heading or Limits card).
+While the user is away from Accounts & Usage, its Rail icon shows a `--warning` dot only when an
+active quota window hits the warning/guard ceiling or a banked reset credit is close to expiring
+(never for soft pace hints or unprompted CLI sign-in probes).
 
 **Zen Mode** (`view.toggleZenMode`, `Cmd+K Z`): hides the Navigation Rail, Primary Side Bar,
 Secondary Side Bar, Panel, pane tab bars, and status bar so only the current Chat or Terminal

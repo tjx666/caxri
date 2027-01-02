@@ -11,6 +11,7 @@ import { useAgentAttentionCount } from '../agent-activity/hooks/use-agent-attent
 import { openBotInboxCount } from '../caxri-bot/bot-inbox';
 import { useBotInboxUiStore } from '../caxri-bot/bot-inbox-store';
 import { useBotInbox } from '../caxri-bot/hooks/use-bot-inbox';
+import { AccountsRailItem } from './accounts-rail-item';
 import {
     activateBotRailItem,
     activateChatRailItem,
@@ -134,6 +135,7 @@ export function NavigationRail() {
     const settingsShortcut = useCommandShortcut('settings.open');
     const isChatActive = activeView === 'chat';
     const isBotActive = activeView === 'bot';
+    const isAccountsActive = activeView === 'accounts';
     const isSettingsActive = activeView === 'settings';
 
     return (
@@ -164,6 +166,7 @@ export function NavigationRail() {
                     </button>
                 </Tooltip>
                 <BotRailItem isActive={isBotActive} />
+                <AccountsRailItem isActive={isAccountsActive} />
             </div>
             <div className="mt-auto flex flex-col items-center gap-1">
                 <Tooltip

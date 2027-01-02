@@ -182,6 +182,7 @@ export const defaultKeybindings: Keybinding[] = [
     { key: 'cmd+[', command: 'primarySidebar.toggle' },
     { key: 'ctrl+alt+1', command: 'navigation.showChat' },
     { key: 'ctrl+alt+2', command: 'navigation.showBot' },
+    { key: 'ctrl+alt+3', command: 'navigation.showAccounts' },
     /**
      * `Cmd+0` matches VS Code's Focus into Primary Side Bar. Toggling the side bar visible has never moved focus into
      * it, so before this chord the Session tree was reachable only by Tabbing out of whatever owned focus, and a
@@ -488,5 +489,9 @@ export const defaultKeybindingChanges = [
     {
         type: 'add',
         binding: { key: 'ctrl+alt+2', command: 'navigation.showBot' },
+    },
+    {
+        type: 'add',
+        binding: { key: 'ctrl+alt+3', command: 'navigation.showAccounts' },
     },
 ] satisfies readonly DefaultKeybindingChange[];

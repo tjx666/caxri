@@ -119,6 +119,7 @@ export const commandDescriptions: TranslatedNamespace<typeof source> = {
     'commands.description.primarySidebar.focus': '将键盘焦点移入主侧边栏，若已隐藏则先显示',
     'commands.description.navigation.showChat': '将主窗口切换到对话工作区',
     'commands.description.navigation.showBot': '将主窗口切换到 Caxri Bot 视图',
+    'commands.description.navigation.showAccounts': '将主窗口切换到账号与用量视图',
     'commands.description.view.zoomIn': '将整个界面放大一级',
     'commands.description.view.toggleZenMode':
         '隐藏侧边栏、面板、标签栏和状态栏，只保留当前对话或终端',

@@ -22,6 +22,10 @@ export const workbench = {
     'workbench.navigationRail.botState.working': 'Caxri Bot · Working',
     'workbench.navigationRail.botState.waiting': 'Caxri Bot · Needs input',
     'workbench.navigationRail.botState.idle': 'Caxri Bot · Idle',
+    'workbench.navigationRail.accounts': 'Accounts & Usage',
+    'workbench.navigationRail.accountsQuotaLow': 'Accounts & Usage · {{provider}} quota low',
+    'workbench.navigationRail.accountsCreditExpiring':
+        'Accounts & Usage · {{provider}} reset credit expiring soon',
 
     'workbench.pane.empty': 'No Terminal in this Session.',
     'workbench.pane.tabListLabel': 'Open tabs in pane {{index}} of {{count}}',

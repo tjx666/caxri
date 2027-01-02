@@ -3,6 +3,7 @@ import { agentChatLabelsZhCN } from '@caxri/protocol';
 import { commands } from '@desktop-shared/i18n/zh-cn/commands';
 
 import type { enResources } from '../en';
+import { accounts } from './accounts';
 import { agentActions } from './agent-actions';
 import { agentActivity } from './agent-activity';
 import { agentChat } from './agent-chat';
@@ -52,6 +53,7 @@ import { workbench } from './workbench';
  * against the English aggregate, so a namespace registered in one locale but not the other fails type checking.
  */
 export const zhCNResources: TranslatedNamespace<typeof enResources> = {
+    ...accounts,
     ...agentActions,
     ...agentActivity,
     ...agentChat,

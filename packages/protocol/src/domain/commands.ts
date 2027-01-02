@@ -106,6 +106,7 @@ export const commandIds = [
     'primarySidebar.focus',
     'navigation.showChat',
     'navigation.showBot',
+    'navigation.showAccounts',
     'view.zoomIn',
     'view.zoomOut',
     'view.resetZoom',

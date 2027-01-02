@@ -15,7 +15,7 @@ const PRIMARY_WINDOW_KEY = 'main';
 /**
  * Top-level full-page views hosted beside the Navigation Rail.
  */
-export type AppNavigationView = 'chat' | 'bot' | 'settings';
+export type AppNavigationView = 'chat' | 'bot' | 'accounts' | 'settings';
 
 type NonSettingsNavigationView = Exclude<AppNavigationView, 'settings'>;
 
@@ -26,12 +26,14 @@ export function isPrimaryWorkbenchWindow(windowKey: string | undefined): boolean
 const VIEW_SELECTOR: Record<AppNavigationView, string> = {
     chat: '[data-navigation-view="chat"]',
     bot: '[data-navigation-view="bot"]',
+    accounts: '[data-navigation-view="accounts"]',
     settings: '[data-navigation-view="settings"], [data-settings-page]',
 };
 
 const RESTORE_BYPASS_SELECTOR: Record<AppNavigationView, string> = {
     chat: '[data-navigation-view="chat"], [data-navigation-rail], [data-command-palette]',
     bot: '[data-navigation-view="bot"], [data-navigation-rail], [data-command-palette]',
+    accounts: '[data-navigation-view="accounts"], [data-navigation-rail], [data-command-palette]',
     settings:
         '[data-navigation-view="settings"], [data-settings-page], [data-navigation-rail], [data-command-palette]',
 };

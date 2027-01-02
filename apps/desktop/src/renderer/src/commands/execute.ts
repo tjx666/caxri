@@ -397,6 +397,7 @@ const commandContext: CommandContext = {
     navigation: {
         showChat: () => showNavigationView('chat'),
         showBot: () => showNavigationView('bot'),
+        showAccounts: () => showNavigationView('accounts'),
     },
     primarySidebar: {
         focus: focusPrimarySidebar,

@@ -18,6 +18,7 @@ import { AgentIdentityIcon } from '../../icons/agents/agent-identity-icon';
 import { openExternalUrl } from '../../lib/external-link';
 import { localizedDuration } from '../../lib/usage-format';
 import { cn } from '../../lib/utilities';
+import { useSelectedSessionId } from '../../stores/selectors';
 import { pushToast } from '../../stores/toasts';
 import { UsageCost } from './usage-cost';
 import {
@@ -209,6 +210,7 @@ function ProjectsCard({ report }: { report: UsageReport }) {
 
 function SessionsCard({ report }: { report: UsageReport }) {
     const rows = report.sessions.slice(0, SESSION_ROWS);
+    const hasSelectedSession = useSelectedSessionId() !== undefined;
     const { t } = useTranslation();
     return (
         <ReportCard
@@ -288,7 +290,7 @@ function SessionsCard({ report }: { report: UsageReport }) {
                                                     {row.pullRequestsMerged}
                                                 </span>
                                             )}
-                                            {!row.isOutsideCaxri && (
+                                            {!row.isOutsideCaxri && hasSelectedSession && (
                                                 <Tooltip content={t('usage.sessions.filter')}>
                                                     <Button
                                                         aria-label={t(

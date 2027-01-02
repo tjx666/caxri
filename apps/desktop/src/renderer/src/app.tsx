@@ -5,6 +5,7 @@ import { useCommandShortcuts } from './commands/use-command-shortcuts';
 import { CaxriLogo } from './components/caxri-logo';
 import { HoverCardProvider } from './components/ui/hover-card';
 import { TooltipProvider } from './components/ui/tooltip';
+import { AccountsView } from './features/accounts/accounts-view';
 import { AgentActionsDialog } from './features/agent-actions/agent-actions-dialog';
 import { subscribeAgentChatPatches } from './features/agent-chat/agent-chat-client';
 import { AgentChatPortal } from './features/agent-chat/portal/agent-chat-portal';
@@ -320,8 +321,10 @@ function appShellClassName({
 }
 
 function AppStage({
+    hasAccountsView,
     hasBotView,
     hasNavigationRail,
+    isAccountsView,
     isBotView,
     isChatView,
     isFullScreen,
@@ -330,8 +333,10 @@ function AppStage({
     primarySidebarWidth,
     secondarySidebarWidth,
 }: {
+    hasAccountsView: boolean;
     hasBotView: boolean;
     hasNavigationRail: boolean;
+    isAccountsView: boolean;
     isBotView: boolean;
     isChatView: boolean;
     isFullScreen: boolean;
@@ -362,6 +367,9 @@ function AppStage({
             {hasBotView && (
                 <CaxriBotView hasNavigationRail={hasNavigationRail} isActive={isBotView} />
             )}
+            {hasAccountsView && (
+                <AccountsView hasNavigationRail={hasNavigationRail} isActive={isAccountsView} />
+            )}
             {/*
              * Full-page Settings view: sits over the stage from `x = 0` so its own 36px title bar spans
              * the traffic-light inset and its body clears the 48px Navigation Rail without leaving the
@@ -385,8 +393,10 @@ export function App() {
     const isSettingsPageOpen = useDialogStore((state) => state.settingsPageOpen);
     const hasNavigationRail = isPrimaryWindow && !isZenMode;
     const hasBotView = isPrimaryWindow;
+    const hasAccountsView = isPrimaryWindow;
     const isBotView = hasBotView && activeView === 'bot' && !isSettingsPageOpen;
-    const isChatView = !isSettingsPageOpen && !isBotView;
+    const isAccountsView = hasAccountsView && activeView === 'accounts' && !isSettingsPageOpen;
+    const isChatView = !isSettingsPageOpen && !isBotView && !isAccountsView;
 
     useEffect(() => subscribeEnvironment(), []);
     useEffect(() => subscribeHostPreferences(), []);
@@ -477,8 +487,10 @@ export function App() {
                             />
                         )}
                         <AppStage
+                            hasAccountsView={hasAccountsView}
                             hasBotView={hasBotView}
                             hasNavigationRail={hasNavigationRail}
+                            isAccountsView={isAccountsView}
                             isBotView={isBotView}
                             isChatView={isChatView}
                             isFullScreen={isFullScreen}
