@@ -10,13 +10,12 @@ import { runInRequestWindowKey } from '../window-presence-registry';
 import type { createWorkbenchRootAuthority } from '../workbench-root-authority';
 
 function handler(
-    setViewing: (windowKey: string, sessionId: string | null) => void,
+    setViewing: (windowKey: string, sessionId: string | null, isViewingBot?: boolean) => void,
     tearOffSession?: NonNullable<Parameters<typeof createMainMethodHandler>[0]['tearOffSession']>,
 ) {
     return createMainMethodHandler({
-        getCaxriBot: vi.fn(),
-        revealSessionInWorkbench: () => Promise.resolve(),
-        openSettingsInWorkbench: () => Promise.resolve(),
+        openCaxriBotInWorkbench: () => Promise.resolve(),
+        stopCaxriBot: () => Promise.resolve(),
         getProcessExplorer: () => ({}) as ProcessExplorerWindowController,
         getRemoteDebugging: () => ({ port: '9223', transport: 'port' }) as const,
         getUserDataPath: () => '/user-data',
@@ -40,7 +39,20 @@ describe('window.reportViewing', () => {
                 }),
             ),
         ).resolves.toBeNull();
-        expect(setViewing).toHaveBeenCalledExactlyOnceWith('main', 'session-1');
+        expect(setViewing).toHaveBeenCalledExactlyOnceWith('main', 'session-1', false);
+    });
+
+    it('forwards viewingBot when the primary window renders Caxri Bot', async () => {
+        const setViewing = vi.fn();
+        await expect(
+            runInRequestWindowKey('main', () =>
+                handler(setViewing)({
+                    method: 'window.reportViewing',
+                    params: { viewingSessionId: null, viewingBot: true },
+                }),
+            ),
+        ).resolves.toBeNull();
+        expect(setViewing).toHaveBeenCalledExactlyOnceWith('main', null, true);
     });
 
     it('refuses a sender that is not a Workbench window', async () => {

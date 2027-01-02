@@ -27,8 +27,6 @@ const environmentMethodScopes = {
     'agentChat.openPathReference': 'local-only',
     'caxriBot.open': 'local-only',
     'caxriBot.stop': 'local-only',
-    'caxriBot.revealSession': 'local-only',
-    'caxriBot.openSettings': 'local-only',
     'caxriBot.openFileLink': 'local-only',
     'caxriBot.clearData': 'local-only',
     /**

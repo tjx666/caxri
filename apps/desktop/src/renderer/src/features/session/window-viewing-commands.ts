@@ -13,7 +13,10 @@ import { environmentIdOf, useEnvironmentStore } from '../../stores/environment';
  * Best effort: presence is reseeded by Main on every reconnect and by the next report, so a failed call needs no retry
  * and must not toast. Main logs a failure that is not simply a lost connection.
  */
-export async function reportViewedSession(sessionId: string | null): Promise<void> {
+export async function reportViewedSession(
+    sessionId: string | null,
+    options?: { viewingBot?: boolean },
+): Promise<void> {
     const owner = sessionId === null ? undefined : environmentOfSession(sessionId);
     const connected = useEnvironmentStore
         .getState()
@@ -24,6 +27,10 @@ export async function reportViewedSession(sessionId: string | null): Promise<voi
             try {
                 await caxri.in(environmentId).request('window.reportViewing', {
                     viewingSessionId: environmentId === owner ? sessionId : null,
+                    ...(environmentId === undefined &&
+                        options?.viewingBot !== undefined && {
+                            viewingBot: options.viewingBot,
+                        }),
                 });
             } catch {
                 // Covered by the next report or reseed; see above.

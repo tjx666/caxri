@@ -14,6 +14,7 @@ export const SURFACE_FAULT_KEY = 'caxri.test.surface-fault';
  */
 export type SurfaceScope =
     | 'activity'
+    | 'caxri-bot'
     | 'chat'
     | 'chat-entry'
     | 'chat-strip'

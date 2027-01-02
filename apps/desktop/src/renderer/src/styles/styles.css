@@ -35,6 +35,7 @@
      * them out of painting, hit testing, the Tab order, and the accessibility tree without collapsing them to zero.
      */
     .chat-workspace-view[hidden],
+    .navigation-view-host[hidden],
     .settings-page-host[hidden] {
         display: block !important;
         visibility: hidden;

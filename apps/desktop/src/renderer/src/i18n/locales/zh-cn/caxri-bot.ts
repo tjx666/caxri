@@ -27,21 +27,12 @@ export const caxriBot: TranslatedNamespace<typeof source> = {
     'caxriBot.agent.switchFailed': '无法将 Caxri Bot 切换到 {{agent}}',
 
     // Command Palette
-    'caxriBot.palette.placeholder': '输入命令或会话名称',
-    'caxriBot.palette.empty': '未找到命令或会话。',
     'caxriBot.palette.group.bot': 'Caxri Bot',
-    'caxriBot.palette.group.view': '视图',
-    'caxriBot.palette.group.agent': 'Agent',
     'caxriBot.palette.switchAgent': '将 Caxri Bot 切换到 {{agent}}',
     'caxriBot.palette.switchAgentKeywords': 'agent model provider change run on 切换 模型 智能体',
-    'caxriBot.palette.handover': '转交给 Caxri Bot…',
-    'caxriBot.palette.handoverKeywords':
-        'handover delegate sessions conversations import 转交 委派 会话 对话 导入',
     'caxriBot.palette.clearData': '清除 Caxri Bot 数据…',
     'caxriBot.palette.clearDataKeywords':
         'clear delete reset forget memory tasks agents.md instructions cleanup 清除 清理 删除 重置 记忆 任务 指令',
-    'caxriBot.palette.openSettings': '打开设置',
-    'caxriBot.palette.stopKeywords': 'quit close exit stop 退出 关闭 停止',
     'caxriBot.palette.boardKeywords': 'board sidebar sessions column 看板 侧栏 会话',
     'caxriBot.palette.showBotSessions': '只显示 Caxri Bot 的会话',
     'caxriBot.palette.showAllSessions': '显示全部会话',
@@ -116,9 +107,9 @@ export const caxriBot: TranslatedNamespace<typeof source> = {
         '完全访问：Caxri Bot 及其启动的 Agent 会直接编辑文件和运行命令，不再询问。',
     'caxriBot.start.surfaceLabel': '运行方式',
     'caxriBot.start.surface': '在 Terminal 中运行。启动后可从标题栏切换到对话。',
-    'caxriBot.start.backgroundLabel': '关闭后',
+    'caxriBot.start.backgroundLabel': '后台运行',
     'caxriBot.start.background':
-        '关闭此窗口后，Caxri Bot 及其 Agent 会继续运行。可通过“更多 > 停止 Caxri Bot”停止。',
+        '离开此视图后，Caxri Bot 及其 Agent 仍会继续运行。可通过“更多 > 停止 Caxri Bot”停止。',
     'caxriBot.start.action': '启动 Caxri Bot',
 
     // Caxri Bot Terminal
@@ -128,7 +119,6 @@ export const caxriBot: TranslatedNamespace<typeof source> = {
     'caxriBot.terminal.starting': '正在启动 Caxri Bot…',
     'caxriBot.terminal.ariaLabel': 'Caxri Bot：{{title}}',
     'caxriBot.terminal.startFailed': '无法启动 Caxri Bot',
-    'caxriBot.terminal.noLongerSetUp': 'Caxri Bot 已不再处于配置状态。请关闭此窗口后重新打开。',
 
     // Board
     'caxriBot.board.loadFailed': '无法加载看板',
@@ -242,15 +232,11 @@ export const caxriBot: TranslatedNamespace<typeof source> = {
     'caxriBot.inboxCommands.merged': '已合并 {{pullRequest}}',
 
     // Caxri Bot commands
-    'caxriBot.commands.revealFailed': '无法在工作台中显示此会话',
-    'caxriBot.commands.openSettingsFailed': '无法在工作台中打开设置',
     'caxriBot.commands.stopFailed': '无法停止 Caxri Bot',
-    'caxriBot.commands.stopAndClose': '停止并关闭',
-    'caxriBot.commands.stopOutcome':
-        '停止 Caxri Bot 会结束当前这一轮并关闭此窗口。它委派的任务会继续运行。',
+    'caxriBot.commands.stopAndClose': '停止 Caxri Bot',
     'caxriBot.commands.stopTurnTitle': '停止正在运行的这一轮？',
     'caxriBot.commands.stopTurnMessage':
-        'Caxri Bot 仍在工作。停止它会结束当前这一轮并关闭其窗口。它委派的任务会继续运行。',
+        'Caxri Bot 仍在工作。停止它会结束当前这一轮。它委派的任务会继续运行。',
     // Hand-over
     'caxriBot.handover.openEllipsis': '转交…',
     'caxriBot.handover.openTooltip':

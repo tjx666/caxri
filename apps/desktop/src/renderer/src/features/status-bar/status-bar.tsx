@@ -29,8 +29,6 @@ import { ActiveFileStatus } from './active-file-status';
 import { activeFileStatusTier } from './active-file-status-target';
 import { ActiveTerminalStatus } from './active-terminal-status';
 import { AgentChatWaitingChip } from './agent-chat-waiting-chip';
-import { BotInboxChip } from './bot-inbox-chip';
-import { BotStatusChip } from './bot-status-chip';
 import { BranchPicker } from './branch-picker';
 import type { ChipVisibility } from './chip-priority';
 import { CodexGlobalResetChip } from './codex-global-reset-chip';
@@ -349,8 +347,6 @@ function StatusBarContent() {
                 <PeerApprovalChip />
                 <EnvironmentMonitorChip />
                 <UpdateStatusChip />
-                <BotStatusChip />
-                <BotInboxChip />
                 <RemoteDebuggingChip />
                 <ScreencastModeChip />
                 <PermissionAutoAllowChip />

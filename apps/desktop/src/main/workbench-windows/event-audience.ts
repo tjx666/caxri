@@ -79,14 +79,10 @@ export const EVENT_AUDIENCE = {
     'desktop.shareReceived': 'focused',
     'desktop.sessionLinkUnavailable': 'focused',
     'command.execute': 'focused',
-    'settings.openRequested': 'focused',
     /**
-     * Caxri Bot-only: `caxri-bot-window.ts` sends these straight to Caxri Bot's Renderer and they never pass through
-     * the Workbench broadcast, so the audience is not consulted. `all` is only the closest member of
-     * {@link EventAudience}; no narrower value exists.
+     * Sent with the primary window's key: only the primary window hosts the Caxri Bot Navigation Rail view.
      */
-    'caxriBot.inboxRequested': 'all',
-    'caxriBot.commandPaletteRequested': 'all',
+    'caxriBot.openRequested': 'target',
 } as const satisfies Record<ServerEvent['event'], EventAudience>;
 
 export function eventAudience(event: ServerEvent): EventAudience {

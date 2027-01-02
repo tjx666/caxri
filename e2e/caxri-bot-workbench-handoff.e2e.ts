@@ -14,20 +14,16 @@ import {
 import { chooseContextMenuItem } from './support/native-context-menu.ts';
 
 /**
- * Caxri Bot workflows that hand off to the Workbench. Both reach `focusMainWindow()` in Main, which for a hidden E2E
- * launch only focuses the Workbench web contents (`bringWindowForward`): it never shows the window or takes OS focus,
- * so these tests run in the parallel-safe pool beside sibling workers.
+ * Caxri Bot workflows that hand off to Settings or the Chat Workbench inside the primary window.
  */
 
 /**
- * The Caxri Bot window has no Settings surface of its own, so the failed Terminal's Open Settings must bring the
- * Workbench forward with Settings open instead of updating a dialog store nothing in this window renders. It also
- * scrolls straight to the failing Agent's own executable row (`caxriBot.openSettings`'s `target`) instead of landing on
- * Settings' default view, so the Codex executable field must already be on screen with no further navigation; Settings
- * rows outside the viewport are not in the DOM at all (virtual rendering).
+ * A failed Caxri Bot Terminal's Open Settings action switches the primary window to Settings scrolled straight to the
+ * failing Agent's executable row (`settingsTarget`), so the Codex executable field is already on screen with no further
+ * navigation; Settings rows outside the viewport are not in the DOM at all (virtual rendering).
  */
 // eslint-disable-next-line no-empty-pattern -- Playwright requires object destructuring for its fixture argument
-test('Caxri Bot Terminal opens Settings in the Workbench scrolled to the missing Agent executable', async ({}, testInfo) => {
+test('Caxri Bot Terminal opens Settings scrolled to the missing Agent executable', async ({}, testInfo) => {
     allowE2EErrors([
         { source: 'server-core', event: 'pty.spawn_failed', code: 'UNAVAILABLE', count: 1 },
     ]);
@@ -44,9 +40,7 @@ test('Caxri Bot Terminal opens Settings in the Workbench scrolled to the missing
     try {
         // The start prompt refuses a missing CLI, so this is a Caxri Bot started before its CLI went missing.
         await pageRequest(running.page, 'bot.ensure');
-        await openCaxriBot(running.page);
-        await expect.poll(() => running.app.windows().length).toBe(2);
-        const bot = running.app.windows().find((page) => page !== running.page)!;
+        const bot = await openCaxriBot(running.page);
         const failed = bot.locator('[data-terminal-exit-state="failed"]');
         await expect(failed).toContainText('Codex CLI was not found');
         await testInfo.attach('bot-missing-cli', {
@@ -107,15 +101,13 @@ test('Caxri Bot Terminal links URLs and files, opening a file through the Workbe
     const running = await launchCaxri({ agentMode, userDataDir: userData, testRootPath: root });
     try {
         await createShellSession(running.page);
-        await openCaxriBot(running.page);
-        await expect.poll(() => running.app.windows().length).toBe(2);
-        const bot = running.app.windows().find((page) => page !== running.page)!;
+        const bot = await openCaxriBot(running.page);
         const pane = bot.locator('.terminal-pane');
         await expect(pane.locator('.xterm-rows')).toContainText('https://example.com/bot');
 
         await pane.locator('.xterm-screen').click({ button: 'right' });
         await chooseContextMenuItem(running.app, 'Open Detected Link…');
-        const picker = bot.getByRole('dialog', { name: 'Open Detected Link' });
+        const picker = running.page.getByRole('dialog', { name: 'Open Detected Link' });
         await expect(
             picker.getByRole('option', {
                 name: 'Open external link https://example.com/bot',
@@ -127,12 +119,13 @@ test('Caxri Bot Terminal links URLs and files, opening a file through the Workbe
         ).toBeVisible();
         await expect(picker.getByRole('option')).toHaveCount(2);
         await testInfo.attach('bot-detected-links', {
-            body: await bot.screenshot(),
+            body: await running.page.screenshot(),
             contentType: 'image/png',
         });
-        await bot.keyboard.press('Escape');
+        await running.page.keyboard.press('Escape');
 
-        await clickTerminalLink(bot, fileLink);
+        await clickTerminalLink(running.page, fileLink);
+        await expect(bot).toBeHidden();
         await expect(running.page.getByRole('tab', { name: 'notes.md' })).toHaveAttribute(
             'aria-selected',
             'true',

@@ -1,13 +1,22 @@
+import type { BootstrapState } from '@caxri/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ request: vi.fn(() => Promise.resolve(null)) }));
+vi.mock('../../lib/caxri', () => ({ caxri: { request: mocks.request } }));
 
 import { useChromeLayoutStore } from '../../stores/chrome-layout';
 import { openSettings, useDialogStore } from '../../stores/dialogs';
+import { useEnvironmentStore } from '../../stores/environment';
 import {
     resetNavigationFocusMemoryForTests,
     useNavigationViewStore,
 } from '../../stores/navigation/navigation-view';
+import { useWorkbenchStore } from '../../stores/workbench';
+import { useBotBoardUiStore } from '../caxri-bot/bot-board-store';
+import { useBotInboxUiStore } from '../caxri-bot/bot-inbox-store';
 import { canCloseSettingsPage } from '../settings/settings-page-commands';
 import {
+    activateBotRailItem,
     activateChatRailItem,
     didHandleTabCloseForNonChatView,
     revealChatWorkspace,
@@ -20,8 +29,11 @@ import {
 
 describe('navigation commands', () => {
     beforeEach(() => {
+        mocks.request.mockClear();
         resetNavigationFocusMemoryForTests();
         useNavigationViewStore.setState({ activeView: 'chat', previousView: 'chat' });
+        useWorkbenchStore.setState({ bootstrap: undefined });
+        useEnvironmentStore.setState({ hosts: [], state: { kind: 'local' } });
         useDialogStore.setState({
             settingsPageOpen: false,
             settingsRequest: { id: 0, view: 'ui' },
@@ -31,6 +43,8 @@ describe('navigation commands', () => {
             primarySidebarActivityMode: false,
             zenMode: false,
         });
+        useBotBoardUiStore.setState({ isVisible: true });
+        useBotInboxUiStore.setState({ isVisible: false });
     });
 
     afterEach(() => {
@@ -103,12 +117,56 @@ describe('navigation commands', () => {
         expect(useChromeLayoutStore.getState().zenMode).toBe(true);
     });
 
-    it('intercepts Cmd+W while Settings is open and lets it pass through on Chat', () => {
+    it('intercepts Cmd+W while Settings or Bot is open and lets it pass through on Chat', () => {
         expect(didHandleTabCloseForNonChatView()).toBe(false);
 
+        showNavigationView('bot');
         openSettings();
         expect(didHandleTabCloseForNonChatView()).toBe(true);
-        expect(useNavigationViewStore.getState().activeView).toBe('chat');
+        expect(useNavigationViewStore.getState().activeView).toBe('bot');
         expect(useDialogStore.getState().settingsPageOpen).toBe(false);
+
+        expect(didHandleTabCloseForNonChatView()).toBe(true);
+        expect(useNavigationViewStore.getState().activeView).toBe('chat');
+    });
+
+    it('switches to Bot, reveals its Inbox when items wait, and toggles the Bot board on repeat click or Cmd+[', () => {
+        activateBotRailItem(true);
+        expect(useNavigationViewStore.getState().activeView).toBe('bot');
+        expect(useBotInboxUiStore.getState().isVisible).toBe(true);
+        expect(useBotBoardUiStore.getState().isVisible).toBe(true);
+
+        activateBotRailItem(false);
+        expect(useBotBoardUiStore.getState().isVisible).toBe(false);
+
+        toggleActiveViewSidebar();
+        expect(useBotBoardUiStore.getState().isVisible).toBe(true);
+        expect(useChromeLayoutStore.getState().primarySidebarVisible).toBe(true);
+    });
+
+    it('never switches a tear-off or SSH Host window into Bot, forwarding tear-off opens to Main', () => {
+        useWorkbenchStore.setState({
+            bootstrap: { windowKey: 'win-2' } as unknown as BootstrapState,
+        });
+        showNavigationView('bot');
+        expect(useNavigationViewStore.getState().activeView).toBe('chat');
+        expect(mocks.request).toHaveBeenCalledExactlyOnceWith('caxriBot.open');
+
+        mocks.request.mockClear();
+        useWorkbenchStore.setState({
+            bootstrap: { windowKey: 'main' } as unknown as BootstrapState,
+        });
+        useEnvironmentStore.setState({
+            state: {
+                kind: 'ssh',
+                destination: 'devbox',
+                hostIdentity: 'devbox',
+                phase: 'connected',
+                needsUserAction: false,
+            },
+        });
+        showNavigationView('bot');
+        expect(useNavigationViewStore.getState().activeView).toBe('chat');
+        expect(mocks.request).not.toHaveBeenCalled();
     });
 });

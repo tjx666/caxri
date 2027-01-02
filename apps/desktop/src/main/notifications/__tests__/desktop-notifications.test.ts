@@ -60,6 +60,7 @@ describe('desktop notifications', () => {
         const notifications = createDesktopNotifications({
             currentDirectory: '/caxri/out/main',
             focusMainWindow: vi.fn(),
+            isBotShown: () => false,
             isSessionShown: () => false,
             handleMainMethod: vi.fn(),
             isPackaged: false,

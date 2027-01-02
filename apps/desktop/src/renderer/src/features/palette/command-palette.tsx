@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import type { ViewCatalogSnapshot } from '@caxri/protocol';
-import { commandDefinitions } from '@caxri/protocol';
+import { botAgentSchema, commandDefinitions } from '@caxri/protocol';
 import { useCommandState } from 'cmdk';
 
 import { executeCommand, isCommandAvailable } from '../../commands/execute';
@@ -21,7 +21,19 @@ import { useCommandShortcut } from '../../lib/keybindings';
 import { useCaxriQuery } from '../../queries/client';
 import { setPaletteOpen, useDialogStore } from '../../stores/dialogs';
 import { useIsLocalOnlyAvailable, useIsSshHost } from '../../stores/environment';
-import { useProjects, useSelectedSession, useSessions, useTerminals } from '../../stores/selectors';
+import { useNavigationViewStore } from '../../stores/navigation/navigation-view';
+import {
+    useProjects,
+    useSelectedSession,
+    useSessions,
+    useTerminal,
+    useTerminals,
+} from '../../stores/selectors';
+import { useBotBoardUiStore } from '../caxri-bot/bot-board-store';
+import { useCaxriBotStore } from '../caxri-bot/bot-client';
+import { useBotInboxUiStore } from '../caxri-bot/bot-inbox-store';
+import { botPaletteCommands, runBotPaletteAction } from '../caxri-bot/bot-palette';
+import { revealChatWorkspace } from '../navigation-rail/navigation-commands';
 import { placedPinnedSessions } from '../primary-sidebar/delegated/delegated-order';
 import { topLevelProjects } from '../primary-sidebar/project-visibility';
 import { activeSessionsInSidebarOrder } from '../session/session-activity-order';
@@ -218,17 +230,38 @@ function CommandPaletteBody() {
     const sessions = activeSessionsInSidebarOrder(projects, allSessions);
     const selectedSession = useSelectedSession();
     const terminals = useTerminals();
+    const activeView = useNavigationViewStore((state) => state.activeView);
+    const botTerminalId = useCaxriBotStore((state) => state.identity?.terminalId);
+    const botTerminal = useTerminal(botTerminalId ?? '');
+    const isBotBoardVisible = useBotBoardUiStore((state) => state.isVisible);
+    const botBoardScope = useBotBoardUiStore((state) => state.scope);
+    const isBotInboxVisible = useBotInboxUiStore((state) => state.isVisible);
     const activeResource = useActivePaneTab()?.resource;
     const activeTerminal =
-        activeResource?.kind === 'terminal'
-            ? terminals.find((terminal) => terminal.id === activeResource.terminalId)
-            : undefined;
+        activeView === 'bot'
+            ? botTerminal
+            : activeResource?.kind === 'terminal'
+              ? terminals.find((terminal) => terminal.id === activeResource.terminalId)
+              : undefined;
     const titleContext: CommandTitleContext = {
         activeTerminalRestartsAgent: canRestartResumeAgent(activeTerminal),
     };
     const isLocalOnlyAvailable = useIsLocalOnlyAvailable();
     const isSshHost = useIsSshHost();
     const isSettingsPageOpen = useDialogStore((state) => state.settingsPageOpen);
+    const botAgent = botAgentSchema.safeParse(botTerminal?.provider).data;
+    const botCommands =
+        activeView === 'bot' && isLocalOnlyAvailable
+            ? botPaletteCommands(
+                  {
+                      agent: botAgent,
+                      boardScope: botBoardScope,
+                      isBoardVisible: isBotBoardVisible,
+                      isInboxVisible: isBotInboxVisible,
+                  },
+                  t,
+              )
+            : NO_RECORDS;
     /**
      * Read fresh on each open, as the Session row menu does: Caxri Bot takes and returns Sessions without a Workbench
      * record change. The cache entry is the one the Session row markers share.
@@ -302,6 +335,10 @@ function CommandPaletteBody() {
             `command:${command.id}`,
             staticCommandSearchEntry(command, t, titleContext),
         ]),
+        ...botCommands.map((command): [string, PaletteSearchEntry] => [
+            `bot:${command.id}`,
+            { titles: [command.title], details: [command.keywords] },
+        ]),
         ...extensionCommands.map((command): [string, PaletteSearchEntry] => [
             `extension:${command.id}`,
             dynamicCommandSearchEntry(command, t),
@@ -328,6 +365,7 @@ function CommandPaletteBody() {
                                     value={`project:${project.id}`}
                                     onSelect={() => {
                                         onOpenChange(false);
+                                        revealChatWorkspace();
                                         selectProject(project.id);
                                     }}
                                 >
@@ -349,6 +387,7 @@ function CommandPaletteBody() {
                                         value={`session:${session.id}`}
                                         onSelect={() => {
                                             onOpenChange(false);
+                                            revealChatWorkspace();
                                             void didSelectSession(session.id);
                                         }}
                                     >
@@ -359,6 +398,25 @@ function CommandPaletteBody() {
                                     </CommandItem>
                                 );
                             })}
+                        </CommandGroup>
+                    )}
+                    {botCommands.length > 0 && (
+                        <CommandGroup heading={t('caxriBot.palette.group.bot')}>
+                            {botCommands.map((command) => (
+                                <CommandItem
+                                    key={command.id}
+                                    value={`bot:${command.id}`}
+                                    onSelect={() => {
+                                        onOpenChange(false);
+                                        runBotPaletteAction(command.action, botAgent);
+                                    }}
+                                >
+                                    <span>{command.title}</span>
+                                    <small className={commandItemMetaClassName}>
+                                        {t('caxriBot.palette.group.bot')}
+                                    </small>
+                                </CommandItem>
+                            ))}
                         </CommandGroup>
                     )}
                     <CommandGroup heading={t('palette.group.commands')}>

@@ -37,7 +37,7 @@ import { dismissToast, getToasts } from './toasts';
 import { refreshWorkbench, subscribeWorkbenchEvents, useWorkbenchStore } from './workbench';
 
 function eventHandlers() {
-    return { onCommand: vi.fn(), onDesktopOpen: vi.fn(), onSettingsTarget: vi.fn() };
+    return { onCaxriBotOpen: vi.fn(), onCommand: vi.fn(), onDesktopOpen: vi.fn() };
 }
 
 afterEach(() => {
@@ -143,14 +143,14 @@ describe('workbench Runtime events', () => {
         },
     );
 
-    it('mirrors the Workbench window fullscreen state and ignores the Caxri Bot window', () => {
+    it('mirrors the Workbench window fullscreen state and ignores other windows', () => {
         const unsubscribe = subscribeWorkbenchEvents(eventHandlers());
         expect(useWorkbenchStore.getState().isFullScreen).toBe(false);
 
-        // The Caxri Bot window's own state also reaches this Renderer and must not move the Workbench chrome.
+        // Auxiliary window fullscreen events also reach this Renderer and must not move the Workbench chrome.
         for (const [window, isFullScreen, expected] of [
             ['workbench', true, true],
-            ['caxriBot', false, true],
+            ['benchmark', false, true],
             ['workbench', false, false],
         ] as const) {
             mocks.emit({ event: 'window.fullScreen', payload: { window, isFullScreen } });

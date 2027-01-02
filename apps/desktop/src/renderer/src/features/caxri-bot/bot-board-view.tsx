@@ -29,10 +29,11 @@ const MemoizedBotBoardItem = memo(BotBoardItem);
  * Caxri Bot's own Sessions, or every Workbench Session, grouped by what they need in the Activity view's order.
  * Read-only: a row hands its Session to the Workbench window rather than acting on it here.
  */
-export function BotBoardView() {
+export function BotBoardView({ isActive }: { isActive: boolean }) {
     const { t } = useTranslation();
     const scope = useBotBoardUiStore((state) => state.scope);
     const board = usePolledQuery('bot.board', undefined, {
+        enabled: isActive,
         intervalMs: BOARD_POLL_INTERVAL_MS,
         label: 'Caxri Bot board',
     });

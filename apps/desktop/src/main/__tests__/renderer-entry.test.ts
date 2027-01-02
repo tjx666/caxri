@@ -35,19 +35,6 @@ describe('renderer entry loading', () => {
         expect(loadURL).toHaveBeenLastCalledWith(
             'file:///Applications/Caxri.app/Contents/Resources/app.asar/out/renderer/process-explorer.html',
         );
-        expect(
-            loadRendererEntry(window, {
-                currentDirectory: '/Applications/Caxri.app/Contents/Resources/app.asar/out/main',
-                isPackaged: true,
-                page: 'caxri-bot.html',
-                rendererUrl: 'http://localhost:5173',
-            }),
-        ).toBe(
-            'file:///Applications/Caxri.app/Contents/Resources/app.asar/out/renderer/caxri-bot.html',
-        );
-        expect(loadURL).toHaveBeenLastCalledWith(
-            'file:///Applications/Caxri.app/Contents/Resources/app.asar/out/renderer/caxri-bot.html',
-        );
     });
 
     it('retains the development renderer origin for every unpackaged window', () => {
@@ -69,17 +56,8 @@ describe('renderer entry loading', () => {
                 rendererUrl: 'http://localhost:5173',
             }),
         ).toBe('http://localhost:5173/process-explorer.html');
-        expect(
-            loadRendererEntry(window, {
-                currentDirectory: '/project/out/main',
-                isPackaged: false,
-                page: 'caxri-bot.html',
-                rendererUrl: 'http://localhost:5173',
-            }),
-        ).toBe('http://localhost:5173/caxri-bot.html');
         expect(loadURL).toHaveBeenNthCalledWith(1, 'http://localhost:5173');
         expect(loadURL).toHaveBeenNthCalledWith(2, 'http://localhost:5173/process-explorer.html');
-        expect(loadURL).toHaveBeenNthCalledWith(3, 'http://localhost:5173/caxri-bot.html');
     });
 
     it('keeps every production window on the shared packaged-origin loading contract', () => {
@@ -91,19 +69,12 @@ describe('renderer entry loading', () => {
             join(import.meta.dirname, '..', 'process-explorer', 'window.ts'),
             'utf8',
         );
-        const caxriBotSource = readFileSync(
-            join(import.meta.dirname, '..', 'caxri-bot-window.ts'),
-            'utf8',
-        );
 
         expect(mainSource).toMatch(
             /loadRendererEntry\(window, \{[\s\S]*?isPackaged: app\.isPackaged,[\s\S]*?page: 'index\.html'/,
         );
         expect(processExplorerSource).toMatch(
             /resolveProcessExplorerRendererUrl\(\{\s*\.\.\.this\.options,\s*locale: mainLocale\(\),?\s*\}\)/,
-        );
-        expect(caxriBotSource).toMatch(
-            /resolveRendererEntryUrl\(\{[\s\S]*?isPackaged: this\.options\.isPackaged,[\s\S]*?page: 'caxri-bot\.html'/,
         );
     });
 });

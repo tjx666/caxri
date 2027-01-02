@@ -25,9 +25,9 @@ vi.mock('../terminal-link-hint', async (importOriginal) => ({
 }));
 
 import { dismissToast, getToasts } from '../../../stores/toasts';
+import { useCaxriBotStore } from '../../caxri-bot/bot-client';
 import { TERMINAL_DEFAULT_WORD_SEPARATORS } from '../terminal-file-candidate';
 import { canSendTerminalInput, didPasteIntoTerminal } from '../terminal-pane-handlers';
-import { configureTerminalPaneHost, terminalPaneHost } from '../terminal-pane-host';
 import {
     opaqueSearchColor,
     registerTerminalInputHandlers,
@@ -38,10 +38,14 @@ import {
 import { terminalSurfaceSwitches } from '../terminal-surface-switch-pending';
 import { cellsFor, createTerminal } from './terminal-links-test-helpers';
 
-const workbenchHost = terminalPaneHost();
+function markTerminalAsBot(terminalId: string) {
+    useCaxriBotStore.setState({
+        identity: { projectId: 'bot-project', sessionId: 'bot-session', terminalId },
+    });
+}
 
 beforeEach(() => {
-    configureTerminalPaneHost(workbenchHost);
+    useCaxriBotStore.setState({ identity: undefined, workbench: undefined });
     dismissToast();
     mocks.caxriRequest.mockReset();
     mocks.caxriRequest.mockResolvedValue(undefined);
@@ -389,8 +393,8 @@ describe('registerTerminalPaneLinks', () => {
         ]);
     });
 
-    it('links files and URLs but not commits in a window whose host has no Workbench Git view', async () => {
-        configureTerminalPaneHost({ openSettings: vi.fn(), hasWorkbenchLinks: false });
+    it('links files and URLs but not commits in a Terminal whose host has no Workbench Git view', async () => {
+        markTerminalAsBot('terminal-1');
 
         expect(await linkedTexts()).toEqual(['src/file.ts:12', 'https://example.com/plain']);
     });
@@ -409,8 +413,8 @@ describe('registerTerminalPaneLinks', () => {
         });
     });
 
-    it("opens a clicked file link through Caxri Bot's own request in a window with no Workbench editor", async () => {
-        configureTerminalPaneHost({ openSettings: vi.fn(), hasWorkbenchLinks: false });
+    it("opens a clicked file link through Caxri Bot's own request for Caxri Bot's Terminal", async () => {
+        markTerminalAsBot('terminal-1');
         mocks.caxriRequest.mockResolvedValueOnce({ opened: true });
         const links = await paneLinks(text);
 
@@ -427,7 +431,7 @@ describe('registerTerminalPaneLinks', () => {
     it('loads reference hover details only where the Workbench can answer them', async () => {
         expect((await hoveredReferencePreview())?.load).toEqual(expect.any(Function));
 
-        configureTerminalPaneHost({ openSettings: vi.fn(), hasWorkbenchLinks: false });
+        markTerminalAsBot('terminal-1');
 
         const preview = await hoveredReferencePreview();
         expect(preview).toBeDefined();

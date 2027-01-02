@@ -6,7 +6,6 @@ interface RendererEntryOptions {
     isPackaged: boolean;
     page:
         | 'browser-auth-hud.html'
-        | 'caxri-bot.html'
         | 'benchmark.html'
         | 'index.html'
         | 'performance-monitor.html'

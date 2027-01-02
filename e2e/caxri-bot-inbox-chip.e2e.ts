@@ -16,12 +16,12 @@ import {
 } from './support/helpers.ts';
 
 /**
- * The status bar's `N need you` chip counts open Bot Inbox items, so a click must put those items on screen: the The
- * Caxri Bot window comes forward with its Inbox open, a drawer in a narrow window, and the first item focused. The
- * Inbox may have been hidden from the title bar, and the window may not be open at all.
+ * The Navigation Rail's Caxri Bot button carries a badge counting open Bot Inbox items while another view is active, so
+ * clicking it switches to Caxri Bot with its Inbox revealed (as a drawer in a narrow window) and focuses the first
+ * item.
  */
 // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured fixture argument.
-test('the status bar Needs you chip opens the Bot Inbox on its first item', async ({}, testInfo) => {
+test('the Navigation Rail Bot Inbox badge opens the Bot Inbox on its first item', async ({}, testInfo) => {
     const directory = await mkdtemp(join(tmpdir(), 'caxri-bot-inbox-chip-e2e-'));
     const userData = join(directory, 'user-data');
     const root = join(directory, 'project');
@@ -48,10 +48,6 @@ test('the status bar Needs you chip opens the Bot Inbox on its first item', asyn
                 width: style.outlineWidth,
             };
         });
-    const botWindow = async (): Promise<Page> => {
-        await expect.poll(() => running.app.windows().length).toBe(2);
-        return running.app.windows().find((page) => page !== running.page)!;
-    };
     try {
         await createShellSession(running.page);
         // Added one after the other so the newest item, listed first, is deterministic.
@@ -63,14 +59,15 @@ test('the status bar Needs you chip opens the Bot Inbox on its first item', asyn
             kind: 'decision',
             title: 'Approve the release?',
         });
-        const chip = running.page.locator('.bot-inbox-chip');
-        await expect(chip).toHaveText('2 need you');
-        await expect(chip).toHaveAccessibleName(/^Open Inbox: 2 Caxri Bot items/u);
+        const botRailButton = running.page.locator('[data-navigation-rail-item="bot"]');
+        const chatRailButton = running.page.locator('[data-navigation-rail-item="chat"]');
+        const badge = botRailButton.locator('[data-bot-inbox-badge]');
+        await expect(badge).toHaveText('2');
+        await expect(botRailButton).toHaveAccessibleName('Caxri Bot · 2 need you');
 
         // Narrow enough that the Inbox overlays the Terminal as a drawer, with the Inbox hidden from the title bar.
-        await openCaxriBot(running.page);
-        let bot = await botWindow();
-        await bot.setViewportSize({ width: 900, height: 700 });
+        const bot = await openCaxriBot(running.page);
+        await running.page.setViewportSize({ width: 900, height: 700 });
         // The toggle's name also carries the open item count, as "Needs you 2".
         const inboxToggle = bot.getByRole('button', { name: /^Needs you/u });
         await expect(inboxToggle).toHaveAttribute('aria-pressed', 'true');
@@ -78,7 +75,10 @@ test('the status bar Needs you chip opens the Bot Inbox on its first item', asyn
         await expect(inboxToggle).toHaveAttribute('aria-pressed', 'false');
         await expect(bot.locator('.caxri-bot-inbox')).toHaveCount(0);
 
-        await chip.click();
+        // Return to Chat so the badge appears on the Rail, then click the Rail entry to reveal the Inbox drawer.
+        await chatRailButton.click();
+        await expect(badge).toHaveText('2');
+        await botRailButton.click();
         const firstItem = bot.locator('.bot-inbox-item').first();
         await expect(bot.locator('.caxri-bot-inbox')).toBeVisible();
         await expect(inboxToggle).toHaveAttribute('aria-pressed', 'true');
@@ -88,22 +88,15 @@ test('the status bar Needs you chip opens the Bot Inbox on its first item', asyn
             style: 'solid',
             width: '2px',
         });
-        await bot.screenshot({ path: testInfo.outputPath('inbox-chip-narrow-drawer.png') });
+        await running.page.screenshot({
+            path: testInfo.outputPath('inbox-chip-narrow-drawer.png'),
+        });
 
         // A pointer click focuses an item without the keyboard ring.
         const secondItem = bot.locator('.bot-inbox-item').nth(1);
         await secondItem.locator('span').first().click();
         await expect(secondItem).toBeFocused();
         expect((await focusOutline(secondItem)).style).toBe('none');
-
-        // From a closed window, the request waits for the new window to listen and still lands on the first item.
-        await bot.close();
-        await expect.poll(() => running.app.windows().length).toBe(1);
-        await chip.click();
-        bot = await botWindow();
-        await expect(bot.locator('.caxri-bot-inbox')).toBeVisible();
-        await expect(bot.locator('.bot-inbox-item').first()).toBeFocused();
-        await bot.screenshot({ path: testInfo.outputPath('inbox-chip-reopened.png') });
 
         // The focus outline stays distinct from the reply target's raised fill when one item is both, in a light theme.
         await pageRequest(running.page, 'theme.update', {
@@ -112,14 +105,15 @@ test('the status bar Needs you chip opens the Bot Inbox on its first item', asyn
         const firstReopened = bot.locator('.bot-inbox-item').first();
         await firstReopened.locator('.bot-inbox-reply').click();
         await expect(firstReopened).toHaveAttribute('data-inbox-target', 'true');
-        await chip.click();
+        await chatRailButton.click();
+        await botRailButton.click();
         await expect(firstReopened).toBeFocused();
         expect(await focusOutline(firstReopened)).toEqual({
             isAccent: true,
             style: 'solid',
             width: '2px',
         });
-        await bot.screenshot({
+        await running.page.screenshot({
             path: testInfo.outputPath('inbox-chip-light-reply-target.png'),
         });
     } finally {

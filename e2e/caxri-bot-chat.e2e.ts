@@ -62,9 +62,7 @@ if (process.argv.includes('app-server')) {
     const running = await launchCaxri({ agentMode, userDataDir: userData, testRootPath: root });
     try {
         await createShellSession(running.page);
-        await openCaxriBot(running.page);
-        await expect.poll(() => running.app.windows().length).toBe(2);
-        const bot = running.app.windows().find((page) => page !== running.page)!;
+        const bot = await openCaxriBot(running.page);
         await expect(bot.locator('.terminal-pane .xterm-rows')).toContainText(
             'Fake Codex Caxri Bot TUI',
         );
@@ -78,18 +76,17 @@ if (process.argv.includes('app-server')) {
         await message.fill('start a subagent hold');
         await message.press('Enter');
 
-        // The composer strip's Background work section lists the subagent; the window cannot open its tab.
-        const chat = bot.locator('body');
-        const strip = await openBackgroundWork(chat);
+        // The composer strip's Background work section lists the subagent; the Bot view cannot open its tab.
+        const strip = await openBackgroundWork(bot);
         await expect(strip.getByText('Inspect the fixtures')).toBeVisible();
         await expect(
             strip.getByRole('button', { name: /^Open Inspect the fixtures/u }),
         ).toHaveCount(0);
-        // The task is still stoppable from the window.
+        // The task is still stoppable from the Bot view.
         await expect(
             strip.getByRole('button', { name: /^Stop Inspect the fixtures/u }),
         ).toBeVisible();
-        await bot.screenshot({ path: testInfo.outputPath('bot-chat-task-strip.png') });
+        await running.page.screenshot({ path: testInfo.outputPath('bot-chat-task-strip.png') });
 
         // The parent turn ended and folded at once; its row still names the subagent it started without being
         // expanded, and reveals that subagent's row in place instead of opening a tab (issue caxri#1952). Like the
@@ -107,7 +104,7 @@ if (process.argv.includes('app-server')) {
         await expect(
             bot.getByRole('button', { name: /^Open subagent Inspect the fixtures/u }),
         ).toHaveCount(0);
-        await bot.screenshot({
+        await running.page.screenshot({
             path: testInfo.outputPath('bot-fold-subagent-running.png'),
         });
         await reveal.click();
@@ -116,12 +113,12 @@ if (process.argv.includes('app-server')) {
             hasText: 'Inspect the fixtures',
         });
         await expect(subagentRow).toBeInViewport();
-        await bot.screenshot({
+        await running.page.screenshot({
             path: testInfo.outputPath('bot-fold-subagent-revealed.png'),
         });
 
         // Clicking the row opens nothing, and the Caxri Bot Session's stored layout never gains a task tab.
-        await (await openBackgroundWork(chat)).getByText('Inspect the fixtures').click();
+        await (await openBackgroundWork(bot)).getByText('Inspect the fixtures').click();
         const { identity, workbench } = await pageRequest<BotSnapshot>(
             running.page,
             'bot.snapshot',
@@ -133,14 +130,14 @@ if (process.argv.includes('app-server')) {
 
         // Once the subagent ends and the Background work section leaves, the folded row still names it.
         await (
-            await openBackgroundWork(chat)
+            await openBackgroundWork(bot)
         )
             .getByRole('button', { name: /^Stop Inspect the fixtures/u })
             .click();
         await fold.click();
         await expect(fold).toHaveAttribute('aria-expanded', 'false');
         await expect(reveal).toBeVisible();
-        await bot.screenshot({
+        await running.page.screenshot({
             path: testInfo.outputPath('bot-fold-subagent-done.png'),
         });
     } finally {

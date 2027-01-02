@@ -84,7 +84,6 @@ describe('Renderer theme source contract', () => {
         }
         const entrypoints = [
             'main.tsx',
-            'caxri-bot-main.tsx',
             'benchmark-main.tsx',
             'process-explorer-main.tsx',
             'performance-monitor-main.tsx',

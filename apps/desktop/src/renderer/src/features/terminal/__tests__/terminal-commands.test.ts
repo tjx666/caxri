@@ -41,6 +41,8 @@ vi.mock('../../../stores/selectors', () => ({
     getBootstrap: mocks.getBootstrap,
     getSelectedSession: mocks.getSelectedSession,
     getSessionState: mocks.getSessionState,
+    getTerminalById: (terminalId: string) =>
+        mocks.getBootstrap()?.terminals.find((terminal) => terminal.id === terminalId),
 }));
 vi.mock('../../../stores/session-view', () => ({ useSessionViewStore: mocks.useSessionViewStore }));
 vi.mock('../../../stores/toasts', () => ({

@@ -118,7 +118,6 @@ export const core: TranslatedNamespace<typeof source> = {
 
     'core.commands.usageNeedsProject': '添加项目后才能打开用量',
     'core.commands.openBenchmarkFailed': '无法打开 Benchmark',
-    'core.commands.openCaxriBotFailed': '无法打开 Caxri Bot',
     'core.commands.diagnosticsExportFailed': '诊断信息导出失败',
     'core.commands.diagnosticsExported': '诊断信息已导出到 {{path}}',
     'core.projectTransfer.exportFailed': '项目和会话导出失败',

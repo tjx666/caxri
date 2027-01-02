@@ -24,6 +24,7 @@ import {
 } from '@caxri/protocol';
 import { useShallow } from 'zustand/react/shallow';
 
+import { useCaxriBotStore } from '../features/caxri-bot/bot-client';
 import { useSystemColorScheme } from '../hooks/use-system-color-scheme';
 import { isPrimaryWorkbenchWindow } from './navigation/navigation-view';
 import { useWorkbenchStore } from './workbench';
@@ -171,6 +172,18 @@ export function getBootstrap(): BootstrapState | undefined {
     return useWorkbenchStore.getState().bootstrap;
 }
 
+/**
+ * Looks up a Terminal record across both the main Workbench snapshot and Caxri Bot's scoped snapshot so shared Terminal
+ * commands (restart, surface switch, input gate, toast recovery) work identically for Caxri Bot's Terminal.
+ */
+export function getTerminalById(terminalId: string): TerminalRecord | undefined {
+    const bootstrap = getBootstrap();
+    const terminal = bootstrap ? terminalsById(bootstrap.terminals).get(terminalId) : undefined;
+    if (terminal) return terminal;
+    const botWorkbench = useCaxriBotStore.getState().workbench;
+    return botWorkbench ? terminalsById(botWorkbench.terminals).get(terminalId) : undefined;
+}
+
 export function getSelectedSession(): SessionRecord | undefined {
     return selectSelectedSession(getBootstrap());
 }
@@ -250,11 +263,17 @@ export function useSelectedSession(): SessionRecord | undefined {
  * Session's (issue #657).
  */
 export function useSessionById(sessionId: string | undefined): SessionRecord | undefined {
-    return useWorkbenchStore((state) =>
+    const workbenchSession = useWorkbenchStore((state) =>
         sessionId && state.bootstrap
             ? sessionsById(state.bootstrap.sessions).get(sessionId)
             : undefined,
     );
+    const botSession = useCaxriBotStore((state) =>
+        sessionId && state.workbench
+            ? sessionsById(state.workbench.sessions).get(sessionId)
+            : undefined,
+    );
+    return workbenchSession ?? botSession;
 }
 
 /**
@@ -270,11 +289,17 @@ export function useHasSessionTerminal(sessionId: string | undefined): boolean {
 }
 
 export function useProjectById(projectId: string | undefined): ProjectRecord | undefined {
-    return useWorkbenchStore((state) =>
+    const workbenchProject = useWorkbenchStore((state) =>
         projectId && state.bootstrap
             ? projectsById(state.bootstrap.projects).get(projectId)
             : undefined,
     );
+    const botProject = useCaxriBotStore((state) =>
+        projectId && state.workbench
+            ? projectsById(state.workbench.projects).get(projectId)
+            : undefined,
+    );
+    return workbenchProject ?? botProject;
 }
 
 export function useSelectedProject(): ProjectRecord | undefined {
@@ -376,9 +401,13 @@ export function useSessionTerminals(): TerminalRecord[] {
 }
 
 export function useTerminal(terminalId: string): TerminalRecord | undefined {
-    return useWorkbenchStore((state) =>
+    const workbenchTerminal = useWorkbenchStore((state) =>
         state.bootstrap ? terminalsById(state.bootstrap.terminals).get(terminalId) : undefined,
     );
+    const botTerminal = useCaxriBotStore((state) =>
+        state.workbench ? terminalsById(state.workbench.terminals).get(terminalId) : undefined,
+    );
+    return workbenchTerminal ?? botTerminal;
 }
 
 /**

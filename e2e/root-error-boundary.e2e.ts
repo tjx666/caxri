@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createFakeAgentMode } from './support/agent-fixture.ts';
-import { openCaxriBot } from './support/caxri-bot.ts';
 import type { Page } from './support/fixtures.ts';
 import { allowE2EErrors, expect, test } from './support/fixtures.ts';
 import { createShellSession, launchCaxri, pageRequest } from './support/helpers.ts';
@@ -38,17 +37,11 @@ async function failProviderThenReload(
 test('Renderer entries recover from a provider render failure', async () => {
     // Per entry, React logs the caught render error and the boundary logs it again; Main mirrors both per window.
     allowE2EErrors([
-        { source: 'renderer', event: 'console', code: 'CONSOLE_ERROR', count: 8 },
+        { source: 'renderer', event: 'console', code: 'CONSOLE_ERROR', count: 6 },
         { source: 'desktop', event: 'renderer.console_error', code: 'CONSOLE_ERROR', count: 2 },
         {
             source: 'desktop',
             event: 'benchmark_window.console_error',
-            code: 'CONSOLE_ERROR',
-            count: 2,
-        },
-        {
-            source: 'desktop',
-            event: 'caxri_bot.console_error',
             code: 'CONSOLE_ERROR',
             count: 2,
         },
@@ -89,23 +82,11 @@ test('Renderer entries recover from a provider render failure', async () => {
             (page) => expect(page.locator('[data-benchmark-window]')).toBeVisible(),
         );
 
-        await openCaxriBot(running.page);
-        await expect.poll(() => running.app.windows().length).toBe(3);
-        const bot = running.app.windows().find((page) => page.url().includes('caxri-bot.html'))!;
-        await failProviderThenReload(
-            bot,
-            { heading: 'Caxri Bot stopped rendering', reload: 'Reload Caxri Bot' },
-            (page) =>
-                expect(page.locator('.terminal-pane .xterm-rows')).toContainText(
-                    'Fake codex ready',
-                ),
-        );
-
         const explorerAction = running.page.getByRole('button', {
             name: /^Open Process Explorer — Terminal memory: [\d.]+ MB$/,
         });
         await explorerAction.click();
-        await expect.poll(() => running.app.windows().length).toBe(4);
+        await expect.poll(() => running.app.windows().length).toBe(3);
         const explorer = running.app
             .windows()
             .find((page) => page.url().includes('process-explorer.html'))!;

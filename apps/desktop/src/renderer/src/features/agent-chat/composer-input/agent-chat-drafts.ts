@@ -11,10 +11,7 @@ import {
     didDeliverToMountedComposer,
     notifyDraftChange,
 } from './device-state/agent-chat-composer-listeners';
-import {
-    configureAgentChatComposerWindowForBot,
-    currentAgentChatComposerScope,
-} from './device-state/agent-chat-composer-scope';
+import { currentAgentChatComposerScope } from './device-state/agent-chat-composer-scope';
 import { agentChatComposerState } from './device-state/agent-chat-composer-state';
 
 /**
@@ -84,14 +81,6 @@ export function isAgentChatSkillAttachment(
     attachment: AgentChatAttachment,
 ): attachment is AgentChatSkillAttachment {
     return 'skill' in attachment;
-}
-
-/**
- * Keeps the Caxri Bot window's unsent images, text drafts, and "Edit from here" in its own scope (see
- * `AgentChatComposerWindow`). Called from its entry before the first render, before any composer reads its state.
- */
-export function configureAgentChatAttachmentsForBot(): void {
-    configureAgentChatComposerWindowForBot();
 }
 
 export function readAgentChatDraft(terminalId: string): string {

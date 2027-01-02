@@ -19,9 +19,8 @@ const parameters = { providerName: 'Claude', removedTurns: 2 };
 
 function handler(getWindow: () => never | undefined = () => workbenchWindow) {
     return createMainMethodHandler({
-        getCaxriBot: vi.fn(),
-        revealSessionInWorkbench: () => Promise.resolve(),
-        openSettingsInWorkbench: () => Promise.resolve(),
+        openCaxriBotInWorkbench: () => Promise.resolve(),
+        stopCaxriBot: () => Promise.resolve(),
         getProcessExplorer: () => ({}) as ProcessExplorerWindowController,
         getRemoteDebugging: () => ({ port: '9223', transport: 'port' }) as const,
         getUserDataPath: () => '/user-data',
@@ -117,9 +116,8 @@ describe('external.open window', () => {
         electronMock.dialog.showMessageBox.mockResolvedValueOnce({ response: 3 });
         const request = vi.fn(() => Promise.resolve({ value: { 'security.trustedDomains': [] } }));
         const handle = createMainMethodHandler({
-            getCaxriBot: vi.fn(),
-            revealSessionInWorkbench: () => Promise.resolve(),
-            openSettingsInWorkbench: () => Promise.resolve(),
+            openCaxriBotInWorkbench: () => Promise.resolve(),
+            stopCaxriBot: () => Promise.resolve(),
             getProcessExplorer: () => ({}) as ProcessExplorerWindowController,
             getRemoteDebugging: () => ({ port: '9223', transport: 'port' }) as const,
             getUserDataPath: () => '/user-data',

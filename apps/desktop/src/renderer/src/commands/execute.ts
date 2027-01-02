@@ -16,6 +16,7 @@ import {
     focusAgentChatWaiting,
 } from '../features/agent-chat/waiting/agent-chat-waiting-focus';
 import { openAgentStatusTab } from '../features/agent-status/open-agent-status-tab';
+import { useCaxriBotStore } from '../features/caxri-bot/bot-client';
 import { openBotHandover } from '../features/caxri-bot/bot-handover-store';
 import { stopBotFromWorkbench } from '../features/caxri-bot/bot-stop-commands';
 import { reopenClosedItem } from '../features/closed-items/commands';
@@ -138,7 +139,13 @@ import { isAgentProcessRunning } from '../lib/terminal-agent-runtime';
 import { useChromeLayoutStore } from '../stores/chrome-layout';
 import { useDialogStore } from '../stores/dialogs';
 import { isLocalOnlyAvailable, isSshHost, useEnvironmentStore } from '../stores/environment';
-import { getBootstrap, getSelectedSession, selectSelectedProject } from '../stores/selectors';
+import { useNavigationViewStore } from '../stores/navigation/navigation-view';
+import {
+    getBootstrap,
+    getSelectedSession,
+    getTerminalById,
+    selectSelectedProject,
+} from '../stores/selectors';
 import { useSessionViewStore } from '../stores/session-view';
 import { pushToast, tryCommand } from '../stores/toasts';
 import type { CommandContext } from './registry';
@@ -148,6 +155,9 @@ import { sessionCommandContext } from './session-command-context';
 export type { CommandContext } from './registry';
 
 function activeTerminalId(): string | undefined {
+    if (useNavigationViewStore.getState().activeView === 'bot') {
+        return useCaxriBotStore.getState().identity?.terminalId;
+    }
     const resource = getActivePaneTab()?.resource;
     return resource?.kind === 'terminal' ? resource.terminalId : undefined;
 }
@@ -155,7 +165,7 @@ function activeTerminalId(): string | undefined {
 function activeTerminalRecord() {
     const terminalId = activeTerminalId();
     if (!terminalId) return;
-    return getBootstrap()?.terminals.find((candidate) => candidate.id === terminalId);
+    return getTerminalById(terminalId);
 }
 
 function activeAgentTerminal() {
@@ -386,6 +396,7 @@ const commandContext: CommandContext = {
     },
     navigation: {
         showChat: () => showNavigationView('chat'),
+        showBot: () => showNavigationView('bot'),
     },
     primarySidebar: {
         focus: focusPrimarySidebar,
@@ -439,9 +450,7 @@ const commandContext: CommandContext = {
     },
     windows: {
         openCaxriBot: () => {
-            void tryCommand(translate('core.commands.openCaxriBotFailed'), () =>
-                caxri.request('caxriBot.open'),
-            );
+            showNavigationView('bot');
         },
         openBenchmark: () => {
             void tryCommand(translate('core.commands.openBenchmarkFailed'), () =>

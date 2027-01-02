@@ -29,10 +29,7 @@ describe('botEventEffect', () => {
             board: true,
             ensure: false,
             inbox: false,
-            openPalette: false,
             pullRequestSessionIds: [],
-            reattach: false,
-            revealInbox: false,
             snapshot: true,
         });
     });
@@ -44,10 +41,7 @@ describe('botEventEffect', () => {
             board: true,
             ensure: false,
             inbox: false,
-            openPalette: false,
             pullRequestSessionIds: [],
-            reattach: false,
-            revealInbox: false,
             snapshot: false,
         });
     });
@@ -58,7 +52,7 @@ describe('botEventEffect', () => {
 
     /**
      * A new Server generation took Caxri Bot's PTY with it and restores only the Workbench's selected Session, so the
-     * window has to start its Caxri Bot again; a reconnect to the same Server only lost PTY bytes.
+     * view has to start its Caxri Bot again; a reconnect to the same Server only refreshes snapshots.
      */
     it.each([
         ['a Server restart', event('runtime.status', { restartCount: 1, status: 'ready' }), true],
@@ -82,28 +76,22 @@ describe('botEventEffect', () => {
             }),
             false,
         ],
-    ])('re-attaches after %s', (_, serverEvent, shouldEnsure) => {
+    ])('refreshes after %s', (_, serverEvent, shouldEnsure) => {
         expect(botEventEffect(serverEvent, identity)).toEqual({
             board: true,
             ensure: shouldEnsure,
             inbox: true,
-            openPalette: false,
             pullRequestSessionIds: [],
-            reattach: true,
-            revealInbox: false,
             snapshot: true,
         });
     });
 
-    it('waits out a restart and leaves a profile takeover to the Workbench window', () => {
+    it('waits out a restart and leaves a profile takeover to the Workbench store', () => {
         const none = {
             board: false,
             ensure: false,
             inbox: false,
-            openPalette: false,
             pullRequestSessionIds: [],
-            reattach: false,
-            revealInbox: false,
             snapshot: false,
         };
         expect(
@@ -123,10 +111,7 @@ describe('botEventEffect', () => {
                 board: false,
                 ensure: false,
                 inbox: false,
-                openPalette: false,
                 pullRequestSessionIds: [],
-                reattach: false,
-                revealInbox: false,
                 snapshot: true,
             });
             expect(botEventEffect(event(name, { error: 'bad json' }), identity).snapshot).toBe(
@@ -149,10 +134,7 @@ describe('botEventEffect', () => {
             board: false,
             ensure: false,
             inbox: false,
-            openPalette: false,
             pullRequestSessionIds: ['session-1', 'session-2'],
-            reattach: false,
-            revealInbox: false,
             snapshot: false,
         });
     });
@@ -164,57 +146,17 @@ describe('botEventEffect', () => {
             board: false,
             ensure: false,
             inbox: true,
-            openPalette: false,
             pullRequestSessionIds: [],
-            reattach: false,
-            revealInbox: false,
             snapshot: false,
         });
     });
 
-    it('opens the Command Palette, and only that, when its shortcut was typed in this window', () => {
-        expect(
-            botEventEffect(event('caxriBot.commandPaletteRequested', {}), identity),
-        ).toMatchObject({ board: false, inbox: false, openPalette: true, snapshot: false });
-    });
-
-    it('opens the Inbox, and only that, when the status bar chip asks for it', () => {
-        expect(botEventEffect(event('caxriBot.inboxRequested', {}), identity)).toEqual({
-            board: false,
-            ensure: false,
-            inbox: false,
-            openPalette: false,
-            pullRequestSessionIds: [],
-            reattach: false,
-            revealInbox: true,
-            snapshot: false,
-        });
-    });
-
-    it("mirrors this window's fullscreen state and ignores the Workbench window's", () => {
-        expect(
-            botEventEffect(
-                event('window.fullScreen', { window: 'caxriBot', isFullScreen: true }),
-                identity,
-            ).isFullScreen,
-        ).toBe(true);
-        expect(
-            botEventEffect(
-                event('window.fullScreen', { window: 'workbench', isFullScreen: true }),
-                identity,
-            ).isFullScreen,
-        ).toBeUndefined();
-    });
-
-    it('ignores UI commands, which belong to the Workbench window', () => {
+    it('ignores Workbench-owned UI and window events', () => {
         const none = {
             board: false,
             ensure: false,
             inbox: false,
-            openPalette: false,
             pullRequestSessionIds: [],
-            reattach: false,
-            revealInbox: false,
             snapshot: false,
         };
         expect(
@@ -222,6 +164,12 @@ describe('botEventEffect', () => {
         ).toEqual(none);
         expect(
             botEventEffect(event('desktop.openRequested', { sessionId: 'session-1' }), identity),
+        ).toEqual(none);
+        expect(
+            botEventEffect(
+                event('window.fullScreen', { window: 'workbench', isFullScreen: true }),
+                identity,
+            ),
         ).toEqual(none);
     });
 });

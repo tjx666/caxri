@@ -393,6 +393,10 @@ export const commandDefinitions: CommandDefinition[] = [
     fromCatalog('navigation.showChat', (context) => context.navigation.showChat(), {
         allowInEditable: true,
     }),
+    fromCatalog('navigation.showBot', (context) => context.navigation.showBot(), {
+        allowInEditable: true,
+        when: (context) => context.sshHost.isLocalOnlyAvailable(),
+    }),
     ...(
         [
             ['view.zoomIn', 'in'],
@@ -493,7 +497,9 @@ export const commandDefinitions: CommandDefinition[] = [
         allowInEditable: true,
     }),
     fromCatalog('processExplorer.open', (context) => context.windows.openProcessExplorer()),
-    fromCatalog('caxriBot.open', (context) => context.windows.openCaxriBot()),
+    fromCatalog('caxriBot.open', (context) => context.windows.openCaxriBot(), {
+        when: (context) => context.sshHost.isLocalOnlyAvailable(),
+    }),
     fromCatalog('caxriBot.stop', (context) => context.windows.stopCaxriBot()),
     fromCatalog('caxriBot.handOver', (context) => context.dialogs.openBotHandover(), {
         when: (context) => context.sshHost.isLocalOnlyAvailable(),

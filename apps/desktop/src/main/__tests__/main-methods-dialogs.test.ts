@@ -39,9 +39,8 @@ function options(overrides: {
     >;
 }) {
     return {
-        getCaxriBot: vi.fn(),
-        revealSessionInWorkbench: () => Promise.resolve(),
-        openSettingsInWorkbench: () => Promise.resolve(),
+        openCaxriBotInWorkbench: () => Promise.resolve(),
+        stopCaxriBot: () => Promise.resolve(),
         getProcessExplorer: () =>
             overrides.processExplorer ?? ({} as ProcessExplorerWindowController),
         getRemoteDebugging: () => ({ port: '9223', transport: 'port' }) as const,

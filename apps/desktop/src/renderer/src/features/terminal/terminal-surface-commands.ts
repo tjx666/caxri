@@ -12,9 +12,10 @@ import { caxri } from '../../lib/caxri';
 import { writeClipboardText } from '../../lib/clipboard';
 import type { ContextMenuEntry } from '../../lib/context-menu';
 import { readCommandShortcut } from '../../lib/keybindings';
-import { getBootstrap } from '../../stores/selectors';
+import { getTerminalById } from '../../stores/selectors';
 import { pushToast, tryCommand } from '../../stores/toasts';
 import { refreshWorkbench } from '../../stores/workbench';
+import { isBotTerminalId, refreshCaxriBotSnapshot } from '../caxri-bot/bot-client';
 import { getSettings } from '../settings/settings-client';
 import type { TerminalSurfaceSwitchRegistry } from './terminal-surface-switch-pending';
 import { terminalSurfaceSwitches } from './terminal-surface-switch-pending';
@@ -92,7 +93,7 @@ export function switchTerminalSurfaceTo(
  * Terminal, the Caxri Bot window its own Terminal.
  */
 export function switchTerminalToOtherSurface(terminalId: string): void {
-    const terminal = getBootstrap()?.terminals.find((candidate) => candidate.id === terminalId);
+    const terminal = getTerminalById(terminalId);
     if (terminal) void switchTerminalSurfaceTo(terminal, otherTerminalSurface(terminal));
 }
 
@@ -128,7 +129,10 @@ export async function switchTerminalSurface(
                 interruptTurn: true,
             });
         },
-        { refresh: refreshWorkbench },
+        {
+            refresh: () =>
+                isBotTerminalId(terminalId) ? refreshCaxriBotSnapshot() : refreshWorkbench(),
+        },
     );
 }
 

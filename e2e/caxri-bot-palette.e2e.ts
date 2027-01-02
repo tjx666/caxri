@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { BotSnapshot } from '@caxri/protocol';
-import type { Page } from '@playwright/test';
+import type { Locator } from '@playwright/test';
 
 import { createFakeAgentMode } from './support/agent-fixture.ts';
 import { openCaxriBot } from './support/caxri-bot.ts';
@@ -16,10 +16,8 @@ import {
     pageRequest,
 } from './support/helpers.ts';
 
-async function openBotWindow({ app, page: workbench }: RunningCaxri): Promise<Page> {
-    await openCaxriBot(workbench);
-    await expect.poll(() => app.windows().length).toBe(2);
-    const bot = app.windows().find((page) => page !== workbench)!;
+async function openBotView({ page: workbench }: RunningCaxri): Promise<Locator> {
+    const bot = await openCaxriBot(workbench);
     await expect(bot.locator('.terminal-pane .terminal-surface')).toHaveAttribute(
         'data-terminal-attached',
         'true',
@@ -28,11 +26,11 @@ async function openBotWindow({ app, page: workbench }: RunningCaxri): Promise<Pa
 }
 
 /**
- * The native menu owns `Cmd+Shift+P`, so the Caxri Bot window only gets its palette when Main forwards the accelerator
- * to it instead of raising the Workbench palette behind it. The More menu offers the same palette for pointer users.
+ * The primary window's shared Command Palette exposes Caxri Bot's dynamic commands while the Bot Rail view is active,
+ * reachable from both `Cmd+Shift+P` and the Bot header's More menu.
  */
 // eslint-disable-next-line no-empty-pattern -- Playwright requires object destructuring for its fixture argument
-test('Caxri Bot opens its own command palette from Cmd+Shift+P and the More menu', async ({}, testInfo) => {
+test('Caxri Bot integrates its commands into the shared Command Palette', async ({}, testInfo) => {
     const directory = await mkdtemp(join(tmpdir(), 'caxri-bot-palette-e2e-'));
     const userData = join(directory, 'user-data');
     const root = join(directory, 'project');
@@ -44,44 +42,30 @@ test('Caxri Bot opens its own command palette from Cmd+Shift+P and the More menu
     const running = await launchCaxri({ agentMode, userDataDir: userData, testRootPath: root });
     try {
         await createShellSession(running.page);
-        const bot = await openBotWindow(running);
+        const bot = await openBotView(running);
         const inboxToggle = bot.getByRole('button', { name: /^Needs you/u });
         const wasInboxVisible = (await inboxToggle.getAttribute('aria-pressed')) === 'true';
 
-        /**
-         * Electron hands a menu item's click the focused window; passing Caxri Bot's reproduces its accelerator without
-         * depending on which app macOS has in front during the run.
-         */
-        await running.app.evaluate(({ BrowserWindow, Menu }) => {
-            const window = BrowserWindow.getAllWindows().find((candidate) =>
-                candidate.webContents.getURL().includes('caxri-bot.html'),
-            );
-            const item = Menu.getApplicationMenu()?.getMenuItemById('command.commandPalette.open');
-            if (!window || !item) throw new Error('Caxri Bot window or Command Palette is missing');
-            (item.click as (...parameters: unknown[]) => void)(
-                { triggeredByAccelerator: true },
-                window,
-                window.webContents,
-            );
+        await running.app.evaluate(({ Menu }) => {
+            Menu.getApplicationMenu()?.getMenuItemById('command.commandPalette.open')?.click();
         });
-        const input = bot.getByPlaceholder('Type a command or a Session');
+        const input = running.page.getByPlaceholder('Search projects, sessions, and commands…');
         await expect(input).toBeFocused();
-        await expect(running.page.getByRole('dialog')).toHaveCount(0);
         await testInfo.attach('bot-palette', {
-            body: await bot.screenshot(),
+            body: await running.page.screenshot(),
             contentType: 'image/png',
         });
 
         await input.fill('needs you');
         const toggleRow = wasInboxVisible ? 'Hide Needs you' : 'Show Needs you';
-        await bot.getByRole('option', { name: toggleRow }).click();
+        await running.page.getByRole('option', { name: toggleRow }).click();
         await expect(input).toHaveCount(0);
         await expect(inboxToggle).toHaveAttribute('aria-pressed', String(!wasInboxVisible));
 
         await bot.getByRole('button', { name: 'More', exact: true }).click();
-        await bot.getByRole('menuitem', { name: /^Command Palette…/u }).click();
+        await running.page.getByRole('menuitem', { name: /^Command Palette…/u }).click();
         await expect(input).toBeFocused();
-        await bot.keyboard.press('Escape');
+        await running.page.keyboard.press('Escape');
         await expect(input).toHaveCount(0);
     } finally {
         await closeAppQuietly(running.app);
@@ -114,9 +98,11 @@ test('Clear Caxri Bot Data clears what was ticked after the native confirmation'
             kind: 'decision',
             title: 'Approve the release?',
         });
-        const chip = running.page.locator('.bot-inbox-chip');
-        await expect(chip).toHaveText('2 need you');
-        const bot = await openBotWindow(running);
+        const badge = running.page.locator(
+            '[data-navigation-rail-item="bot"] [data-bot-inbox-badge]',
+        );
+        await expect(badge).toHaveText('2');
+        const bot = await openBotView(running);
 
         // Answers Cancel first, then Clear Data, and keeps each prompt's detail for the assertions below.
         await running.app.evaluate(({ dialog }) => {
@@ -137,8 +123,8 @@ test('Clear Caxri Bot Data clears what was ticked after the native confirmation'
             );
 
         await bot.getByRole('button', { name: 'More', exact: true }).click();
-        await bot.getByRole('menuitem', { name: 'Clear Caxri Bot Data…' }).click();
-        const dialog = bot.locator('.bot-clear-data-dialog');
+        await running.page.getByRole('menuitem', { name: 'Clear Caxri Bot Data…' }).click();
+        const dialog = running.page.locator('.bot-clear-data-dialog');
         const inbox = dialog.locator('[data-clear-data="inbox"]');
         await expect(inbox).toContainText('2 open · 0 closed');
         // Nothing is ticked by default when the task ledger is empty, so the dialog cannot clear anything yet.
@@ -146,19 +132,19 @@ test('Clear Caxri Bot Data clears what was ticked after the native confirmation'
         await expect(submit).toBeDisabled();
         await inbox.getByRole('checkbox').click();
         await testInfo.attach('bot-clear-data', {
-            body: await bot.screenshot(),
+            body: await running.page.screenshot(),
             contentType: 'image/png',
         });
 
         await submit.click();
         await expect.poll(prompts).toHaveLength(1);
         await expect(inbox).toHaveAttribute('data-checked', 'true');
-        await expect(chip).toHaveText('2 need you');
 
         await submit.click();
         await expect(dialog).toHaveCount(0);
-        await expect(bot.getByText('Cleared 2 Needs you items')).toBeVisible();
-        await expect(chip).toHaveCount(0);
+        await expect(running.page.getByText('Cleared 2 Needs you items')).toBeVisible();
+        await running.page.locator('[data-navigation-rail-item="chat"]').click();
+        await expect(badge).toHaveCount(0);
         expect(await prompts()).toEqual([
             expect.stringMatching(/^• Every Needs you item and reply\n/u),
             expect.stringMatching(/^• Every Needs you item and reply\n/u),
@@ -199,7 +185,7 @@ test('Caxri Bot switches to Claude in place, with its workspace already trusted'
     };
     try {
         await createShellSession(running.page);
-        const bot = await openBotWindow(running);
+        const bot = await openBotView(running);
         const pane = bot.locator('.terminal-pane');
         await expect(pane.locator('.xterm-rows')).toContainText('Fake codex ready');
         const before = await botTerminal();
@@ -207,8 +193,8 @@ test('Caxri Bot switches to Claude in place, with its workspace already trusted'
 
         const agentButton = bot.getByRole('button', { name: "Caxri Bot's Agent: Codex" });
         await agentButton.click();
-        await bot.getByRole('menuitemradio', { name: 'Claude' }).click();
-        const confirmation = bot.getByRole('dialog', {
+        await running.page.getByRole('menuitemradio', { name: 'Claude' }).click();
+        const confirmation = running.page.getByRole('dialog', {
             name: 'Switch Caxri Bot to Claude?',
         });
         await confirmation.getByRole('button', { name: 'Switch to Claude' }).click();
@@ -224,7 +210,7 @@ test('Caxri Bot switches to Claude in place, with its workspace already trusted'
         };
         expect(config.projects[workspace]?.hasTrustDialogAccepted).toBe(true);
         await testInfo.attach('bot-on-claude', {
-            body: await bot.screenshot(),
+            body: await running.page.screenshot(),
             contentType: 'image/png',
         });
     } finally {

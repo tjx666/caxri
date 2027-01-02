@@ -121,6 +121,28 @@ describe('WindowPresenceRegistry', () => {
         expect(reports.map((report) => report.viewingSessionId)).toEqual([null, 's1']);
     });
 
+    it('tracks in-window Bot visibility without emitting redundant Server presence reports', async () => {
+        const { registry, reports } = fixture();
+        const window = new FakeWindow();
+        window.focused = true;
+        registry.register('main', {}, window);
+        registry.setViewing('main', 's1', false);
+        expect(registry.isBotShown()).toBe(false);
+
+        registry.setViewing('main', null, true);
+        expect(registry.isBotShown()).toBe(true);
+        expect(registry.isSessionShown('s1')).toBe(false);
+
+        window.minimized = true;
+        expect(registry.isBotShown()).toBe(false);
+
+        window.minimized = false;
+        registry.setViewing('main', 's1', false);
+        expect(registry.isBotShown()).toBe(false);
+        await flush();
+        expect(reports.map((report) => report.viewingSessionId)).toEqual([null, 's1', null, 's1']);
+    });
+
     it('forgets a closed window but keeps resolving its sender', async () => {
         const { closes, registry, reports } = fixture();
         const owner = {};

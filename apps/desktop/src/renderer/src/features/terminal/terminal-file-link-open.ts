@@ -14,6 +14,7 @@ import { describeFailureKey, pushToast } from '../../stores/toasts';
 import { useWorkbenchStore } from '../../stores/workbench';
 import { revealEditorNavigation } from '../editor/editor-reveal';
 import { openExternalEditorDocument } from '../editor/external-editor-documents';
+import { revealChatWorkspace } from '../navigation-rail/navigation-commands';
 import { openTerminalLinkCandidatePicker } from './terminal-link-actions';
 import { openBotFileLink, openTerminalFileLink } from './terminal-link-commands';
 
@@ -86,6 +87,7 @@ export async function openTerminalFileTarget(
                     showPreview: isLocalOnlyAvailable() && isHtmlPreviewPath(result.document.name),
                 });
             if (!opened) throw new Error(translate('terminal.links.openExternalFileFailed'));
+            if (!hasWorkbenchLinks) revealChatWorkspace();
             if (location)
                 revealEditorNavigation(
                     editorModelPath(

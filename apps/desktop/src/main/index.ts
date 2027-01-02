@@ -20,8 +20,6 @@ import { updateArgvConfig } from './argv-config';
 import { reopenAuxiliaryWindowsAtStartup } from './auxiliary-window/lifecycle';
 import type { BenchmarkWindowController } from './benchmark/window';
 import { stampBuildIdentity } from './build-identity';
-import type { CaxriBotWindowController } from './caxri-bot-window';
-import { caxriBotMenuOptions } from './caxri-bot-window';
 import { startClaudeWindowJob } from './claude-windows';
 import { DesktopServerConnection } from './connection/server-connection';
 import { resolveServerConnectionOptions } from './connection/server-connection-options';
@@ -131,7 +129,6 @@ if (ownsProfileInstance) {
     });
     let processExplorer: ProcessExplorerWindowController;
     let performanceMonitor: PerformanceMonitorWindowController | undefined;
-    let caxriBot: CaxriBotWindowController | undefined;
     let benchmarkWindow: BenchmarkWindowController | undefined;
     let updateService: UpdateService;
     let notifications: DesktopNotifications | undefined;
@@ -180,8 +177,7 @@ if (ownsProfileInstance) {
     const eventRelay = createMainEventRelay({
         deliver: (message, event, windowKey) => {
             benchmarkWindow?.relay(message);
-            const isForWorkbench = caxriBot?.relay(message) ?? true;
-            if (isForWorkbench) deliverToWorkbench(message, event, windowKey);
+            deliverToWorkbench(message, event, windowKey);
         },
         loadState: () => supervisor.request('app.bootstrap'),
         logger: () => mainLogger,
@@ -193,7 +189,6 @@ if (ownsProfileInstance) {
         loadLevel: async () => (await supervisor.request('settings.get')).value['window.zoomLevel'],
         windows: () => [
             ...workbenchWindows.list().map(({ window }) => window),
-            caxriBot?.openWindow(),
             benchmarkWindow?.openWindow(),
             processExplorer.openWindow(),
             performanceMonitor?.openWindow(),
@@ -238,7 +233,6 @@ if (ownsProfileInstance) {
         sendEvent,
     });
     const requestAppQuit = createMainQuitHandler({
-        caxriBot: () => caxriBot,
         // `updateService` is assigned on ready, and a quit can arrive before that, when nothing can have been staged yet.
         applyUpdate: async (update) =>
             (updateService as UpdateService | undefined)?.applyOnExit(update) ?? false,
@@ -296,8 +290,6 @@ if (ownsProfileInstance) {
             if (role === 'tearOff') return tearOffWindows.onClosed(windowKey, isQuitStarted);
             if (mainWindow !== window || isQuitStarted) return;
             mainWindow = undefined;
-            // Closing the Workbench detaches every Terminal view, Caxri Bot's included.
-            caxriBot?.close();
         },
         onPrimaryReadyToShow: () =>
             startAppUpdates(updateService, {
@@ -359,6 +351,11 @@ if (ownsProfileInstance) {
     });
 
     const dispatchWorkbenchCommand = workbenchCommandDispatcher(sendEvent);
+    const workbenchHandOffs = createWorkbenchHandOffs({
+        focusMainWindow,
+        sendEvent,
+        supervisor: () => supervisor,
+    });
 
     const handleMainMethod = guardEnvironmentMethods(
         'local',
@@ -369,15 +366,9 @@ if (ownsProfileInstance) {
             getProcessExplorer: () => processExplorer,
             getPerformanceMonitor: () => performanceMonitor,
             requestWorkbenchProcessId: () => requestWorkbenchWindow()?.webContents.getOSProcessId(),
-            getCaxriBot: () => caxriBot,
             getBenchmarkWindow: () => benchmarkWindow,
             onUnsavedEditorsReply: (parameters) => unsavedEditors.reply(parameters),
-            ...createWorkbenchHandOffs({
-                dispatchWorkbenchCommand,
-                focusMainWindow,
-                sendEvent,
-                supervisor: () => supervisor,
-            }),
+            ...workbenchHandOffs,
             getRemoteDebugging: () => remoteDebuggingState(desktopProfile),
             getDesktopNotifications: () => notifications,
             relaunch: startupFailure.relaunch,
@@ -452,7 +443,7 @@ if (ownsProfileInstance) {
             },
             isWorkbenchSender: (sender) => workbenchWindows.isWorkbenchSender(sender),
             windowKey: (sender) => localPresence.keyOf(sender),
-            companion: (sender) => companionWindowFor(sender, [caxriBot, benchmarkWindow]),
+            companion: (sender) => companionWindowFor(sender, [benchmarkWindow]),
             transport: dispatchCommand,
         });
     }
@@ -462,10 +453,12 @@ if (ownsProfileInstance) {
             keybindings,
             dispatchCommand: dispatchWorkbenchCommand,
             openProcessExplorer: () => processExplorer.open(),
-            ...caxriBotMenuOptions(() => caxriBot),
+            openCaxriBot: () => {
+                void workbenchHandOffs.openCaxriBotInWorkbench().catch(() => {});
+            },
             openBenchmark: () => benchmarkWindow?.open(),
             workbenchWindow: () => workbenchWindows.focusedOrPrimary(),
-            isFollowingAppZoom: (window) => isZoomingWithApp(window, [caxriBot, benchmarkWindow]),
+            isFollowingAppZoom: (window) => isZoomingWithApp(window, [benchmarkWindow]),
             focusWorkbench: () => {
                 void focusMainWindow().catch(() => {});
             },
@@ -527,7 +520,6 @@ if (ownsProfileInstance) {
                 nextTestRoot: resolveNextTestRootPath,
                 shared: {
                     ...gpuRecovery.mainMethodOptions,
-                    getCaxriBot: () => caxriBot,
                     getProcessExplorer: () => processExplorer,
                     getRemoteDebugging: () => remoteDebuggingState(desktopProfile),
                     getUpdateService: () => updateService,
@@ -536,17 +528,16 @@ if (ownsProfileInstance) {
                 userDataPath,
                 workbenchWindow: () => mainWindow,
             });
-            ({ caxriBot, benchmarkWindow, performanceMonitor, processExplorer } =
-                createOnDemandWindows({
-                    currentDirectory,
-                    isQuitting: () => isQuitStarted,
-                    logger: mainLogger,
-                    mainWindow: () => mainWindow,
-                    sendEvent,
-                    supervisor,
-                    windowMode: e2eWindowMode,
-                    zoomLevel: () => windowZoom.level(),
-                }));
+            ({ benchmarkWindow, performanceMonitor, processExplorer } = createOnDemandWindows({
+                currentDirectory,
+                isQuitting: () => isQuitStarted,
+                logger: mainLogger,
+                mainWindow: () => mainWindow,
+                sendEvent,
+                supervisor,
+                windowMode: e2eWindowMode,
+                zoomLevel: () => windowZoom.level(),
+            }));
             supervisor.onEvent(sendEvent);
             wirePowerWake(powerMonitor, () => quitIntent.set('system-shutdown'), supervisor);
             installSignalQuitTriggers(quitTriggers);
@@ -567,6 +558,7 @@ if (ownsProfileInstance) {
                 currentDirectory,
                 focusMainWindow,
                 handleMainMethod,
+                isBotShown: () => localPresence.isBotShown(),
                 isPackaged: app.isPackaged,
                 isQuitting: () => isQuitStarted,
                 isSessionShown: (sessionId) => localPresence.isSessionShown(sessionId),
@@ -583,7 +575,7 @@ if (ownsProfileInstance) {
             // An upgrade that replaced a stale Server stopped its live Terminals; say so once the window is up.
             // Fire-and-forget: it reads a Server setting, which must not delay reopening windows or second-instance focus.
             void startupFailure.announceReplacement(supervisor);
-            await reopenAuxiliaryWindowsAtStartup(caxriBot, processExplorer);
+            await reopenAuxiliaryWindowsAtStartup(processExplorer);
             externalActivation.ready(supervisor);
         })
         // eslint-disable-next-line unicorn/prefer-await -- see comment above

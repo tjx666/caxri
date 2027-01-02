@@ -23,20 +23,12 @@ export const caxriBot = {
     'caxriBot.agent.switchFailed': 'Unable to switch Caxri Bot to {{agent}}',
 
     // Command Palette
-    'caxriBot.palette.placeholder': 'Type a command or a Session',
-    'caxriBot.palette.empty': 'No command or Session found.',
     'caxriBot.palette.group.bot': 'Caxri Bot',
-    'caxriBot.palette.group.view': 'View',
-    'caxriBot.palette.group.agent': 'Agent',
     'caxriBot.palette.switchAgent': 'Switch Caxri Bot to {{agent}}',
     'caxriBot.palette.switchAgentKeywords': 'agent model provider change run on',
-    'caxriBot.palette.handover': 'Hand Over to Caxri Bot…',
-    'caxriBot.palette.handoverKeywords': 'handover delegate sessions conversations import',
     'caxriBot.palette.clearData': 'Clear Caxri Bot Data…',
     'caxriBot.palette.clearDataKeywords':
         'clear delete reset forget memory tasks agents.md instructions cleanup',
-    'caxriBot.palette.openSettings': 'Open Settings',
-    'caxriBot.palette.stopKeywords': 'quit close exit stop',
     'caxriBot.palette.boardKeywords': 'board sidebar sessions column',
     'caxriBot.palette.showBotSessions': 'Show Only Caxri Bot Sessions',
     'caxriBot.palette.showAllSessions': 'Show Every Session',
@@ -114,9 +106,9 @@ export const caxriBot = {
         'Full access: Caxri Bot and the Agents it starts edit files and run commands without asking.',
     'caxriBot.start.surfaceLabel': 'Runs in',
     'caxriBot.start.surface': 'A Terminal. Switch it to Chat from the title bar once it starts.',
-    'caxriBot.start.backgroundLabel': 'When closed',
+    'caxriBot.start.backgroundLabel': 'In background',
     'caxriBot.start.background':
-        'Closing this window keeps Caxri Bot and its Agents running. Stop it from More > Stop Caxri Bot.',
+        'Leaving this view keeps Caxri Bot and its Agents running. Stop it from More > Stop Caxri Bot.',
     'caxriBot.start.action': 'Start Caxri Bot',
 
     // Caxri Bot Terminal
@@ -127,8 +119,6 @@ export const caxriBot = {
     'caxriBot.terminal.starting': 'Starting Caxri Bot…',
     'caxriBot.terminal.ariaLabel': 'Caxri Bot: {{title}}',
     'caxriBot.terminal.startFailed': 'Unable to start Caxri Bot',
-    'caxriBot.terminal.noLongerSetUp':
-        'Caxri Bot is no longer set up. Close this window and open it again.',
 
     // Board
     'caxriBot.board.loadFailed': 'Unable to load the board',
@@ -248,15 +238,11 @@ export const caxriBot = {
     'caxriBot.inboxCommands.merged': 'Merged {{pullRequest}}',
 
     // Caxri Bot commands
-    'caxriBot.commands.revealFailed': 'Unable to show this Session in the Workbench',
-    'caxriBot.commands.openSettingsFailed': 'Unable to open Settings in the Workbench',
     'caxriBot.commands.stopFailed': 'Unable to stop Caxri Bot',
-    'caxriBot.commands.stopAndClose': 'Stop and Close',
-    'caxriBot.commands.stopOutcome':
-        'Stopping Caxri Bot ends the current turn and closes this window. Tasks it delegated keep running.',
+    'caxriBot.commands.stopAndClose': 'Stop Caxri Bot',
     'caxriBot.commands.stopTurnTitle': 'Stop the running turn?',
     'caxriBot.commands.stopTurnMessage':
-        'Caxri Bot is still working. Stopping it ends the current turn and closes its window. Tasks it delegated keep running.',
+        'Caxri Bot is still working. Stopping it ends the current turn. Tasks it delegated keep running.',
     // Hand-over
     'caxriBot.handover.openEllipsis': 'Hand Over…',
     'caxriBot.handover.openTooltip':

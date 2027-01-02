@@ -124,8 +124,8 @@ export function createWorkbenchEventSubscribers(
                 case 'desktop.openRequested':
                     handlers.onDesktopOpen(event.payload);
                     return;
-                case 'settings.openRequested':
-                    handlers.onSettingsTarget(event.payload.target);
+                case 'caxriBot.openRequested':
+                    handlers.onCaxriBotOpen(event.payload.target);
                     return;
                 case 'window.fullScreen':
                     if (event.payload.window === 'workbench')

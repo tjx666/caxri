@@ -19,6 +19,13 @@ export const workbench: TranslatedNamespace<typeof source> = {
     'workbench.resizeSecondarySidebar': '调整辅助侧边栏大小',
     'workbench.navigationRail.ariaLabel': '主导航栏',
     'workbench.navigationRail.chat': '对话',
+    'workbench.navigationRail.bot': 'Caxri Bot',
+    'workbench.navigationRail.botNeedsYouOne': 'Caxri Bot · {{count}} 项待你处理',
+    'workbench.navigationRail.botNeedsYouOther': 'Caxri Bot · {{count}} 项待你处理',
+    'workbench.navigationRail.botState.starting': 'Caxri Bot · 正在启动',
+    'workbench.navigationRail.botState.working': 'Caxri Bot · 工作中',
+    'workbench.navigationRail.botState.waiting': 'Caxri Bot · 需要输入',
+    'workbench.navigationRail.botState.idle': 'Caxri Bot · 空闲',
 
     'workbench.pane.empty': '此会话中没有终端。',
     'workbench.pane.tabListLabel': '窗格 {{index}}/{{count}} 中打开的标签页',

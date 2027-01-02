@@ -27,7 +27,7 @@ export const windowStateInternalMethods = {
         result: persistedWindowStateSchema,
     },
     /**
-     * Cross-restart state for Caxri Bot and Process Explorer windows.
+     * Cross-restart state for Process Explorer window bounds.
      */
     'app.auxiliaryWindowState.get': {
         ...serverRead,
@@ -63,12 +63,10 @@ export const windowStateInternalMethods = {
 } as const;
 
 /**
- * Main-owned window methods. `window.fullScreen.get` is live state Main owns for the window that sent the request, so
- * Caxri Bot reads its own state rather than the Workbench's. A Renderer reads it once it subscribes to events instead
- * of relying on replaying the last `window.fullScreen` push: a Renderer that (re)loads after the event journal has
- * rotated recovers from a snapshot, and that snapshot carries no window state. The `*.open` methods open an optional
- * single-instance window, or raise it when it is already open; `caxriBot.open` lives with its own contract because it
- * takes a target.
+ * Main-owned window methods. `window.fullScreen.get` is live state Main owns for the window that sent the request. A
+ * Renderer reads it once it subscribes to events instead of relying on replaying the last `window.fullScreen` push: a
+ * Renderer that (re)loads after the event journal has rotated recovers from a snapshot, and that snapshot carries no
+ * window state. The `*.open` methods open an optional single-instance window, or raise it when it is already open.
  */
 export const windowDesktopMethods = {
     'window.fullScreen.get': {
@@ -86,13 +84,17 @@ export const windowDesktopMethods = {
         result: z.object({ isFullScreen: z.boolean() }),
     },
     /**
-     * Tells Main which Session the sending Workbench window renders, or `null` for none. Main owns the rest of the
-     * window's presence (native focus, visibility, minimize) and forwards the whole row to the Server, so a Renderer
-     * cannot claim focus it does not have. Main answers for the sender only; it never accepts a window key.
+     * Tells Main which Session the sending Workbench window renders (or `null` for none), and whether the primary
+     * window currently shows the Caxri Bot view (`viewingBot`). Main owns the rest of the window's presence (native
+     * focus, visibility, minimize) and forwards the Session presence row to the Server, so a Renderer cannot claim
+     * focus it does not have. Main answers for the sender only; it never accepts a window key.
      */
     'window.reportViewing': {
         ...desktopControl,
-        params: z.object({ viewingSessionId: identifierSchema.nullable() }),
+        params: z.object({
+            viewingSessionId: identifierSchema.nullable(),
+            viewingBot: z.boolean().optional(),
+        }),
         result: z.null(),
     },
     /**

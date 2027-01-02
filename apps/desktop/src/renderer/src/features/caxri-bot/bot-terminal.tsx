@@ -29,10 +29,12 @@ import type { CaxriBotStatus } from './hooks/use-caxri-bot';
  * Projects insert their paths while the Terminal runs.
  */
 export function BotTerminal({
+    isActive,
     onRetry,
     onStart,
     status,
 }: {
+    isActive: boolean;
     onRetry: () => void;
     onStart: (agent: BotAgent) => void;
     status: CaxriBotStatus;
@@ -79,7 +81,7 @@ export function BotTerminal({
                 <AgentChatTerminalContent
                     ariaLabel={t('caxriBot.terminal.ariaLabel', { title: terminal.title })}
                     host="bot"
-                    isShown
+                    isShown={isActive}
                     key={terminal.id}
                     terminal={terminal}
                 />
@@ -101,9 +103,9 @@ export function BotTerminal({
             }}
         >
             <TerminalPane
-                active
+                active={isActive}
                 ariaLabel={t('caxriBot.terminal.ariaLabel', { title: terminal.title })}
-                isPaneVisible
+                isPaneVisible={isActive}
                 terminalId={terminal.id}
             />
         </div>

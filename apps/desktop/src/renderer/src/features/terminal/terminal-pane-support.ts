@@ -192,10 +192,12 @@ export function registerTerminalPaneLinks(
     const openFileLink = (
         target: string,
         location: EditorNavigationTarget | undefined,
-    ): Promise<void> =>
-        openTerminalFileTarget(latest().terminalId, target, location, {
-            hasWorkbenchLinks: terminalPaneHost().hasWorkbenchLinks,
+    ): Promise<void> => {
+        const { terminalId } = latest();
+        return openTerminalFileTarget(terminalId, target, location, {
+            hasWorkbenchLinks: terminalPaneHost(terminalId).hasWorkbenchLinks,
         });
+    };
     const openCommitCandidate = async (repoId: string, sha: string): Promise<void> => {
         await executeViewCatalogShortcut('secondarySidebar.showGit');
         const status = await dispatchExtensionViewAction(
@@ -236,7 +238,7 @@ export function registerTerminalPaneLinks(
         }
     };
     const previews = new TerminalReferencePreviewStore(loadTerminalReferencePreview);
-    const { hasWorkbenchLinks } = terminalPaneHost();
+    const { hasWorkbenchLinks } = terminalPaneHost(latest().terminalId);
     const context: TerminalLinkContext = {
         ...(!hasWorkbenchLinks && { linkKinds: BOT_LINK_KINDS }),
         get referenceContext() {

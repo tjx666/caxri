@@ -143,7 +143,6 @@ export const core = {
     // commands/execute.ts
     'core.commands.usageNeedsProject': 'Add a Project to open Usage',
     'core.commands.openBenchmarkFailed': 'Unable to open Benchmark',
-    'core.commands.openCaxriBotFailed': 'Unable to open Caxri Bot',
     'core.commands.diagnosticsExportFailed': 'Diagnostics export failed',
     'core.commands.diagnosticsExported': 'Diagnostics exported to {{path}}',
     'core.projectTransfer.exportFailed': 'Projects and Sessions export failed',

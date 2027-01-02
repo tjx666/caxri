@@ -6,12 +6,13 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '../../c
 import { Tooltip } from '../../components/ui/tooltip';
 import { useTranslation } from '../../i18n';
 import { useCommandShortcut } from '../../lib/keybindings';
+import { useDialogStore } from '../../stores/dialogs';
 import { stopBot } from './bot-commands';
-import { openBotClearData, requestBotPalette } from './bot-dialogs-store';
+import { openBotClearData } from './bot-dialogs-store';
 
 /**
- * The window's less frequent actions. The Command Palette heads the menu with its shortcut, so a pointer user learns
- * the keyboard path to everything else; Stop sits last and apart, since it ends Caxri Bot's run.
+ * The view's less frequent actions. The Command Palette heads the menu with its shortcut, so a pointer user learns the
+ * keyboard path to everything else; Stop sits last and apart, since it ends Caxri Bot's run.
  */
 export function BotMoreMenu() {
     const { t } = useTranslation();
@@ -33,7 +34,7 @@ export function BotMoreMenu() {
                 />
             </Tooltip>
             <MenuContent align="end" className="min-w-60">
-                <MenuItem onClick={requestBotPalette}>
+                <MenuItem onClick={() => useDialogStore.getState().setPaletteOpen(true)}>
                     <SquareTerminal aria-hidden="true" size={14} className="text-muted" />
                     {t('caxriBot.window.commandPalette')}
                     {paletteShortcut && (

@@ -32,7 +32,7 @@ export function useAgentChatOpenFile(
         (reference: string) => {
             const { target, location } = parseFileLocation(reference);
             void openTerminalFileTarget(terminalId, target, location, {
-                hasWorkbenchLinks: terminalPaneHost().hasWorkbenchLinks,
+                hasWorkbenchLinks: terminalPaneHost(terminalId).hasWorkbenchLinks,
                 fallbackTarget: () =>
                     agentChatCitedFileFallback(
                         target,
@@ -82,7 +82,7 @@ export function useAgentChatDesktopFiles(
             openInBrowser: (reference: string) => run(reference, 'openInBrowser'),
         };
     }, [latestItemSources, terminalId]);
-    return isLocal && terminalPaneHost().hasWorkbenchLinks ? actions : undefined;
+    return isLocal && terminalPaneHost(terminalId).hasWorkbenchLinks ? actions : undefined;
 }
 
 /**

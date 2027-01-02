@@ -1,21 +1,13 @@
-import type { CaxriBotWindowController } from '../caxri-bot-window';
 import type { ProcessExplorerWindowController } from '../process-explorer/window';
 
 /**
- * Reopens Caxri Bot exactly where the app quit if it was open then, restoring its remembered bounds and resuming Caxri
- * Bot via `bot.ensure` (`CaxriBotWindowController.open`); a closed Caxri Bot stays closed. Process Explorer never
- * reopens itself; only its bounds are remembered for the next manual open. Callers run this after Server startup is up
- * and the Workbench window's Renderer has actually finished booting, not merely after `openMainWindow` returns (which
- * only creates the `BrowserWindow` and starts its navigation); otherwise a reopened Caxri Bot could appear, and
- * possibly steal focus, before the Workbench has anything to show; see `docs/caxri-bot.md`.
+ * Loads remembered bounds for Process Explorer so the next manual open restores its previous window position. Process
+ * Explorer never reopens itself at startup.
  */
 export async function reopenAuxiliaryWindowsAtStartup(
-    caxriBot: CaxriBotWindowController | undefined,
     processExplorer: ProcessExplorerWindowController | undefined,
 ): Promise<void> {
-    const wasBotOpenAtQuit = (await caxriBot?.loadPersistedState()) ?? false;
     await processExplorer?.loadPersistedState();
-    if (wasBotOpenAtQuit) caxriBot?.open();
 }
 
 /**

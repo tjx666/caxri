@@ -10,7 +10,11 @@ const mocks = vi.hoisted(() => ({
     stopTerminal: vi.fn(),
 }));
 
-vi.mock('../../../stores/selectors', () => ({ getBootstrap: () => mocks.bootstrap }));
+vi.mock('../../../stores/selectors', () => ({
+    getBootstrap: () => mocks.bootstrap,
+    getTerminalById: (terminalId: string) =>
+        mocks.bootstrap.terminals.find((terminal) => terminal.id === terminalId),
+}));
 vi.mock('../../../stores/toasts', () => ({
     dismissToastsMatching: mocks.dismissToastsMatching,
     pushToast: mocks.pushToast,

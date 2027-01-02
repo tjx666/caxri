@@ -28,17 +28,23 @@ describe('useNavigationViewStore', () => {
         vi.unstubAllGlobals();
     });
 
-    it('tracks transitions between Chat and Settings and remembers the previous non-Settings view', () => {
+    it('tracks transitions between Chat, Bot, and Settings and remembers the previous non-Settings view', () => {
+        useNavigationViewStore.getState().activateView('bot');
+        expect(useNavigationViewStore.getState()).toMatchObject({
+            activeView: 'bot',
+            previousView: 'chat',
+        });
+
         useNavigationViewStore.getState().activateView('settings');
         expect(useNavigationViewStore.getState()).toMatchObject({
             activeView: 'settings',
-            previousView: 'chat',
+            previousView: 'bot',
         });
 
         useNavigationViewStore.getState().returnFromSettings();
         expect(useNavigationViewStore.getState()).toMatchObject({
-            activeView: 'chat',
-            previousView: 'chat',
+            activeView: 'bot',
+            previousView: 'bot',
         });
     });
 

@@ -417,6 +417,7 @@ export const releasedDefaultKeybindingGenerations = [
             { key: 'cmd+shift+2', command: 'panel.showInfo' },
             { key: 'cmd+[', command: 'primarySidebar.toggle' },
             { key: 'ctrl+alt+1', command: 'navigation.showChat' },
+            { key: 'ctrl+alt+2', command: 'navigation.showBot' },
             { key: 'cmd+0', command: 'primarySidebar.focus' },
             { key: 'cmd+alt+u', command: 'primarySidebar.toggleActivity' },
             { key: 'cmd+]', command: 'secondarySidebar.toggle' },

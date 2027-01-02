@@ -102,8 +102,6 @@ const expectedLanes: Record<string, ControlLane> = {
     'caxriBot.clearData': 'ordered',
     'caxriBot.open': 'ordered',
     'caxriBot.openFileLink': 'ordered',
-    'caxriBot.openSettings': 'ordered',
-    'caxriBot.revealSession': 'ordered',
     'caxriBot.stop': 'ordered',
     'app.auxiliaryWindowState.update': 'ordered',
     'app.systemAppearance.update': 'ordered',

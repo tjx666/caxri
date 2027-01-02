@@ -39,14 +39,9 @@ export interface AppMenuOptions {
      */
     focusWorkbench: () => void;
     /**
-     * Whether a window other than the Workbench follows the app-wide `window.zoomLevel`, as Caxri Bot does.
+     * Whether a window other than the Workbench follows the app-wide `window.zoomLevel`, as Benchmark does.
      */
     isFollowingAppZoom: (window: BaseWindow) => boolean;
-    /**
-     * Opens a focused companion window's own Command Palette, as Caxri Bot has; returns false for a window without one,
-     * which then follows the usual routing.
-     */
-    openWindowCommandPalette?: (window: BaseWindow) => boolean;
 }
 
 /**
@@ -211,7 +206,6 @@ export function buildAppMenuTemplate({
     workbenchWindow,
     focusWorkbench,
     isFollowingAppZoom,
-    openWindowCommandPalette,
 }: AppMenuOptions): MenuItemConstructorOptions[] {
     const command = (definition: CommandDefinition): MenuItemConstructorOptions => ({
         id: `command.${definition.id}`,
@@ -241,23 +235,13 @@ export function buildAppMenuTemplate({
              */
             if (definition.id === 'processExplorer.open') return openProcessExplorer();
             /**
-             * Like Process Explorer, Open Caxri Bot must work while its own window is focused, and the Workbench
-             * Renderer is not the one that should run it. Stop is an ordinary Workbench command: only a Renderer can
-             * ask before a running Caxri Bot turn ends.
+             * Open Caxri Bot focuses the primary Workbench window and switches its Navigation Rail to the Caxri Bot
+             * view, so it works even while Process Explorer, Benchmark, or a tear-off window is focused. Stop is an
+             * ordinary Workbench command: only a Renderer can ask before a running Caxri Bot turn ends.
              */
             if (definition.id === 'caxriBot.open') return openCaxriBot();
             // Open Benchmark raises its own window from Main too, so it also works while that window is focused.
             if (definition.id === 'benchmark.open') return openBenchmark();
-            /**
-             * The native accelerator consumes `Cmd+Shift+P` before any Renderer sees it, so a window with a palette of
-             * its own gets the request from here instead of raising the Workbench's palette out of sight.
-             */
-            if (
-                focused &&
-                definition.id === 'commandPalette.open' &&
-                openWindowCommandPalette?.(focused)
-            )
-                return;
             // A programmatic `MenuItem.click()` passes no event; it is a deliberate click, not an accelerator.
             const isViaAccelerator = event?.triggeredByAccelerator === true;
             const workbench = workbenchWindow();

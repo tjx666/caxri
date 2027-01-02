@@ -114,6 +114,7 @@ export const commands: TranslatedNamespace<typeof source> = {
     'commands.primarySidebar.toggleActivity': '切换活动视图',
     'commands.primarySidebar.focus': '聚焦到主侧边栏',
     'commands.navigation.showChat': '显示对话',
+    'commands.navigation.showBot': '显示 Caxri Bot',
     'commands.view.zoomIn': '放大',
     'commands.view.toggleZenMode': '切换禅模式',
     'commands.view.zoomOut': '缩小',

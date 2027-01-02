@@ -52,7 +52,7 @@ import {
 } from './workbench-session-patches';
 
 function eventHandlers() {
-    return { onCommand: vi.fn(), onDesktopOpen: vi.fn(), onSettingsTarget: vi.fn() };
+    return { onCaxriBotOpen: vi.fn(), onCommand: vi.fn(), onDesktopOpen: vi.fn() };
 }
 
 function makeState(sessionId: string, revision: number) {
