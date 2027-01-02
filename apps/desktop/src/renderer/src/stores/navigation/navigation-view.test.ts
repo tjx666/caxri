@@ -46,6 +46,14 @@ describe('useNavigationViewStore', () => {
             activeView: 'bot',
             previousView: 'bot',
         });
+
+        useNavigationViewStore.getState().activateView('accounts');
+        useNavigationViewStore.getState().activateView('settings');
+        useNavigationViewStore.getState().returnFromSettings();
+        expect(useNavigationViewStore.getState()).toMatchObject({
+            activeView: 'accounts',
+            previousView: 'accounts',
+        });
     });
 
     it('is a no-op when activating the already-active view or returning while outside Settings', () => {

@@ -115,6 +115,7 @@ export const commands: TranslatedNamespace<typeof source> = {
     'commands.primarySidebar.focus': '聚焦到主侧边栏',
     'commands.navigation.showChat': '显示对话',
     'commands.navigation.showBot': '显示 Caxri Bot',
+    'commands.navigation.showAccounts': '显示账号与用量',
     'commands.view.zoomIn': '放大',
     'commands.view.toggleZenMode': '切换禅模式',
     'commands.view.zoomOut': '缩小',

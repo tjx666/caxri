@@ -41,6 +41,13 @@ export const viewCommandDefinitions: CommandDefinition[] = [
         keywords: ['bot', 'caxri bot', 'inbox', 'board', 'navigation', 'rail'],
     },
     {
+        id: 'navigation.showAccounts',
+        title: 'Show Accounts & Usage',
+        category: 'View',
+        description: 'Switch the main window to the Accounts & Usage view',
+        keywords: ['accounts', 'usage', 'quota', 'limits', 'plan', 'navigation', 'rail'],
+    },
+    {
         id: 'view.zoomIn',
         title: 'Zoom In',
         category: 'View',

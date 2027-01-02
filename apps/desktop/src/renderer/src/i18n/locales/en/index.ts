@@ -1,6 +1,7 @@
 import { agentChatLabelsEn } from '@caxri/protocol';
 import { commands } from '@desktop-shared/i18n/en/commands';
 
+import { accounts } from './accounts';
 import { agentActions } from './agent-actions';
 import { agentActivity } from './agent-activity';
 import { agentChat } from './agent-chat';
@@ -50,6 +51,7 @@ import { workbench } from './workbench';
  * and every other locale must provide exactly the same keys.
  */
 export const enResources = {
+    ...accounts,
     ...agentActions,
     ...agentActivity,
     ...agentChat,

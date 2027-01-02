@@ -7,6 +7,7 @@ import { Tooltip } from '../../components/ui/tooltip';
 import { useIsOverflowing } from '../../hooks/use-is-overflowing';
 import { useTranslation } from '../../i18n';
 import { cn } from '../../lib/utilities';
+import { revealChatWorkspace } from '../navigation-rail/navigation-commands';
 import { openSession } from '../session/session-commands';
 import { canOpenUsageSession } from './usage-metrics';
 import { usageSessionTitle } from './usage-presentation';
@@ -34,7 +35,10 @@ export function UsageSessionTitle({ row }: { row: UsageSessionRow }) {
                     className="max-w-full min-w-0 text-[12px] font-normal text-foreground"
                     size="inline"
                     variant="link"
-                    onClick={() => openSession(row.sessionId)}
+                    onClick={() => {
+                        revealChatWorkspace();
+                        openSession(row.sessionId);
+                    }}
                 >
                     <span ref={reference} className={textClassName}>
                         {title}

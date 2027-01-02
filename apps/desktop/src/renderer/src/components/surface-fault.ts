@@ -13,6 +13,7 @@ export const SURFACE_FAULT_KEY = 'caxri.test.surface-fault';
  * classification path keeps free of content, and selects the fault target.
  */
 export type SurfaceScope =
+    | 'accounts'
     | 'activity'
     | 'caxri-bot'
     | 'chat'

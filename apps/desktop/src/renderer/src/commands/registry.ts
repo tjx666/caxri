@@ -164,7 +164,7 @@ export interface CommandContext {
     };
     panel: { activateViewContainer(id: ViewContainerId): void; toggle(): void };
     zenMode: { toggle(): void };
-    navigation: { showChat(): void; showBot(): void };
+    navigation: { showChat(): void; showBot(): void; showAccounts(): void };
     primarySidebar: { focus(): void; toggle(): void; toggleActivityMode(): void };
     git: {
         /**

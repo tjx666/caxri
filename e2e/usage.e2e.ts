@@ -378,3 +378,46 @@ test('Opening a Session row launches the dedicated single-Session Usage page wit
         await rm(testDirectory, { recursive: true, force: true });
     }
 });
+
+test('Accounts & Usage Rail view switches between Accounts and embedded Usage without requiring a Project', async () => {
+    const testDirectory = await mkdtemp(join(tmpdir(), 'caxri-accounts-rail-e2e-'));
+    const root = join(testDirectory, 'project');
+    const userDataDirectory = join(testDirectory, 'user-data');
+    await mkdir(root, { recursive: true });
+    await writeOutsideCodexRollout(userDataDirectory);
+    const running = await launchCaxri({ userDataDir: userDataDirectory, testRootPath: root });
+    try {
+        // Accessible from the left Navigation Rail even before any Project or Session exists.
+        await running.page.locator('[data-navigation-rail-item="accounts"]').click();
+        const accountsView = running.page.locator('[data-navigation-view="accounts"]');
+        await expect(accountsView.getByRole('heading', { name: 'Accounts & Usage' })).toBeVisible();
+        // Blocked discovery moves every CLI with no observed limits to the compact "Not installed" card.
+        const notInstalled = accountsView.locator('[data-accounts-not-installed]');
+        await expect(notInstalled).toBeVisible();
+        await expect(notInstalled.getByText('Claude', { exact: true })).toBeVisible();
+
+        // Embedded Usage sub-view omits the duplicate "Usage" h1 and still renders outside-Caxri rollouts.
+        await accountsView.getByRole('button', { name: 'Usage', exact: true }).click();
+        const embeddedUsage = accountsView.locator('[data-usage-page]');
+        await expect(
+            embeddedUsage.getByRole('heading', { name: 'Usage', exact: true }),
+        ).toHaveCount(0);
+        await embeddedUsage.getByRole('button', { name: 'Show This Mac', exact: true }).click();
+        await expect(
+            embeddedUsage.getByText('Outside Caxri', { exact: true }).first(),
+        ).toBeVisible();
+
+        // Switching back to Accounts keeps the view mounted and Cmd+W returns cleanly to Chat.
+        await accountsView.getByRole('button', { name: 'Accounts', exact: true }).click();
+        await expect(accountsView.locator('[data-accounts-overview]')).toBeVisible();
+        await running.page.keyboard.press('Meta+w');
+        await expect(accountsView).toHaveCount(0);
+
+        // Ctrl+Alt+3 reopens Accounts & Usage directly.
+        await running.page.keyboard.press('Control+Alt+3');
+        await expect(accountsView).toBeVisible();
+    } finally {
+        await running.app.close();
+        await rm(testDirectory, { recursive: true, force: true });
+    }
+});

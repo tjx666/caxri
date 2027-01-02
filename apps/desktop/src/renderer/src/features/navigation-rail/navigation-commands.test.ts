@@ -16,6 +16,7 @@ import { useBotBoardUiStore } from '../caxri-bot/bot-board-store';
 import { useBotInboxUiStore } from '../caxri-bot/bot-inbox-store';
 import { canCloseSettingsPage } from '../settings/settings-page-commands';
 import {
+    activateAccountsRailItem,
     activateBotRailItem,
     activateChatRailItem,
     didHandleTabCloseForNonChatView,
@@ -168,5 +169,28 @@ describe('navigation commands', () => {
         showNavigationView('bot');
         expect(useNavigationViewStore.getState().activeView).toBe('bot');
         expect(mocks.request).not.toHaveBeenCalled();
+    });
+
+    it('switches to Accounts & Usage, keeps repeat Rail clicks and Cmd+[ as no-ops, and falls back in tear-off windows', () => {
+        activateAccountsRailItem();
+        expect(useNavigationViewStore.getState().activeView).toBe('accounts');
+
+        activateAccountsRailItem();
+        toggleActiveViewSidebar();
+        expect(useNavigationViewStore.getState().activeView).toBe('accounts');
+        expect(useChromeLayoutStore.getState().primarySidebarVisible).toBe(true);
+
+        expect(didHandleTabCloseForNonChatView()).toBe(true);
+        expect(useNavigationViewStore.getState().activeView).toBe('chat');
+
+        useWorkbenchStore.setState({
+            bootstrap: {
+                selectedSessionId: 'session-1',
+                sessions: [{ id: 'session-1', projectId: 'project-1' }],
+                windowKey: 'win-2',
+            } as unknown as BootstrapState,
+        });
+        showNavigationView('accounts');
+        expect(useNavigationViewStore.getState().activeView).toBe('chat');
     });
 });

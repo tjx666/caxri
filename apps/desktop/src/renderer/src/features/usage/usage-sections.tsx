@@ -445,8 +445,14 @@ function HourOfDayCard({ report }: { report: UsageReport }) {
 /**
  * The Usage page body for one report: headline figures, the activity chart, spend breakdowns, and coverage notes.
  */
-export function UsageSections({ report }: { report: UsageReport }) {
-    const hasLimits = report.limits.length > 0;
+export function UsageSections({
+    hideLimits = false,
+    report,
+}: {
+    hideLimits?: boolean;
+    report: UsageReport;
+}) {
+    const hasLimits = !hideLimits && report.limits.length > 0;
     return (
         // A size container, so the two-column rows follow the pane's width rather than the window's.
         <div className="@container mx-auto grid max-w-6xl gap-3 p-4">

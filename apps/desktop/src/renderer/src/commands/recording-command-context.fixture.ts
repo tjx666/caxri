@@ -121,6 +121,7 @@ export function recordingContext(): { calls: string[]; context: CommandContext }
             navigation: {
                 showChat: record('navigation.showChat'),
                 showBot: record('navigation.showBot'),
+                showAccounts: record('navigation.showAccounts'),
             },
             primarySidebar: {
                 focus: record('primarySidebar.focus'),

@@ -64,11 +64,13 @@ function rangeCaption(t: Translate, report: UsageReport): string {
 }
 
 function UsageBody({
+    hideLimits = false,
     report,
     agent,
     onShowAllAgents,
     onShowThisMac,
 }: {
+    hideLimits?: boolean;
     report: UsageReport;
     agent: AgentProvider | undefined;
     onShowAllAgents: () => void;
@@ -111,7 +113,7 @@ function UsageBody({
                 )}
             </Empty>
         );
-    return <UsageSections report={report} />;
+    return <UsageSections hideLimits={hideLimits} report={report} />;
 }
 
 /**
@@ -137,13 +139,132 @@ function usageReportParameters({
     };
 }
 
+function UsagePageHeader({
+    agent,
+    custom,
+    embedded,
+    isShowingPreviousSelection,
+    onAgentChange,
+    onRangeChange,
+    onRetry,
+    onScopeChange,
+    range,
+    refreshFailed,
+    report,
+    scope,
+}: {
+    agent: UsageAgentFilter;
+    custom: UsageCustomRange | undefined;
+    embedded: boolean;
+    isShowingPreviousSelection: boolean;
+    onAgentChange: (next: UsageAgentFilter) => void;
+    onRangeChange: (next: UsageRange, nextCustom?: UsageCustomRange) => void;
+    onRetry: () => void;
+    onScopeChange: (next: UsageScope) => void;
+    range: UsageRange;
+    refreshFailed: boolean;
+    report: UsageReport | undefined;
+    scope: UsageScope;
+}) {
+    const { t } = useTranslation();
+
+    return (
+        <div
+            className={cn(
+                'flex flex-wrap justify-between gap-3 bg-surface',
+                embedded
+                    ? 'items-center border-b border-border px-4 py-2.5'
+                    : 'items-end pt-4 pr-4 pb-3 pl-4',
+            )}
+        >
+            <div className="min-w-0">
+                {!embedded && <h1 className="m-0 text-[15px] font-semibold">{t('usage.title')}</h1>}
+                <p
+                    className={cn(
+                        'mb-0 text-[11px] leading-[1.45] text-muted',
+                        embedded ? 'mt-0' : 'mt-1',
+                    )}
+                >
+                    {isShowingPreviousSelection ? (
+                        <span className="inline-flex items-center gap-1.5">
+                            {t('usage.caption.updating', {
+                                range: usageRangeLabel(t, range, custom),
+                            })}
+                            <Spinner aria-hidden="true" className="size-3" />
+                        </span>
+                    ) : report ? (
+                        rangeCaption(t, report)
+                    ) : (
+                        t('usage.caption.default')
+                    )}
+                    {refreshFailed && (
+                        <>
+                            {' · '}
+                            <span className="text-danger">{t('usage.refreshFailed')}</span>
+                            {' · '}
+                            <Button
+                                size="inline"
+                                variant="link"
+                                className="text-[11px] text-foreground underline-offset-2"
+                                onClick={onRetry}
+                            >
+                                {t('common.retry')}
+                            </Button>
+                        </>
+                    )}
+                </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+                <ToggleGroup
+                    aria-label={t('usage.scope.label')}
+                    value={[scope]}
+                    onValueChange={(next: UsageScope[]) => {
+                        if (next[0]) onScopeChange(next[0]);
+                    }}
+                >
+                    {SCOPES.map((item) => (
+                        <Tooltip key={item.value} content={t(item.descriptionKey)}>
+                            <ToggleGroupItem value={item.value}>{t(item.labelKey)}</ToggleGroupItem>
+                        </Tooltip>
+                    ))}
+                </ToggleGroup>
+                <ToggleGroup
+                    aria-label={t('usage.filter.agent')}
+                    value={[agent]}
+                    onValueChange={(next: UsageAgentFilter[]) => {
+                        if (next[0]) onAgentChange(next[0]);
+                    }}
+                >
+                    <ToggleGroupItem value={ALL_AGENTS}>
+                        {t('usage.filter.allAgents')}
+                    </ToggleGroupItem>
+                    {agentProviderIds.map((provider) => (
+                        <Tooltip
+                            key={provider}
+                            content={agentProviderCatalog[provider].displayName}
+                        >
+                            <ToggleGroupItem
+                                aria-label={agentProviderCatalog[provider].displayName}
+                                value={provider}
+                            >
+                                <AgentIdentityIcon identity={provider} size={14} />
+                            </ToggleGroupItem>
+                        </Tooltip>
+                    ))}
+                </ToggleGroup>
+                <UsageRangePicker custom={custom} range={range} onChange={onRangeChange} />
+            </div>
+        </div>
+    );
+}
+
 /**
  * Usage Workbench tab: token usage, estimated API cost, Agent time, and delivery outcomes for Agent Sessions started in
  * Caxri Sessions, or for every Agent Session on this Mac. A failed first read names a closed reason
  * (`usageLoadFailureReason`), never the Server's raw message. Everything is computed by the Server from local
  * transcripts; see `docs/usage.md`.
  */
-export function UsageWorkbenchPage() {
+export function UsageWorkbenchPage({ embedded = false }: { embedded?: boolean } = {}) {
     const { t } = useTranslation();
     const scope = useUsageFilterStore((state) => state.scope);
     const agent = useUsageFilterStore((state) => state.agent);
@@ -168,84 +289,25 @@ export function UsageWorkbenchPage() {
         // `p-px` keeps the header's fill off the pane's 1px inset focus ring, which it otherwise painted over.
         <div
             data-usage-page
-            className="grid h-full grid-rows-[auto_minmax(0,1fr)] overflow-hidden p-px"
+            className={cn(
+                'grid h-full grid-rows-[auto_minmax(0,1fr)] overflow-hidden',
+                !embedded && 'p-px',
+            )}
         >
-            <div className="flex flex-wrap items-end justify-between gap-3 bg-surface pt-4 pr-4 pb-3 pl-4">
-                <div className="min-w-0">
-                    <h1 className="m-0 text-[15px] font-semibold">{t('usage.title')}</h1>
-                    <p className="mt-1 mb-0 text-[11px] leading-[1.45] text-muted">
-                        {isShowingPreviousSelection ? (
-                            <span className="inline-flex items-center gap-1.5">
-                                {t('usage.caption.updating', {
-                                    range: usageRangeLabel(t, range, custom),
-                                })}
-                                <Spinner aria-hidden="true" className="size-3" />
-                            </span>
-                        ) : report ? (
-                            rangeCaption(t, report)
-                        ) : (
-                            t('usage.caption.default')
-                        )}
-                        {didUsageRefreshFail(query) && (
-                            <>
-                                {' · '}
-                                <span className="text-danger">{t('usage.refreshFailed')}</span>
-                                {' · '}
-                                <Button
-                                    size="inline"
-                                    variant="link"
-                                    className="text-[11px] text-foreground underline-offset-2"
-                                    onClick={retry}
-                                >
-                                    {t('common.retry')}
-                                </Button>
-                            </>
-                        )}
-                    </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                    <ToggleGroup
-                        aria-label={t('usage.scope.label')}
-                        value={[scope]}
-                        onValueChange={(next: UsageScope[]) => {
-                            if (next[0]) setScope(next[0]);
-                        }}
-                    >
-                        {SCOPES.map((item) => (
-                            <Tooltip key={item.value} content={t(item.descriptionKey)}>
-                                <ToggleGroupItem value={item.value}>
-                                    {t(item.labelKey)}
-                                </ToggleGroupItem>
-                            </Tooltip>
-                        ))}
-                    </ToggleGroup>
-                    <ToggleGroup
-                        aria-label={t('usage.filter.agent')}
-                        value={[agent]}
-                        onValueChange={(next: UsageAgentFilter[]) => {
-                            if (next[0]) setAgent(next[0]);
-                        }}
-                    >
-                        <ToggleGroupItem value={ALL_AGENTS}>
-                            {t('usage.filter.allAgents')}
-                        </ToggleGroupItem>
-                        {agentProviderIds.map((provider) => (
-                            <Tooltip
-                                key={provider}
-                                content={agentProviderCatalog[provider].displayName}
-                            >
-                                <ToggleGroupItem
-                                    aria-label={agentProviderCatalog[provider].displayName}
-                                    value={provider}
-                                >
-                                    <AgentIdentityIcon identity={provider} size={14} />
-                                </ToggleGroupItem>
-                            </Tooltip>
-                        ))}
-                    </ToggleGroup>
-                    <UsageRangePicker custom={custom} range={range} onChange={setRange} />
-                </div>
-            </div>
+            <UsagePageHeader
+                agent={agent}
+                custom={custom}
+                embedded={embedded}
+                isShowingPreviousSelection={isShowingPreviousSelection}
+                range={range}
+                refreshFailed={didUsageRefreshFail(query)}
+                report={report}
+                scope={scope}
+                onAgentChange={setAgent}
+                onRangeChange={setRange}
+                onRetry={retry}
+                onScopeChange={setScope}
+            />
             <div
                 className={cn(
                     'min-h-0 overflow-y-auto transition-opacity',
@@ -256,6 +318,7 @@ export function UsageWorkbenchPage() {
                 {report ? (
                     <UsageBody
                         agent={agent === ALL_AGENTS ? undefined : agent}
+                        hideLimits={embedded}
                         report={report}
                         onShowAllAgents={() => setAgent(ALL_AGENTS)}
                         onShowThisMac={scope === 'caxri' ? () => setScope('all') : undefined}

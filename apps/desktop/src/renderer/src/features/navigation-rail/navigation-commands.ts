@@ -28,6 +28,11 @@ export function showNavigationView(
         void caxri.request('caxriBot.open');
         return;
     }
+    if (view === 'accounts' && !isPrimaryWorkbenchWindow(getBootstrap()?.windowKey)) {
+        // Tear-off windows omit the Navigation Rail; leave the window on Chat rather than switching into an unmounted
+        // view.
+        return;
+    }
     const restoreFocus = options?.restoreFocus ?? true;
     if (useDialogStore.getState().settingsPageOpen) {
         useDialogStore.setState({ settingsPageOpen: false });
@@ -69,6 +74,15 @@ export function activateBotRailItem(hasPendingInbox = false): void {
     }
     showNavigationView('bot');
     if (hasPendingInbox) revealBotInbox();
+}
+
+/**
+ * Click handler for the Accounts & Usage Rail icon: switches to the Accounts & Usage view, and stays a no-op when
+ * already active so clicking the active top-level view never bounces unexpectedly back to Chat.
+ */
+export function activateAccountsRailItem(): void {
+    if (useNavigationViewStore.getState().activeView === 'accounts') return;
+    showNavigationView('accounts');
 }
 
 /**
