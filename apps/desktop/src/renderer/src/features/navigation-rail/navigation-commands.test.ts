@@ -144,7 +144,7 @@ describe('navigation commands', () => {
         expect(useChromeLayoutStore.getState().primarySidebarVisible).toBe(true);
     });
 
-    it('never switches a tear-off or SSH Host window into Bot, forwarding tear-off opens to Main', () => {
+    it('forwards tear-off Bot opens to Main while allowing Bot in the primary window even on an SSH Host Session', () => {
         useWorkbenchStore.setState({
             bootstrap: { windowKey: 'win-2' } as unknown as BootstrapState,
         });
@@ -166,7 +166,7 @@ describe('navigation commands', () => {
             },
         });
         showNavigationView('bot');
-        expect(useNavigationViewStore.getState().activeView).toBe('chat');
+        expect(useNavigationViewStore.getState().activeView).toBe('bot');
         expect(mocks.request).not.toHaveBeenCalled();
     });
 });

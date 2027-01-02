@@ -105,7 +105,7 @@ import {
     useChromeViewportClamp,
 } from './stores/chrome-layout';
 import { useDialogStore } from './stores/dialogs';
-import { subscribeEnvironment, useIsLocalOnlyAvailable } from './stores/environment';
+import { subscribeEnvironment } from './stores/environment';
 import { subscribeHostPreferences } from './stores/host-preferences';
 import { NAVIGATION_RAIL_WIDTH, useNavigationViewStore } from './stores/navigation/navigation-view';
 import { useIsFullScreen, useIsPrimaryWindow } from './stores/selectors';
@@ -169,15 +169,9 @@ function useRuntimeAttachment(): void {
  * so a Session switch or an activity update on the selected record re-renders this null component rather than the whole
  * shell and every child below it.
  */
-function SessionEffects({
-    isAttached,
-    isLocalOnlyAvailable,
-}: {
-    isAttached: boolean;
-    isLocalOnlyAvailable: boolean;
-}) {
+function SessionEffects({ isAttached }: { isAttached: boolean }) {
     useFileMutationReconciliation(isAttached);
-    useBotManagedSessions(isAttached && isLocalOnlyAvailable);
+    useBotManagedSessions(isAttached);
     useSessionNavigationHistory();
     useSessionAttentionAcknowledgement();
     useSessionLookTracker();
@@ -381,7 +375,6 @@ function AppStage({
 export function App() {
     const isAttached = useWorkbenchStore((state) => state.bootstrap !== undefined);
     const isPrimaryWindow = useIsPrimaryWindow();
-    const isLocalOnlyAvailable = useIsLocalOnlyAvailable();
     const primarySidebarWidth = useChromeLayoutStore((state) => state.primarySidebarWidth);
     const secondarySidebarWidth = useChromeLayoutStore((state) => state.secondarySidebarWidth);
     const isPrimarySidebarVisible = useChromeLayoutStore(isPrimarySidebarShown);
@@ -391,7 +384,7 @@ export function App() {
     const activeView = useNavigationViewStore((state) => state.activeView);
     const isSettingsPageOpen = useDialogStore((state) => state.settingsPageOpen);
     const hasNavigationRail = isPrimaryWindow && !isZenMode;
-    const hasBotView = isPrimaryWindow && isLocalOnlyAvailable;
+    const hasBotView = isPrimaryWindow;
     const isBotView = hasBotView && activeView === 'bot' && !isSettingsPageOpen;
     const isChatView = !isSettingsPageOpen && !isBotView;
 
@@ -451,9 +444,7 @@ export function App() {
      * Server attaches underneath it; see `SshHostLayer`.
      */
     const sshHostLayer = <SshHostLayer />;
-    const sessionEffects = (
-        <SessionEffects isAttached={isAttached} isLocalOnlyAvailable={isLocalOnlyAvailable} />
-    );
+    const sessionEffects = <SessionEffects isAttached={isAttached} />;
     if (!isAttached)
         return (
             <>

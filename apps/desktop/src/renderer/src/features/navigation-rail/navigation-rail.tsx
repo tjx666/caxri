@@ -6,7 +6,6 @@ import { useTranslation } from '../../i18n';
 import { useCommandShortcut } from '../../lib/keybindings';
 import { cn } from '../../lib/utilities';
 import { useCaxriQuery } from '../../queries/client';
-import { useIsLocalOnlyAvailable } from '../../stores/environment';
 import { useNavigationViewStore } from '../../stores/navigation/navigation-view';
 import { useAgentAttentionCount } from '../agent-activity/hooks/use-agent-attention-count';
 import { openBotInboxCount } from '../caxri-bot/bot-inbox';
@@ -131,7 +130,6 @@ function BotRailItem({ isActive }: { isActive: boolean }) {
 export function NavigationRail() {
     const { t } = useTranslation();
     const activeView = useNavigationViewStore((state) => state.activeView);
-    const isLocalOnlyAvailable = useIsLocalOnlyAvailable();
     const chatShortcut = useCommandShortcut('navigation.showChat');
     const settingsShortcut = useCommandShortcut('settings.open');
     const isChatActive = activeView === 'chat';
@@ -165,7 +163,7 @@ export function NavigationRail() {
                         {!isChatActive && <ChatAttentionDot />}
                     </button>
                 </Tooltip>
-                {isLocalOnlyAvailable && <BotRailItem isActive={isBotActive} />}
+                <BotRailItem isActive={isBotActive} />
             </div>
             <div className="mt-auto flex flex-col items-center gap-1">
                 <Tooltip

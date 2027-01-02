@@ -1,7 +1,6 @@
 import { caxri } from '../../lib/caxri';
 import { useChromeLayoutStore } from '../../stores/chrome-layout';
 import { closeSettings, openSettings, useDialogStore } from '../../stores/dialogs';
-import { isLocalOnlyAvailable } from '../../stores/environment';
 import type { AppNavigationView } from '../../stores/navigation/navigation-view';
 import {
     isPrimaryWorkbenchWindow,
@@ -23,14 +22,11 @@ export function showNavigationView(
         openSettings();
         return;
     }
-    if (view === 'bot') {
-        if (!isLocalOnlyAvailable()) return;
-        if (!isPrimaryWorkbenchWindow(getBootstrap()?.windowKey)) {
-            // Tear-off windows do not host the Navigation Rail or Caxri Bot view; forward to Main so the primary
-            // window comes forward and switches to Caxri Bot instead of blanking this window.
-            void caxri.request('caxriBot.open');
-            return;
-        }
+    if (view === 'bot' && !isPrimaryWorkbenchWindow(getBootstrap()?.windowKey)) {
+        // Tear-off windows do not host the Navigation Rail or Caxri Bot view; forward to Main so the primary
+        // window comes forward and switches to Caxri Bot instead of blanking this window.
+        void caxri.request('caxriBot.open');
+        return;
     }
     const restoreFocus = options?.restoreFocus ?? true;
     if (useDialogStore.getState().settingsPageOpen) {
