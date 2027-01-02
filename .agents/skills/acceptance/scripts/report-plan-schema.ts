@@ -45,6 +45,7 @@ export const REQUIRED_EVIDENCE_TYPES = [
     'text',
     'markdown',
     'dom_snapshot',
+    'terminal',
 ] as const;
 export const MEDIA_SOURCES = [
     'android-framebuffer',
@@ -55,6 +56,7 @@ const requiredEvidenceSchema = z.union([
     z.enum(REQUIRED_EVIDENCE_TYPES),
     z.object({
         hint: z.string().optional(),
+        provenance: z.literal('execution').optional(),
         source: z.enum(MEDIA_SOURCES).optional(),
         type: z.enum(REQUIRED_EVIDENCE_TYPES),
     }),

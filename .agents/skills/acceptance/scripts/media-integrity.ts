@@ -31,8 +31,18 @@ const MEDIA_EXTENSIONS = new Set([
 
 export type MediaCommandRunner = (command: string, arguments_: string[]) => Promise<string>;
 
+type AcceptanceMediaEvidence =
+    | string
+    | {
+          comparison?: {
+              id?: unknown;
+              role?: unknown;
+          };
+          path: string;
+      };
+
 interface AcceptanceMediaCase {
-    evidence: Array<string | { path: string }>;
+    evidence: AcceptanceMediaEvidence[];
     id: string;
     status: 'blocked' | 'fail' | 'pass';
 }
@@ -43,7 +53,7 @@ interface AcceptanceMediaPlan {
 }
 
 interface PreviousRoundCase {
-    evidence: Array<string | { path: string }>;
+    evidence: AcceptanceMediaEvidence[];
     id: string;
     status: string;
 }
@@ -56,6 +66,7 @@ interface VideoProbe {
 interface MediaHashSource {
     caseId: string;
     hash: string;
+    role?: 'after' | 'before';
     roundName?: string;
 }
 
@@ -74,8 +85,18 @@ const defaultRunner: MediaCommandRunner = async (command, arguments_) => {
     return String(stdout);
 };
 
-function evidencePath(evidence: string | { path: string }): string {
+function evidencePath(evidence: AcceptanceMediaEvidence): string {
     return typeof evidence === 'string' ? evidence : evidence.path;
+}
+
+function evidenceComparison(
+    evidence: AcceptanceMediaEvidence,
+): { id: string; role: 'after' | 'before' } | undefined {
+    if (typeof evidence === 'string' || !evidence.comparison) return undefined;
+    const { id, role } = evidence.comparison;
+    if (typeof id !== 'string' || id.trim().length === 0) return undefined;
+    if (role !== 'before' && role !== 'after') return undefined;
+    return { id, role };
 }
 
 function isMediaEvidence(path: string): boolean {
@@ -292,6 +313,7 @@ async function nonPassingPriorMediaHashes(
                         sourcesByHash.set(hash, {
                             caseId: acceptanceCase.id,
                             hash,
+                            role: evidenceComparison(evidence)?.role,
                             roundName: previousRound.name,
                         });
                     }
@@ -335,6 +357,13 @@ async function validateCurrentCaseMedia(input: {
     longAndroidVideos: Set<string>;
     staticDesktopVideos: Map<string, number>;
 }): Promise<void> {
+    const resolvedEntries: Array<{
+        comparison?: { id: string; role: 'after' | 'before' };
+        hash?: string;
+        path: string;
+    }> = [];
+    const freshAfterHashesByComparisonId = new Map<string, Set<string>>();
+
     for (const evidence of input.acceptanceCase.evidence) {
         const path = evidencePath(evidence);
         if (isMediaEvidence(path)) {
@@ -343,7 +372,6 @@ async function validateCurrentCaseMedia(input: {
             const resolvedPath = await resolveMediaPath(input.directory, path);
             if (isVideoEvidence(path)) {
                 // Sequential probing avoids running several ffmpeg decoders during report finalization.
-
                 const declaredDurationMs = input.staticDesktopVideos.get(path);
                 // eslint-disable-next-line no-await-in-loop
                 const integrity = await validateVideoEvidence(resolvedPath, input.runner, {
@@ -363,28 +391,56 @@ async function validateCurrentCaseMedia(input: {
                 // Sequential hashing avoids reading several large recordings into memory at once.
                 // eslint-disable-next-line no-await-in-loop
                 const hash = await sha256(resolvedPath);
-                const currentReused = input.currentNonPassingByHash.get(hash);
-                if (currentReused) {
-                    throw new Error(
-                        `Case ${input.acceptanceCase.id} reuses media from non-passing case ${currentReused.caseId} in the current round`,
-                    );
-                }
-                const priorReused = input.priorNonPassingByHash.get(hash);
-                if (priorReused) {
-                    throw new Error(
-                        `Case ${input.acceptanceCase.id} reuses media from ${priorReused.caseId} in non-passing ${priorReused.roundName}`,
-                    );
-                }
-                if (isVideoEvidence(path)) {
-                    const existingOwner = input.currentVideoOwner.get(hash);
-                    if (existingOwner && existingOwner !== input.acceptanceCase.id) {
-                        throw new Error(
-                            `Case ${input.acceptanceCase.id} duplicates video evidence across cases ${existingOwner} and ${input.acceptanceCase.id}`,
-                        );
-                    }
-                    input.currentVideoOwner.set(hash, input.acceptanceCase.id);
+                const comparison = evidenceComparison(evidence);
+                resolvedEntries.push({ comparison, hash, path });
+                if (
+                    comparison?.role === 'after' &&
+                    !isVideoEvidence(path) &&
+                    !input.currentNonPassingByHash.has(hash) &&
+                    !input.priorNonPassingByHash.has(hash)
+                ) {
+                    const hashes = freshAfterHashesByComparisonId.get(comparison.id) ?? new Set();
+                    hashes.add(hash);
+                    freshAfterHashesByComparisonId.set(comparison.id, hashes);
                 }
             }
+        }
+    }
+
+    for (const entry of resolvedEntries) {
+        const { comparison, hash, path } = entry;
+        if (!hash) continue;
+        const currentReused = input.currentNonPassingByHash.get(hash);
+        if (currentReused) {
+            throw new Error(
+                `Case ${input.acceptanceCase.id} reuses media from non-passing case ${currentReused.caseId} in the current round`,
+            );
+        }
+        const priorReused = input.priorNonPassingByHash.get(hash);
+        if (priorReused) {
+            const pairedFreshAfter =
+                comparison?.role === 'before' && !isVideoEvidence(path)
+                    ? freshAfterHashesByComparisonId.get(comparison.id)
+                    : undefined;
+            const isAllowedBeforeBaseline =
+                priorReused.caseId === input.acceptanceCase.id &&
+                priorReused.role !== 'after' &&
+                pairedFreshAfter !== undefined &&
+                [...pairedFreshAfter].some((afterHash) => afterHash !== hash);
+            if (!isAllowedBeforeBaseline) {
+                throw new Error(
+                    `Case ${input.acceptanceCase.id} reuses media from ${priorReused.caseId} in non-passing ${priorReused.roundName}`,
+                );
+            }
+        }
+        if (isVideoEvidence(path)) {
+            const existingOwner = input.currentVideoOwner.get(hash);
+            if (existingOwner && existingOwner !== input.acceptanceCase.id) {
+                throw new Error(
+                    `Case ${input.acceptanceCase.id} duplicates video evidence across cases ${existingOwner} and ${input.acceptanceCase.id}`,
+                );
+            }
+            input.currentVideoOwner.set(hash, input.acceptanceCase.id);
         }
     }
 }

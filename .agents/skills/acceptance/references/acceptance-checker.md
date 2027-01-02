@@ -65,7 +65,8 @@ Primary input:
 - Code context per the shared contract, plus a plain-language summary of what
   the change does and where it shows up.
 - Draft plan using the existing schema, with stable case IDs, requirement mapping,
-  preconditions, operations, observable expectations, and evidence requirements.
+  preconditions, operations, observable expectations, evidence requirements,
+  and each item's expectation basis.
   Put additional explanation in existing method/text fields or handoff notes.
 
 Checker procedure: read the original sources, list their required outcomes,
@@ -73,8 +74,15 @@ and compare them with the draft cases and supplied diff. State coverage limits
 when sources are incomplete. Look for missing boundaries, ambiguous
 criteria, and probes that cannot distinguish success from failure. Check how
 fixtures/fault injections will be proven effective, and that each case
-changing existing UI requires a before/after comparison pair. Also identify duplicate or
-out-of-scope cases; review must not only expand scope.
+changing existing UI requires a before/after comparison pair. Flag a visual
+case whose fixture data is missing or smaller than real use (one group, one
+item, short titles, an empty settings page) unless that state is the criterion.
+Also identify duplicate or out-of-scope cases; review must not only expand scope.
+Using the supplied code, check that each item walks its operation chain to the
+last screen ([report.md](report.md#initialize-from-the-frozen-plan)): flag an
+item that stops where the UI still offers a next step (an opened dialog, drawer,
+or preview with a further actionable control), and an item without an
+expectation basis.
 Check that groups reflect independently reviewable user tasks and that each check
 can be accepted or rejected on its own. For flow plans, inspect flow titles as
 the resulting default checklist categories: flag an umbrella PR group that hides
@@ -155,10 +163,17 @@ primary-only in the narrative tail.
 
 ## After the first round
 
-Follow-up rounds have no checker. The primary repairs, re-runs affected cases,
-inspects new artifacts, and discloses changes in the narrative tail. Preserve
-unaffected results with their original provenance. If scope,
-surface, or business goal materially changes, it obtains any user-owned decision
-and revises the plan. Published rounds remain immutable; follow existing
-new-round rules. No per-case approval loop, independent execution worker, or
-third audit agent.
+Follow-up rounds have no checker. The primary repairs, re-runs only new or
+affected cases, inspects new artifacts, and discloses changes in the narrative
+tail. Before a visual case is recaptured, write its representative fixture data
+into that round's review notes, and record the non-sensitive test data
+identifiers later rounds can reuse ([report.md](report.md#initialize-from-the-frozen-plan)).
+Put only checks added or re-verified in this round into `plan[]` and `cases[]`:
+omit unaffected checks from both even when `userReview` is not `accept` so the
+acceptance page preserves their earlier-round evidence and provenance
+automatically, and never copy prior artifacts into the new round's `assets/`
+except an unchanged `before` baseline paired with fresh `after` evidence. If
+scope, surface, or business goal materially changes, it obtains any user-owned
+decision and revises the plan. Published rounds remain immutable; follow
+existing new-round rules. No per-case approval loop, independent execution
+worker, or third audit agent.

@@ -26,14 +26,14 @@ start another verification run. First inspect the requested scope and the task's
 evidence, published Acceptance links, and local `report.html` pages (from the conversation, the PR,
 or `.records/acceptance/`).
 
-| Delivery state                                                                         | Action                                                                                                                                                                            |
-| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Documentation or instruction-only change, or refactor/tooling with no behavior change  | Skip product acceptance and briefly state why. Keep the applicable quality checks.                                                                                                |
-| A published Acceptance still covers the delivery                                       | Reuse its URL and coverage. Do not create a round or rerun cases just for the PR.                                                                                                 |
-| A locally rendered `report.html` still covers the delivery                             | Reuse it. When others must now review it, publish the existing rounds ([local reports](references/report.md#render-locally-when-not-signed-in)); never rerun cases to share them. |
-| A finalized round and its evidence exist locally, unpublished, and still cover it      | Inspect coverage and artifacts, then publish that round. Preserve its execution provenance; no rerun, new plan, or repeated checker review.                                       |
-| The delivery was already exercised on the real product in this session, no report yet  | Write `plan[]` and `cases[]` from the observations made, attach the original artifacts, disclose any required medium never captured instead of recapturing it, and publish.       |
-| Product behavior lacks valid evidence, or relevant behavior changed after verification | Execute only the missing or affected outcomes and retain unaffected evidence with its original provenance.                                                                        |
+| Delivery state                                                                         | Action                                                                                                                                                                                                    |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Documentation or instruction-only change, or refactor/tooling with no behavior change  | Skip product acceptance and briefly state why. Keep the applicable quality checks.                                                                                                                        |
+| A published Acceptance still covers the delivery                                       | Reuse its URL and coverage. Do not create a round or rerun cases just for the PR.                                                                                                                         |
+| A locally rendered `report.html` still covers the delivery                             | Reuse it. When others must now review it, publish the existing rounds ([local reports](references/report.md#render-locally-when-not-signed-in)); never rerun cases to share them.                         |
+| A finalized round and its evidence exist locally, unpublished, and still cover it      | Inspect coverage and artifacts, then publish that round. Preserve its execution provenance; no rerun, new plan, or repeated checker review.                                                               |
+| The delivery was already exercised on the real product in this session, no report yet  | Write `plan[]` and `cases[]` from the observations made, attach the original artifacts, disclose any required medium never captured instead of recapturing it, and publish.                               |
+| Product behavior lacks valid evidence, or relevant behavior changed after verification | Execute only the missing or affected outcomes; omit unaffected checks from the new round's `plan[]` and `cases[]` so the acceptance page keeps their earlier-round evidence and provenance automatically. |
 
 Evidence is reusable when its criteria cover the requested behavior, its artifacts are available
 and support the observations, and later code, dependency, configuration, or environment changes do
@@ -97,6 +97,7 @@ accept/reject on this?_
 | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | "Injection is hard; happy path plus unit tests covers it" | The error state was the goal. Search `.agents/acceptance/probe-mock-patterns.md` for a way to force it before marking the case `blocked`.                                                                   |
 | "The black frame is probably a permission or timing"      | Measure first: pixel brightness, the permission bit, an A/B with one variable toggled. Publish "confirmed by X" or "suspected", never a guess.                                                              |
+| "The user doubts this verdict, so it must be wrong"       | Re-check the case against its recorded expectation basis and evidence first. Change the verdict only on new evidence or a wrong basis, and name which; otherwise explain the verdict from that basis.       |
 | "The fix is in and tests pass, so it is verified"         | Reproduce the failure's precondition first, then verify with it held. A run that cannot fail proves nothing, and "reproduces sometimes" means an unnamed precondition. When a mock is the suspect, drop it. |
 
 Use the installed `lh` as the CLI reference: consult a subcommand's `--help` only when its syntax or
@@ -201,7 +202,14 @@ not establish publication or complete coverage; inspect structured errors and in
    commits, commands, and artifact paths in English. For every temporal check, name the observable
    start marker, end marker, and stop condition before launching. If the claimed ordering has no
    observable product marker, split the evidence into a user outcome and a focused supporting
-   contract instead of starting an open-ended experiment. A case that changes UI users already
+   contract instead of starting an open-ended experiment. For every visual check, state
+   representative fixture data (counts, title lengths, state mix matching real use) in `method`;
+   empty or single-item data is allowed only when that state is itself the criterion and `method`
+   says so. Write each item along the user's operation chain to its last screen (`user action ->
+opened screen -> next action`, with `expected` on that final screen instead of stopping at an
+   intermediate dialog, drawer, or preview that offers a further action), and record each item's
+   expectation basis (`path:line`, design, or current behavior) in the requirement-to-case mapping.
+   A case that changes UI users already
    see (copy, labels, toasts, layout, or style) requires a before/after `comparison` pair of the
    same view on the pre-change and delivered code
    ([references/report.md](references/report.md#before-and-after-evidence)); an after-only
@@ -276,9 +284,12 @@ Read [references/report.md](references/report.md) before authoring the report an
    resident profile.
 2. Run the smallest command sequence that reaches the planned outcome, preferring `--json` so the
    proof is assertable. For a mutation, also capture the read-back that shows the new state.
-3. Redirect stdout into the round's `assets/` and read it before citing it. A `cli` case keeps the
-   same `stateIsolation` receipt as a desktop case, and strips pairing links, credentials, Agent
-   transcripts, Session names, and Project paths from every artifact.
+3. Redirect stdout into the round's `assets/` and read it before citing it, or capture the command
+   run as a `terminal` evidence bundle under `assets/` with `lh acceptance run evidence capture`
+   (or `import` for output that already ran) and declare
+   `{ "type": "terminal", "provenance": "execution" }` when command execution itself is the proof.
+   A `cli` case keeps the same `stateIsolation` receipt as a desktop case, and strips pairing
+   links, credentials, Agent transcripts, Session names, and Project paths from every artifact.
 
 ### Android
 
@@ -351,8 +362,23 @@ Before every follow-up, read current state and actionable feedback using the com
 [references/report.md](references/report.md). A local acceptance reads the same feedback from its
 acceptance root after the reviewer saves their reviews.
 
-- Omit user-accepted checks unless the repair can regress them.
-- Address non-stale rejects and reuse their stable check ids.
+- **Delta-only follow-up rounds:** put **only checks added or re-verified in this round** into
+  `plan[]` and `cases[]`. **Omit every unaffected check from both `plan[]` and `cases[]`, whether
+  or not its latest `userReview.action` is `accept`** (including when `userReview` is `null` and
+  feedback came only in chat). Leaving an unaffected check in `plan[]` without a case renders it as
+  **未执行**; omitting it from both lets the acceptance page keep its earlier-round evidence and
+  original provenance in the aggregate "All rounds" view while the "Round N" view shows only this
+  round's changes.
+- **Never carry over earlier-round results:** do not copy prior screenshots or text into the new
+  round's `assets/` or re-upload them as fresh outcomes (for example, prefixed with
+  `[reused from round N]` or `[复用第 N 轮]`). The **only** file a follow-up round may reuse from
+  an earlier round is an unchanged `before` baseline image inside a `before`/`after` comparison
+  pair for a check actually re-verified in this round, paired with freshly captured `after`
+  evidence.
+- Before recapturing a visual case in a follow-up round (where no checker reviews the plan again),
+  write its representative fixture data into the round's review notes and reuse the non-sensitive
+  test data identifiers recorded in earlier rounds' review notes.
+- Address non-stale rejects and any affected checks under their exact stable check ids.
 - Declare `supersedes` when a check's meaning is replaced, and retain the full lineage in later
   rounds.
 - Route product failures back to implementation, focused validation, review, commit, and push
@@ -385,18 +411,23 @@ editing the learning log.
 ## Final handoff (mandatory)
 
 Before declaring the task done, prove coverage: for each check with
-`requiredEvidence`, every declared `type` is present at least once. Report it
-explicitly; a missing type holds the delivery at `uncertain` no matter how good
-the work is.
+`requiredEvidence`, every declared `type` is present at least once, and any check
+requiring `"provenance": "execution"` is backed by a `captured` or `imported`
+`terminal` bundle. Report it explicitly; a missing type holds the delivery at
+`uncertain` no matter how good the work is.
 
-The final response MUST include the published acceptance URL (or, for a local round, the report
-link) together with the coverage result: never only a check-result id or a prose claim. Keep local
-reports under `.records/` and expose only the **acceptance** (`/acceptance/<acceptanceId>`), the
-stable cross-round decision surface. Do not append `?r=<roundIndex>`: the page opens on its latest
-round, so a per-round link adds nothing for the reader. Display LobeHub Cloud links on
-`https://lobehub.com`: rewrite a returned `lobehub.com` subdomain origin such as
-`app.lobehub.com` to it, preserving the path; keep self-hosted origins unchanged. For a local round,
-copy the `reportUrl` (`file://` link to `report.html`) that `render --json` returned, and tell the
+The final response MUST include the published round URL (or, for a local round, the report link)
+together with the coverage result: never only a check-result id or a prose claim. Keep local
+reports under `.records/`. For a published round, copy `roundUrl` returned by
+`lh acceptance run ingest --json` verbatim (fall back to `acceptanceUrl` only when `roundUrl` is
+`null` or omitted by an older CLI). Hand off this single round link (do not add a separate
+`Round:` line): opening the bare acceptance URL lands on the "All rounds" aggregate view, whereas
+`roundUrl` (`?r=<n>`) opens directly on this round; reviewers can still approve directly on the
+latest round, and earlier handoff messages stay pinned to their round snapshot. Keep the roundless
+`acceptanceUrl` for whole-acceptance entry points such as a PR body. Display LobeHub Cloud links on
+`https://lobehub.com`: rewrite a returned `lobehub.com` subdomain origin such as `app.lobehub.com`
+to it, preserving the path and query; keep self-hosted origins unchanged. For a local round, copy
+the `reportUrl` (`file://` link to `report.html`) that `render --json` returned, and tell the
 reader that **Save reviews** in the page is how their decisions reach you; it is the one local path
 the reply carries. Put no images, other local paths or file links, or internal run-page paths in
 the chat reply.
@@ -404,7 +435,7 @@ the chat reply.
 Write the link as a plain-text line, never inside a fenced or inline code block: the
 chat client only linkifies plain text, and a code block makes it unclickable:
 
-Acceptance: <https://lobehub.com/acceptance/ACCEPTANCE_ID> (the placeholder is the id ingest printed; it stays inside the URL)
+Acceptance: <https://lobehub.com/acceptance/ACCEPTANCE_ID?r=1> (copy `roundUrl` from ingest with the Cloud origin normalized to `https://lobehub.com`)
 Coverage: 2/2 criteria, all required evidence uploaded
 
 For a local round, the first line is `Report: <reportUrl, verbatim>` and coverage says "rendered"

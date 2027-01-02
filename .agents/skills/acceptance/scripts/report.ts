@@ -1,5 +1,5 @@
-import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
-import { dirname, extname, isAbsolute, join, resolve } from 'node:path';
+import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
@@ -28,16 +28,15 @@ import { rebindReportDocument } from './report-head';
 import { isReportCommand, parseReportOptions, reportCliHelp, reportOption } from './report-help';
 import {
     errorCode,
-    isInside,
     prepareReportParent,
     PROJECT_ROOT,
     resolveReportDirectory,
     validateExistingReportDirectory,
     writeJsonAtomically,
 } from './report-paths';
-import type { REQUIRED_EVIDENCE_TYPES } from './report-plan-schema';
 import { MEDIA_SOURCES, planItemSchema, PRODUCT_SURFACES } from './report-plan-schema';
-import { assertRequiredEvidence } from './report-required-evidence';
+import type { ValidatedEvidenceEntry } from './report-required-evidence';
+import { assertRequiredEvidence, validateEvidenceEntry } from './report-required-evidence';
 import { validateCaseVisualizations, visualizationCaseSchema } from './report-visualizations';
 import { assertUniqueAcceptanceCaseIds } from './runtime-state';
 import { validateHumanText, validateReportLanguage } from './validate-report';
@@ -81,7 +80,6 @@ type PlanItem = z.infer<typeof planItemSchema>;
 type PlanItemInput = z.input<typeof planItemSchema>;
 type AcceptanceCase = z.infer<typeof caseSchema>;
 type CaseStatus = (typeof CASE_STATUSES)[number];
-type RequiredEvidenceType = (typeof REQUIRED_EVIDENCE_TYPES)[number];
 export interface InitializeReportInput {
     branch?: string;
     commit?: string;
@@ -222,18 +220,6 @@ function evidencePath(evidence: z.infer<typeof evidenceSchema>): string {
     return evidence.path;
 }
 
-function evidenceTypeForPath(path: string): RequiredEvidenceType {
-    const extension = extname(path).toLowerCase();
-    if (extension === '.gif') return 'gif';
-    if (['.png', '.jpg', '.jpeg', '.webp', '.svg', '.bmp'].includes(extension)) {
-        return 'screenshot';
-    }
-    if (['.mp4', '.webm', '.mov', '.m4v'].includes(extension)) return 'video';
-    if (['.html', '.htm'].includes(extension)) return 'dom_snapshot';
-    if (['.md', '.markdown'].includes(extension)) return 'markdown';
-    return 'text';
-}
-
 const todoCaseSchema = z.object({ id: z.string(), status: z.unknown() });
 
 function assertNoTodoCases(report: unknown): void {
@@ -243,26 +229,6 @@ function assertNoTodoCases(report: unknown): void {
     if (placeholder) throw new Error(`Case ${placeholder.id} is still a TODO placeholder`);
 }
 
-async function validateEvidenceFile(directory: string, evidence: string): Promise<string> {
-    if (isAbsolute(evidence)) throw new Error(`Evidence path must be relative: ${evidence}`);
-    const normalized = evidence.replaceAll('\\', '/');
-    if (normalized !== 'assets' && !normalized.startsWith('assets/')) {
-        throw new Error(`Evidence path must stay under assets/: ${evidence}`);
-    }
-    const canonicalAssets = await realpath(join(directory, 'assets'));
-    let canonicalEvidence: string;
-    try {
-        canonicalEvidence = await realpath(resolve(directory, evidence));
-    } catch {
-        throw new Error(`Evidence file does not exist: ${evidence}`);
-    }
-    if (!isInside(canonicalAssets, canonicalEvidence)) {
-        throw new Error(`Evidence path must stay under assets/: ${evidence}`);
-    }
-    const metadata = await lstat(canonicalEvidence);
-    if (!metadata.isFile()) throw new Error(`Evidence path is not a file: ${evidence}`);
-    return evidenceTypeForPath(evidence);
-}
 function requiredEvidenceTypes(plan: PlanItem) {
     return plan.requiredEvidence.map((evidence) =>
         typeof evidence === 'string' ? { type: evidence } : evidence,
@@ -442,19 +408,15 @@ export async function finalizeReport(input: FinalizeReportInput) {
             status: item.status,
             surface: item.surface,
         });
-        const actualEvidence: Array<{
-            path: string;
-            source?: (typeof MEDIA_SOURCES)[number];
-            type: string;
-        }> = [];
+        const actualEvidence: Array<
+            ValidatedEvidenceEntry & { path: string; source?: (typeof MEDIA_SOURCES)[number] }
+        > = [];
         for (const evidence of item.evidence) {
             const path = evidencePath(evidence);
-            // Sequential await preserves deterministic, index-ordered failure reporting when
-            // multiple evidence entries are invalid; Promise.all would report whichever
-            // filesystem check settles first instead of the first evidence entry in plan order.
+            // Sequential await preserves deterministic, index-ordered failure reporting.
             // eslint-disable-next-line no-await-in-loop
-            const type = await validateEvidenceFile(directory, path);
-            actualEvidence.push({ path, source: evidence.source, type });
+            const validated = await validateEvidenceEntry(directory, path);
+            actualEvidence.push({ path, source: evidence.source, ...validated });
         }
         if (failureDiagnostic) {
             // eslint-disable-next-line no-await-in-loop
@@ -471,8 +433,7 @@ export async function finalizeReport(input: FinalizeReportInput) {
                 `Case ${item.id} is blocked and must cite evidence beyond its lifecycle receipts`,
             );
         }
-        // Sequential await preserves deterministic, plan-ordered failure reporting across cases;
-        // see the evidence-file validation loop above for the same rationale.
+        // Sequential await preserves deterministic, plan-ordered failure reporting across cases.
         // eslint-disable-next-line no-await-in-loop
         await validateFixturePreflightEvidence(directory, planned, item, reportCommit);
         // eslint-disable-next-line no-await-in-loop

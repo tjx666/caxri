@@ -14,6 +14,7 @@ but each case belongs to the surface whose user outcome it asks the reviewer to 
 | `video`        | A longer interaction, streaming sequence, or multi-step flow needs continuous proof              |
 | `text`         | Focused command output, sanitized receipts, or computed observations support non-visual behavior |
 | `markdown`     | Structured reasoning or a concise human-readable analysis supports the observation               |
+| `terminal`     | One command execution: published from a `capture`/`import` bundle, never authored by hand        |
 
 The `requiredEvidence` declaration is binding. A final screenshot cannot replace
 a required temporal recording, and prose cannot replace a required screenshot.
@@ -58,9 +59,12 @@ report artifact; serialize the smallest relevant Renderer subtree by following
   marker whose pixels differ for a different selected Session, and inspect both states.
 - Passing video evidence must survive the report finalizer's duration, frame-count,
   and visible-variation checks. A short or static frame sequence is not a recording.
-- Never copy media from a blocked or failed round into a passing case. The finalizer
-  compares immutable round history and rejects reused bytes, as well as one video
-  attached to multiple passing cases.
+- Never copy media from a blocked or failed round into a passing case, and never copy earlier-round
+  artifacts into a follow-up round's `assets/` as fresh outcomes. The only file a follow-up round
+  may reuse from an earlier round is an unchanged `before` baseline image inside a `before`/`after`
+  comparison pair for a check actually re-verified in this round, paired with freshly captured
+  `after` evidence. The finalizer compares immutable round history and rejects disallowed media
+  reuse, as well as one video attached to multiple passing cases.
 - Never upload credentials, cookies, tokens, private user data, unrelated host
   windows, notifications, or a developer's resident Caxri state.
 - Pairing links and QR payloads are credentials. Mobile raw accessibility trees can also contain
@@ -89,12 +93,23 @@ report artifact; serialize the smallest relevant Renderer subtree by following
 ## Non-visual behavior
 
 When terminal, Runtime, IPC, persistence, or security behavior cannot be proven
-by pixels alone, attach two separate `text` artifacts:
+by pixels alone, attach two separate `text` artifacts on the check whenever that
+check is included or re-verified in a round (do not ask a reviewer to join an
+explanation from an older round with fresh execution output; unaffected checks
+are omitted from follow-up rounds altogether):
 
 1. a concise reasoning artifact containing the claim, setup, method, expected
    result, interpretation, and limitation;
 2. an execution artifact containing the exact command or interaction, relevant
    raw observations, exit or status values, and their mapping to the expectation.
+
+With an `lh` that provides `lh acceptance run evidence capture|import`, publish
+the execution artifact as a `terminal` evidence bundle under `assets/` (see
+[../surfaces/cli.md](../surfaces/cli.md#terminal-evidence)): its record carries
+the exact command, cwd, exit status, and timing, so the reasoning artifact stays
+the only place for interpretation. A `terminal` evidence entry satisfies a
+required `text` or `terminal` item; a requirement with
+`"provenance": "execution"` accepts only a `captured` or `imported` bundle.
 
 For every mobile case, including `fail` and `blocked`, include the report-bound
 `assets/<case-id>-mobile-device.json`; finalization checks its platform, app id, explicit device
