@@ -49,7 +49,7 @@ import {
     handleExternalDocumentRequest,
     isExternalDocumentRequest,
 } from './external-documents/methods';
-import { openExternalUrl } from './external-links';
+import { createTrustedDomainsCache, openExternalUrl } from './external-links';
 import { resolveChatRenderUrl } from './html-preview/chat-render-store';
 import { resolveHtmlPreviewUrl } from './html-preview/protocol';
 import { createLinkFavicons } from './link-favicons';
@@ -181,16 +181,32 @@ export function createMainMethodHandler(options: MainMethodHandlerOptions) {
             environment: process.env,
             userDataPath: options.getUserDataPath(),
         });
+    let trustedDomainsSupervisor: DesktopServerConnection | undefined;
+    let unsubscribeTrustedDomains: (() => void) | undefined;
+    const trustedDomains = createTrustedDomainsCache(
+        async () =>
+            (await options.getSupervisor().request('settings.get')).value[
+                'security.trustedDomains'
+            ],
+    );
+    function observeTrustedDomains(supervisor: DesktopServerConnection): void {
+        if (trustedDomainsSupervisor === supervisor || typeof supervisor.onEvent !== 'function')
+            return;
+        unsubscribeTrustedDomains?.();
+        trustedDomainsSupervisor = supervisor;
+        trustedDomains.invalidate();
+        unsubscribeTrustedDomains = supervisor.onEvent((event) => trustedDomains.observe(event));
+    }
     async function handleExternalUrl(
         url: string,
         externalOptions: { allowTrust: boolean; window?: BrowserWindow },
     ) {
         const supervisor = options.getSupervisor();
+        observeTrustedDomains(supervisor);
         return openExternalUrl(
             url,
             {
-                getTrustedDomains: async () =>
-                    (await supervisor.request('settings.get')).value['security.trustedDomains'],
+                getTrustedDomains: () => trustedDomains.get(),
                 prompt: async (parsed, parentHostname) => {
                     const messageBoxOptions = externalLinkPrompt(
                         parsed,
@@ -209,7 +225,10 @@ export function createMainMethodHandler(options: MainMethodHandlerOptions) {
                     );
                 },
                 trust: async (domain) => {
-                    await supervisor.request('settings.trustDomain', { domain });
+                    const result = await supervisor.request('settings.trustDomain', { domain });
+                    const updated = result.value['security.trustedDomains'];
+                    if (Array.isArray(updated)) trustedDomains.set(updated);
+                    else trustedDomains.invalidate();
                 },
                 open: (target) =>
                     externalOpenFixture

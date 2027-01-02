@@ -20,6 +20,7 @@ const reconciling = new Map<string, Promise<void>>();
 const reconciled = new Set<string>();
 const retrying = new Map<string, { attempt: number; timer: ReturnType<typeof setTimeout> }>();
 const MAXIMUM_REMEMBERED_RECONCILIATIONS = 256;
+const BACKGROUND_RECOVERY_RETRY_BASE_MS = 1_000;
 const RECONCILIATION_RETRY_BASE_MS = 250;
 const MAXIMUM_RECONCILIATION_RETRY_MS = 30_000;
 
@@ -310,37 +311,79 @@ async function loadFileMutations(): Promise<void> {
 }
 
 /**
- * Restores pending/final mutation state at the application boundary, even when the Files view is not mounted. The The
- * Core client is resolved from the current catalog and selected Session for every pass so restart or scope changes
- * cannot leave recovery holding stale authorization context.
+ * Drives passive background recovery passes (`files.operation.list`) on Session changes and host reconnects. Transient
+ * failures such as IPC timeouts under load retry silently with bounded backoff instead of pushing an error toast when
+ * the user has not initiated a file mutation (active user mutations report their own failures in `file-actions.ts`).
+ */
+export function createBackgroundReconciliationRunner(load: () => Promise<void>): {
+    request: () => Promise<void>;
+    dispose: () => void;
+} {
+    let isDisposed = false;
+    let retryAttempt = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const clearRetry = (): void => {
+        if (retryTimer === undefined) return;
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+    };
+
+    const queue = createReconciliationQueue(async () => {
+        clearRetry();
+        try {
+            await load();
+            retryAttempt = 0;
+        } catch (error) {
+            if (isDisposed || (isCaxriError(error) && error.code === 'CANCELLED')) return;
+            retryAttempt += 1;
+            const delay = clamp(
+                BACKGROUND_RECOVERY_RETRY_BASE_MS * 2 ** (retryAttempt - 1),
+                MAXIMUM_RECONCILIATION_RETRY_MS,
+            );
+            retryTimer = setTimeout(() => {
+                retryTimer = undefined;
+                if (!isDisposed) void queue.request();
+            }, delay);
+        }
+    });
+
+    return {
+        request: () => {
+            if (isDisposed) return Promise.resolve();
+            clearRetry();
+            return queue.request();
+        },
+        dispose: () => {
+            isDisposed = true;
+            clearRetry();
+            queue.dispose();
+        },
+    };
+}
+
+/**
+ * Restores pending/final mutation state at the application boundary, even when the Files view is not mounted. The Core
+ * client is resolved from the current catalog and selected Session for every pass so restart or scope changes cannot
+ * leave recovery holding stale authorization context.
  */
 export function useFileMutationReconciliation(isActive: boolean): void {
     const sessionScope = useSelectedSessionScopeKey();
     useEffect(() => {
         if (!isActive || !sessionScope) return;
-        const reportRecoveryUnavailable = (): void => {
-            pushToast('error', translate('viewContainers.files.recoveryUnavailable'));
-        };
-        const queue = createReconciliationQueue(async () => {
-            try {
-                await loadFileMutations();
-            } catch (error) {
-                if (isCaxriError(error) && error.code === 'CANCELLED') return;
-                reportRecoveryUnavailable();
-            }
-        });
-        // Fire-and-forget: the queue coalesces duplicate recovery triggers and reports the list failure above.
-        void queue.request();
+        const runner = createBackgroundReconciliationRunner(loadFileMutations);
+        // Fire-and-forget: the runner coalesces triggers and retries transient list failures silently with backoff.
+        void runner.request();
         const unsubscribe = caxri.onEvent((event) => {
             const shouldReconcile =
                 event.event === 'host.connectionChanged' ||
                 (event.event === 'runtime.status' && event.payload.status === 'ready') ||
                 event.event === 'files.operationChanged';
-            if (shouldReconcile) void queue.request();
+            if (shouldReconcile) void runner.request();
         });
         return () => {
             unsubscribe();
-            queue.dispose();
+            runner.dispose();
         };
     }, [isActive, sessionScope]);
 }
