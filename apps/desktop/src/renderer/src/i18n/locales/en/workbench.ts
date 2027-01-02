@@ -13,6 +13,8 @@ export const workbench = {
     'workbench.zenAttentionJump': 'Jump to it with {{shortcut}}',
     'workbench.resizePrimarySidebar': 'Resize Primary Side Bar',
     'workbench.resizeSecondarySidebar': 'Resize Secondary Side Bar',
+    'workbench.navigationRail.ariaLabel': 'Primary Navigation',
+    'workbench.navigationRail.chat': 'Chat',
 
     'workbench.pane.empty': 'No Terminal in this Session.',
     'workbench.pane.tabListLabel': 'Open tabs in pane {{index}} of {{count}}',

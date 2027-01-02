@@ -227,14 +227,18 @@ test('Workbench and Caxri Bot keep the fullscreen title bar after a reload', asy
             for (let index = 0; index < 300; index += 1) botWindow.emit('enter-full-screen');
         });
         await expect(botHeader.locator('img[data-caxri-logo]')).toBeVisible();
-        await expect(workbenchTitle.locator('img[data-caxri-logo]')).toBeVisible();
+        await expect(
+            running.page.locator('.navigation-rail-logo-cap img[data-caxri-logo]'),
+        ).toBeVisible();
 
         await Promise.all([running.page.reload(), bot.reload()]);
         await expect(botHeader).toBeVisible();
         await expect(botHeader.locator('img[data-caxri-logo]')).toBeVisible();
         await expect(botHeader).toHaveCSS('padding-left', '12px');
-        await expect(workbenchTitle.locator('img[data-caxri-logo]')).toBeVisible();
-        await expect(workbenchTitle).toHaveCSS('padding-left', '12px');
+        await expect(
+            running.page.locator('.navigation-rail-logo-cap img[data-caxri-logo]'),
+        ).toBeVisible();
+        await expect(workbenchTitle).toHaveCSS('padding-left', '60px');
     } finally {
         try {
             await running.app.close();

@@ -450,7 +450,7 @@ export function PaneTabBar({
                 isRootBar &&
                     !isPrimarySidebarVisible &&
                     !isFullScreen &&
-                    'pl-(--traffic-light-clearance)',
+                    'pl-(--traffic-light-clearance-after-rail)',
                 isDropTarget && 'bg-elevated',
                 // Hidden rather than unmounted: each tab panel is labelled by its tab, so the tabs stay in the tree.
                 isZenMode && 'hidden',

@@ -18,6 +18,7 @@ const semanticColorRoles = [
     'surface',
     'elevated',
     'border',
+    'chrome-seam',
     'foreground',
     'muted',
     'accent',

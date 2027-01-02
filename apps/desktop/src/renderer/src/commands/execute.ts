@@ -46,6 +46,13 @@ import { openUntitledEditor } from '../features/editor/untitled/commands';
 import { openEnvironmentPage } from '../features/environment-monitor/environment-monitor-page-request';
 import { exportDiagnostics, openHelpPage, revealLogs } from '../features/help/help-commands';
 import {
+    didHandleTabCloseForNonChatView,
+    showNavigationView,
+    toggleActiveViewActivityMode,
+    toggleActiveViewSidebar,
+    toggleZenModeForNavigation,
+} from '../features/navigation-rail/navigation-commands';
+import {
     openPerformanceMonitorWindow,
     togglePerformanceMonitor,
 } from '../features/performance-monitor/monitor-commands';
@@ -72,10 +79,7 @@ import {
     openSelectedProjectInExternalEditor,
 } from '../features/session/session-commands';
 import { addProject } from '../features/session/session-creation-commands';
-import {
-    canCloseSettingsPage,
-    didCloseSettingsForTabClose,
-} from '../features/settings/settings-page-commands';
+import { canCloseSettingsPage } from '../features/settings/settings-page-commands';
 import {
     installShellCommand,
     uninstallShellCommand,
@@ -293,7 +297,7 @@ const commandContext: CommandContext = {
     },
     workbench: {
         closeActiveTab: () => {
-            if (didCloseSettingsForTabClose()) return;
+            if (didHandleTabCloseForNonChatView()) return;
             const tab = getActivePaneTab();
             if (tab?.resource.kind === 'terminal') {
                 closeTerminal(tab.resource.terminalId);
@@ -378,13 +382,15 @@ const commandContext: CommandContext = {
         toggle: () => useChromeLayoutStore.getState().togglePanel(),
     },
     zenMode: {
-        toggle: () => useChromeLayoutStore.getState().toggleZenMode(),
+        toggle: toggleZenModeForNavigation,
+    },
+    navigation: {
+        showChat: () => showNavigationView('chat'),
     },
     primarySidebar: {
         focus: focusPrimarySidebar,
-        toggle: () => useChromeLayoutStore.getState().togglePrimarySidebar(),
-        toggleActivityMode: () =>
-            useChromeLayoutStore.getState().togglePrimarySidebarActivityMode(),
+        toggle: toggleActiveViewSidebar,
+        toggleActivityMode: toggleActiveViewActivityMode,
     },
     git: {
         canSwitchBranch,

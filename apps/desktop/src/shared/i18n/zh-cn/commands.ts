@@ -113,6 +113,7 @@ export const commands: TranslatedNamespace<typeof source> = {
     'commands.primarySidebar.toggle': '切换主侧边栏',
     'commands.primarySidebar.toggleActivity': '切换活动视图',
     'commands.primarySidebar.focus': '聚焦到主侧边栏',
+    'commands.navigation.showChat': '显示对话',
     'commands.view.zoomIn': '放大',
     'commands.view.toggleZenMode': '切换禅模式',
     'commands.view.zoomOut': '缩小',

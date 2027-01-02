@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { useChromeLayoutStore } from './chrome-layout';
 import { useDialogStore } from './dialogs';
+import { useNavigationViewStore } from './navigation/navigation-view';
 
 describe('modal registration', () => {
     beforeEach(() => {
@@ -115,12 +117,17 @@ describe('Settings page', () => {
             settingsPageOpen: false,
             settingsRequest: { id: 0, view: 'ui' },
         });
+        useNavigationViewStore.setState({ activeView: 'chat', previousView: 'chat' });
+        useChromeLayoutStore.setState({ zenMode: false });
     });
 
-    it('opens the page and issues a fresh request for the asked view', () => {
+    it('opens the page, syncs navigation view, leaves Zen Mode, and issues a fresh request', () => {
+        useChromeLayoutStore.setState({ zenMode: true });
         useDialogStore.getState().openSettings('keybindings');
 
         expect(useDialogStore.getState().settingsPageOpen).toBe(true);
+        expect(useNavigationViewStore.getState().activeView).toBe('settings');
+        expect(useChromeLayoutStore.getState().zenMode).toBe(false);
         expect(useDialogStore.getState().settingsRequest).toEqual({
             id: 1,
             view: 'keybindings',
@@ -137,11 +144,12 @@ describe('Settings page', () => {
         expect(useDialogStore.getState().settingsRequest.view).toBe('notifications');
     });
 
-    it('closes the page without touching the request it last handled', () => {
+    it('closes the page, returns the navigation view, and keeps the last request intact', () => {
         useDialogStore.getState().openSettings('notifications');
         useDialogStore.getState().closeSettings({ restoreFocus: false });
 
         expect(useDialogStore.getState().settingsPageOpen).toBe(false);
+        expect(useNavigationViewStore.getState().activeView).toBe('chat');
         expect(useDialogStore.getState().settingsRequest).toMatchObject({
             id: 1,
             view: 'notifications',

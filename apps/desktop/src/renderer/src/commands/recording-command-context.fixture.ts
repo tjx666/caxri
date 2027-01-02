@@ -118,6 +118,9 @@ export function recordingContext(): { calls: string[]; context: CommandContext }
             zenMode: {
                 toggle: record('zenMode.toggle'),
             },
+            navigation: {
+                showChat: record('navigation.showChat'),
+            },
             primarySidebar: {
                 focus: record('primarySidebar.focus'),
                 toggle: record('primarySidebar.toggle'),

@@ -267,7 +267,10 @@ test('Settings opens before the first Project exists and closes back to the Welc
         const settingsPage = running.page.locator('[data-settings-page]');
         await expect(settingsPage).toBeVisible();
         await expect(welcome).toBeHidden();
-        await settingsPage.getByRole('button', { name: 'Back', exact: true }).click();
+        await running.page
+            .locator('[data-navigation-rail]')
+            .getByRole('button', { name: 'Chat' })
+            .click();
         await expect(settingsPage).toBeHidden();
         await expect(welcome).toBeVisible();
     } finally {

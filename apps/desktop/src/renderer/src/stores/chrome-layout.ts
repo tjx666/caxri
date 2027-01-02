@@ -110,7 +110,11 @@ export function clampWidth(width: number, min: number, max: number): number {
  * Shrinks the SecondarySidebar first, then the PrimarySidebar, never below either panel's own minimum: called on window
  * resize and whenever a persisted layout is restored.
  */
-export function clampLayoutToViewport(layout: ChromeLayout, viewportWidth: number): ChromeLayout {
+export function clampLayoutToViewport(
+    layout: ChromeLayout,
+    viewportWidth: number,
+    reservedWidth = 0,
+): ChromeLayout {
     let primarySidebarWidth = clampWidth(
         layout.primarySidebarWidth,
         PRIMARY_SIDEBAR_MIN_WIDTH,
@@ -121,10 +125,15 @@ export function clampLayoutToViewport(layout: ChromeLayout, viewportWidth: numbe
         SECONDARY_SIDEBAR_MIN_WIDTH,
         SECONDARY_SIDEBAR_MAX_WIDTH,
     );
+    const reservedRail = Number.isFinite(reservedWidth) && reservedWidth > 0 ? reservedWidth : 0;
     const reservedPrimarySidebar = layout.primarySidebarVisible ? primarySidebarWidth : 0;
     const reservedSecondarySidebar = layout.secondarySidebarVisible ? secondarySidebarWidth : 0;
     let overflow =
-        reservedPrimarySidebar + reservedSecondarySidebar + MIN_MAIN_WIDTH - viewportWidth;
+        reservedRail +
+        reservedPrimarySidebar +
+        reservedSecondarySidebar +
+        MIN_MAIN_WIDTH -
+        viewportWidth;
     if (overflow > 0 && layout.secondarySidebarVisible) {
         const shrink = Math.min(overflow, secondarySidebarWidth - SECONDARY_SIDEBAR_MIN_WIDTH);
         secondarySidebarWidth -= shrink;
@@ -220,15 +229,20 @@ const sharedLayout = createSharedLocalState(STORAGE_KEY, parsePersistedLayout);
 /**
  * Revalidates a visibility change immediately instead of waiting for the next window resize.
  */
-function fitCurrentViewport(layout: ChromeLayout): ChromeLayout {
+function fitCurrentViewport(layout: ChromeLayout, reservedWidth = 0): ChromeLayout {
     if (!isBrowser()) return layout;
     return {
-        ...clampLayoutToViewport(layout, window.innerWidth),
+        ...clampLayoutToViewport(layout, window.innerWidth, reservedWidth),
         panelHeight: clampPanelHeight(layout.panelHeight, window.innerHeight),
     };
 }
 
 interface ChromeLayoutState extends ChromeLayout {
+    /**
+     * Width of fixed chrome beside the side bars (such as the 48px Navigation Rail in the primary window), deducted
+     * when clamping side-bar widths against the viewport.
+     */
+    reservedChromeWidth: number;
     /**
      * Zen mode: a window-local overlay that hides both side bars, the Panel, the tab bars, and the status bar without
      * touching their stored visibility, so leaving it restores the layout exactly. Never persisted; every launch starts
@@ -238,6 +252,7 @@ interface ChromeLayoutState extends ChromeLayout {
      */
     zenMode: boolean;
     toggleZenMode(): void;
+    leaveZenMode(): void;
     setPrimarySidebarWidth(width: number): void;
     setSecondarySidebarWidth(width: number): void;
     setPanelHeight(height: number): void;
@@ -291,7 +306,7 @@ interface ChromeLayoutState extends ChromeLayout {
      * Re-clamps the persisted layout against a new viewport; see {@link clampLayoutToViewport} and
      * {@link clampPanelHeight}.
      */
-    clampToViewport(viewportWidth: number, viewportHeight: number): void;
+    clampToViewport(viewportWidth: number, viewportHeight: number, reservedWidth?: number): void;
     setPortalWidth(width: number): void;
 }
 
@@ -323,6 +338,7 @@ export const useChromeLayoutStore = createStore<ChromeLayoutState>('chrome-layou
     };
     return {
         ...sharedLayout.read(),
+        reservedChromeWidth: 0,
         zenMode: false,
         toggleZenMode() {
             const isEntering = !get().zenMode;
@@ -336,6 +352,10 @@ export const useChromeLayoutStore = createStore<ChromeLayoutState>('chrome-layou
                 useNotificationStore.getState().setOpen(false);
             }
             set({ zenMode: isEntering });
+        },
+        leaveZenMode() {
+            if (!get().zenMode) return;
+            set({ zenMode: false });
         },
         setPrimarySidebarWidth(width) {
             const primarySidebarWidth = clampWidth(
@@ -389,10 +409,13 @@ export const useChromeLayoutStore = createStore<ChromeLayoutState>('chrome-layou
                 if (get().primarySidebarVisible) return;
             }
             const isPrimarySidebarVisible = !get().primarySidebarVisible;
-            const layout = fitCurrentViewport({
-                ...pickLayout(get()),
-                primarySidebarVisible: isPrimarySidebarVisible,
-            });
+            const layout = fitCurrentViewport(
+                {
+                    ...pickLayout(get()),
+                    primarySidebarVisible: isPrimarySidebarVisible,
+                },
+                get().reservedChromeWidth,
+            );
             // `Cmd+0` owns keyboard entry into the Primary Side Bar. `Cmd+[` only changes visibility, matching its command
             // description and preserving the Terminal/editor caret; when hiding, the handoff still rescues focus from a
             // row that is about to unmount.
@@ -406,28 +429,37 @@ export const useChromeLayoutStore = createStore<ChromeLayoutState>('chrome-layou
                 if (get().secondarySidebarVisible) return;
             }
             const isRevealing = !get().secondarySidebarVisible;
-            const layout = fitCurrentViewport({
-                ...pickLayout(get()),
-                secondarySidebarVisible: isRevealing,
-            });
+            const layout = fitCurrentViewport(
+                {
+                    ...pickLayout(get()),
+                    secondarySidebarVisible: isRevealing,
+                },
+                get().reservedChromeWidth,
+            );
             // Same contract as the Panel: `Cmd+]` reaches through a focused Terminal too, so it owes the same handoff.
             handOffChromeFocus('secondarySidebar', isRevealing);
             writePersistedLayout(layout);
             set(layout);
         },
         setPrimarySidebarVisible(isVisible) {
-            const layout = fitCurrentViewport({
-                ...pickLayout(get()),
-                primarySidebarVisible: isVisible,
-            });
+            const layout = fitCurrentViewport(
+                {
+                    ...pickLayout(get()),
+                    primarySidebarVisible: isVisible,
+                },
+                get().reservedChromeWidth,
+            );
             writePersistedLayout(layout);
             set({ ...layout, ...(isVisible && { zenMode: false }) });
         },
         setSecondarySidebarVisible(isVisible) {
-            const layout = fitCurrentViewport({
-                ...pickLayout(get()),
-                secondarySidebarVisible: isVisible,
-            });
+            const layout = fitCurrentViewport(
+                {
+                    ...pickLayout(get()),
+                    secondarySidebarVisible: isVisible,
+                },
+                get().reservedChromeWidth,
+            );
             writePersistedLayout(layout);
             set({ ...layout, ...(isVisible && { zenMode: false }) });
         },
@@ -437,17 +469,23 @@ export const useChromeLayoutStore = createStore<ChromeLayoutState>('chrome-layou
                 if (get().panelVisible) return;
             }
             const isRevealing = !get().panelVisible;
-            const layout = fitCurrentViewport({ ...pickLayout(get()), panelVisible: isRevealing });
+            const layout = fitCurrentViewport(
+                { ...pickLayout(get()), panelVisible: isRevealing },
+                get().reservedChromeWidth,
+            );
             // Before `set`, so the handoff still sees the element that owns focus and the Panel that is about to unmount.
             handOffChromeFocus('panel', isRevealing);
             writePersistedLayout(layout);
             set(layout);
         },
         setPanelVisible(isVisible) {
-            const layout = fitCurrentViewport({
-                ...pickLayout(get()),
-                panelVisible: isVisible,
-            });
+            const layout = fitCurrentViewport(
+                {
+                    ...pickLayout(get()),
+                    panelVisible: isVisible,
+                },
+                get().reservedChromeWidth,
+            );
             writePersistedLayout(layout);
             set({ ...layout, ...(isVisible && { zenMode: false }) });
         },
@@ -467,38 +505,45 @@ export const useChromeLayoutStore = createStore<ChromeLayoutState>('chrome-layou
             set(layout);
         },
         showPrimarySidebarActivity() {
-            const layout = fitCurrentViewport({
-                ...pickLayout(get()),
-                primarySidebarVisible: true,
-                primarySidebarActivityMode: true,
-            });
+            const layout = fitCurrentViewport(
+                {
+                    ...pickLayout(get()),
+                    primarySidebarVisible: true,
+                    primarySidebarActivityMode: true,
+                },
+                get().reservedChromeWidth,
+            );
             refocusChromeSurfaceBody('primarySidebar');
             writePersistedLayout(layout);
             set({ ...layout, zenMode: false });
         },
         activatePanelViewContainer(view) {
-            const layout = fitCurrentViewport({
-                ...pickLayout(get()),
-                panelVisible: true,
-                desiredPanelViewContainerId: view,
-            });
+            const layout = fitCurrentViewport(
+                {
+                    ...pickLayout(get()),
+                    panelVisible: true,
+                    desiredPanelViewContainerId: view,
+                },
+                get().reservedChromeWidth,
+            );
             writePersistedLayout(layout);
             set({ ...layout, zenMode: false });
         },
-        clampToViewport(viewportWidth, viewportHeight) {
+        clampToViewport(viewportWidth, viewportHeight, reservedWidth) {
+            const effectiveReservedWidth = reservedWidth ?? get().reservedChromeWidth;
             const current = pickLayout(get());
             const next = {
-                ...clampLayoutToViewport(current, viewportWidth),
+                ...clampLayoutToViewport(current, viewportWidth, effectiveReservedWidth),
                 panelHeight: clampPanelHeight(current.panelHeight, viewportHeight),
             };
-            if (
-                next.primarySidebarWidth === current.primarySidebarWidth &&
-                next.secondarySidebarWidth === current.secondarySidebarWidth &&
-                next.panelHeight === current.panelHeight
-            )
-                return;
-            writePersistedLayout(next);
-            set(next);
+            const isLayoutChanged =
+                next.primarySidebarWidth !== current.primarySidebarWidth ||
+                next.secondarySidebarWidth !== current.secondarySidebarWidth ||
+                next.panelHeight !== current.panelHeight;
+            const isReservedChanged = effectiveReservedWidth !== get().reservedChromeWidth;
+            if (!isReservedChanged && !isLayoutChanged) return;
+            if (isLayoutChanged) writePersistedLayout(next);
+            set({ ...next, reservedChromeWidth: effectiveReservedWidth });
         },
         setPortalWidth(width) {
             const portalWidth = clampWidth(width, PORTAL_MIN_WIDTH, PORTAL_MAX_WIDTH);
@@ -528,15 +573,17 @@ export function isPanelShown(state: Pick<ChromeLayoutState, 'panelVisible' | 'ze
  * Keeps the persisted layout valid as the window resizes. Runs once on mount (a persisted layout from a larger window
  * could otherwise overflow a smaller one) and again on every `resize` event.
  */
-export function useChromeViewportClamp(): void {
+export function useChromeViewportClamp(reservedWidth = 0): void {
     useEffect(() => {
         const clamp = (): void =>
-            useChromeLayoutStore.getState().clampToViewport(window.innerWidth, window.innerHeight);
+            useChromeLayoutStore
+                .getState()
+                .clampToViewport(window.innerWidth, window.innerHeight, reservedWidth);
         clamp();
         // ResizeObserver on the root element reacts to viewport width changes without a
         // window-level `resize` listener, satisfying unicorn/prefer-observer-apis.
         const observer = new ResizeObserver(clamp);
         observer.observe(document.documentElement);
         return () => observer.disconnect();
-    }, []);
+    }, [reservedWidth]);
 }

@@ -25,6 +25,7 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 
 import { useSystemColorScheme } from '../hooks/use-system-color-scheme';
+import { isPrimaryWorkbenchWindow } from './navigation/navigation-view';
 import { useWorkbenchStore } from './workbench';
 
 const NO_TERMINALS: TerminalRecord[] = [];
@@ -496,4 +497,11 @@ export function useArchivedTerminals(): ArchivedTerminal[] {
  */
 export function useIsFullScreen(): boolean {
     return useWorkbenchStore((state) => state.isFullScreen);
+}
+
+/**
+ * True for the primary Workbench window (`windowKey === 'main'`) and false for tear-off secondary windows.
+ */
+export function useIsPrimaryWindow(): boolean {
+    return useWorkbenchStore((state) => isPrimaryWorkbenchWindow(state.bootstrap?.windowKey));
 }

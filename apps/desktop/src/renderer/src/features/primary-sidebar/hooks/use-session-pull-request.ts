@@ -13,8 +13,9 @@ import { NO_SESSION_PULL_REQUEST, selectSessionPullRequest } from '../session-pu
  * once a minute for data nobody changed; `notifyOnChangeProps: []` keeps the interval here and leaves the reading to
  * the rows.
  */
-export function useSessionPullRequestPoll(): void {
+export function useSessionPullRequestPoll(isEnabled = true): void {
     usePolledQuery('session.pullRequests', undefined, {
+        enabled: isEnabled,
         intervalMs: SESSION_PULL_REQUESTS_REFETCH_INTERVAL_MS,
         label: 'session.pullRequests',
         notifyOnChangeProps: [],

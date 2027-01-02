@@ -16,6 +16,7 @@ export const registeredColorRoles = [
     'badge',
     'badge-foreground',
     'border',
+    'chrome-seam',
     'danger',
     'danger-foreground',
     'diff-stat-added',

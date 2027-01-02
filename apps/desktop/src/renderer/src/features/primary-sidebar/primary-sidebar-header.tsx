@@ -1,12 +1,14 @@
 import type { CSSProperties } from 'react';
 
-import { ListTodo } from 'lucide-react';
+import { Archive, ListTodo } from 'lucide-react';
 
 import { executeCommand } from '../../commands/execute';
 import { CaxriLogo } from '../../components/caxri-logo';
 import { CommandTooltip } from '../../components/command-tooltip';
 import { Button } from '../../components/ui/button';
+import { Tooltip } from '../../components/ui/tooltip';
 import { useTranslation } from '../../i18n';
+import { setArchivedSessionsOpen } from '../../stores/dialogs';
 import { useAgentAttentionCount } from '../agent-activity/hooks/use-agent-attention-count';
 import { RecentChattedPopover } from './recent-chatted/recent-chatted-popover';
 import { SessionHistoryNavigation } from './session-history-navigation';
@@ -95,18 +97,30 @@ function ActivityModeToggle({ isActivityMode }: { isActivityMode: boolean }) {
 }
 
 export function PrimarySidebarHeader({
+    archivedCount,
+    hasNavigationRail = false,
     isActivityMode,
     isFullScreen,
 }: {
+    archivedCount: number;
+    hasNavigationRail?: boolean;
     isActivityMode: boolean;
     isFullScreen: boolean;
 }) {
+    const { t } = useTranslation();
+    const archivedLabel = t('primarySidebar.footer.archivedAriaLabel', { count: archivedCount });
+    const leadingPadding = isFullScreen
+        ? hasNavigationRail
+            ? 'pl-(--navigation-rail-inset)'
+            : 'pl-3'
+        : 'pl-(--traffic-light-header-inset)';
+
     return (
         <div
-            className={`primary-sidebar-title flex h-9 items-center py-0 pr-2 font-semibold ${isFullScreen ? 'pl-3' : 'pl-(--traffic-light-header-inset)'}`}
+            className={`primary-sidebar-title flex h-9 items-center py-0 pr-2 font-semibold ${leadingPadding}`}
             style={{ WebkitAppRegion: 'drag' } as CSSProperties}
         >
-            {isFullScreen && <CaxriLogo className="mr-2" />}
+            {isFullScreen && !hasNavigationRail && <CaxriLogo className="mr-2" />}
             <div className="flex items-center gap-0.5" style={NO_DRAG}>
                 <SessionHistoryNavigation />
                 <RecentChattedPopover />
@@ -115,7 +129,18 @@ export function PrimarySidebarHeader({
              * The header is the window's drag region, so anything clickable inside it has to opt out or the pointer
              * moves the window instead. `SessionHistoryNavigation` carries its own opt-out for the same reason.
              */}
-            <div className="ml-auto flex items-center" style={NO_DRAG}>
+            <div className="ml-auto flex items-center gap-0.5" style={NO_DRAG}>
+                <Tooltip content={archivedLabel}>
+                    <Button
+                        aria-label={archivedLabel}
+                        className="archived-sessions-entry text-muted enabled:hover:text-foreground"
+                        size="icon"
+                        variant="ghost"
+                        onClick={() => setArchivedSessionsOpen(true)}
+                    >
+                        <Archive aria-hidden="true" size={14} />
+                    </Button>
+                </Tooltip>
                 <ActivityModeToggle isActivityMode={isActivityMode} />
             </div>
         </div>

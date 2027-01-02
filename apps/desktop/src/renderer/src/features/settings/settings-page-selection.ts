@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
 
-import { closeSettings, useDialogStore } from '../../stores/dialogs';
+import { useDialogStore } from '../../stores/dialogs';
+import { useNavigationViewStore } from '../../stores/navigation/navigation-view';
 import { useWorkbenchStore } from '../../stores/workbench';
+import { revealChatWorkspace } from '../navigation-rail/navigation-commands';
 
 /**
  * Whether a selection change seen while the Settings page is up means the user went to another Session. The page covers
@@ -27,7 +29,11 @@ export function useSettingsPageSelectionClose(): void {
     useEffect(
         () =>
             useWorkbenchStore.subscribe((state, previous) => {
-                if (!useDialogStore.getState().settingsPageOpen) return;
+                if (
+                    !useDialogStore.getState().settingsPageOpen &&
+                    useNavigationViewStore.getState().activeView === 'chat'
+                )
+                    return;
                 const nextSessionId = state.bootstrap?.selectedSessionId;
                 const previousSessionId = previous.bootstrap?.selectedSessionId;
                 if (nextSessionId === previousSessionId) return;
@@ -39,7 +45,7 @@ export function useSettingsPageSelectionClose(): void {
                         liveSessionIds,
                     )
                 )
-                    closeSettings({ restoreFocus: false });
+                    revealChatWorkspace();
             }),
         [],
     );

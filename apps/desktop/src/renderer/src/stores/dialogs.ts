@@ -1,6 +1,8 @@
 import type { AgentProvider, SessionSearchStatusFilter } from '@caxri/protocol';
 
 import { createStore } from '../lib/store';
+import { useChromeLayoutStore } from './chrome-layout';
+import { useNavigationViewStore } from './navigation/navigation-view';
 
 export type SettingsView =
     | 'ui'
@@ -214,44 +216,6 @@ interface DialogState {
     isModalOpen(): boolean;
 }
 
-/**
- * The element that held focus when the Settings page opened. Kept outside the store: a DOM node is neither data the
- * store inspector can serialize nor state any component renders from.
- */
-const settingsReturnFocus: { element?: HTMLElement } = {};
-
-function rememberSettingsReturnFocus(): void {
-    // Store tests run without a DOM.
-    if (typeof document === 'undefined') return;
-    const focused = document.activeElement;
-    settingsReturnFocus.element =
-        focused instanceof HTMLElement && focused !== document.body ? focused : undefined;
-}
-
-/**
- * Deferred a frame so the Workbench has un-hidden first: an element inside a `hidden` Session or the hidden Panel
- * cannot take focus. A target that is gone (its Terminal closed, its Session deleted while Settings was up) or still
- * hidden (the Workbench now shows another Session) is skipped rather than focused somewhere the user cannot see.
- */
-function restoreSettingsReturnFocus(): void {
-    const element = settingsReturnFocus.element;
-    settingsReturnFocus.element = undefined;
-    if (!element) return;
-    requestAnimationFrame(() => {
-        if (!element.isConnected || element.closest('[hidden]')) return;
-        // Something else took focus in the meantime (a dialog opened by the same keystroke): leave it there. The
-        // Command Palette that ran Close Settings is still closing and holds focus only until it unmounts.
-        const active = document.activeElement;
-        if (
-            active &&
-            active !== document.body &&
-            !active.closest('[data-settings-page], [data-command-palette]')
-        )
-            return;
-        element.focus({ preventScroll: true });
-    });
-}
-
 export const useDialogStore = createStore<DialogState>('dialogs', (set, get) => ({
     archivedSessionsOpen: false,
     settingsRequest: { id: 0, view: 'ui' },
@@ -280,17 +244,19 @@ export const useDialogStore = createStore<DialogState>('dialogs', (set, get) => 
     openModalIds: new Set(),
     setArchivedSessionsOpen: (archivedSessionsOpen) => set({ archivedSessionsOpen }),
     openSettings: (view = 'ui', provider) => {
-        if (!get().settingsPageOpen) rememberSettingsReturnFocus();
+        if (useChromeLayoutStore.getState().zenMode) useChromeLayoutStore.getState().leaveZenMode();
+        useNavigationViewStore.getState().activateView('settings', { restoreFocus: false });
         set((state) => ({
             settingsPageOpen: true,
             settingsRequest: { id: state.settingsRequest.id + 1, view, provider },
         }));
     },
     closeSettings: ({ restoreFocus }) => {
-        if (!get().settingsPageOpen) return;
+        const isOpen =
+            get().settingsPageOpen || useNavigationViewStore.getState().activeView === 'settings';
+        if (!isOpen) return;
         set({ settingsPageOpen: false });
-        if (restoreFocus) restoreSettingsReturnFocus();
-        else settingsReturnFocus.element = undefined;
+        useNavigationViewStore.getState().returnFromSettings({ restoreFocus });
     },
     openEnvironment: () =>
         set((state) => ({ environmentPageRequestId: state.environmentPageRequestId + 1 })),

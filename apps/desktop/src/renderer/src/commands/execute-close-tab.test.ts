@@ -33,6 +33,7 @@ vi.mock('../features/workbench/pane-actions', async (importOriginal) => ({
 }));
 
 import { useDialogStore } from '../stores/dialogs';
+import { useNavigationViewStore } from '../stores/navigation/navigation-view';
 import { executeCommand, isCommandAvailable } from './execute';
 
 /**
@@ -43,6 +44,8 @@ describe('closing the last pane tab', () => {
     beforeEach(() => {
         mocks.archiveSession.mockReset();
         mocks.closeTerminal.mockReset();
+        useDialogStore.setState({ settingsPageOpen: false });
+        useNavigationViewStore.setState({ activeView: 'chat', previousView: 'chat' });
         mocks.activeTab = { id: 'tab-1', resource: { kind: 'terminal', terminalId: 'terminal-1' } };
     });
 
@@ -103,6 +106,7 @@ describe('closing the active tab under the Settings page', () => {
         mocks.closeTerminal.mockReset();
         mocks.activeTab = terminalTab;
         useDialogStore.setState({ settingsPageOpen: true });
+        useNavigationViewStore.setState({ activeView: 'settings', previousView: 'chat' });
         // Nothing holds focus, as after a click on the page background.
         vi.stubGlobal('document', { activeElement: null });
     });

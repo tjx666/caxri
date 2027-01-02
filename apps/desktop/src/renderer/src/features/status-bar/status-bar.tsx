@@ -18,6 +18,8 @@ import type { TranslationKey } from '../../i18n';
 import { useTranslation } from '../../i18n';
 import { cn } from '../../lib/utilities';
 import { useCaxriQuery } from '../../queries/client';
+import { useDialogStore } from '../../stores/dialogs';
+import { useNavigationViewStore } from '../../stores/navigation/navigation-view';
 import { useSelectedSession, useSelectedWorkbenchProject } from '../../stores/selectors';
 import { useWorkbenchStore } from '../../stores/workbench';
 import { NotificationCenter } from '../toasts/notification-center';
@@ -271,10 +273,13 @@ function StatusBarRenderFailure({ reset }: { reset: () => void }) {
 
 function StatusBarContent() {
     const { t } = useTranslation();
+    const activeView = useNavigationViewStore((state) => state.activeView);
+    const isSettingsOpen = useDialogStore((state) => state.settingsPageOpen);
+    const isChatView = activeView === 'chat' && !isSettingsOpen;
     const session = useSelectedSession();
     const workbenchProject = useSelectedWorkbenchProject();
     const sessionId = session?.id;
-    const overview = useProjectOverview(sessionId);
+    const overview = useProjectOverview(isChatView ? sessionId : undefined);
     const repo = overview?.repository;
     const serverStatus = useWorkbenchStore((state) => state.bootstrap?.runtime.status);
     const degraded = serverStatus ? DEGRADED_STATES[serverStatus] : undefined;
@@ -290,16 +295,22 @@ function StatusBarContent() {
             className="statusbar col-span-full flex items-center gap-2 bg-surface px-2 text-[11px] text-muted"
             data-runtime-status={serverStatus ?? 'starting'}
         >
-            <SshHostStatus />
-            <StatusBarContext
-                chipVisibility={chipVisibility}
-                isWorktree={Boolean(
-                    session && workbenchProject && workbenchProject.id !== session.projectId,
-                )}
-                repo={repo}
-                sessionId={sessionId}
-                workbenchProject={workbenchProject}
-            />
+            {isChatView && (
+                <>
+                    <SshHostStatus />
+                    <StatusBarContext
+                        chipVisibility={chipVisibility}
+                        isWorktree={Boolean(
+                            session &&
+                            workbenchProject &&
+                            workbenchProject.id !== session.projectId,
+                        )}
+                        repo={repo}
+                        sessionId={sessionId}
+                        workbenchProject={workbenchProject}
+                    />
+                </>
+            )}
             {/*
              * `min-w-0` lets this side actually shrink instead of pushing width past the window
              * edge: `<body>` has `overflow-x: hidden`, so a `flex-none` sibling here used to be
@@ -345,12 +356,14 @@ function StatusBarContent() {
                 <PermissionAutoAllowChip />
                 <WindowZoomIndicator side="top" triggerClassName={statusItemClassName} />
                 <CodexGlobalResetChip />
-                <ActivePaneStatus
-                    showAgentThroughput={chipVisibility.agentThroughput}
-                    showAgentUsage={chipVisibility.agentUsage}
-                    showChildProcessCount={chipVisibility.childProcessCount}
-                    showMemory={chipVisibility.memory}
-                />
+                {isChatView && (
+                    <ActivePaneStatus
+                        showAgentThroughput={chipVisibility.agentThroughput}
+                        showAgentUsage={chipVisibility.agentUsage}
+                        showChildProcessCount={chipVisibility.childProcessCount}
+                        showMemory={chipVisibility.memory}
+                    />
+                )}
             </div>
             {/*
              * Outside `statusbar-actions`, pinned to the far corner the way VS Code's bell is. Every chip beside it

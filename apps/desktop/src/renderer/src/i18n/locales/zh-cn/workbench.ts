@@ -17,6 +17,8 @@ export const workbench: TranslatedNamespace<typeof source> = {
     'workbench.zenAttentionJump': '按 {{shortcut}} 跳转',
     'workbench.resizePrimarySidebar': '调整主侧边栏大小',
     'workbench.resizeSecondarySidebar': '调整辅助侧边栏大小',
+    'workbench.navigationRail.ariaLabel': '主导航栏',
+    'workbench.navigationRail.chat': '对话',
 
     'workbench.pane.empty': '此会话中没有终端。',
     'workbench.pane.tabListLabel': '窗格 {{index}}/{{count}} 中打开的标签页',

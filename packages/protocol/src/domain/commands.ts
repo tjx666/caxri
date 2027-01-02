@@ -104,6 +104,7 @@ export const commandIds = [
     'primarySidebar.toggle',
     'primarySidebar.toggleActivity',
     'primarySidebar.focus',
+    'navigation.showChat',
     'view.zoomIn',
     'view.zoomOut',
     'view.resetZoom',
