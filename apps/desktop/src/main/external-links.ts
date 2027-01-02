@@ -1,4 +1,4 @@
-import type { MethodResult } from '@caxri/protocol';
+import type { MethodResult, ServerEvent } from '@caxri/protocol';
 import {
     externalUrlOrigin,
     isExternalUrlTrusted,
@@ -52,4 +52,55 @@ export async function openExternalUrl(
     }
     await dependencies.open(url.toString());
     return { status: 'opened' };
+}
+
+/**
+ * Caches `security.trustedDomains` in Desktop Main so opening an already-trusted link does not block on a fresh
+ * `settings.get` round-trip when Server Core's ordered lane is busy. Invalidated whenever Main observes
+ * `settings.changed`, a host reconnect, a ready runtime transition, or a trust update; concurrent cold reads share one
+ * in-flight request, and a mid-flight invalidation discards that stale answer instead of caching it.
+ */
+export function createTrustedDomainsCache(load: () => Promise<readonly string[]>) {
+    let cached: readonly string[] | undefined;
+    let inFlight: Promise<readonly string[]> | undefined;
+    let generation = 0;
+
+    function invalidate(): void {
+        generation += 1;
+        cached = undefined;
+        inFlight = undefined;
+    }
+
+    return {
+        get(): Promise<readonly string[]> {
+            if (cached !== undefined) return Promise.resolve(cached);
+            if (inFlight !== undefined) return inFlight;
+            const readGeneration = generation;
+            const request = (async () => {
+                try {
+                    const domains = await load();
+                    if (generation === readGeneration) cached = domains;
+                    return domains;
+                } finally {
+                    if (generation === readGeneration) inFlight = undefined;
+                }
+            })();
+            inFlight = request;
+            return request;
+        },
+        invalidate,
+        observe(event: ServerEvent): void {
+            if (
+                event.event === 'settings.changed' ||
+                event.event === 'host.connectionChanged' ||
+                (event.event === 'runtime.status' && event.payload.status === 'ready')
+            )
+                invalidate();
+        },
+        set(domains: readonly string[]): void {
+            generation += 1;
+            cached = domains;
+            inFlight = undefined;
+        },
+    };
 }

@@ -1,7 +1,8 @@
+import type { ServerEvent } from '@caxri/protocol';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ExternalOpenDecision } from '../external-links';
-import { openExternalUrl } from '../external-links';
+import { createTrustedDomainsCache, openExternalUrl } from '../external-links';
 
 function dependencies(decision: ExternalOpenDecision = 'open_once') {
     return {
@@ -151,5 +152,75 @@ describe('openExternalUrl', () => {
         await expect(openExternalUrl('https://example.com', target, ALLOW_TRUST)).rejects.toThrow(
             'browser unavailable',
         );
+    });
+});
+
+describe('createTrustedDomainsCache', () => {
+    it('caches loaded domains and coalesces concurrent cold reads', async () => {
+        const firstLoad = Promise.withResolvers<readonly string[]>();
+        const load = vi.fn(() => firstLoad.promise);
+        const cache = createTrustedDomainsCache(load);
+
+        const a = cache.get();
+        const b = cache.get();
+        expect(load).toHaveBeenCalledTimes(1);
+
+        firstLoad.resolve(['https://example.com']);
+        await expect(Promise.all([a, b])).resolves.toEqual([
+            ['https://example.com'],
+            ['https://example.com'],
+        ]);
+
+        await expect(cache.get()).resolves.toEqual(['https://example.com']);
+        expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    it('invalidates on settings.changed, reconnect, and ready events without caching stale reads', async () => {
+        const staleLoad = Promise.withResolvers<readonly string[]>();
+        const load = vi
+            .fn<() => Promise<readonly string[]>>()
+            .mockImplementationOnce(() => staleLoad.promise)
+            .mockResolvedValueOnce(['https://fresh.example'])
+            .mockResolvedValueOnce(['https://reconnected.example'])
+            .mockResolvedValueOnce(['https://ready.example']);
+        const cache = createTrustedDomainsCache(load);
+
+        const first = cache.get();
+        cache.observe({ event: 'settings.changed', payload: { source: '{}' } });
+        staleLoad.resolve(['https://stale.example']);
+        await expect(first).resolves.toEqual(['https://stale.example']);
+
+        await expect(cache.get()).resolves.toEqual(['https://fresh.example']);
+        expect(load).toHaveBeenCalledTimes(2);
+
+        cache.observe({ event: 'host.connectionChanged' } as ServerEvent);
+        await expect(cache.get()).resolves.toEqual(['https://reconnected.example']);
+        expect(load).toHaveBeenCalledTimes(3);
+
+        cache.observe({
+            event: 'runtime.status',
+            payload: { status: 'ready' },
+        } as ServerEvent);
+        await expect(cache.get()).resolves.toEqual(['https://ready.example']);
+        expect(load).toHaveBeenCalledTimes(4);
+    });
+
+    it('applies direct updates and retries after a rejected cold read', async () => {
+        const load = vi
+            .fn<() => Promise<readonly string[]>>()
+            .mockRejectedValueOnce(new Error('temporary timeout'))
+            .mockResolvedValueOnce(['https://recovered.example']);
+        const cache = createTrustedDomainsCache(load);
+
+        await expect(cache.get()).rejects.toThrow('temporary timeout');
+        await expect(cache.get()).resolves.toEqual(['https://recovered.example']);
+        expect(load).toHaveBeenCalledTimes(2);
+
+        cache.set(['https://recovered.example', 'https://trusted.example']);
+        await expect(cache.get()).resolves.toEqual([
+            'https://recovered.example',
+            'https://trusted.example',
+        ]);
+        expect(load).toHaveBeenCalledTimes(2);
     });
 });
